@@ -184,17 +184,35 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     } catch (e) {
       console.warn("Could not write theme to localStorage:", e);
     }
-    
-    if (theme === "dark") {
-      document.documentElement.classList.add("dark");
-      document.documentElement.style.backgroundColor = "#030303";
-      document.body.style.backgroundColor = "#030303";
-    } else {
-      document.documentElement.classList.remove("dark");
-      document.documentElement.style.backgroundColor = "#FAFAFA";
-      document.body.style.backgroundColor = "#FAFAFA";
+
+    const bg = theme === "dark" ? "#030303" : "#FAFAFA";
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
+
+    const themeColorMeta =
+      document.getElementById("asr-theme-color") ||
+      document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute("content", bg);
     }
   }, [theme]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== CONFIG.PREFS_KEY || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (parsed.theme === "light" || parsed.theme === "dark") {
+          setTheme(parsed.theme);
+        }
+      } catch {
+        // Ignore malformed storage updates
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [setTheme]);
 
   const [medalSort, setMedalSort] = useState<{ key: string; direction: "ascending" | "descending" }>({ key: "gold", direction: "descending" });
 
@@ -237,6 +255,25 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       : null;
 
   const view = backgroundLocation.pathname.split("/")[1] || "rankings";
+
+  const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
+  useEffect(() => {
+    if (view !== "home") {
+      setIsOverDarkHero(false);
+      return;
+    }
+    const updateHeroOverlap = () => {
+      const threshold = Math.max(window.innerHeight - 108, 260);
+      setIsOverDarkHero(window.scrollY < threshold);
+    };
+    updateHeroOverlap();
+    window.addEventListener("scroll", updateHeroOverlap, { passive: true });
+    window.addEventListener("resize", updateHeroOverlap, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", updateHeroOverlap);
+      window.removeEventListener("resize", updateHeroOverlap);
+    };
+  }, [view]);
 
   const handleViewChange = useCallback((v: string) => {
     navigate(`/${v}`);
@@ -281,14 +318,15 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         </React.Suspense>
       )}
 
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-blue-600 focus:text-white focus:text-xs focus:font-black focus:uppercase focus:tracking-wider focus:shadow-xl"
+      >
+        Skip to content
+      </a>
+
       <div className="w-full flex flex-col pointer-events-auto sticky top-0 z-[70]">
         <OfflineIndicator theme={theme} />
-        {view === "home" && !isLoading && (
-          <ASRLiveTicker
-            theme={theme}
-            onEntityClick={navigateToEntity}
-          />
-        )}
         <ASRHeader
           theme={theme as "light" | "dark"}
           setTheme={setTheme}
@@ -298,15 +336,28 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           onNavigateView={handleViewChange}
           hideTabs={view === "hof" || view === "setters" || view === "home" || view === "admin"}
           isTransparent={view === "home"}
+          overDarkHero={view === "home" && isOverDarkHero}
           activeEntitySlug={activeEntitySlug}
         />
+        {view === "home" && !isLoading && (
+          <ASRLiveTicker
+            theme={theme}
+            overDarkHero={isOverDarkHero}
+            onEntityClick={navigateToEntity}
+          />
+        )}
       </div>
 
       <main
+        id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
           (view === "courses" || view === "admin") ? "max-w-none pt-0" : "max-w-7xl pt-0 sm:pt-4",
-          view === "home" ? "pt-0 -mt-[calc(112px+var(--pwa-top-clear))] sm:-mt-[calc(126px+var(--pwa-top-clear))]" : ""
+          view === "home"
+            ? isLoading
+              ? "pt-0 -mt-[calc(68px+var(--safe-top))] sm:-mt-[calc(74px+var(--safe-top))]"
+              : "pt-0 -mt-[calc(104px+var(--safe-top))] sm:-mt-[calc(114px+var(--safe-top))]"
+            : ""
         )}
       >
         <div className="flex-1 flex flex-col">

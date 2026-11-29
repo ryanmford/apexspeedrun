@@ -22,8 +22,8 @@ export const CONFIG = {
   },
   LINKS: {
     SKILL_RUN: "https://apexskillrun.com",
-    APW: "https://apexparkourworld.com",
-    HQ: "https://apexmovement.com",
+    APW: "https://ryanmford.github.io/apexparkourworld",
+    HQ: "https://apexmovement.co",
   },
 };
 

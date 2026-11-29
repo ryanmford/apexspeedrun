@@ -13,6 +13,7 @@ interface ASRLiveTickerProps {
     data: Record<string, unknown> | { name?: string; pKey?: string },
   ) => void;
   theme: "light" | "dark";
+  overDarkHero?: boolean;
 }
 
 const MIN_LOOP_ITEMS = 20;
@@ -32,7 +33,8 @@ interface TickerEntry {
 }
 
 export const ASRLiveTicker = React.memo(
-  ({ onEntityClick, theme }: ASRLiveTickerProps) => {
+  ({ onEntityClick, theme, overDarkHero = false }: ASRLiveTickerProps) => {
+    const useDarkSurface = theme === "dark" || overDarkHero;
     const rawFeed = useDataStore((s) => s.recentFeed);
     const viewportRef = useRef<HTMLDivElement>(null);
     const firstSetRef = useRef<HTMLDivElement>(null);
@@ -180,17 +182,19 @@ export const ASRLiveTicker = React.memo(
       return (
         <div
           className={cn(
-            "relative z-[40] w-full h-[calc(2.5rem+var(--safe-top))] sm:h-[calc(3rem+var(--safe-top))] pt-[var(--safe-top)] flex items-center justify-center select-none transition-colors duration-500",
-            theme === "dark" ? "text-zinc-100" : "text-slate-800",
+            "relative z-[40] w-full h-9 sm:h-10 flex items-center justify-center select-none transition-colors duration-300",
+            useDarkSurface ? "text-zinc-100" : "text-slate-800",
           )}
         >
           <div
             aria-hidden="true"
             className={cn(
-              "absolute inset-x-0 top-0 -bottom-px pointer-events-none backdrop-blur-md border-b transition-colors duration-500",
-              theme === "dark"
-                ? "bg-zinc-950/80 border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-                : "bg-white/90 border-zinc-200/50 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
+              "absolute inset-0 pointer-events-none backdrop-blur-md border-b transition-colors duration-300",
+              overDarkHero
+                ? "bg-black/35 border-white/[0.08]"
+                : theme === "dark"
+                  ? "bg-zinc-950/80 border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
+                  : "bg-white/90 border-zinc-200/50 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
             )}
           />
           <div className="relative z-10 opacity-30 text-[10px] font-black uppercase tracking-[0.2em] animate-pulse ticker-edge-mask px-6">
@@ -212,7 +216,7 @@ export const ASRLiveTicker = React.memo(
         <span
           className={cn(
             "shrink-0 tabular-nums transition-colors",
-            theme === "dark" ? "text-white/40" : "text-zinc-400",
+            useDarkSurface ? "text-white/45" : "text-zinc-400",
           )}
         >
           {entry.timeString}
@@ -232,8 +236,8 @@ export const ASRLiveTicker = React.memo(
             }}
             className={cn(
               "transition-all cursor-pointer flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
-              theme === "dark"
-                ? "text-white hover:text-blue-500"
+              useDarkSurface
+                ? "text-white hover:text-blue-400"
                 : "text-zinc-900 hover:text-blue-500",
             )}
           >
@@ -257,8 +261,8 @@ export const ASRLiveTicker = React.memo(
             }}
             className={cn(
               "transition-all cursor-pointer flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
-              theme === "dark"
-                ? "text-white hover:text-blue-500"
+              useDarkSurface
+                ? "text-white hover:text-blue-400"
                 : "text-zinc-900 hover:text-blue-500",
             )}
           >
@@ -295,7 +299,7 @@ export const ASRLiveTicker = React.memo(
 
     return (
       <div
-        className="relative z-[40] w-full h-[calc(2.5rem+var(--safe-top))] sm:h-[calc(3rem+var(--safe-top))] pt-[var(--safe-top)] flex items-center select-none transition-colors duration-500"
+        className="relative z-[40] w-full h-9 sm:h-10 flex items-center select-none transition-colors duration-300"
         onPointerEnter={(e) => {
           if (e.pointerType === "mouse") {
             isHoveredRef.current = true;
@@ -307,14 +311,16 @@ export const ASRLiveTicker = React.memo(
           }
         }}
       >
-        {/* Isolated frosted backdrop extending 1px below to seal any subpixel seam above ASRHeader */}
+        {/* Frosted backdrop sitting cleanly beneath ASRHeader */}
         <div
           aria-hidden="true"
           className={cn(
-            "absolute inset-x-0 top-0 -bottom-px pointer-events-none backdrop-blur-md border-b transition-colors duration-500",
-            theme === "dark"
-              ? "bg-zinc-950/80 border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "bg-white/90 border-zinc-200/50 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
+            "absolute inset-0 pointer-events-none backdrop-blur-md border-b transition-colors duration-300",
+            overDarkHero
+              ? "bg-black/35 border-white/[0.08]"
+              : theme === "dark"
+                ? "bg-zinc-950/80 border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
+                : "bg-white/90 border-zinc-200/50 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
           )}
         />
         {/* Viewport-sized edge fade mask (never applied to the wide scrolling track) */}

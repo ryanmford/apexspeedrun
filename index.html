@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     
     <!-- Primary Meta Tags -->
     <title>APEX SPEED RUN</title>
@@ -36,6 +36,54 @@
     <meta name="apple-mobile-web-app-title" content="Apex Speed">
     <link rel="icon" type="image/png" href="/apexspeedrun.png">
     <link rel="apple-touch-icon" href="/apexspeedrun.png">
+    <meta id="asr-theme-color" name="theme-color" content="#030303">
+
+    <!-- Pre-paint theme handoff (?theme=dark|light) & flash prevention -->
+    <script>
+      (function () {
+        var PREFS_KEY = "asr_user_prefs_v1";
+        var theme = null;
+        try {
+          var url = new URL(window.location.href);
+          var handoff = url.searchParams.get("theme");
+          if (handoff === "light" || handoff === "dark") {
+            theme = handoff;
+            try {
+              var existing = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+              existing.theme = handoff;
+              localStorage.setItem(PREFS_KEY, JSON.stringify(existing));
+            } catch (e) {}
+            url.searchParams.delete("theme");
+            window.history.replaceState(
+              window.history.state,
+              "",
+              url.pathname + url.search + url.hash
+            );
+          }
+        } catch (e) {}
+        if (!theme) {
+          try {
+            var stored = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+            if (stored.theme === "light" || stored.theme === "dark") {
+              theme = stored.theme;
+            }
+          } catch (e) {}
+        }
+        if (!theme) {
+          theme =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark";
+        }
+        var isDark = theme === "dark";
+        var bg = isDark ? "#030303" : "#FAFAFA";
+        document.documentElement.classList.toggle("dark", isDark);
+        document.documentElement.style.backgroundColor = bg;
+        var meta = document.getElementById("asr-theme-color");
+        if (meta) meta.setAttribute("content", bg);
+      })();
+    </script>
 
     <script type="application/ld+json" data-asr-jsonld="true">
       {
@@ -64,8 +112,6 @@
 
       gtag('config', 'G-B4W7YVST8N', { send_page_view: false });
     </script>
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b">
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8fafc">
 
     <!-- Preconnect to external domains -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -73,14 +119,18 @@
     <link rel="preconnect" href="https://api.mapbox.com">
 
     <style>
-        /* Premium Loading State Styling */
+        /* Theme-Matched Pre-Hydration Splash */
         #root:empty {
             height: 100dvh;
             width: 100%;
             display: flex;
             align-items: center;
             justify-content: center;
-            background-color: #000;
+            background-color: #FAFAFA;
+        }
+
+        html.dark #root:empty {
+            background-color: #030303;
         }
         
         #root:empty::before {

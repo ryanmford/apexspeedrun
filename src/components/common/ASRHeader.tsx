@@ -28,6 +28,7 @@ interface ASRHeaderProps {
   hideTabs?: boolean;
   centerSlot?: React.ReactNode;
   isTransparent?: boolean;
+  overDarkHero?: boolean;
   activeEntitySlug?: string | null;
 }
 
@@ -49,13 +50,22 @@ export const ASRHeader = React.memo(
     hideTabs,
     centerSlot,
     isTransparent,
+    overDarkHero,
     activeEntitySlug,
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
     const [isNetworkOpen, setIsNetworkOpen] = useState(false);
-    const [isOverDarkHero, setIsOverDarkHero] = useState(Boolean(isTransparent));
+    const [internalOverDarkHero, setInternalOverDarkHero] = useState(
+      Boolean(isTransparent),
+    );
     const switcherRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const focusFirstOnOpenRef = useRef(false);
+
+    const isOverDarkHero =
+      typeof overDarkHero === "boolean" ? overDarkHero : internalOverDarkHero;
 
     const shortcutLabel = getSearchShortcutLabel();
     const isMapOrRankings =
@@ -63,15 +73,16 @@ export const ASRHeader = React.memo(
       currentView === "rankings" ||
       ["players", "teams", "gyms", "regions", "setters"].includes(currentView);
 
-    // Track whether the transparent Home header is still over the dark video hero
+    // Fallback scroll tracking if parent does not pass overDarkHero
     useEffect(() => {
+      if (typeof overDarkHero === "boolean") return;
       if (!isTransparent) {
-        setIsOverDarkHero(false);
+        setInternalOverDarkHero(false);
         return;
       }
       const updateHeroOverlap = () => {
         const threshold = Math.max(window.innerHeight - 96, 260);
-        setIsOverDarkHero(window.scrollY < threshold);
+        setInternalOverDarkHero(window.scrollY < threshold);
       };
       updateHeroOverlap();
       window.addEventListener("scroll", updateHeroOverlap, { passive: true });
@@ -80,10 +91,25 @@ export const ASRHeader = React.memo(
         window.removeEventListener("scroll", updateHeroOverlap);
         window.removeEventListener("resize", updateHeroOverlap);
       };
-    }, [isTransparent]);
+    }, [isTransparent, overDarkHero]);
 
     useEffect(() => {
       if (!isNetworkOpen) return;
+
+      const getMenuItems = (): HTMLElement[] =>
+        menuRef.current
+          ? Array.from(
+              menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+            )
+          : [];
+
+      if (focusFirstOnOpenRef.current) {
+        focusFirstOnOpenRef.current = false;
+        requestAnimationFrame(() => {
+          getMenuItems()[0]?.focus();
+        });
+      }
+
       const onPointerDown = (e: MouseEvent) => {
         if (
           switcherRef.current &&
@@ -92,9 +118,32 @@ export const ASRHeader = React.memo(
           setIsNetworkOpen(false);
         }
       };
+
       const onKey = (e: KeyboardEvent) => {
-        if (e.key === "Escape") setIsNetworkOpen(false);
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setIsNetworkOpen(false);
+          triggerRef.current?.focus();
+          return;
+        }
+        const items = getMenuItems();
+        if (items.length === 0) return;
+        const activeIdx = items.indexOf(document.activeElement as HTMLElement);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          items[(activeIdx + 1 + items.length) % items.length]?.focus();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          items[(activeIdx - 1 + items.length) % items.length]?.focus();
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          items[0]?.focus();
+        } else if (e.key === "End") {
+          e.preventDefault();
+          items[items.length - 1]?.focus();
+        }
       };
+
       document.addEventListener("mousedown", onPointerDown);
       document.addEventListener("keydown", onKey);
       return () => {
@@ -114,13 +163,14 @@ export const ASRHeader = React.memo(
       path: activeEntitySlug ? `/athletes/${activeEntitySlug}` : undefined,
       theme,
     });
+    const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
 
     return (
       <header
         className={cn(
-          "z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-300 select-none border-b",
+          "relative z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-300 select-none border-b",
           isOverDarkHero
-            ? "bg-gradient-to-b from-black/55 via-black/25 to-transparent border-transparent shadow-none pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]"
+            ? "bg-black/45 backdrop-blur-md border-white/[0.08] shadow-none pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]"
             : cn(
                 "backdrop-blur-xl pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]",
                 theme === "dark"
@@ -135,13 +185,21 @@ export const ASRHeader = React.memo(
           <div className="flex items-center gap-1.5 min-w-0 shrink-0">
             <div ref={switcherRef} className="relative">
               <button
+                ref={triggerRef}
                 type="button"
                 onClick={() => setIsNetworkOpen((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && !isNetworkOpen) {
+                    e.preventDefault();
+                    focusFirstOnOpenRef.current = true;
+                    setIsNetworkOpen(true);
+                  }
+                }}
                 aria-expanded={isNetworkOpen}
                 aria-haspopup="menu"
-                aria-label="Apex Network apps"
+                aria-label="Apex Ecosystem apps"
                 className={cn(
-                  "min-h-[40px] px-2.5 sm:px-3 rounded-xl flex items-center gap-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
+                  "min-h-[44px] px-2.5 sm:px-3 rounded-xl flex items-center gap-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
                   isOverDarkHero
                     ? "bg-black/35 border border-white/15 hover:bg-black/55 text-white"
                     : theme === "dark"
@@ -164,6 +222,7 @@ export const ASRHeader = React.memo(
 
               {isNetworkOpen && (
                 <div
+                  ref={menuRef}
                   role="menu"
                   aria-label="Switch Apex app"
                   className={cn(
@@ -178,10 +237,16 @@ export const ASRHeader = React.memo(
                   </div>
 
                   {/* Current App: APEX SPEED RUN */}
-                  <div
+                  <button
+                    type="button"
                     role="menuitem"
+                    aria-current="page"
+                    onClick={() => {
+                      setIsNetworkOpen(false);
+                      triggerRef.current?.focus();
+                    }}
                     className={cn(
-                      "flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border",
+                      "w-full text-left flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "bg-blue-500/12 border-blue-500/30"
                         : "bg-blue-50 border-blue-500/25",
@@ -197,7 +262,7 @@ export const ASRHeader = React.memo(
                       </div>
                     </div>
                     <Check size={14} className="text-blue-500 shrink-0" />
-                  </div>
+                  </button>
 
                   {/* Sister App: APEX SKILL RUN */}
                   <a
@@ -207,10 +272,10 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors",
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
-                        ? "hover:bg-white/5"
-                        : "hover:bg-black/5",
+                        ? "hover:bg-white/5 focus-visible:bg-white/5"
+                        : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
                   >
                     <div className="min-w-0">
@@ -235,10 +300,10 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors",
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
-                        ? "hover:bg-white/5"
-                        : "hover:bg-black/5",
+                        ? "hover:bg-white/5 focus-visible:bg-white/5"
+                        : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
                   >
                     <div className="min-w-0">
@@ -248,8 +313,41 @@ export const ASRHeader = React.memo(
                       </div>
                       <div className="text-[11px] opacity-65 mt-0.5">
                         {activeEntitySlug
-                          ? "View athlete reps & training log"
-                          : "Training, coaching & spots hub"}
+                          ? "View athlete belts & career log"
+                          : "Belts, coaching & career ledger"}
+                      </div>
+                    </div>
+                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                  </a>
+
+                  {/* Parent Hub: APEX MOVEMENT */}
+                  <a
+                    role="menuitem"
+                    href={hqHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setIsNetworkOpen(false)}
+                    className={cn(
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      theme === "dark"
+                        ? "hover:bg-white/5 focus-visible:bg-white/5"
+                        : "hover:bg-black/5 focus-visible:bg-black/5",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                        <span
+                          className={cn(
+                            "w-2 h-2 rounded-full shrink-0 ring-1",
+                            theme === "dark"
+                              ? "bg-white ring-white/30"
+                              : "bg-zinc-950 ring-black/20",
+                          )}
+                        />
+                        APEX MOVEMENT
+                      </div>
+                      <div className="text-[11px] opacity-65 mt-0.5">
+                        Parent brand, mentorship &amp; community
                       </div>
                     </div>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
@@ -304,7 +402,7 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "w-9 h-9 sm:w-auto sm:min-h-[40px] sm:px-3 rounded-full border flex items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "w-11 h-11 sm:w-auto sm:min-h-[44px] sm:px-3 rounded-full border flex items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
                   : theme === "dark"
@@ -312,7 +410,7 @@ export const ASRHeader = React.memo(
                     : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40 shadow-xs",
               )}
             >
-              <Search size={14} strokeWidth={2.5} />
+              <Search size={15} strokeWidth={2.5} />
               <span className="hidden lg:inline opacity-70 font-medium">
                 Search
               </span>
@@ -331,7 +429,7 @@ export const ASRHeader = React.memo(
             <button
               type="button"
               onClick={() => setIsSubmitModalOpen(true)}
-              className="hidden md:inline-flex min-h-[40px] px-3.5 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white"
+              className="hidden md:inline-flex min-h-[44px] px-3.5 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white"
             >
               <Plus size={14} strokeWidth={2.75} />
               <span>Submit</span>
@@ -348,7 +446,7 @@ export const ASRHeader = React.memo(
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"

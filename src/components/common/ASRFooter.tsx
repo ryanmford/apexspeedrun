@@ -172,6 +172,14 @@ export const ASRFooter = React.memo(() => {
           {/* Apex Network Ecosystem Cross-Links */}
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-bold tracking-widest uppercase">
             <a
+              href={buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, { theme })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-white transition-colors"
+            >
+              Apex Skill Run <ArrowUpRight className="w-3 h-3 opacity-60" />
+            </a>
+            <a
               href={buildSisterAppUrl(CONFIG.LINKS.APW, { theme })}
               target="_blank"
               rel="noopener noreferrer"
@@ -180,12 +188,12 @@ export const ASRFooter = React.memo(() => {
               Apex Parkour World <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
             <a
-              href={buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, { theme })}
+              href={buildSisterAppUrl(CONFIG.LINKS.HQ, { theme })}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
-              Apex Skill Run <ArrowUpRight className="w-3 h-3 opacity-60" />
+              Apex Movement <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
           </div>
 
