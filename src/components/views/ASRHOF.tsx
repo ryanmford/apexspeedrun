@@ -7,7 +7,8 @@ import {
  cn,
  trackEvent,
  formatFlagsWithSpace,
-  getCombinedFlags,
+ getCombinedFlags,
+ getSafeScrollBehavior,
  THEME,
 } from "../../lib/asr-utils";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
@@ -206,7 +207,7 @@ export const ASRHOF = React.memo(
    try {
      window.scrollTo({
        top: targetScrollY,
-       behavior: "smooth",
+       behavior: getSafeScrollBehavior(),
      });
    } catch {
      window.scrollTo(0, targetScrollY);
@@ -257,9 +258,9 @@ export const ASRHOF = React.memo(
     type="button"
     onClick={() => scrollToSection(tocItems[0]?.id || "hof-rating")}
     aria-label="Jump to first top 20 rankings"
-    className="flex items-center justify-center w-10 h-10 text-zinc-400 hover:text-zinc-200 dark:text-zinc-500 dark:hover:text-zinc-200 active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
+    className="flex items-center justify-center w-11 h-11 text-zinc-400 hover:text-zinc-200 dark:text-zinc-500 dark:hover:text-zinc-200 active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
    >
-    <ChevronDown size={22} strokeWidth={2.25} className="animate-bounce" />
+    <ChevronDown size={22} strokeWidth={2.25} />
    </button>
   </div>
 

@@ -577,7 +577,11 @@ export const ASRGlobalSearch = React.memo(
       return Array.from(map.entries()).map(([name, rows]) => ({ name, rows }));
     }, [items]);
 
+    const lastNavWasKeyboardRef = useRef(false);
+
     useEffect(() => {
+      if (!lastNavWasKeyboardRef.current) return;
+      lastNavWasKeyboardRef.current = false;
       const container = listRef.current;
       if (!container) return;
       const activeEl = container.querySelector<HTMLElement>(
@@ -592,11 +596,13 @@ export const ASRGlobalSearch = React.memo(
       if (e.key === "ArrowDown") {
         e.preventDefault();
         if (items.length > 0) {
+          lastNavWasKeyboardRef.current = true;
           setActiveIndex((prev) => (prev + 1) % items.length);
         }
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         if (items.length > 0) {
+          lastNavWasKeyboardRef.current = true;
           setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
         }
       } else if (e.key === "Enter") {
@@ -721,7 +727,10 @@ export const ASRGlobalSearch = React.memo(
                           key={item.id}
                           type="button"
                           data-cmd-idx={flatIndex}
-                          onMouseEnter={() => setActiveIndex(flatIndex)}
+                          onMouseEnter={() => {
+                            lastNavWasKeyboardRef.current = false;
+                            setActiveIndex(flatIndex);
+                          }}
                           onClick={item.onSelect}
                           className={cn(
                             "w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-colors outline-none",

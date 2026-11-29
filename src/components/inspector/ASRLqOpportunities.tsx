@@ -1,0 +1,207 @@
+import React, { useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, MapPin, TrendingUp, Target } from "lucide-react";
+import { cn, THEME } from "../../lib/asr-utils";
+import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
+import { ASRDataContext, PlayerPerformance, PlayerProfile } from "../../types";
+
+interface ASRLqOpportunitiesProps {
+  player: PlayerProfile;
+  performances: PlayerPerformance[];
+  mode: "all-time" | "2026";
+  dataContext: ASRDataContext;
+  theme: "light" | "dark";
+  onEntityClick: (type: string, data: Record<string, unknown>) => void;
+  onFindUnrunCourses: () => void;
+}
+
+export const ASRLqOpportunities = React.memo(
+  ({
+    player,
+    performances,
+    mode,
+    dataContext,
+    theme,
+    onEntityClick,
+    onFindUnrunCourses,
+  }: ASRLqOpportunitiesProps) => {
+    const [isOpen, setIsOpen] = useState(false);
+    const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
+
+    const radar = useMemo(() => {
+      const boards = dataContext.lbAT_Courses?.[gender];
+      return computePinnedAthleteCourseRadar({
+        player,
+        performances,
+        courseLeaderboards: boards,
+        mode,
+      });
+    }, [player, performances, mode, dataContext.lbAT_Courses, gender]);
+
+    if (radar.isQualified && radar.sortedBoostTargets.length === 0) {
+      return null;
+    }
+
+    const topTargets = radar.sortedBoostTargets.slice(0, 4);
+    const qualPct = Math.min(
+      100,
+      Math.round((radar.currentCourses / Math.max(1, radar.requiredCourses)) * 100),
+    );
+    const isDark = theme === "dark";
+
+    return (
+      <div
+        className={cn(
+          "w-full rounded-[1.5rem] border overflow-hidden transition-colors",
+          THEME.BENTO_CARD(theme),
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          aria-expanded={isOpen}
+          className="w-full px-4 py-3.5 min-h-[56px] flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={cn(
+                "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
+                !radar.isQualified
+                  ? "bg-amber-500/15 text-amber-500"
+                  : "bg-blue-500/15 text-blue-500",
+              )}
+            >
+              {!radar.isQualified ? <Target size={17} /> : <TrendingUp size={17} />}
+            </div>
+            <div className="flex flex-col text-left min-w-0">
+              <span className="font-black tracking-tight text-[13px] uppercase leading-tight truncate">
+                LQ OPPORTUNITIES
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider opacity-60 truncate mt-0.5">
+                {!radar.isQualified
+                  ? `${radar.currentCourses}/${radar.requiredCourses} courses to unlock ${mode === "2026" ? "2026" : "All-Time"} rank`
+                  : `${radar.sortedBoostTargets.length} course${radar.sortedBoostTargets.length === 1 ? "" : "s"} below ${radar.currentAvgLQ.toFixed(2)} avg LQ`}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {topTargets[0] && (
+              <span className="hidden sm:inline-flex font-mono text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-blue-500/15 text-blue-500 tabular-nums">
+                +{topTargets[0].lqGainToWr.toFixed(3)} MAX
+              </span>
+            )}
+            {isOpen ? (
+              <ChevronUp size={18} className="opacity-50" />
+            ) : (
+              <ChevronDown size={18} className="opacity-50" />
+            )}
+          </div>
+        </button>
+
+        {isOpen && (
+          <div
+            className={cn(
+              "px-4 pb-4 pt-2 flex flex-col gap-3 border-t",
+              isDark ? "border-white/5" : "border-black/5",
+            )}
+          >
+            {!radar.isQualified && (
+              <div
+                className={cn(
+                  "rounded-xl border p-3 flex flex-col gap-2.5",
+                  isDark
+                    ? "bg-amber-500/10 border-amber-500/20"
+                    : "bg-amber-50 border-amber-200",
+                )}
+              >
+                <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest">
+                  <span className="text-amber-500">
+                    RANK QUALIFICATION ({mode === "2026" ? "2026" : "ALL-TIME"})
+                  </span>
+                  <span className="font-mono tabular-nums opacity-80">
+                    {radar.currentCourses} / {radar.requiredCourses}
+                  </span>
+                </div>
+                <div
+                  className={cn(
+                    "h-2 w-full rounded-full overflow-hidden",
+                    isDark ? "bg-black/40" : "bg-amber-200/70",
+                  )}
+                >
+                  <div
+                    className="h-full rounded-full bg-amber-500 transition-all duration-300"
+                    style={{ width: `${qualPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold opacity-75">
+                    Run {radar.remainingToQualify} more unique course
+                    {radar.remainingToQualify === 1 ? "" : "s"} to qualify.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onFindUnrunCourses}
+                    className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer"
+                  >
+                    <MapPin size={12} />
+                    <span>FIND UNRUN COURSES</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {topTargets.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <span className="text-[10px] font-black uppercase tracking-[0.18em] opacity-55">
+                  BIGGEST LQ UPGRADES (RE-RUN TO LIFT AVERAGE)
+                </span>
+                <div className="flex flex-col gap-1.5">
+                  {topTargets.map((target) => {
+                    const courseMeta =
+                      dataContext.cMet?.[target.courseKey] ||
+                      ({ name: target.courseName } as Record<string, unknown>);
+                    return (
+                      <button
+                        key={target.courseKey}
+                        type="button"
+                        onClick={() =>
+                          onEntityClick(
+                            "course",
+                            courseMeta as Record<string, unknown>,
+                          )
+                        }
+                        className={cn(
+                          "w-full text-left rounded-xl border px-3 py-2.5 min-h-[48px] flex items-center justify-between gap-3 transition-colors cursor-pointer",
+                          isDark
+                            ? "bg-zinc-950/60 border-white/10 hover:border-blue-500/40 hover:bg-white/5"
+                            : "bg-zinc-50 border-black/10 hover:border-blue-500/40 hover:bg-white",
+                        )}
+                      >
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-xs font-black uppercase tracking-tight truncate">
+                            {target.courseName}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold opacity-60 tabular-nums mt-0.5">
+                            PR {target.currentTime.toFixed(2)}s · CR{" "}
+                            {target.crTime.toFixed(2)}s · {target.currentPts.toFixed(2)} pts
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
+                          <span className="text-xs font-black text-blue-500">
+                            +{target.lqGainToWr.toFixed(3)} LQ
+                          </span>
+                          <span className="text-[10px] font-bold opacity-60">
+                            -{target.timeToShaveForWr.toFixed(2)}s to WR
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  },
+);

@@ -26,6 +26,8 @@ import {
 import {
   getOgFontData,
   getMapBackground,
+  getMapBackgroundWithMeta,
+  pruneOrphanOgBackdrops,
   generateOgPngBuffer,
   MAPBOX_OG_WIDTH,
   MAPBOX_OG_HEIGHT,
@@ -150,11 +152,37 @@ async function run() {
   ]);
 
   const allCourses = Object.keys(data.cMet || {});
+  const ogBackdropCacheDir = path.join(ROOT, ".cache", "og-backdrops");
+  const ogBackdropDirtyFile = path.join(ROOT, ".cache", "og-backdrops.dirty");
+  const activeBackdropFilenames = new Set<string>();
+  let backdropDiskHits = 0;
+  let backdropNetworkFetches = 0;
+  let backdropAuthBlocked = 0;
+
   console.log(`[prerender] Pre-warming Mapbox static map backgrounds for ${allCourses.length} courses...`);
   await runWithConcurrency(allCourses, 12, async (courseStr) => {
     const coords = data.cMet?.[courseStr]?.parsedCoords || null;
-    await getMapBackground(coords);
+    const res = await getMapBackgroundWithMeta(coords, { cacheDir: ogBackdropCacheDir });
+    if (res.cacheFilename) activeBackdropFilenames.add(res.cacheFilename);
+    if (res.source === "disk") backdropDiskHits++;
+    else if (res.source === "network") backdropNetworkFetches++;
+    else if (res.source === "auth-blocked") backdropAuthBlocked++;
   });
+
+  const prunedBackdrops = await pruneOrphanOgBackdrops(
+    ogBackdropCacheDir,
+    activeBackdropFilenames,
+  );
+  const backdropCacheDirty = backdropNetworkFetches > 0 || prunedBackdrops > 0;
+  if (backdropCacheDirty) {
+    await fs.mkdir(path.dirname(ogBackdropDirtyFile), { recursive: true });
+    await fs.writeFile(ogBackdropDirtyFile, `${Date.now()}\n`, "utf8");
+  } else {
+    await fs.unlink(ogBackdropDirtyFile).catch(() => {});
+  }
+  console.log(
+    `[prerender] Mapbox OG backdrops: ${backdropDiskHits} disk hits, ${backdropNetworkFetches} fetched, ${prunedBackdrops} pruned${backdropAuthBlocked > 0 ? `, ${backdropAuthBlocked} skipped (auth-blocked)` : ""}.`,
+  );
 
   // 3. Pre-render Players (HTML + OG PNG + Per-Player Static JSON)
   const players = [...(data.openData || []), ...(data.season26Data || []), ...(data.data || [])];
@@ -219,6 +247,7 @@ async function run() {
       representativeCourse && data.cMet?.[representativeCourse]
         ? data.cMet[representativeCourse].parsedCoords || null
         : null,
+      { cacheDir: ogBackdropCacheDir },
     );
 
     const pngBuffer = await generateOgPngBuffer({
@@ -304,7 +333,9 @@ async function run() {
       { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: "WOMEN'S WR" },
     ];
 
-    const mapImageDataUri = await getMapBackground(courseInfo.parsedCoords || null);
+    const mapImageDataUri = await getMapBackground(courseInfo.parsedCoords || null, {
+      cacheDir: ogBackdropCacheDir,
+    });
     const pngBuffer = await generateOgPngBuffer({
       title,
       desc,

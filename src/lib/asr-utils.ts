@@ -1303,4 +1303,43 @@ export const copyTextWithFallback = async (text: string): Promise<boolean> => {
   }
 };
 
+export const prefersReducedMotion = (): boolean => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+};
 
+export const getSafeScrollBehavior = (): ScrollBehavior =>
+  prefersReducedMotion() ? "auto" : "smooth";
+
+export const scrollToTopSmooth = (target?: HTMLElement | Window | null): void => {
+  if (typeof window === "undefined") return;
+  const behavior = getSafeScrollBehavior();
+  if (target && target !== window && "scrollTo" in target) {
+    target.scrollTo({ top: 0, left: 0, behavior });
+    return;
+  }
+  window.scrollTo({ top: 0, left: 0, behavior });
+  if (document.scrollingElement) {
+    document.scrollingElement.scrollTo({ top: 0, left: 0, behavior });
+  }
+};
+
+export const buildApwEntityPath = (
+  entityType?: string | null,
+  slug?: string | null,
+): string | undefined => {
+  if (!slug) return undefined;
+  const cleanSlug = slug.replace(/^\/+|\/+$/g, "");
+  if (!cleanSlug) return undefined;
+  if (entityType === "setter") return `/setters/${cleanSlug}`;
+  return `/players/${cleanSlug}`;
+};
+
+export const sanitizeExternalUrl = (
+  raw: string | null | undefined,
+): string | null => {
+  const parsed = parseSafeHttpUrl(raw);
+  return parsed ? parsed.href : null;
+};

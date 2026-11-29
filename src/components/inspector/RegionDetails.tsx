@@ -7,6 +7,7 @@ import {
   fixCountryEntity,
   getCombinedFlags,
   matchesRegionTarget,
+  scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { FallbackAvatar } from "../common/FallbackAvatar";
@@ -87,10 +88,8 @@ export const RegionDetails = React.memo(
     const scrollRef = React.useContext(ModalScrollContext);
 
     const scrollToTop = () => {
-      if (scrollRef?.current) {
-        if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
-        }
+      if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
+        scrollToTopSmooth(scrollRef.current);
       }
     };
 

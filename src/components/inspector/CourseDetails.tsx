@@ -12,12 +12,18 @@ import {
   Play,
   ArrowDown,
   Check,
+  ArrowUpRight,
+  Flag,
+  Coins,
+  Heart,
 } from "lucide-react";
 import {
   cn,
   formatLocation,
   THEME,
   getCombinedFlags,
+  sanitizeExternalUrl,
+  scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { ProfileHeader, ASRPatronPill, SectionTitle, InspectorTabContainer } from "./InspectorComponents";
@@ -63,10 +69,8 @@ export const CourseDetails = React.memo(
     const scrollRef = React.useContext(ModalScrollContext);
 
     const scrollToTop = () => {
-      if (scrollRef?.current) {
-        if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
-        }
+      if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
+        scrollToTopSmooth(scrollRef.current);
       }
     };
 
@@ -294,7 +298,29 @@ export const CourseDetails = React.memo(
         value: meta.dateSet || "-",
         icon: <Calendar className="w-3.5 h-3.5" />,
       },
+      ...(meta.checkpoints
+        ? [
+            {
+              label: "Checkpoints",
+              value: meta.checkpoints,
+              icon: <Flag className="w-3.5 h-3.5" />,
+            },
+          ]
+        : []),
     ];
+
+    const dnaChips = useMemo(() => {
+      const items: Array<{ label: string; value: string }> = [];
+      if (meta.textures) items.push({ label: "TEXTURES", value: meta.textures });
+      if (meta.interfaces)
+        items.push({ label: "INTERFACES", value: meta.interfaces });
+      if (meta.shape) items.push({ label: "SHAPE", value: meta.shape });
+      if (meta.startType) items.push({ label: "START", value: meta.startType });
+      return items;
+    }, [meta.textures, meta.interfaces, meta.shape, meta.startType]);
+
+    const safeSetterTipUrl = sanitizeExternalUrl(meta.setterTipUrl);
+    const safeBountyUrl = sanitizeExternalUrl(meta.bountyUrl);
 
     const resolvedCoords: [number, number] | null = useMemo(() => {
       if (Array.isArray(meta.parsedCoords) && meta.parsedCoords.length === 2) {
@@ -613,6 +639,77 @@ export const CourseDetails = React.memo(
                   ))}
                 </div>
 
+                {dnaChips.length > 0 && (
+                  <div
+                    className={cn(
+                      "rounded-2xl border p-4 flex flex-col gap-3",
+                      THEME.BENTO_CARD(theme),
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
+                        SURFACE LITERACY &amp; COURSE DNA
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {dnaChips.map((chip) => (
+                        <div
+                          key={chip.label}
+                          className={cn(
+                            "rounded-xl px-3 py-2 border flex flex-col gap-0.5",
+                            theme === "dark"
+                              ? "bg-white/[0.02] border-white/[0.06]"
+                              : "bg-black/[0.02] border-black/[0.06]",
+                          )}
+                        >
+                          <span className="text-[9px] font-black uppercase tracking-widest text-zinc-500">
+                            {chip.label}
+                          </span>
+                          <span className="text-xs font-bold uppercase tracking-tight theme-text-base break-words">
+                            {chip.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {meta.bountyAmount && (
+                  <div
+                    className={cn(
+                      "rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3",
+                      theme === "dark"
+                        ? "bg-amber-500/[0.08] border-amber-500/25"
+                        : "bg-amber-50 border-amber-500/30",
+                    )}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                        <Coins size={18} strokeWidth={2.4} />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-amber-500">
+                          ACTIVE COURSE BOUNTY
+                        </span>
+                        <span className="text-base font-black tracking-tight tabular-nums theme-text-base">
+                          {meta.bountyAmount}
+                        </span>
+                      </div>
+                    </div>
+                    {safeBountyUrl && (
+                      <a
+                        href={safeBountyUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-400 shrink-0"
+                      >
+                        <span>BOUNTY POOL</span>
+                        <ArrowUpRight size={14} strokeWidth={2.5} />
+                      </a>
+                    )}
+                  </div>
+                )}
+
                 <ASRTimeSimulator 
                   theme={theme}
                   courseRecordM={atRecordsM.length > 0 ? Math.min(...atRecordsM.filter(r => r.time > 0).map(r => r.time)) : 0}
@@ -687,6 +784,28 @@ export const CourseDetails = React.memo(
                             theme={theme}
                           />
                         </div>
+                      </div>
+                    )}
+                    {safeSetterTipUrl && (
+                      <div className="pt-3 border-t border-current/10 flex items-center justify-between gap-3">
+                        <span className="text-[10px] font-black uppercase tracking-widest opacity-60">
+                          DIRECT SETTER SUPPORT
+                        </span>
+                        <a
+                          href={safeSetterTipUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={cn(
+                            "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            theme === "dark"
+                              ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-400 hover:bg-emerald-500/25"
+                              : "bg-emerald-50 border-emerald-500/35 text-emerald-700 hover:bg-emerald-100",
+                          )}
+                        >
+                          <Heart size={13} strokeWidth={2.5} />
+                          <span>TIP THE SETTER</span>
+                          <ArrowUpRight size={13} strokeWidth={2.5} />
+                        </a>
                       </div>
                     )}
                   </div>

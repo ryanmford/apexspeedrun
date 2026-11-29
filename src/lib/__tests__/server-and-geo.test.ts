@@ -1,0 +1,284 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  escapeHtml,
+  getSafeHostFromHeaders,
+  isValidSheetGid,
+} from "../server-utils";
+import { computeDistanceKm } from "../geo-utils";
+import { buildApwEntityPath, sanitizeExternalUrl } from "../asr-utils";
+import {
+  detectImageMimeFromMagicBytes,
+  resolveSafeCacheFilePath,
+  pruneOrphanOgBackdrops,
+  getMapBackgroundWithMeta,
+  resetMapboxAuthCircuitBreakerForTest,
+} from "../asr-og";
+import { computePinnedAthleteCourseRadar } from "../asr-data-compute";
+import type { PlayerPerformance, PlayerProfile } from "../../types";
+
+describe("server-utils", () => {
+  it("escapes HTML special characters safely", () => {
+    expect(escapeHtml(`<script>alert("x" & 'y')</script>`)).toBe(
+      "&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;",
+    );
+  });
+
+  it("extracts safe hostnames and rejects header injection", () => {
+    expect(getSafeHostFromHeaders("apexspeedrun.com", "evil.com")).toBe(
+      "apexspeedrun.com",
+    );
+    expect(
+      getSafeHostFromHeaders("sub.example.com:3000, proxy.internal"),
+    ).toBe("sub.example.com:3000");
+    expect(
+      getSafeHostFromHeaders(["localhost:3000", "ignored.test"]),
+    ).toBe("localhost:3000");
+    expect(
+      getSafeHostFromHeaders("evil.com/path?x=1", undefined, "apexspeedrun.com"),
+    ).toBe("apexspeedrun.com");
+    expect(
+      getSafeHostFromHeaders("bad host\r\nX-Injected: 1"),
+    ).toBe("apexspeedrun.com");
+  });
+
+  it("validates numeric Google Sheet GIDs only", () => {
+    expect(isValidSheetGid("595214914")).toBe(true);
+    expect(isValidSheetGid("0")).toBe(true);
+    expect(isValidSheetGid("")).toBe(false);
+    expect(isValidSheetGid("123&output=html")).toBe(false);
+    expect(isValidSheetGid(12345)).toBe(false);
+    expect(isValidSheetGid(null)).toBe(false);
+  });
+});
+
+describe("geo-utils & cross-app url helpers", () => {
+  it("computes haversine distance accurately", () => {
+    // Boulder, CO to Denver, CO (~40 km)
+    const dist = computeDistanceKm([40.015, -105.2705], [39.7392, -104.9903]);
+    expect(dist).toBeGreaterThan(35);
+    expect(dist).toBeLessThan(45);
+    expect(computeDistanceKm([40, -105], [40, -105])).toBe(0);
+  });
+
+  it("routes APW entity deep links to /players/:slug or /setters/:slug (never /athletes/)", () => {
+    expect(buildApwEntityPath("player", "ryan-ford")).toBe("/players/ryan-ford");
+    expect(buildApwEntityPath("setter", "ryan-ford")).toBe("/setters/ryan-ford");
+    expect(buildApwEntityPath(null, "/ryan-ford/")).toBe("/players/ryan-ford");
+    expect(buildApwEntityPath("player", "")).toBeUndefined();
+    expect(buildApwEntityPath("player", null)).toBeUndefined();
+  });
+
+  it("sanitizes external URLs to http/https only", () => {
+    expect(sanitizeExternalUrl("https://venmo.com/u/setter")).toBe(
+      "https://venmo.com/u/setter",
+    );
+    expect(sanitizeExternalUrl("http://example.com/path")).toBe(
+      "http://example.com/path",
+    );
+    expect(sanitizeExternalUrl("javascript:alert(1)")).toBeNull();
+    expect(sanitizeExternalUrl("data:text/html,<svg>")).toBeNull();
+    expect(sanitizeExternalUrl("")).toBeNull();
+    expect(sanitizeExternalUrl(undefined)).toBeNull();
+  });
+});
+
+describe("asr-og persistent disk cache, path confinement & circuit breaker", () => {
+  let tmpDir = "";
+  const originalFetch = globalThis.fetch;
+  const originalServerToken = process.env.MAPBOX_SERVER_TOKEN;
+  const originalViteToken = process.env.VITE_MAPBOX_ACCESS_TOKEN;
+
+  beforeEach(async () => {
+    resetMapboxAuthCircuitBreakerForTest();
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "asr-og-test-"));
+  });
+
+  afterEach(async () => {
+    globalThis.fetch = originalFetch;
+    if (originalServerToken === undefined) {
+      delete process.env.MAPBOX_SERVER_TOKEN;
+    } else {
+      process.env.MAPBOX_SERVER_TOKEN = originalServerToken;
+    }
+    if (originalViteToken === undefined) {
+      delete process.env.VITE_MAPBOX_ACCESS_TOKEN;
+    } else {
+      process.env.VITE_MAPBOX_ACCESS_TOKEN = originalViteToken;
+    }
+    if (tmpDir) {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("detects PNG, JPEG, and WebP magic bytes and rejects invalid payloads", () => {
+    const pngBuf = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const jpgBuf = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    ]);
+    const webpBuf = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+    ]);
+    expect(detectImageMimeFromMagicBytes(pngBuf)).toBe("image/png");
+    expect(detectImageMimeFromMagicBytes(jpgBuf)).toBe("image/jpeg");
+    expect(detectImageMimeFromMagicBytes(webpBuf)).toBe("image/webp");
+    expect(detectImageMimeFromMagicBytes(Buffer.from("<html>error</html>"))).toBeNull();
+    expect(detectImageMimeFromMagicBytes(Buffer.alloc(4))).toBeNull();
+  });
+
+  it("confines cache file paths and blocks traversal or malformed names", () => {
+    expect(resolveSafeCacheFilePath(tmpDir, "0123456789abcdef.png")).toBe(
+      path.resolve(tmpDir, "0123456789abcdef.png"),
+    );
+    expect(resolveSafeCacheFilePath(tmpDir, "../0123456789abcdef.png")).toBeNull();
+    expect(resolveSafeCacheFilePath(tmpDir, "not-a-hash.png")).toBeNull();
+    expect(resolveSafeCacheFilePath(tmpDir, "0123456789abcdef.svg")).toBeNull();
+  });
+
+  it("persists fetched map backdrops to disk and serves subsequent calls from disk without network", async () => {
+    process.env.MAPBOX_SERVER_TOKEN = "pk.test_token_valid";
+    const fakePng = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () =>
+        fakePng.buffer.slice(fakePng.byteOffset, fakePng.byteOffset + fakePng.byteLength),
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const first = await getMapBackgroundWithMeta([40.015, -105.2705], {
+      cacheDir: tmpDir,
+    });
+    expect(first.source).toBe("network");
+    expect(first.dataUri).toMatch(/^data:image\/png;base64,/);
+    expect(first.cacheFilename).toMatch(/^[a-f0-9]{16}\.png$/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Clear in-memory cache and ensure disk cache serves even with no network token
+    resetMapboxAuthCircuitBreakerForTest();
+    delete process.env.MAPBOX_SERVER_TOKEN;
+    delete process.env.VITE_MAPBOX_ACCESS_TOKEN;
+
+    const second = await getMapBackgroundWithMeta([40.015, -105.2705], {
+      cacheDir: tmpDir,
+    });
+    expect(second.source).toBe("disk");
+    expect(second.dataUri).toBe(first.dataUri);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Prune orphan files while keeping active filename
+    const orphanName = "fedcba9876543210.png";
+    await fs.writeFile(path.join(tmpDir, orphanName), fakePng);
+    const removed = await pruneOrphanOgBackdrops(
+      tmpDir,
+      new Set([first.cacheFilename!]),
+    );
+    expect(removed).toBe(1);
+    const remaining = await fs.readdir(tmpDir);
+    expect(remaining).toEqual([first.cacheFilename]);
+  });
+
+  it("opens auth circuit breaker on 401/403 and short-circuits further Mapbox calls", async () => {
+    process.env.MAPBOX_SERVER_TOKEN = "pk.bad_token";
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 401,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const first = await getMapBackgroundWithMeta([51.5074, -0.1278], {
+      cacheDir: tmpDir,
+    });
+    expect(first.source).toBe("auth-blocked");
+    expect(first.dataUri).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const second = await getMapBackgroundWithMeta([48.8566, 2.3522], {
+      cacheDir: tmpDir,
+    });
+    expect(second.source).toBe("auth-blocked");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("computePinnedAthleteCourseRadar", () => {
+  it("calculates qualification gates accurately for Men and Women across All-Time and 2026", () => {
+    const malePlayer = { pKey: "ryan", name: "Ryan", gender: "M", rating: 90 } as PlayerProfile;
+    const femalePlayer = { pKey: "anna", name: "Anna", gender: "F", rating: 92 } as PlayerProfile;
+    const threeRuns: PlayerPerformance[] = [
+      { label: "Course A", num: 10.0, points: 95, rank: 2, videoUrl: "", date: "2026-01-01", fireCount: 0 },
+      { label: "Course B", num: 12.0, points: 90, rank: 3, videoUrl: "", date: "2026-01-02", fireCount: 0 },
+      { label: "Course C", num: 15.0, points: 85, rank: 4, videoUrl: "", date: "2026-01-03", fireCount: 0 },
+    ];
+
+    const mAT = computePinnedAthleteCourseRadar({
+      player: malePlayer,
+      performances: threeRuns,
+      mode: "all-time",
+    });
+    expect(mAT.requiredCourses).toBe(8);
+    expect(mAT.isQualified).toBe(false);
+    expect(mAT.remainingToQualify).toBe(5);
+
+    const f26 = computePinnedAthleteCourseRadar({
+      player: femalePlayer,
+      performances: threeRuns,
+      mode: "2026",
+    });
+    expect(f26.requiredCourses).toBe(3);
+    expect(f26.isQualified).toBe(true);
+    expect(f26.remainingToQualify).toBe(0);
+  });
+
+  it("identifies courses dragging down average LQ and computes exact boost gain", () => {
+    const player = { pKey: "p1", name: "Alex", gender: "M", rating: 90 } as PlayerProfile;
+    const perfs: PlayerPerformance[] = [
+      { label: "Fast One", num: 10.0, points: 100, rank: 1, videoUrl: "", date: "2026-01-01", fireCount: 0 },
+      { label: "Slow One", num: 12.5, points: 80, rank: 5, videoUrl: "", date: "2026-01-02", fireCount: 0 },
+    ];
+    const radar = computePinnedAthleteCourseRadar({
+      player,
+      performances: perfs,
+      courseLeaderboards: {
+        "Fast One": { p1: 10.0 },
+        "Slow One": { wr: 10.0, p1: 12.5 },
+      },
+      mode: "all-time",
+    });
+
+    expect(radar.currentAvgLQ).toBeCloseTo(90, 4);
+    expect(radar.sortedBoostTargets).toHaveLength(1);
+    const target = radar.sortedBoostTargets[0];
+    expect(target.courseKey).toBe("SLOW ONE");
+    expect(target.crTime).toBe(10.0);
+    expect(target.timeToShaveForWr).toBeCloseTo(2.5, 4);
+    expect(target.lqGainToWr).toBeCloseTo(10, 4); // (100 - 80) / 2
+    expect(target.lqGainToAvg).toBeCloseTo(5, 4); // (90 - 80) / 2
+  });
+});
+
+describe("public asset integrity invariants", () => {
+  it("contains all 5 hero MP4 clips and ignores public/assets/aistudio in .gitignore", async () => {
+    const root = process.cwd();
+    const expectedVideos = [
+      "leon-iron-works.mp4",
+      "ben-tivoli.mp4",
+      "olof-c4c.mp4",
+      "joey-harbourfront1.mp4",
+      "taylor-navfac.mp4",
+    ];
+    for (const file of expectedVideos) {
+      const stat = await fs.stat(path.join(root, "public", file));
+      expect(stat.size).toBeGreaterThan(0);
+    }
+    const gitignore = await fs.readFile(path.join(root, ".gitignore"), "utf-8");
+    expect(gitignore).toContain("public/assets/aistudio/");
+  });
+});

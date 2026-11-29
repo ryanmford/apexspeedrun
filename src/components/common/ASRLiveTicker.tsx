@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   cn,
   formatFlagsWithSpace,
@@ -42,6 +42,10 @@ export const ASRLiveTicker = React.memo(
     const lastIntScrollRef = useRef(-1);
     const loopWidthRef = useRef(0);
     const isPausedRef = useRef(false);
+    const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
+      if (typeof window === "undefined" || !window.matchMedia) return false;
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    });
 
     const entries = useMemo<TickerEntry[]>(() => {
       if (!rawFeed || rawFeed.length === 0) return [];
@@ -131,8 +135,10 @@ export const ASRLiveTicker = React.memo(
           ? window.matchMedia("(prefers-reduced-motion: reduce)")
           : null;
       let prefersReducedMotion = Boolean(reducedMotionQuery?.matches);
+      setReducedMotion(prefersReducedMotion);
       const handleMotionChange = (e: MediaQueryListEvent) => {
         prefersReducedMotion = e.matches;
+        setReducedMotion(e.matches);
       };
       reducedMotionQuery?.addEventListener?.("change", handleMotionChange);
 
@@ -265,7 +271,7 @@ export const ASRLiveTicker = React.memo(
             )}
             <span className="shrink-0 font-bold">{entry.playerName}</span>
             {entry.rank > 0 && entry.rank <= 3 && (
-              <span className="shrink-0 animate-bounce whitespace-pre">
+              <span className="shrink-0 whitespace-pre">
                 {" "}
                 {entry.rank === 1 ? "🥇" : entry.rank === 2 ? "🥈" : "🥉"}
               </span>
@@ -323,7 +329,12 @@ export const ASRLiveTicker = React.memo(
         <div className="relative z-10 w-full h-full flex items-center overflow-hidden ticker-edge-mask">
           <div
             ref={viewportRef}
-            className="w-full h-full flex items-center overflow-hidden touch-pan-y"
+            className={cn(
+              "w-full h-full flex items-center",
+              reducedMotion
+                ? "overflow-x-auto no-scrollbar touch-pan-x px-4"
+                : "overflow-hidden touch-pan-y",
+            )}
           >
             <div className="flex items-center w-max whitespace-nowrap">
               <div
@@ -332,12 +343,14 @@ export const ASRLiveTicker = React.memo(
               >
                 {entries.map((entry) => renderEntry(entry, "a", false))}
               </div>
-              <div
-                aria-hidden="true"
-                className="flex items-center shrink-0 gap-12 sm:gap-20 pr-12 sm:pr-20"
-              >
-                {entries.map((entry) => renderEntry(entry, "b", true))}
-              </div>
+              {!reducedMotion && (
+                <div
+                  aria-hidden="true"
+                  className="flex items-center shrink-0 gap-12 sm:gap-20 pr-12 sm:pr-20"
+                >
+                  {entries.map((entry) => renderEntry(entry, "b", true))}
+                </div>
+              )}
             </div>
           </div>
         </div>

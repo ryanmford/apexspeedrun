@@ -3,13 +3,26 @@ import { ChevronRight, ChevronDown } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "../../../lib/asr-utils";
 
-const ALL_HERO_VIDEOS = [
-  "/ben-tivoli.mp4",
-  "/joey-harbourfront1.mp4",
-  "/leon-iron-works.mp4",
-  "/olof-c4c.mp4",
-  "/taylor-navfac.mp4",
-];
+interface HeroVideoEntry {
+  localSrc: string;
+  fallbackSrc: string;
+  posterSrc: string;
+}
+
+const RAW_HERO_BASE =
+  "https://raw.githubusercontent.com/ryanmford/apexspeedrun/main/public";
+
+const HERO_VIDEO_ENTRIES: HeroVideoEntry[] = [
+  "ben-tivoli",
+  "joey-harbourfront1",
+  "leon-iron-works",
+  "olof-c4c",
+  "taylor-navfac",
+].map((slug) => ({
+  localSrc: `/${slug}.mp4`,
+  fallbackSrc: `${RAW_HERO_BASE}/${slug}.mp4`,
+  posterSrc: `/posters/${slug}.webp`,
+}));
 
 interface HomeHeroProps {
   theme: "light" | "dark";
@@ -24,22 +37,21 @@ const itemVariants = {
 
 export const HomeHero = React.memo(
   ({ theme, onGetStarted, onJumpToContent }: HomeHeroProps) => {
-    const [failedVideos, setFailedVideos] = React.useState<string[]>([]);
-
-    const availableVideos = useMemo(() => {
-      const working = ALL_HERO_VIDEOS.filter((v) => !failedVideos.includes(v));
-      return working.length > 0 ? working : [ALL_HERO_VIDEOS[0]];
-    }, [failedVideos]);
+    const [failedSources, setFailedSources] = React.useState<string[]>([]);
 
     const [activeVideoIndex] = React.useState(() => {
       const key = "asr_hero_video_index";
-      let nextIndex = Math.floor(Math.random() * ALL_HERO_VIDEOS.length);
+      let nextIndex = Math.floor(Math.random() * HERO_VIDEO_ENTRIES.length);
       try {
         const saved = sessionStorage.getItem(key);
         if (saved !== null) {
           const parsed = parseInt(saved, 10);
-          if (!isNaN(parsed) && parsed >= 0 && parsed < ALL_HERO_VIDEOS.length) {
-            nextIndex = (parsed + 1) % ALL_HERO_VIDEOS.length;
+          if (
+            !isNaN(parsed) &&
+            parsed >= 0 &&
+            parsed < HERO_VIDEO_ENTRIES.length
+          ) {
+            nextIndex = (parsed + 1) % HERO_VIDEO_ENTRIES.length;
           }
         }
         sessionStorage.setItem(key, String(nextIndex));
@@ -49,20 +61,34 @@ export const HomeHero = React.memo(
       return nextIndex;
     });
 
-    const currentVideoSrc = useMemo(() => {
-      const preferred = ALL_HERO_VIDEOS[activeVideoIndex] || ALL_HERO_VIDEOS[0];
-      return failedVideos.includes(preferred) ? availableVideos[0] : preferred;
-    }, [activeVideoIndex, failedVideos, availableVideos]);
+    const resolveWorkingSrc = React.useCallback(
+      (entry: HeroVideoEntry): string | null => {
+        if (!failedSources.includes(entry.localSrc)) return entry.localSrc;
+        if (!failedSources.includes(entry.fallbackSrc)) return entry.fallbackSrc;
+        return null;
+      },
+      [failedSources],
+    );
 
-    const currentPosterSrc = useMemo(() => {
-      const base = currentVideoSrc.replace(/^\//, "").replace(/\.mp4$/i, "");
-      return `/posters/${base}.webp`;
-    }, [currentVideoSrc]);
+    const activeMedia = useMemo(() => {
+      const preferred =
+        HERO_VIDEO_ENTRIES[activeVideoIndex] || HERO_VIDEO_ENTRIES[0];
+      const preferredSrc = resolveWorkingSrc(preferred);
+      if (preferredSrc) {
+        return { src: preferredSrc, posterSrc: preferred.posterSrc };
+      }
+      for (const entry of HERO_VIDEO_ENTRIES) {
+        const working = resolveWorkingSrc(entry);
+        if (working) {
+          return { src: working, posterSrc: entry.posterSrc };
+        }
+      }
+      return { src: null, posterSrc: preferred.posterSrc };
+    }, [activeVideoIndex, resolveWorkingSrc]);
 
     const videoRef = React.useRef<HTMLVideoElement>(null);
     const heroContainerRef = React.useRef<HTMLDivElement>(null);
     const isHeroVisibleRef = React.useRef(true);
-
     const reducedMotionRef = React.useRef(false);
 
     React.useEffect(() => {
@@ -73,7 +99,9 @@ export const HomeHero = React.memo(
       reducedMotionRef.current = Boolean(mq?.matches);
 
       const video = videoRef.current;
-      if (!video) return;
+      if (!video || !activeMedia.src) return;
+      video.defaultMuted = true;
+      video.muted = true;
       video.load();
       if (reducedMotionRef.current) {
         video.pause();
@@ -82,7 +110,7 @@ export const HomeHero = React.memo(
       if (isHeroVisibleRef.current && document.visibilityState === "visible") {
         video.play()?.catch(() => {});
       }
-    }, [currentVideoSrc]);
+    }, [activeMedia.src]);
 
     React.useEffect(() => {
       const container = heroContainerRef.current;
@@ -98,8 +126,11 @@ export const HomeHero = React.memo(
         const shouldPlay =
           !reducedMotionRef.current &&
           isHeroVisibleRef.current &&
-          (typeof document === "undefined" || document.visibilityState === "visible");
+          (typeof document === "undefined" ||
+            document.visibilityState === "visible");
         if (shouldPlay) {
+          video.defaultMuted = true;
+          video.muted = true;
           if (video.paused) video.play()?.catch(() => {});
         } else if (!video.paused) {
           video.pause();
@@ -133,10 +164,12 @@ export const HomeHero = React.memo(
     }, []);
 
     const handleVideoError = React.useCallback(() => {
-      setFailedVideos((prev) =>
-        prev.includes(currentVideoSrc) ? prev : [...prev, currentVideoSrc],
+      if (!activeMedia.src) return;
+      const failed = activeMedia.src;
+      setFailedSources((prev) =>
+        prev.includes(failed) ? prev : [...prev, failed],
       );
-    }, [currentVideoSrc]);
+    }, [activeMedia.src]);
 
     return (
       <motion.div
@@ -148,18 +181,27 @@ export const HomeHero = React.memo(
         )}
       >
         <div className="absolute inset-0 z-0 bg-black">
-          <video
-            ref={videoRef}
-            src={currentVideoSrc}
-            poster={currentPosterSrc}
-            preload="metadata"
-            autoPlay
-            playsInline
-            muted
-            loop
-            onError={handleVideoError}
-            className="w-full h-full object-cover opacity-80"
-          />
+          {activeMedia.src ? (
+            <video
+              ref={videoRef}
+              src={activeMedia.src}
+              poster={activeMedia.posterSrc}
+              preload="metadata"
+              autoPlay
+              playsInline
+              muted
+              loop
+              onError={handleVideoError}
+              className="w-full h-full object-cover opacity-80"
+            />
+          ) : (
+            <img
+              src={activeMedia.posterSrc}
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover opacity-80"
+            />
+          )}
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.6)_100%)] pointer-events-none" />
           <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/20 to-black/40 pointer-events-none" />
         </div>
@@ -200,7 +242,7 @@ export const HomeHero = React.memo(
             aria-label="Jump to next section"
             className="flex items-center justify-center w-11 h-11 text-zinc-400 hover:text-white dark:text-zinc-400 dark:hover:text-white active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
           >
-            <ChevronDown size={24} strokeWidth={2.25} className="animate-bounce" />
+            <ChevronDown size={24} strokeWidth={2.25} />
           </button>
         </div>
       </motion.div>

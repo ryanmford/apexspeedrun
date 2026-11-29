@@ -143,8 +143,89 @@ async function fetchEmojiDataUri(segment: string): Promise<string> {
 }
 
 const staticMapCache = new Map<string, string | null>();
-const staticMapInflight = new Map<string, Promise<string | null>>();
-const MAX_STATIC_MAP_CACHE_ENTRIES = 250;
+const staticMapInflight = new Map<string, Promise<MapBackdropResult>>();
+const MAX_STATIC_MAP_CACHE_ENTRIES = 1000;
+const AUTH_CIRCUIT_BREAKER_MS = 10 * 60 * 1000;
+let mapboxAuthBlockedUntil = 0;
+
+export type MapBackdropSource = "memory" | "disk" | "network" | "auth-blocked" | "none";
+
+export interface MapBackdropOptions {
+  cacheDir?: string;
+}
+
+export interface MapBackdropResult {
+  dataUri: string | null;
+  source: MapBackdropSource;
+  cacheFilename: string | null;
+}
+
+const SAFE_BACKDROP_FILENAME = /^[a-f0-9]{16}\.(png|jpg|webp)$/;
+
+export function resetMapboxAuthCircuitBreakerForTest(): void {
+  mapboxAuthBlockedUntil = 0;
+  loggedMapboxAuthError = false;
+  staticMapCache.clear();
+  staticMapInflight.clear();
+}
+
+export function detectImageMimeFromMagicBytes(buf: Buffer): "image/png" | "image/jpeg" | "image/webp" | null {
+  if (!buf || buf.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return "image/jpeg";
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+function mimeToExt(mime: "image/png" | "image/jpeg" | "image/webp"): "png" | "jpg" | "webp" {
+  if (mime === "image/jpeg") return "jpg";
+  if (mime === "image/webp") return "webp";
+  return "png";
+}
+
+export function resolveSafeCacheFilePath(cacheDir: string, filename: string): string | null {
+  if (!SAFE_BACKDROP_FILENAME.test(filename)) return null;
+  const resolvedRoot = path.resolve(cacheDir);
+  const resolvedTarget = path.resolve(resolvedRoot, filename);
+  if (
+    resolvedTarget !== resolvedRoot &&
+    !resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)
+  ) {
+    return null;
+  }
+  return resolvedTarget;
+}
+
+function hashBackdropKey(key: string): string {
+  return crypto.createHash("sha256").update(key).digest("hex").slice(0, 16);
+}
 
 function setBoundedStaticMapCache(key: string, value: string | null) {
   if (staticMapCache.has(key)) {
@@ -158,10 +239,37 @@ function setBoundedStaticMapCache(key: string, value: string | null) {
   staticMapCache.set(key, value);
 }
 
-export async function getMapBackground(
+export async function pruneOrphanOgBackdrops(
+  cacheDir: string,
+  activeFilenames: Set<string>,
+): Promise<number> {
+  let removed = 0;
+  const resolvedRoot = path.resolve(cacheDir);
+  try {
+    const entries = await fs.readdir(resolvedRoot);
+    for (const entry of entries) {
+      if (!SAFE_BACKDROP_FILENAME.test(entry)) continue;
+      if (activeFilenames.has(entry)) continue;
+      const target = resolveSafeCacheFilePath(resolvedRoot, entry);
+      if (!target) continue;
+      try {
+        await fs.unlink(target);
+        removed++;
+      } catch {
+        // Ignore race condition on delete
+      }
+    }
+  } catch {
+    // Cache directory may not exist yet
+  }
+  return removed;
+}
+
+export async function getMapBackgroundWithMeta(
   coords: [number, number] | null,
-): Promise<string | null> {
-  if (!coords) return null;
+  options?: MapBackdropOptions,
+): Promise<MapBackdropResult> {
+  if (!coords) return { dataUri: null, source: "none", cacheFilename: null };
   const [lat, lon] = coords;
   if (
     !Number.isFinite(lat) ||
@@ -169,22 +277,7 @@ export async function getMapBackground(
     Math.abs(lat) > 85.0511 ||
     Math.abs(lon) > 180
   ) {
-    return null;
-  }
-
-  const token = (
-    process.env.MAPBOX_SERVER_TOKEN ||
-    process.env.VITE_MAPBOX_ACCESS_TOKEN ||
-    ""
-  ).trim();
-  if (!token) {
-    if (!loggedMissingMapboxToken) {
-      loggedMissingMapboxToken = true;
-      console.warn(
-        "Mapbox token missing (MAPBOX_SERVER_TOKEN / VITE_MAPBOX_ACCESS_TOKEN); generating OG images without map background.",
-      );
-    }
-    return null;
+    return { dataUri: null, source: "none", cacheFilename: null };
   }
 
   const style = (
@@ -194,47 +287,118 @@ export async function getMapBackground(
   )
     .trim()
     .replace(/^\/+|\/+$/g, "");
-  const key = `${style}:${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const key = `${style}:${lat.toFixed(4)},${lon.toFixed(4)}:${MAPBOX_OG_ZOOM}:${MAPBOX_OG_WIDTH}x${MAPBOX_OG_HEIGHT}`;
+  const hashId = hashBackdropKey(key);
+  const cacheDir = options?.cacheDir;
 
   if (staticMapCache.has(key)) {
     const cached = staticMapCache.get(key) ?? null;
     staticMapCache.delete(key);
     staticMapCache.set(key, cached);
-    return cached;
+    const ext = cached?.startsWith("data:image/jpeg")
+      ? "jpg"
+      : cached?.startsWith("data:image/webp")
+        ? "webp"
+        : "png";
+    return {
+      dataUri: cached,
+      source: cached ? "memory" : "none",
+      cacheFilename: cached ? `${hashId}.${ext}` : null,
+    };
   }
+
   if (staticMapInflight.has(key)) {
     return staticMapInflight.get(key)!;
   }
 
-  const promise = (async () => {
+  const promise: Promise<MapBackdropResult> = (async () => {
+    // 1. Check persistent disk cache first (works even without a network token!)
+    if (cacheDir) {
+      for (const ext of ["png", "jpg", "webp"] as const) {
+        const candidateName = `${hashId}.${ext}`;
+        const candidatePath = resolveSafeCacheFilePath(cacheDir, candidateName);
+        if (!candidatePath) continue;
+        try {
+          const buf = await fs.readFile(candidatePath);
+          const detectedMime = detectImageMimeFromMagicBytes(buf);
+          if (detectedMime) {
+            const dataUri = `data:${detectedMime};base64,${buf.toString("base64")}`;
+            setBoundedStaticMapCache(key, dataUri);
+            return { dataUri, source: "disk" as const, cacheFilename: candidateName };
+          }
+          // Corrupted file on disk: remove so it can be cleanly refreshed
+          await fs.unlink(candidatePath).catch(() => {});
+        } catch {
+          // Cache miss for this extension
+        }
+      }
+    }
+
+    // 2. Check auth circuit breaker before hitting Mapbox network
+    if (Date.now() < mapboxAuthBlockedUntil) {
+      return { dataUri: null, source: "auth-blocked" as const, cacheFilename: null };
+    }
+
+    const token = (
+      process.env.MAPBOX_SERVER_TOKEN ||
+      process.env.VITE_MAPBOX_ACCESS_TOKEN ||
+      ""
+    ).trim();
+    if (!token) {
+      if (!loggedMissingMapboxToken) {
+        loggedMissingMapboxToken = true;
+        console.warn(
+          "Mapbox token missing (MAPBOX_SERVER_TOKEN / VITE_MAPBOX_ACCESS_TOKEN); generating OG images without map background.",
+        );
+      }
+      return { dataUri: null, source: "none" as const, cacheFilename: null };
+    }
+
     const url = `https://api.mapbox.com/styles/v1/${style}/static/${lon.toFixed(5)},${lat.toFixed(5)},${MAPBOX_OG_ZOOM},0/${MAPBOX_OG_WIDTH}x${MAPBOX_OG_HEIGHT}?attribution=false&logo=false&access_token=${encodeURIComponent(token)}`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
       if (!res.ok) {
-        if ((res.status === 401 || res.status === 403) && !loggedMapboxAuthError) {
-          loggedMapboxAuthError = true;
-          console.warn(
-            `Mapbox Static Images API returned HTTP ${res.status}. If VITE_MAPBOX_ACCESS_TOKEN is URL-restricted, set MAPBOX_SERVER_TOKEN.`,
-          );
+        if (res.status === 401 || res.status === 403) {
+          mapboxAuthBlockedUntil = Date.now() + AUTH_CIRCUIT_BREAKER_MS;
+          if (!loggedMapboxAuthError) {
+            loggedMapboxAuthError = true;
+            console.warn(
+              `Mapbox Static Images API returned HTTP ${res.status}. Pausing backdrop fetches for 10m. If VITE_MAPBOX_ACCESS_TOKEN is URL-restricted, set MAPBOX_SERVER_TOKEN.`,
+            );
+          }
+          return { dataUri: null, source: "auth-blocked" as const, cacheFilename: null };
         }
         setBoundedStaticMapCache(key, null);
-        return null;
+        return { dataUri: null, source: "none" as const, cacheFilename: null };
       }
-      const contentType = (res.headers.get("content-type") || "image/png")
-        .split(";")[0]
-        .trim()
-        .toLowerCase();
-      if (!contentType.startsWith("image/")) {
-        setBoundedStaticMapCache(key, null);
-        return null;
-      }
+
       const arrayBuffer = await res.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
-      const dataUri = `data:${contentType};base64,${buffer.toString("base64")}`;
+      const detectedMime = detectImageMimeFromMagicBytes(buffer);
+      if (!detectedMime) {
+        setBoundedStaticMapCache(key, null);
+        return { dataUri: null, source: "none" as const, cacheFilename: null };
+      }
+
+      const dataUri = `data:${detectedMime};base64,${buffer.toString("base64")}`;
       setBoundedStaticMapCache(key, dataUri);
-      return dataUri;
+
+      const cacheFilename = `${hashId}.${mimeToExt(detectedMime)}`;
+      if (cacheDir) {
+        try {
+          await fs.mkdir(cacheDir, { recursive: true });
+          const targetPath = resolveSafeCacheFilePath(cacheDir, cacheFilename);
+          if (targetPath) {
+            await fs.writeFile(targetPath, buffer);
+          }
+        } catch {
+          // Non-fatal: disk write failure still preserves in-memory result
+        }
+      }
+
+      return { dataUri, source: "network" as const, cacheFilename };
     } catch {
-      return null;
+      return { dataUri: null, source: "none" as const, cacheFilename: null };
     }
   })();
 
@@ -244,6 +408,14 @@ export async function getMapBackground(
   } finally {
     staticMapInflight.delete(key);
   }
+}
+
+export async function getMapBackground(
+  coords: [number, number] | null,
+  options?: MapBackdropOptions,
+): Promise<string | null> {
+  const result = await getMapBackgroundWithMeta(coords, options);
+  return result.dataUri;
 }
 
 export function getOgImageSvg(

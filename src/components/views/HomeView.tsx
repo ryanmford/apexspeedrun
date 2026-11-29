@@ -5,7 +5,11 @@ import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import { ThemeContext } from "../../theme-context";
-import { getCombinedFlags, isPlaceholderPlayer } from "../../lib/asr-utils";
+import {
+  getCombinedFlags,
+  getSafeScrollBehavior,
+  isPlaceholderPlayer,
+} from "../../lib/asr-utils";
 import type { CourseData, PlayerProfile } from "../../types";
 import { FEATURED_DATE_OVERRIDES } from "./home/featuredOverrides";
 import { ASRLiveTicker } from "../common/ASRLiveTicker";
@@ -85,11 +89,12 @@ export const HomeView = React.memo(() => {
   }, [masterCourseList]);
 
   const handleJumpToContent = useCallback(() => {
+    const behavior = getSafeScrollBehavior();
     const el = document.getElementById("home-content");
     if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.scrollIntoView({ behavior, block: "start" });
     } else {
-      window.scrollTo({ top: window.innerHeight, behavior: "smooth" });
+      window.scrollTo({ top: window.innerHeight, behavior });
     }
   }, []);
 

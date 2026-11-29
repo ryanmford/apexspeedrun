@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import {
   CONFIG,
+  buildApwEntityPath,
   buildSisterAppUrl,
   cn,
   getSearchShortcutLabel,
@@ -30,6 +31,7 @@ interface ASRHeaderProps {
   isTransparent?: boolean;
   overDarkHero?: boolean;
   activeEntitySlug?: string | null;
+  activeEntityType?: string | null;
 }
 
 const DESKTOP_NAV_ITEMS = [
@@ -52,6 +54,7 @@ export const ASRHeader = React.memo(
     isTransparent,
     overDarkHero,
     activeEntitySlug,
+    activeEntityType,
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
@@ -110,7 +113,7 @@ export const ASRHeader = React.memo(
         });
       }
 
-      const onPointerDown = (e: MouseEvent) => {
+      const onPointerDown = (e: PointerEvent) => {
         if (
           switcherRef.current &&
           !switcherRef.current.contains(e.target as Node)
@@ -144,10 +147,10 @@ export const ASRHeader = React.memo(
         }
       };
 
-      document.addEventListener("mousedown", onPointerDown);
+      document.addEventListener("pointerdown", onPointerDown);
       document.addEventListener("keydown", onKey);
       return () => {
-        document.removeEventListener("mousedown", onPointerDown);
+        document.removeEventListener("pointerdown", onPointerDown);
         document.removeEventListener("keydown", onKey);
       };
     }, [isNetworkOpen]);
@@ -160,7 +163,7 @@ export const ASRHeader = React.memo(
       theme,
     });
     const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: activeEntitySlug ? `/athletes/${activeEntitySlug}` : undefined,
+      path: buildApwEntityPath(activeEntityType, activeEntitySlug),
       theme,
     });
     const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
@@ -264,7 +267,7 @@ export const ASRHeader = React.memo(
                       triggerRef.current?.focus();
                     }}
                     className={cn(
-                      "w-full text-left flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "w-full text-left flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "bg-blue-500/12 border-blue-500/30"
                         : "bg-blue-50 border-blue-500/25",
@@ -285,7 +288,7 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",
@@ -306,7 +309,7 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",
@@ -327,7 +330,7 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",

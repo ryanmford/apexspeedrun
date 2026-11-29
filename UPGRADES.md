@@ -8,6 +8,21 @@ Keep entries concise (4–6 lines). Do **not** log Speed-Run-only timing, LQ, or
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SPEED-014] 2026-11-29 — Rules Video Studio v2: Keyframe-Grouped Annotator, Draggable Vertices, WebCodecs MP4 Export & Checkpoint Guide Sheets
+* **Files:** `src/components/views/ASRVideoAnnotator.tsx`, `src/lib/annotator-utils.ts`, `src/lib/annotator-export.ts`, `src/lib/__tests__/annotator-utils.test.ts`
+* **Change:** Rebuilt the internal `/admin/annotator` into a keyframe-grouped Rules Video Studio supporting multiple shapes per freeze frame (`Start Block`, `Touch CP`, `Laser Line`, `Arrow`, `No-Go`, `Stop Block`), resolution-independent canvas + HUD badge/caption overlays, draggable vertices, undo/auto-close/zoom, exact frame-snapped freeze preview, `localStorage` draft autosave + v1/v2 JSON import/export, deterministic in-browser WebCodecs H.264 `.mp4` export (`mp4-muxer`) with silence-spliced audio sync, 1-click Checkpoint Guide Sheet PNG export, and an upgraded v2 4K FFmpeg `.mjs` generator.
+* **Applies To:** `apexskillrun` (direct port for challenge rules/boundary demos), `apexparkourworld` & `APEX-MOVEMENT-CO` (`N/A` unless video annotator is added)
+
+### [SPEED-013] 2026-11-29 — Unified 4-Metric Network Mission Targets Aligned with APW
+* **Files:** `src/components/views/home/HomeKpiGrid.tsx`, `src/components/common/ASRFooter.tsx`, `AGENTS.md`
+* **Change:** Aligned the Network Mission progress strip and About modal with APW's 4-metric targets (`100 countries · 1K players · 1K courses · 10K runs`) in a responsive 4-column bar grid (`100 · 1K · 1K · 10K`).
+* **Applies To:** `apexskillrun` (use `100 countries · 1K players · 1K challenges · 10K sends`), `apexparkourworld` (already `100 countries · 1K players · 1K spots · 10K clips`), `APEX-MOVEMENT-CO`
+
+### [SPEED-012] 2026-11-29 — Persistent Mapbox OG Disk Cache, GPU Spring Nav Dock, Resilient Hero Video, Reduced-Motion Parity & Strict CI/Lint Gate
+* **Files:** `src/lib/asr-og.ts`, `scripts/prerender.ts`, `.github/workflows/deploy.yml`, `server.ts`, `index.html`, `src/index.css`, `src/lib/asr-utils.ts`, `src/components/common/ASRHeader.tsx`, `src/components/common/ASRNavDock.tsx`, `src/components/views/home/HomeHero.tsx`, `src/components/common/ASRLiveTicker.tsx`, `src/components/common/ASRGlobalSearch.tsx`, `eslint.config.js`, `package.json`, `src/lib/__tests__/server-and-geo.test.ts`, `src/lib/__tests__/annotator-utils.test.ts`
+* **Change:** Ported persistent Mapbox OG disk cache (`.cache/og-backdrops` + magic-byte validation + path confinement + orphan pruning + 10-min `401`/`403` auth circuit breaker + conditional `actions/cache/save@v4`), added sliding-window rate limiting to `/api/proxy-sheet`, replaced render-blocking CSS `@import` Google Fonts with CSP-safe parallel `<link rel="stylesheet">`, fixed APW deep links (`/players/:slug` & `/setters/:slug`), rebuilt `ASRNavDock` on zero-`motion` GPU-composited `linear()` spring physics, added resilient GitHub raw + WebP poster hero video fallback + CI video check, unified `prefers-reduced-motion` scrolling/marquee + `pointerdown` outside-click handlers + `>= 44px` touch targets, enabled `eslint-plugin-react-hooks` + strict `no-explicit-any`/`no-unused-vars` across `src/`, `server.ts`, and `scripts/prerender.ts`, and expanded unit test coverage.
+* **Applies To:** `apexskillrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
 ### [SPEED-011] 2026-11-29 — Two-Phase Directory Hydration, Hero-Seam Chrome, Setter Map Filter & Hardened SEO/CSP Server
 * **Files:** `src/lib/asr-snapshot.ts`, `src/store/useDataStore.ts`, `src/hooks/useASRData.ts`, `src/components/inspector/InspectorBody.tsx`, `src/components/list/ASRDataTable.tsx`, `src/components/views/MapCoursesView.tsx`, `src/components/inspector/RegionDetails.tsx`, `src/components/inspector/PlayerDetails.tsx`, `src/components/ASRMap.tsx`, `src/components/common/ASRHeader.tsx`, `src/components/common/ASRLiveTicker.tsx`, `src/components/views/home/HomeHero.tsx`, `src/components/views/HomeView.tsx`, `src/App.tsx`, `vite.config.ts`, `server.ts`, `src/meta-injector.ts`, `src/lib/asr-seo.ts`, `src/lib/asr-og.ts`, `scripts/prerender.ts`
 * **Change:** Shipped full two-phase hydration (`snapshot-directory.json` / `/api/snapshot?mode=directory` cold fast-path + ETag background upgrade + 40-item `localforage` LRU detail cache + debounced `ASRDataTable` hover prefetch), solo `y=0` `ASRHeader` with hero-seam `ASRLiveTicker` + `prefers-reduced-motion` hero pause, `?setter=` map filtering + URL-synced sortable `RUNS ↑/↓` header + `VIEW ON MAP` buttons in `RegionDetails`/`PlayerDetails`, defensive `ASRMap` `style.load` ref + theme-aware selected pin ring, Workbox precache exclusions + `npm run clean` build gate, and server hardening (Brotli+Gzip+304 helper, dynamic `/robots.txt` & `/sitemap.xml`, real HTTP `404` + `noindex`, startup-hashed production CSP, byte-bounded snapshot-ETag-keyed OG LRU cache, and startup warm-up).
@@ -77,9 +92,23 @@ Track foreign IDs (`SKILL-###`, `APW-###`, `HQ-###`) here once ported (`[x]`) or
 - [x] `SKILL-006` (2026-11-29) — Ported two-phase directory hydration, lazy detail LRU cache, hover prefetch, `?setter=` map filter, URL-synced sortable `RUNS` header, `RegionDetails` tabs + map button, and server Brotli/CSP/robots/sitemap/real-404 hardening (logged in `SPEED-011`)
 - [x] `SKILL-007` (2026-11-29) — Ported hero-seam non-sticky `ASRLiveTicker` with keyboard-focus pause, borderless dark-hero `ASRHeader`, and `prefers-reduced-motion` hero video pause (logged in `SPEED-011`)
 - [x] `SKILL-008` (2026-11-29) — Ported compact `APEX APPS` switcher trigger separated from Home brand click and tightened menu styling (logged in `SPEED-011`)
+- [x] `SKILL-009` (2026-11-29) — Ported GPU-composited `linear()` spring `ASRNavDock`, reduced-motion scroll helpers, `pointerdown` outside-click handlers, hover `scrollIntoView` guard, `>= 44px` touch targets, and `eslint-plugin-react-hooks` strict lint (logged in `SPEED-012`)
+- [x] `SKILL-010` (2026-11-29) — Ported resilient hero MP4 GitHub raw + WebP poster fallback and CI hero video hydration check (logged in `SPEED-012`)
 - [x] `APW-001` (2026-11-28) — ETag `/api/snapshot` + `localforage` hydration + static `snapshot.json` fast-path active (v2 logged in `SPEED-003`)
 - [N/A] `APW-002` (2026-11-28) — Speed Run retains its existing virtualized `ASRDataTable` and `ASRRankList` architecture
 - [x] `APW-003` (2026-11-28) — Shared `asr-og.ts` & `asr-seo.ts` per-entity OpenGraph + Schema.org JSON-LD pipeline shipped (logged in `SPEED-003`)
 - [x] `APW-004` (2026-11-28) — Cross-app sync protocol installed
+- [N/A] `APW-005` (2026-11-29) — Vite 8 upgrade intentionally deferred; Tailwind v4 already active
+- [N/A] `APW-006` (2026-11-29) — APW-specific aggregated cross-league map/table domain logic
+- [N/A] `APW-007` (2026-11-29) — APW-specific unified athlete profile merge logic
+- [x] `APW-008` (2026-11-29) — Bumped CI GitHub Actions (`checkout@v7`, `setup-node@v7`, `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5`) and widened strict ESLint gate (logged in `SPEED-012`)
+- [x] `APW-009` (2026-11-29) — Replaced CSS `@import` Google Fonts with CSP-safe parallel `<link rel="stylesheet">` and completed reduced-motion audit (logged in `SPEED-012`)
+- [x] `APW-010` (2026-11-29) — Added sliding-window rate limiting to `/api/proxy-sheet` alongside `/api/og` (logged in `SPEED-012`)
+- [x] `APW-011` (2026-11-29) — Ported persistent Mapbox OG disk cache, magic-byte validation, path confinement, orphan pruning, 401/403 auth circuit breaker, and conditional `actions/cache/save@v4` (logged in `SPEED-012`)
 - [x] `HQ-001` (2026-11-28) — Single-source `--font-display`/`--font-sans`/`--font-mono` CSS variables and centralized `CONFIG` verified active
 - [x] `HQ-002` (2026-11-28) — Ecosystem constitution anchor & sync ledger integrated
+- [N/A] `HQ-003` (2026-11-29) — HQ-specific editorial landing page sections
+- [N/A] `HQ-004` (2026-11-29) — HQ-specific brand press kit / sponsorship pages
+- [x] `HQ-005` (2026-11-29) — Enforced strict `prefers-reduced-motion`, zero `animate-bounce`, and `backwards` modal animation fill-mode parity (logged in `SPEED-012`)
+- [x] `HQ-006` (2026-11-29) — Fixed canonical APW deep-link routing (`/players/:slug` & `/setters/:slug`) and cross-app Athlete Passport links (logged in `SPEED-012`)
+- [N/A] `HQ-007` (2026-11-29) — HQ-specific static content pipeline; Speed Run uses live sheet snapshot + prerender pipeline

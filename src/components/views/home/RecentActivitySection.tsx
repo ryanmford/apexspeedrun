@@ -489,7 +489,7 @@ export const RecentActivitySection = React.memo(
                                             {(rankBadge || fires > 0) && (
                                               <span className="flex items-center gap-1.5 ml-0.5">
                                                 {rankBadge && (
-                                                  <span className="inline-block animate-bounce text-[14px] sm:text-[16px]">
+                                                  <span className="inline-block text-[14px] sm:text-[16px]">
                                                     {rankBadge.icon}
                                                   </span>
                                                 )}

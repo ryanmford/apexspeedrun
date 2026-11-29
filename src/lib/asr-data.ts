@@ -11,6 +11,7 @@ import {
   parseCourseDifficulty,
   parseCoords,
   normalizeForSearch,
+  sanitizeExternalUrl,
 } from "./asr-utils";
 import type {
   CourseData,
@@ -134,6 +135,7 @@ const SET_LIST_MAPPING = {
   course: ["course", "track", "level"],
   length: ["length (m)", "length", "dist"],
   elev: ["elevation (m)", "elevation", "elev", "gain"],
+  checkpoints: ["checkpoints", "checkpoint count", "cp", "cps"],
   rating: ["rating", "diff", "difficulty"],
   type: ["type", "style"],
   textures: ["textures", "texture"],
@@ -150,6 +152,9 @@ const SET_LIST_MAPPING = {
   state: ["state/province", "state", "prov", "region"],
   leads: ["leads", "lead", "lead setter", "leadsetters"],
   assists: ["assistants", "assistant", "assistant setter", "assistantsetters"],
+  setterTipUrl: ["tip link", "setter tip", "tip the setter", "venmo", "cashapp"],
+  bountyAmount: ["bounty", "bounty amount", "prize"],
+  bountyUrl: ["bounty link", "bounty url", "treasury link"],
   isOpen: ["open?"],
   is2026: ["2026?"],
   isAllTime: ["all-time?"],
@@ -286,7 +291,10 @@ export const processSetListData = (csv: string): Record<string, CourseData> => {
       const isAllTimeRaw = vals.isAllTime ? String(vals.isAllTime).toUpperCase().trim() : "";
       const rulesVideoFromCol = (vals.demo || "").trim();
       const sponsorName = (vals.sponsorName || "").trim();
-      const sponsorLink = (vals.sponsorLink || "").trim();
+      const sponsorLink = sanitizeExternalUrl(vals.sponsorLink) || "";
+      const setterTipUrl = sanitizeExternalUrl(vals.setterTipUrl) || undefined;
+      const bountyAmount = (vals.bountyAmount || "").trim() || undefined;
+      const bountyUrl = sanitizeExternalUrl(vals.bountyUrl) || undefined;
 
       const isOpenCourse = isOpenRaw === "YES" || isOpenRaw === "TRUE" || isOpenRaw.includes("OPEN");
       const is2026Course = is2026Raw === "YES" || is2026Raw === "TRUE" || is2026Raw.includes("2026");
@@ -307,6 +315,7 @@ export const processSetListData = (csv: string): Record<string, CourseData> => {
         difficulty: parseCourseDifficulty((vals.rating || "").trim()),
         length: (vals.length || "").trim(),
         elevation: (vals.elev || "").trim(),
+        checkpoints: (vals.checkpoints || "").trim() || undefined,
         type: (vals.type || "").trim(),
         textures: (vals.textures || "").trim(),
         interfaces: (vals.interfaces || "").trim(),
@@ -319,6 +328,9 @@ export const processSetListData = (csv: string): Record<string, CourseData> => {
         leadSettersNormalized: getNormalizedNameList(leadsRaw),
         assistantsetters: assistsRaw,
         assistantSettersNormalized: getNormalizedNameList(assistsRaw),
+        setterTipUrl,
+        bountyAmount,
+        bountyUrl,
         demoVideo: rulesVideoFromCol || (vals.demo || "").trim(),
         coverImage: (vals.coverImage || "").trim(),
         coordinates: coordsRaw,

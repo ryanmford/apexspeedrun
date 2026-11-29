@@ -1186,3 +1186,164 @@ export function computeSimulatedGlobalImpact(
     simulatedCR,
   };
 }
+
+export interface CourseBoostTarget {
+  courseName: string;
+  courseKey: string;
+  currentTime: number;
+  crTime: number;
+  currentPts: number;
+  targetTimeForAvg: number;
+  timeToShaveForAvg: number;
+  timeToShaveForWr: number;
+  lqGainToAvg: number;
+  lqGainToWr: number;
+}
+
+export interface PinnedAthleteRadar {
+  requiredCourses: number;
+  currentCourses: number;
+  isQualified: boolean;
+  remainingToQualify: number;
+  currentAvgLQ: number;
+  boostTargets: Record<string, CourseBoostTarget>;
+  sortedBoostTargets: CourseBoostTarget[];
+}
+
+export function computePinnedAthleteCourseRadar(params: {
+  player: PlayerProfile | null | undefined;
+  performances: PlayerPerformance[] | undefined;
+  courseLeaderboards?: Record<string, Record<string, number>>;
+  mode?: "all-time" | "2026";
+}): PinnedAthleteRadar {
+  const {
+    player,
+    performances = [],
+    courseLeaderboards = {},
+    mode = "all-time",
+  } = params;
+
+  const gender: "M" | "F" = player?.gender === "F" ? "F" : "M";
+  const requiredCourses =
+    mode === "2026" ? (gender === "F" ? 3 : 5) : gender === "F" ? 4 : 8;
+
+  // Deduplicate by course key keeping the athlete's best (highest-point / fastest) run per course
+  const bestByCourse = new Map<
+    string,
+    { courseName: string; time: number; pts: number }
+  >();
+  for (const perf of performances) {
+    const rawName = String(perf?.label || perf?.course || "").trim();
+    if (!rawName) continue;
+    const key = rawName.toUpperCase();
+    const time =
+      typeof perf?.num === "number" && Number.isFinite(perf.num) && perf.num > 0
+        ? perf.num
+        : typeof perf?.time === "number" &&
+            Number.isFinite(perf.time) &&
+            perf.time > 0
+          ? perf.time
+          : 0;
+    if (time <= 0) continue;
+    const pts =
+      typeof perf?.points === "number" && Number.isFinite(perf.points)
+        ? Math.min(100, Math.max(0, perf.points))
+        : 0;
+    const prev = bestByCourse.get(key);
+    if (!prev || pts > prev.pts || (pts === prev.pts && time < prev.time)) {
+      bestByCourse.set(key, { courseName: rawName, time, pts });
+    }
+  }
+
+  const currentCourses = bestByCourse.size;
+  const isQualified = currentCourses >= requiredCourses;
+  const remainingToQualify = Math.max(0, requiredCourses - currentCourses);
+
+  // Build normalized leaderboard lookup (uppercase course key -> min positive time)
+  const crByUpperCourse = new Map<string, number>();
+  for (const [cName, board] of Object.entries(courseLeaderboards)) {
+    if (!board || typeof board !== "object") continue;
+    const validTimes = Object.values(board).filter(
+      (t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0,
+    );
+    if (validTimes.length > 0) {
+      crByUpperCourse.set(cName.trim().toUpperCase(), Math.min(...validTimes));
+    }
+  }
+
+  let totalPts = 0;
+  for (const entry of bestByCourse.values()) {
+    totalPts += entry.pts;
+  }
+  const currentAvgLQ =
+    currentCourses > 0
+      ? totalPts / currentCourses
+      : typeof player?.rating === "number" && Number.isFinite(player.rating)
+        ? player.rating
+        : 0;
+
+  const boostTargets: Record<string, CourseBoostTarget> = {};
+  for (const [courseKey, entry] of bestByCourse.entries()) {
+    const crFromBoard = crByUpperCourse.get(courseKey);
+    const derivedCr =
+      crFromBoard && crFromBoard > 0
+        ? crFromBoard
+        : entry.pts > 0
+          ? entry.time * (entry.pts / 100)
+          : entry.time;
+    const crTime = Math.min(entry.time, derivedCr);
+    const computedPts =
+      crTime > 0 ? Math.min(100, (crTime / entry.time) * 100) : entry.pts;
+    const currentPts = entry.pts > 0 ? entry.pts : computedPts;
+
+    const isBelowAvg =
+      currentCourses > 1
+        ? currentPts < currentAvgLQ - 0.05
+        : currentPts < 99.95;
+    if (!isBelowAvg) continue;
+
+    const avgRatio = currentAvgLQ > 0 ? currentAvgLQ / 100 : 1;
+    const targetTimeForAvg = Math.max(crTime, crTime / Math.min(1, avgRatio));
+    const timeToShaveForAvg = Math.max(0, entry.time - targetTimeForAvg);
+    const timeToShaveForWr = Math.max(0, entry.time - crTime);
+    const lqGainToAvg =
+      currentCourses > 0
+        ? Math.max(0, (currentAvgLQ - currentPts) / currentCourses)
+        : 0;
+    const lqGainToWr =
+      currentCourses > 0
+        ? Math.max(0, (100 - currentPts) / currentCourses)
+        : 0;
+
+    boostTargets[courseKey] = {
+      courseName: entry.courseName,
+      courseKey,
+      currentTime: entry.time,
+      crTime,
+      currentPts,
+      targetTimeForAvg,
+      timeToShaveForAvg,
+      timeToShaveForWr,
+      lqGainToAvg,
+      lqGainToWr,
+    };
+  }
+
+  const sortedBoostTargets = Object.values(boostTargets).sort((a, b) => {
+    if (Math.abs(b.lqGainToWr - a.lqGainToWr) > 0.0001) {
+      return b.lqGainToWr - a.lqGainToWr;
+    }
+    return a.currentPts - b.currentPts;
+  });
+
+  return {
+    requiredCourses,
+    currentCourses,
+    isQualified,
+    remainingToQualify,
+    currentAvgLQ,
+    boostTargets,
+    sortedBoostTargets,
+  };
+}
+

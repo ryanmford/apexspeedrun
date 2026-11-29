@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { AnimatedListView } from "../common/AnimatedListView";
 import { PlayerProfile, TeamProfile } from "../../types";
+import { scrollToTopSmooth } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import {
@@ -123,7 +124,7 @@ export const RankingsView = React.memo(
           setGen(nextGen);
         });
         if (window.scrollY > 150) {
-          window.scrollTo({ top: 0, behavior: "smooth" });
+          scrollToTopSmooth();
         }
       },
       [setGen],
@@ -144,7 +145,7 @@ export const RankingsView = React.memo(
           );
         });
         if (window.scrollY > 150) {
-          window.scrollTo({ top: 0, behavior: "smooth" });
+          scrollToTopSmooth();
         }
       },
       [setSearchParams],

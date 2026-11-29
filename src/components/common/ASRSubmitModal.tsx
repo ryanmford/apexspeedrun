@@ -1,15 +1,44 @@
-import { useContext } from "react";
-import { UploadCloud, Eye, Network, ExternalLink } from "lucide-react";
+import { useContext, useState } from "react";
+import { UploadCloud, Eye, Network, ExternalLink, Copy, Check } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { ThemeContext } from "../../theme-context";
+import { copyTextWithFallback } from "../../lib/asr-utils";
 import { ASRModalShell } from "./ASRModalShell";
 
 export function ASRSubmitModal() {
   const isOpen = useAppStore((s) => s.isSubmitModalOpen);
   const setIsOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+  const submitDraft = useAppStore((s) => s.submitDraft);
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   const bodyTextCls = theme === "dark" ? "text-zinc-400" : "text-zinc-600";
+
+  const auditSummaryText = submitDraft
+    ? [
+        submitDraft.courseName ? `Course: ${submitDraft.courseName}` : null,
+        typeof submitDraft.runTimeSec === "number"
+          ? `Timed Run: ${submitDraft.runTimeSec.toFixed(2)}s`
+          : null,
+        submitDraft.filename ? `Clip: ${submitDraft.filename}` : null,
+        typeof submitDraft.fps === "number" ? `FPS: ${submitDraft.fps}` : null,
+        typeof submitDraft.checkpointCount === "number" &&
+        submitDraft.checkpointCount > 0
+          ? `Checkpoints Marked: ${submitDraft.checkpointCount}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" | ")
+    : "";
+
+  const handleCopySummary = async () => {
+    if (!auditSummaryText) return;
+    const ok = await copyTextWithFallback(auditSummaryText);
+    if (ok) {
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    }
+  };
 
   return (
     <ASRModalShell
@@ -21,6 +50,41 @@ export function ASRSubmitModal() {
       maxWidthClass="max-w-md"
     >
       <div className="p-4 sm:p-5 space-y-4">
+        {submitDraft && auditSummaryText && (
+          <div
+            className={`rounded-xl border p-3.5 space-y-2.5 ${
+              theme === "dark"
+                ? "bg-emerald-500/10 border-emerald-500/25"
+                : "bg-emerald-50 border-emerald-200"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-500">
+                ANNOTATOR AUDIT SUMMARY
+              </span>
+              {typeof submitDraft.runTimeSec === "number" && (
+                <span className="font-mono text-xs font-black tabular-nums">
+                  {submitDraft.runTimeSec.toFixed(2)}s
+                </span>
+              )}
+            </div>
+            <p className="font-mono text-[11px] leading-relaxed break-words opacity-85">
+              {auditSummaryText}
+            </p>
+            <button
+              type="button"
+              onClick={handleCopySummary}
+              className={`w-full flex items-center justify-center gap-2 min-h-[38px] rounded-lg border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer ${
+                theme === "dark"
+                  ? "bg-zinc-900 border-white/15 text-white hover:bg-zinc-800"
+                  : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100"
+              }`}
+            >
+              {copiedSummary ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+              <span>{copiedSummary ? "SUMMARY COPIED" : "COPY AUDIT SUMMARY"}</span>
+            </button>
+          </div>
+        )}
         <div className="space-y-3.5">
           {/* Step 1 */}
           <div className="flex gap-3 items-start">

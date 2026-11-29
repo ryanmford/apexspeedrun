@@ -4,6 +4,7 @@ import { Calculator, ChevronDown, ChevronUp } from "lucide-react";
 import { cn, THEME } from "../../lib/asr-utils";
 import { ASRDataContext } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
+import { useAppStore } from "../../store/useAppStore";
 import { ASRWhatIfSlider } from "./ASRWhatIfSlider";
 import { ASRGoalCalculator } from "./ASRGoalCalculator";
 
@@ -73,7 +74,25 @@ export const ASRTimeSimulator = ({
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<"slider" | "goal">("slider");
   const [targetPts, setTargetPts] = useState<number>(90);
+  const playerList_M_AT = useDataStore((s) => s.playerList_M_AT) || [];
+  const playerList_F_AT = useDataStore((s) => s.playerList_F_AT) || [];
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+
   const [simGender, setSimGender] = useState<"M" | "F">(() => {
+    if (pinnedPlayerKey) {
+      if (
+        courseRecordF > 0 &&
+        playerList_F_AT.some((p) => !p.isDivider && p.pKey === pinnedPlayerKey)
+      ) {
+        return "F";
+      }
+      if (
+        courseRecordM > 0 &&
+        playerList_M_AT.some((p) => !p.isDivider && p.pKey === pinnedPlayerKey)
+      ) {
+        return "M";
+      }
+    }
     if (courseRecordM > 0 && recordsM.length > 0) return "M";
     if (courseRecordF > 0 && recordsF.length > 0) return "F";
     return courseRecordM > 0 ? "M" : "F";
@@ -90,9 +109,6 @@ export const ASRTimeSimulator = ({
   const gender = simGender;
   const courseRecord = gender === "M" ? courseRecordM : courseRecordF;
   const records = gender === "M" ? recordsM : recordsF;
-
-  const playerList_M_AT = useDataStore((s) => s.playerList_M_AT) || [];
-  const playerList_F_AT = useDataStore((s) => s.playerList_F_AT) || [];
 
   const athletePool = React.useMemo(() => {
     return gender === "M"
@@ -219,6 +235,7 @@ export const ASRTimeSimulator = ({
               athletePool={athletePool}
               RollingNumber={RollingNumber}
               isOpen={isOpen}
+              pinnedPlayerKey={pinnedPlayerKey}
             />
           )}
 

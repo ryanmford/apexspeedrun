@@ -341,6 +341,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           isTransparent={view === "home"}
           overDarkHero={view === "home" && isOverDarkHero}
           activeEntitySlug={activeEntitySlug}
+          activeEntityType={inspectorData?.type || null}
         />
       </div>
 
@@ -515,7 +516,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                       setPinnedPlayerKey(isPinned ? null : targetKey)
                     }
                     className={cn(
-                      "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       isPinned
                         ? "text-blue-500 bg-blue-500/15"
                         : theme === "dark"
@@ -536,7 +537,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                     type="button"
                     onClick={toggleCompare}
                     className={cn(
-                      "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       isCompareOpen
                         ? "text-blue-500 bg-blue-500/15"
                         : theme === "dark"

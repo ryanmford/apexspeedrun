@@ -137,6 +137,7 @@ export interface CourseData {
   difficulty?: string;
   length?: string;
   elevation?: string;
+  checkpoints?: string;
   type?: string;
   textures?: string;
   interfaces?: string;
@@ -144,6 +145,9 @@ export interface CourseData {
   startType?: string;
   googleMaps?: string;
   setter?: string;
+  setterTipUrl?: string;
+  bountyAmount?: string;
+  bountyUrl?: string;
   coordinates?: string;
   sponsorName?: string;
   sponsorLink?: string;

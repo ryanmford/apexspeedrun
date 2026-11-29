@@ -30,7 +30,7 @@ export const ASRWeeklyActivityChart = ({
   } | null>(null);
 
   React.useEffect(() => {
-    const handleGlobalClick = (e: MouseEvent | TouchEvent) => {
+    const handleGlobalClick = (e: PointerEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
@@ -38,13 +38,11 @@ export const ASRWeeklyActivityChart = ({
         setHoverData(null);
       }
     };
-    
-    document.addEventListener("mousedown", handleGlobalClick);
-    document.addEventListener("touchstart", handleGlobalClick, { passive: true });
-    
+
+    document.addEventListener("pointerdown", handleGlobalClick);
+
     return () => {
-      document.removeEventListener("mousedown", handleGlobalClick);
-      document.removeEventListener("touchstart", handleGlobalClick);
+      document.removeEventListener("pointerdown", handleGlobalClick);
     };
   }, []);
 

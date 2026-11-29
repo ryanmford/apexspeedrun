@@ -22,8 +22,9 @@ export const ASRFooter = React.memo(() => {
   const kpiStats = useDataStore((s) => s.kpiStats);
 
   const liveCountries = Number(kpiStats?.countries || 0);
-  const liveCourses = Number(kpiStats?.courses || 0);
   const livePlayers = Number(kpiStats?.players || 0);
+  const liveCourses = Number(kpiStats?.courses || 0);
+  const liveRuns = Number(kpiStats?.runs || 0);
 
   const modalContent = {
     about: {
@@ -47,16 +48,20 @@ export const ASRFooter = React.memo(() => {
             </strong>{" "}
             countries,{" "}
             <strong className="font-mono tabular-nums">
+              {livePlayers.toLocaleString()}
+            </strong>{" "}
+            players,{" "}
+            <strong className="font-mono tabular-nums">
               {liveCourses.toLocaleString()}
             </strong>{" "}
             courses, and{" "}
             <strong className="font-mono tabular-nums">
-              {livePlayers.toLocaleString()}
+              {liveRuns.toLocaleString()}
             </strong>{" "}
-            players.
+            runs.
             <br />
-            The mission: <strong>100</strong> countries, <strong>1,000</strong>{" "}
-            courses, and <strong>10,000</strong> players.
+            The mission: <strong>100</strong> countries, <strong>1K</strong>{" "}
+            players, <strong>1K</strong> courses, and <strong>10K</strong> runs.
           </p>
         </div>
       ),

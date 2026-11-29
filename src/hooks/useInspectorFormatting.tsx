@@ -1,11 +1,10 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import {
   normalizeName,
   getNormalizedNameList,
   cleanNumeric,
   isPlaceholderPlayer,
 } from "../lib/asr-utils";
-import { Zap, Medal, Waypoints } from "lucide-react";
 import {
   PlayerProfile,
   SetterProfile,
@@ -224,143 +223,6 @@ export const usePlayerDetailsData = (
     }));
   }, [runs]);
 
-  const vaultItems = useMemo(() => {
-    const totalRuns = allRuns.length;
-    const allTimeStats: Record<string, PlayerProfile> = { ...(lbAT?.M || {}), ...(lbAT?.F || {}) };
-    const vaultAtData: Partial<PlayerProfile> = allTimeStats[pKey] || {};
-
-    const golds = allRuns.filter((r: { rank?: number }) => r.rank === 1).length;
-    const silvers = allRuns.filter((r: { rank?: number }) => r.rank === 2).length;
-    const bronzes = allRuns.filter((r: { rank?: number }) => r.rank === 3).length;
-    const fires =
-      meta.allTimeFireCount ??
-      vaultAtData.allTimeFireCount ??
-      vaultAtData.fires ??
-      meta.fires ??
-      0;
-    const impact = setterInfo?.impact || 0;
-    const rating = vaultAtData.rating || 0;
-
-    const podium = { gold: golds, silver: silvers, bronze: bronzes };
-
-    const tokens = [
-      {
-        id: "t4",
-        title: "FIRE",
-        count: fires,
-        icon: "🔥",
-        date: "Fire Streaks",
-      },
-      {
-        id: "t5",
-        title: "COIN",
-        count: (meta.contributionScore || 0).toFixed(2),
-        icon: "🪙",
-        date: "Contribution",
-      },
-    ];
-
-    const trophies = [
-      {
-        id: "tr1",
-        title: "MASTER OF SPEED",
-        metric: golds,
-        metricLabel: "1ST PLACE FINISHES",
-        tier: golds >= 10 ? 1 : golds >= 5 ? 2 : 3,
-        date: "Season Record",
-      },
-      {
-        id: "tr2",
-        title: "FLAME KEEPER",
-        metric: fires,
-        metricLabel: "TOTAL FIRE STREAKS",
-        tier: fires >= 50 ? 1 : fires >= 20 ? 2 : 3,
-        date: "Momentum Stat",
-      },
-    ];
-
-    const cards: Array<{
-      id: string;
-      title: string;
-      metric: string | number;
-      metricLabel: string;
-      tier: number;
-      maxTier: number;
-      progress: number;
-      nextGoal: number;
-      rarity: string;
-      locked: boolean;
-      icon: ReactNode;
-      date: string;
-      telemetry: Array<{ label: string; value: string | number }>;
-    }> = [
-      {
-        id: "c1",
-        title: "Speed Demon",
-        metric: rating.toFixed(2),
-        metricLabel: "PEAK PERFORMANCE RATE",
-        tier: rating >= 90 ? 3 : rating >= 80 ? 2 : 1,
-        maxTier: 3,
-        progress: Math.min(100, rating),
-        nextGoal: rating >= 90 ? 100 : rating >= 80 ? 90 : 80,
-        rarity: rating >= 95 ? "mythic" : rating >= 85 ? "epic" : "rare",
-        locked: false,
-        icon: <Zap size={24} />,
-        date: "Current Standing",
-        telemetry: [
-          { label: "TOP RANK", value: vaultAtData.rank || "UR" },
-          { label: "AVG TIME", value: allTimeAvgTime },
-        ],
-      },
-      {
-        id: "c2",
-        title: "The finisher",
-        metric: golds,
-        metricLabel: "TOTAL WORLD RECORDS",
-        tier: golds >= 20 ? 3 : golds >= 10 ? 2 : golds >= 1 ? 1 : 0,
-        maxTier: 3,
-        progress: golds,
-        nextGoal: golds >= 20 ? 20 : golds >= 10 ? 20 : golds >= 1 ? 10 : 1,
-        rarity: golds >= 20 ? "mythic" : golds >= 10 ? "epic" : "rare",
-        locked: golds < 1,
-        icon: <Medal size={24} />,
-        date: "Season Record",
-        telemetry: [
-          {
-            label: "WIN RATE",
-            value:
-              totalRuns > 0
-                ? ((golds / totalRuns) * 100).toFixed(2) + "%"
-                : "0.00%",
-          },
-        ],
-      },
-    ];
-
-    if (impact > 0) {
-      cards.push({
-        id: "c3",
-        title: "Architect",
-        metric: impact,
-        metricLabel: "SETTER IMPACT",
-        tier: impact >= 1000 ? 3 : impact >= 500 ? 2 : 1,
-        maxTier: 3,
-        progress: impact,
-        nextGoal: impact >= 1000 ? 1000 : impact >= 500 ? 1000 : 500,
-        rarity: impact >= 1000 ? "mythic" : impact >= 500 ? "epic" : "rare",
-        locked: false,
-        icon: <Waypoints size={24} />,
-        date: "Global Design",
-        telemetry: [
-          { label: "LEAD SETS", value: setterInfo?.leads || 0 },
-          { label: "ASSISTS", value: setterInfo?.assists || 0 },
-        ],
-      });
-    }
-
-    return { podium, tokens, trophies, cards };
-  }, [meta, allRuns, setterInfo, pKey, lbAT, allTimeAvgTime]);
-
   return {
     meta,
     pKey,
@@ -376,7 +238,6 @@ export const usePlayerDetailsData = (
     calculatedAvgLength,
     vitals,
     rankListRuns,
-    vaultItems,
   };
 };
 

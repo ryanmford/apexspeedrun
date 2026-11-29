@@ -7,6 +7,15 @@ export interface RecentSearchItem {
   flag?: string;
 }
 
+export interface SubmitDraft {
+  courseName?: string;
+  runTimeSec?: number;
+  filename?: string;
+  fps?: number;
+  checkpointCount?: number;
+  notes?: string;
+}
+
 export interface AppState {
   gen: "M" | "F";
   setGen: (gen: "M" | "F") => void;
@@ -21,6 +30,8 @@ export interface AppState {
   setShowOnboarding: (show: boolean) => void;
   isSubmitModalOpen: boolean;
   setIsSubmitModalOpen: (val: boolean) => void;
+  submitDraft: SubmitDraft | null;
+  setSubmitDraft: (draft: SubmitDraft | null) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (val: boolean) => void;
   activeCourseId: string | null;
@@ -45,8 +56,8 @@ export interface AppState {
   setMapViewport: (vp: { center: [number, number]; zoom: number } | null) => void;
   mapLayerMode: "street" | "satellite";
   setMapLayerMode: (mode: "street" | "satellite") => void;
-  mapFilterMode: "all" | "cleared" | "unrun";
-  setMapFilterMode: (mode: "all" | "cleared" | "unrun") => void;
+  mapFilterMode: "all" | "boost" | "cleared" | "unrun";
+  setMapFilterMode: (mode: "all" | "boost" | "cleared" | "unrun") => void;
   courseSortMode: "runs" | "nearest";
   setCourseSortMode: (mode: "runs" | "nearest") => void;
 
@@ -152,7 +163,13 @@ export const useAppStore = create<AppState>((set) => ({
   showOnboarding: false,
   setShowOnboarding: (showOnboarding) => set({ showOnboarding }),
   isSubmitModalOpen: false,
-  setIsSubmitModalOpen: (isSubmitModalOpen) => set({ isSubmitModalOpen }),
+  setIsSubmitModalOpen: (isSubmitModalOpen) =>
+    set((prev) => ({
+      isSubmitModalOpen,
+      submitDraft: isSubmitModalOpen ? prev.submitDraft : null,
+    })),
+  submitDraft: null,
+  setSubmitDraft: (submitDraft) => set({ submitDraft }),
   isSearchOpen: false,
   setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
   activeCourseId: null,

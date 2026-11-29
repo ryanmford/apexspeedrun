@@ -13,9 +13,10 @@ import {
 } from "../../hooks/useDerivedData";
 import { useDebounce } from "../../hooks/useDataHooks";
 import { useAppStore } from "../../store/useAppStore";
-import { cn, normalizeForSearch } from "../../lib/asr-utils";
+import { cn, normalizeForSearch, scrollToTopSmooth } from "../../lib/asr-utils";
 import { computeDistanceKm } from "../../lib/geo-utils";
 import { filterCoursesByLocationAndSetter } from "../../lib/asr-snapshot";
+import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import {
   ChevronLeft,
   ChevronRight,
@@ -24,6 +25,7 @@ import {
   MapPin,
   User,
   X,
+  TrendingUp,
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import {
@@ -57,6 +59,8 @@ export const MapCoursesView = React.memo(
   ({ theme }: { theme: "light" | "dark" }) => {
     const isLoading = useDataStore((s) => s.isLoading);
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const atMet = useDataStore((s) => s.atMet);
+    const lbAT = useDataStore((s) => s.lbAT);
     const { navigateToEntity } = useAppNavigation();
     const { isAllTimeContext, eventType } = useURLState();
     const courseList = useCourseList() as MapCourseItem[];
@@ -175,6 +179,20 @@ export const MapCoursesView = React.memo(
       return set;
     }, [pinnedPlayerKey, atPerfs]);
 
+    // Pinned athlete LQ upgrade & qualification radar
+    const pinnedRadar = useMemo(() => {
+      if (!pinnedPlayerKey) return null;
+      const player = atMet?.[pinnedPlayerKey];
+      if (!player) return null;
+      const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
+      return computePinnedAthleteCourseRadar({
+        player,
+        performances: atPerfs?.[pinnedPlayerKey] || [],
+        courseLeaderboards: lbAT?.[gender],
+        mode: "all-time",
+      });
+    }, [pinnedPlayerKey, atMet, atPerfs, lbAT]);
+
     const setSearch = (val: string) => {
       startTransition(() => {
         setSearchParams(
@@ -211,16 +229,10 @@ export const MapCoursesView = React.memo(
           mapRef.current.resetView();
         }
         if (scrollContainerRefDesktop.current) {
-          scrollContainerRefDesktop.current.scrollTo({
-            top: 0,
-            behavior: "smooth",
-          });
+          scrollToTopSmooth(scrollContainerRefDesktop.current);
         }
         if (scrollContainerRefMobile.current) {
-          scrollContainerRefMobile.current.scrollTo({
-            top: 0,
-            behavior: "smooth",
-          });
+          scrollToTopSmooth(scrollContainerRefMobile.current);
         }
       }
     }, [refreshTrigger, setActiveCourseId, setIsNavCompact]);
@@ -287,7 +299,11 @@ export const MapCoursesView = React.memo(
       const term = normalizeForSearch(String(debouncedSearch || ""));
       const searchTerms = term ? term.split(/[\s,]+/).filter(Boolean) : [];
       const activeClearedFilter =
-        pinnedPlayerKey && clearedSet.size > 0 ? mapFilterMode : "all";
+        pinnedPlayerKey &&
+        (clearedSet.size > 0 ||
+          (mapFilterMode === "unrun" && Boolean(pinnedRadar)))
+          ? mapFilterMode
+          : "all";
 
       const basePool = filterCoursesByLocationAndSetter<MapCourseItem>(
         coursesWithDistance,
@@ -302,12 +318,15 @@ export const MapCoursesView = React.memo(
         return basePool;
       }
 
-      return basePool.filter((item) => {
+      const filtered = basePool.filter((item) => {
         if (item?.isDivider) return true;
-        if (activeClearedFilter === "cleared") {
-          if (!clearedSet.has((item.name || "").toUpperCase())) return false;
+        const upperName = (item.name || "").toUpperCase();
+        if (activeClearedFilter === "boost") {
+          if (!pinnedRadar?.boostTargets[upperName]) return false;
+        } else if (activeClearedFilter === "cleared") {
+          if (!clearedSet.has(upperName)) return false;
         } else if (activeClearedFilter === "unrun") {
-          if (clearedSet.has((item.name || "").toUpperCase())) return false;
+          if (clearedSet.has(upperName)) return false;
         }
         if (searchTerms.length > 0) {
           const key = item?.searchKey || "";
@@ -315,6 +334,20 @@ export const MapCoursesView = React.memo(
         }
         return true;
       });
+
+      if (activeClearedFilter === "boost" && pinnedRadar) {
+        return filtered.map((item) => {
+          if (item?.isDivider) return item;
+          const target = pinnedRadar.boostTargets[(item.name || "").toUpperCase()];
+          if (!target) return item;
+          return {
+            ...item,
+            subtitle: `PR ${target.currentTime.toFixed(2)}s · CR ${target.crTime.toFixed(2)}s · +${target.lqGainToWr.toFixed(3)} LQ`,
+          };
+        });
+      }
+
+      return filtered;
     }, [
       debouncedSearch,
       urlCountry,
@@ -323,6 +356,7 @@ export const MapCoursesView = React.memo(
       coursesWithDistance,
       pinnedPlayerKey,
       clearedSet,
+      pinnedRadar,
       mapFilterMode,
     ]);
 
@@ -476,7 +510,10 @@ export const MapCoursesView = React.memo(
       const searchedRealCoursesCount = searchedData.filter(
         (i) => i && !i.isDivider,
       ).length;
-      const hasPinnedFilter = Boolean(pinnedPlayerKey && clearedSet.size > 0);
+      const hasPinnedFilter = Boolean(
+        pinnedPlayerKey && (clearedSet.size > 0 || pinnedRadar),
+      );
+      const boostCount = pinnedRadar?.sortedBoostTargets.length || 0;
       const isDark = theme === "dark";
 
       return (
@@ -497,7 +534,7 @@ export const MapCoursesView = React.memo(
                   <button
                     type="button"
                     onClick={clearLocationFilter}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-95 transition-transform"
+                    className="inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-full bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-95 transition-transform"
                     title="Clear location filter"
                   >
                     <MapPin size={10} />
@@ -509,7 +546,7 @@ export const MapCoursesView = React.memo(
                   <button
                     type="button"
                     onClick={clearSetterFilter}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-95 transition-transform"
+                    className="inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-full bg-red-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-95 transition-transform"
                     title="Clear setter filter"
                   >
                     <User size={10} />
@@ -522,7 +559,7 @@ export const MapCoursesView = React.memo(
                     type="button"
                     onClick={clearAllFilters}
                     className={cn(
-                      "px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
+                      "px-2.5 min-h-[34px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
                       isDark
                         ? "border-white/15 text-zinc-300 hover:text-white"
                         : "border-black/15 text-zinc-700 hover:text-black",
@@ -533,13 +570,37 @@ export const MapCoursesView = React.memo(
                 )}
               </div>
             )}
+            {pinnedRadar && !pinnedRadar.isQualified && (
+              <button
+                type="button"
+                onClick={() => setMapFilterMode("unrun")}
+                className={cn(
+                  "flex items-center justify-between gap-2 px-3 py-2 min-h-[38px] rounded-xl border text-left transition-colors cursor-pointer",
+                  isDark
+                    ? "bg-amber-500/10 border-amber-500/25 hover:bg-amber-500/15"
+                    : "bg-amber-50 border-amber-200 hover:bg-amber-100/70",
+                )}
+              >
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-500">
+                  QUALIFY: {pinnedRadar.currentCourses}/{pinnedRadar.requiredCourses} COURSES
+                </span>
+                <span className="text-[10px] font-mono font-bold opacity-75">
+                  {pinnedRadar.remainingToQualify} LEFT →
+                </span>
+              </button>
+            )}
             {hasPinnedFilter && (
-              <div className="flex items-center gap-1.5 px-1">
+              <div className="flex flex-wrap items-center gap-1.5 px-1">
                 {(
                   [
                     { id: "all", label: "ALL" },
+                    ...(boostCount > 0
+                      ? [{ id: "boost" as const, label: `LQ BOOST (${boostCount})` }]
+                      : []),
                     { id: "unrun", label: "UNRUN" },
-                    { id: "cleared", label: `RUN (${clearedSet.size})` },
+                    ...(clearedSet.size > 0
+                      ? [{ id: "cleared" as const, label: `RUN (${clearedSet.size})` }]
+                      : []),
                   ] as const
                 ).map((opt) => (
                   <button
@@ -547,17 +608,20 @@ export const MapCoursesView = React.memo(
                     type="button"
                     onClick={() => setMapFilterMode(opt.id)}
                     className={cn(
-                      "px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
+                      "inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none cursor-pointer",
                       mapFilterMode === opt.id
                         ? opt.id === "cleared"
                           ? "bg-emerald-600 border-emerald-400 text-white"
-                          : "bg-blue-600 border-blue-400 text-white"
+                          : opt.id === "boost"
+                            ? "bg-amber-500 border-amber-400 text-black"
+                            : "bg-blue-600 border-blue-400 text-white"
                         : isDark
                           ? "bg-zinc-900/80 border-white/10 text-zinc-400 hover:text-white"
                           : "bg-white/90 border-black/10 text-zinc-600 hover:text-black",
                     )}
                   >
-                    {opt.label}
+                    {opt.id === "boost" && <TrendingUp size={10} />}
+                    <span>{opt.label}</span>
                   </button>
                 ))}
               </div>
@@ -579,7 +643,7 @@ export const MapCoursesView = React.memo(
                     }
                   }}
                   className={cn(
-                    "flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
+                    "flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none cursor-pointer",
                     userLocation && sortMode === "nearest"
                       ? "bg-blue-600 border-blue-400 text-white shadow-[0_0_12px_rgba(59,130,246,0.4)]"
                       : isDark
@@ -607,7 +671,7 @@ export const MapCoursesView = React.memo(
                     type="button"
                     onClick={() => setSortMode("runs_desc")}
                     className={cn(
-                      "px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
+                      "px-2.5 min-h-[34px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none cursor-pointer",
                       isDark
                         ? "bg-zinc-900/80 border-white/10 text-zinc-400 hover:text-white"
                         : "bg-white/90 border-black/10 text-zinc-600 hover:text-black",

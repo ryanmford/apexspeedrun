@@ -358,7 +358,7 @@ export const ASRCompareDrawer = React.memo(
                 type="button"
                 onClick={handleCopyMatchup}
                 className={cn(
-                  "min-h-[34px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   theme === "dark"
                     ? "border-white/12 text-zinc-200 hover:bg-white/8"
                     : "border-black/10 text-zinc-700 hover:bg-black/5",
@@ -377,7 +377,7 @@ export const ASRCompareDrawer = React.memo(
               onClick={() => onSelectOpponent(null)}
               aria-label="Close head-to-head comparison"
               className={cn(
-                "w-8 h-8 rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 theme === "dark"
                   ? "text-zinc-400 hover:text-white hover:bg-white/10"
                   : "text-zinc-500 hover:text-black hover:bg-black/5",
@@ -680,7 +680,7 @@ export const ASRCompareDrawer = React.memo(
                       type="button"
                       onClick={() => setMatrixTab(tab.id)}
                       className={cn(
-                        "py-1.5 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors truncate",
+                        "min-h-[40px] py-2 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors truncate",
                         matrixTab === tab.id
                           ? theme === "dark"
                             ? "bg-zinc-800 text-white"
@@ -702,7 +702,7 @@ export const ASRCompareDrawer = React.memo(
                           type="button"
                           onClick={() => openCourseInspector(row.name)}
                           className={cn(
-                            "w-full min-h-[42px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                            "w-full min-h-[44px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
                             theme === "dark"
                               ? "hover:bg-white/6"
                               : "hover:bg-black/5",

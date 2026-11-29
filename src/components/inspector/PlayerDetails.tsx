@@ -1,25 +1,30 @@
 import React, { useMemo, useState, useCallback } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "motion/react";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRLocationsCard } from "./ASRLocationsCard";
+import { ASRLqOpportunities } from "./ASRLqOpportunities";
 import {
   Calendar,
   Instagram,
   ShieldAlert,
   Building2,
   Users,
-  X,
   MapPin,
   ArrowDown,
   Check,
+  ExternalLink,
 } from "lucide-react";
 import {
   cn,
+  CONFIG,
+  createSlug,
+  buildSisterAppUrl,
+  buildApwEntityPath,
   formatLocation,
   getCombinedFlags,
   getSetterLevel,
   formatYYYYMMDD,
+  scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { BioRow } from "./BioComponents";
@@ -31,14 +36,7 @@ import {
   InspectorTabContainer,
 } from "./InspectorComponents";
 import { ASRCompareDrawer } from "./ASRRivalryDrawer";
-import { TokenChip, TrophyStand, FlatCard } from "./VaultComponents";
 import { ASRPromotionBanner, PromoType } from "../common/ASRPromotionBanner";
-import {
-  InteractiveCard,
-  InteractiveTrophy,
-  InteractiveToken,
-  InteractiveMedal,
-} from "./InteractiveCollectibles";
 import { ASRRankList } from "../list/ASRRankList";
 
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -47,6 +45,7 @@ import { ASRBottomSheet } from "../common/ASRBottomSheet";
 
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
+import { useAppStore } from "../../store/useAppStore";
 
 interface PlayerDetailsProps {
   player: PlayerProfile & Record<string, unknown>;
@@ -78,7 +77,7 @@ export const PlayerDetails = React.memo(
     }>({ country: null, city: null });
 
     const urlTab = searchParams.get("tab");
-    const validTabs = ["runs", "sets", "vault", "bio"];
+    const validTabs = ["runs", "sets", "bio"];
     
     // Use local state so modal updates don't trigger global tree re-renders
     const initialTabSafe = validTabs.includes(urlTab as string) ? (urlTab as string) : initialTab || "runs";
@@ -97,8 +96,6 @@ export const PlayerDetails = React.memo(
     }
     const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
-
-    const [selectedItem, setSelectedItem] = useState<{ type: string; item: unknown } | null>(null);
 
     const urlSort = searchParams.get("sort");
     const urlDir = searchParams.get("dir");
@@ -159,12 +156,12 @@ export const PlayerDetails = React.memo(
     }, []);
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
 
     const scrollToTop = () => {
-      if (scrollRef?.current) {
-        if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
-        }
+      if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
+        scrollToTopSmooth(scrollRef.current);
       }
     };
 
@@ -179,8 +176,31 @@ export const PlayerDetails = React.memo(
       calculatedAvgLength,
       vitals,
       rankListRuns,
-      vaultItems,
     } = usePlayerDetailsData(player, contentMode, dataContext);
+
+    const playerSlug = createSlug(meta?.name || player.name || "");
+    const skillRunProfileUrl = playerSlug
+      ? buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
+          path: `/players/${playerSlug}`,
+          theme,
+        })
+      : buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, { theme });
+    const apwProfileUrl = playerSlug
+      ? buildSisterAppUrl(CONFIG.LINKS.APW, {
+          path: buildApwEntityPath(
+            coursesSet.length > 0 && allRuns.length === 0 ? "setter" : "player",
+            playerSlug,
+          ),
+          theme,
+        })
+      : buildSisterAppUrl(CONFIG.LINKS.APW, { theme });
+
+    const handleFindUnrunCourses = useCallback(() => {
+      if (pinnedPlayerKey && pinnedPlayerKey === (meta?.pKey || player.pKey)) {
+        setMapFilterMode("unrun");
+      }
+      navigate("/courses");
+    }, [pinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
 
     const sortedRankListRuns = useMemo(() => {
       const cMet = dataContext?.cMet || {};
@@ -488,6 +508,22 @@ export const PlayerDetails = React.memo(
                 </div>
               )}
 
+              <div className="px-6 pt-4">
+                <ASRLqOpportunities
+                  player={meta || player}
+                  performances={
+                    contentMode === "2026"
+                      ? dataContext.season26Perfs?.[meta?.pKey || player.pKey] || []
+                      : allRuns
+                  }
+                  mode={contentMode}
+                  dataContext={dataContext}
+                  theme={theme}
+                  onEntityClick={onEntityClick}
+                  onFindUnrunCourses={handleFindUnrunCourses}
+                />
+              </div>
+
               <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
                 <div className="flex items-center justify-between">
                   <SectionTitle noPadding>VERIFIED RUNS</SectionTitle>
@@ -668,89 +704,6 @@ export const PlayerDetails = React.memo(
             </div>
           )}
 
-          {contentTab === "vault" && (
-            <InspectorTabContainer className="gap-14 text-center">
-              <div className="flex flex-col gap-8">
-                <SectionTitle noPadding>TOKENS</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <TokenChip
-                    theme={theme}
-                    token={{
-                      id: "gold",
-                      title: "GOLD",
-                      count: vaultItems.podium.gold,
-                      icon: "🥇",
-                    }}
-                    onClick={() => vaultItems.podium.gold > 0 && setSelectedItem({ type: "medal", item: { id: "gold", title: "GOLD", count: vaultItems.podium.gold, icon: "🥇" } })}
-                  />
-                  <TokenChip
-                    theme={theme}
-                    token={{
-                      id: "silver",
-                      title: "SILVER",
-                      count: vaultItems.podium.silver,
-                      icon: "🥈",
-                    }}
-                    onClick={() => vaultItems.podium.silver > 0 && setSelectedItem({ type: "medal", item: { id: "silver", title: "SILVER", count: vaultItems.podium.silver, icon: "🥈" } })}
-                  />
-                  <TokenChip
-                    theme={theme}
-                    token={{
-                      id: "bronze",
-                      title: "BRONZE",
-                      count: vaultItems.podium.bronze,
-                      icon: "🥉",
-                    }}
-                    onClick={() => vaultItems.podium.bronze > 0 && setSelectedItem({ type: "medal", item: { id: "bronze", title: "BRONZE", count: vaultItems.podium.bronze, icon: "🥉" } })}
-                  />
-                  {vaultItems.tokens.map((token) => (
-                    <TokenChip
-                      key={token.id}
-                      theme={theme}
-                      token={token}
-                      onClick={() =>
-                        token.count > 0 &&
-                        setSelectedItem({ type: "token", item: token })
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-5 items-center">
-                <SectionTitle noPadding>TROPHIES</SectionTitle>
-                <div className="flex flex-wrap justify-center sm:justify-start gap-4 sm:gap-6">
-                  {vaultItems.trophies.map((trophy) => (
-                    <TrophyStand
-                      key={trophy.id}
-                      trophy={trophy}
-                      theme={theme}
-                      onClick={() =>
-                        setSelectedItem({ type: "trophy", item: trophy })
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-5">
-                <SectionTitle noPadding>CARDS</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {vaultItems.cards.map((card) => (
-                    <FlatCard
-                      key={card.id}
-                      card={card}
-                      theme={theme}
-                      onClick={() =>
-                        setSelectedItem({ type: "card", item: card })
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-            </InspectorTabContainer>
-          )}
-
           {contentTab === "bio" && (
             <InspectorTabContainer>
               {/* Profile Channels / Networks */}
@@ -855,60 +808,58 @@ export const PlayerDetails = React.memo(
                   value={memberSince}
                 />
               </div>
+
+              {/* Cross-App Apex Passport */}
+              <div className="flex flex-col gap-4">
+                <SectionTitle>APEX PASSPORT</SectionTitle>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <a
+                    href={skillRunProfileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(
+                      "flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] rounded-[1.25rem] border transition-colors",
+                      theme === "dark"
+                        ? "bg-zinc-950/60 border-white/10 hover:border-amber-500/40 hover:bg-white/5"
+                        : "bg-zinc-50 border-black/10 hover:border-amber-500/40 hover:bg-white",
+                    )}
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-amber-500">
+                        APEX SKILL RUN
+                      </span>
+                      <span className="text-xs font-bold opacity-75 truncate mt-0.5">
+                        View Skill Profile
+                      </span>
+                    </div>
+                    <ExternalLink size={15} className="opacity-50 shrink-0" />
+                  </a>
+                  <a
+                    href={apwProfileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(
+                      "flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] rounded-[1.25rem] border transition-colors",
+                      theme === "dark"
+                        ? "bg-zinc-950/60 border-white/10 hover:border-emerald-500/40 hover:bg-white/5"
+                        : "bg-zinc-50 border-black/10 hover:border-emerald-500/40 hover:bg-white",
+                    )}
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-emerald-500">
+                        APEX PARKOUR WORLD
+                      </span>
+                      <span className="text-xs font-bold opacity-75 truncate mt-0.5">
+                        View Unified Profile
+                      </span>
+                    </div>
+                    <ExternalLink size={15} className="opacity-50 shrink-0" />
+                  </a>
+                </div>
+              </div>
             </InspectorTabContainer>
           )}
         </div>
-
-        {/* Interactive Modal */}
-        <AnimatePresence>
-          {selectedItem && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className={cn(
-                "fixed inset-0 z-[130] flex items-center justify-center p-4 backdrop-blur-xl",
-                theme === "dark" ? "bg-black/90" : "bg-white/80"
-              )}
-            >
-              <div
-                className="absolute inset-0"
-                onClick={() => setSelectedItem(null)}
-              />
-              <motion.div
-                initial={{ scale: 0.9, y: 20 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.9, y: 20 }}
-                className="relative z-10 flex flex-col items-center w-full max-w-sm"
-              >
-                <button
-                  onClick={() => setSelectedItem(null)}
-                  className={cn(
-                    "absolute -top-12 right-0 p-2 rounded-full transition-all active:scale-95 outline-none focus-visible:ring-2",
-                    theme === "dark" 
-                      ? "bg-white/10 hover:bg-white/20 text-white focus-visible:ring-white" 
-                      : "bg-black/10 hover:bg-black/20 text-black focus-visible:ring-black"
-                  )}
-                >
-                  <X size={24} />
-                </button>
-
-                {selectedItem.type === "card" && (
-                  <InteractiveCard card={selectedItem.item} player={meta} theme={theme} />
-                )}
-                {selectedItem.type === "trophy" && (
-                  <InteractiveTrophy trophy={selectedItem.item} player={meta} theme={theme} />
-                )}
-                {selectedItem.type === "token" && (
-                  <InteractiveToken token={selectedItem.item} player={meta} theme={theme} />
-                )}
-                {selectedItem.type === "medal" && (
-                  <InteractiveMedal medal={selectedItem.item} player={meta} theme={theme} />
-                )}
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
         
         {isSortOpen && (
           <ASRBottomSheet

@@ -30,33 +30,52 @@ const SPREADSHEET_ID =
 
 const SAFE_SLUG_PATTERN = /^[a-z0-9-]{1,200}$/i;
 
-// Sliding-window in-memory rate limit for CPU-intensive /api/og.png rendering
-const OG_RATE_WINDOW_MS = 60_000;
-const OG_RATE_MAX_REQUESTS = 40;
-const ogRateBuckets = new Map<string, number[]>();
+function createSlidingWindowRateLimit(opts: {
+  windowMs: number;
+  maxRequests: number;
+  message: string;
+  maxTrackedIps?: number;
+}) {
+  const buckets = new Map<string, number[]>();
+  const maxTracked = opts.maxTrackedIps ?? 2000;
+  const retryAfterSec = String(Math.max(1, Math.ceil(opts.windowMs / 1000)));
 
-function ogRateLimit(
-  req: express.Request,
-  res: express.Response,
-  next: express.NextFunction,
-) {
-  const ip = req.ip || req.socket.remoteAddress || "unknown";
-  const now = Date.now();
-  const timestamps = (ogRateBuckets.get(ip) || []).filter(
-    (t) => now - t < OG_RATE_WINDOW_MS,
-  );
-  if (timestamps.length >= OG_RATE_MAX_REQUESTS) {
-    res.setHeader("Retry-After", "60");
-    return res.status(429).send("Too many OG image requests");
-  }
-  timestamps.push(now);
-  ogRateBuckets.set(ip, timestamps);
-  if (ogRateBuckets.size > 2000) {
-    const oldestKey = ogRateBuckets.keys().next().value;
-    if (oldestKey) ogRateBuckets.delete(oldestKey);
-  }
-  return next();
+  return (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    const now = Date.now();
+    const timestamps = (buckets.get(ip) || []).filter(
+      (t) => now - t < opts.windowMs,
+    );
+    if (timestamps.length >= opts.maxRequests) {
+      res.setHeader("Retry-After", retryAfterSec);
+      return res.status(429).send(opts.message);
+    }
+    timestamps.push(now);
+    buckets.set(ip, timestamps);
+    if (buckets.size > maxTracked) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey) buckets.delete(oldestKey);
+    }
+    return next();
+  };
 }
+
+// Sliding-window in-memory rate limits
+const ogRateLimit = createSlidingWindowRateLimit({
+  windowMs: 60_000,
+  maxRequests: 40,
+  message: "Too many OG image requests",
+});
+
+const sheetProxyRateLimit = createSlidingWindowRateLimit({
+  windowMs: 60_000,
+  maxRequests: 60,
+  message: "Too many sheet proxy requests",
+});
 
 function getRequestSearchParams(
   query: express.Request["query"],
@@ -390,8 +409,8 @@ async function startServer() {
     }
   });
 
-  // Proxy route for Google Sheets to avoid CORS
-  app.get("/api/proxy-sheet", async (req, res) => {
+  // Proxy route for Google Sheets to avoid CORS (rate-limited per IP)
+  app.get("/api/proxy-sheet", sheetProxyRateLimit, async (req, res) => {
     const gid = typeof req.query.gid === "string" ? req.query.gid.trim() : "";
     const cb = typeof req.query.cb === "string" ? req.query.cb.replace(/[^\d]/g, "") : "";
     if (!isValidSheetGid(gid)) {

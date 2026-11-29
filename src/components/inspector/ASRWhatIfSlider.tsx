@@ -40,6 +40,7 @@ interface ASRWhatIfSliderProps {
   athletePool: PlayerProfile[];
   RollingNumber: React.FC<{ value: number; decimals?: number }>;
   isOpen: boolean;
+  pinnedPlayerKey?: string | null;
 }
 
 export const ASRWhatIfSlider = ({
@@ -52,6 +53,7 @@ export const ASRWhatIfSlider = ({
   athletePool,
   RollingNumber,
   isOpen,
+  pinnedPlayerKey,
 }: ASRWhatIfSliderProps) => {
   const [rawTargetTime, setRawTargetTime] = useState<number>(() => {
     if (records.length > 0) {
@@ -68,15 +70,16 @@ export const ASRWhatIfSlider = ({
   const [isSearching, setIsSearching] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
   const prevGenderRef = useRef(gender);
+  const userDismissedPinnedRef = useRef(false);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: PointerEvent) => {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setIsSearching(false);
       }
     };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handleClickOutside);
+    return () => document.removeEventListener("pointerdown", handleClickOutside);
   }, []);
 
   const filteredAthletes = useMemo(() => {
@@ -111,16 +114,34 @@ export const ASRWhatIfSlider = ({
       
       if (isGenderChange) {
         setSelectedAthlete(null);
+        userDismissedPinnedRef.current = false;
       }
     } else if (records.length === 0 && (!isOpen || isGenderChange) && courseRecord > 0) {
       setRawTargetTime(Number(courseRecord.toFixed(2)));
       if (isGenderChange) {
         setSelectedAthlete(null);
+        userDismissedPinnedRef.current = false;
       }
     }
     
     prevGenderRef.current = gender;
   }, [records, courseRecord, isOpen, gender]);
+
+  // Auto-hydrate pinned athlete when opening simulator in their division
+  useEffect(() => {
+    if (!isOpen || !pinnedPlayerKey || selectedAthlete || userDismissedPinnedRef.current) {
+      return;
+    }
+    const pinnedMatch = athletePool.find((p) => p.pKey === pinnedPlayerKey);
+    if (!pinnedMatch) return;
+    setSelectedAthlete(pinnedMatch);
+    const existingT = (dataContext?.lbAT_Courses?.[gender]?.[cName || ""] || {})[
+      pinnedMatch.pKey
+    ] as number | undefined;
+    if (typeof existingT === "number" && existingT > 0) {
+      setRawTargetTime(Number(existingT.toFixed(2)));
+    }
+  }, [isOpen, pinnedPlayerKey, selectedAthlete, athletePool, dataContext, gender, cName]);
 
   const { minTime, maxTime } = useMemo(() => {
     if (!courseRecord) return { minTime: 0, maxTime: 0 };
@@ -318,10 +339,16 @@ export const ASRWhatIfSlider = ({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedAthlete(null)}
-                className="relative after:absolute after:-inset-3 after:content-['] w-6 h-6 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center opacity-50 hover:opacity-100 transition-opacity"
+                aria-label="Clear simulated athlete"
+                onClick={() => {
+                  userDismissedPinnedRef.current = true;
+                  setSelectedAthlete(null);
+                }}
+                className="min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer"
               >
-                <X size={12} className="text-black dark:text-white" />
+                <span className="w-6 h-6 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center">
+                  <X size={12} className="text-black dark:text-white" />
+                </span>
               </button>
             </div>
           ) : (

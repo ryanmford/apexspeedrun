@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Globe, Instagram, Youtube } from "lucide-react";
-import { cn, formatLocation, getCombinedFlags } from "../../lib/asr-utils";
+import {
+  cn,
+  formatLocation,
+  getCombinedFlags,
+  scrollToTopSmooth,
+} from "../../lib/asr-utils";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { BioStat, BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
@@ -84,10 +89,8 @@ export const TeamDetails = React.memo(
     const scrollRef = React.useContext(ModalScrollContext);
 
     const scrollToTop = () => {
-      if (scrollRef?.current) {
-        if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
-        }
+      if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
+        scrollToTopSmooth(scrollRef.current);
       }
     };
 

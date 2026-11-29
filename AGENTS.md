@@ -18,7 +18,7 @@ This file (`AGENTS.md`) is automatically read by the AI assistant at the start o
 * **Speed Parkour:** The underlying sport format. You versus the course. You against the clock. Time starts and stops upon the initial contact of the designated start/stop blocks. You must pass through the correct mid-course checkpoints.
 * **AASF (Apex Athlete Scholarship Fund):** Focus on "removing barriers" and "overlooked talent." Do not use language about "saving poor athletes."
 * **Surface Literacy (Textures & Interfaces):** Course complexity is measured by friction changes (Textures) and tactile manipulations (Interfaces), not just sheer distance.
-* **The Mission:** Grow the grassroots network to 100 countries, 1,000 courses, and 10,000 players.
+* **The Mission:** Grow the grassroots network to 100 countries, 1,000 players, 1,000 courses, and 10,000 runs.
 * **Current Stats:** Always refer to our master database, leaderboards, counter features, etc for the most updated stats on total players, runs, countries, courses, etc.
 
 ## Game Logic & Leaderboard Math

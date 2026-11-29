@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { MapPin, User, ArrowRight, Trophy, Users, Globe, Target } from "lucide-react";
+import { MapPin, User, ArrowRight, Trophy, Users, Globe, Target, Timer } from "lucide-react";
 import { motion } from "motion/react";
 import { CountUp } from "../../common/CountUp";
 import { cn } from "../../../lib/asr-utils";
@@ -7,8 +7,9 @@ import type { KpiStats } from "../../../types";
 
 const MISSION_TARGETS = {
   countries: 100,
+  players: 1000,
   courses: 1000,
-  players: 10000,
+  runs: 10000,
 } as const;
 
 interface TrendPoint {
@@ -113,8 +114,9 @@ export const HomeKpiGrid = React.memo(
   }: HomeKpiGridProps) => {
     const missionItems = useMemo(() => {
       const countriesCount = Number(kpi?.countries || 0);
-      const coursesCount = Number(kpi?.courses || 0);
       const playersCount = Number(kpi?.players || 0);
+      const coursesCount = Number(kpi?.courses || 0);
+      const runsCount = Number(kpi?.runs || 0);
       return [
         {
           label: "COUNTRIES",
@@ -125,6 +127,14 @@ export const HomeKpiGrid = React.memo(
           icon: <Globe className="w-3.5 h-3.5 text-indigo-500" />,
         },
         {
+          label: "PLAYERS",
+          current: playersCount,
+          target: MISSION_TARGETS.players,
+          barClass: "bg-blue-500",
+          textClass: "text-blue-500",
+          icon: <User className="w-3.5 h-3.5 text-blue-500" />,
+        },
+        {
           label: "COURSES",
           current: coursesCount,
           target: MISSION_TARGETS.courses,
@@ -133,18 +143,18 @@ export const HomeKpiGrid = React.memo(
           icon: <MapPin className="w-3.5 h-3.5 text-emerald-500" />,
         },
         {
-          label: "PLAYERS",
-          current: playersCount,
-          target: MISSION_TARGETS.players,
-          barClass: "bg-blue-500",
-          textClass: "text-blue-500",
-          icon: <User className="w-3.5 h-3.5 text-blue-500" />,
+          label: "RUNS",
+          current: runsCount,
+          target: MISSION_TARGETS.runs,
+          barClass: "bg-amber-500",
+          textClass: "text-amber-500",
+          icon: <Timer className="w-3.5 h-3.5 text-amber-500" />,
         },
       ].map((m) => ({
         ...m,
         pct: Math.min(100, Math.max(0, (m.current / m.target) * 100)),
       }));
-    }, [kpi?.countries, kpi?.courses, kpi?.players]);
+    }, [kpi?.countries, kpi?.players, kpi?.courses, kpi?.runs]);
 
     if (isLoading) {
       return (
@@ -356,7 +366,7 @@ export const HomeKpiGrid = React.memo(
           </div>
         </div>
 
-        {/* Mission Progress Strip: 100 Countries · 1,000 Courses · 10,000 Players */}
+        {/* Mission Progress Strip: 100 Countries · 1K Players · 1K Courses · 10K Runs */}
         <div className="col-span-12 rounded-3xl p-5 sm:p-6 border bg-black/[0.03] dark:bg-white/[0.04] border-black/5 dark:border-white/5 transition-colors">
           <div className="flex items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-2">
@@ -366,10 +376,10 @@ export const HomeKpiGrid = React.memo(
               </span>
             </div>
             <span className="text-[10px] font-mono tabular-nums uppercase tracking-widest text-zinc-500">
-              100 · 1,000 · 10,000
+              100 · 1K · 1K · 10K
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {missionItems.map((m) => (
               <div key={m.label} className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
