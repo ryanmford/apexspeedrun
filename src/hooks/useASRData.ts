@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef } from "react";
 import localforage from "localforage";
-import { CONFIG, trackEvent } from "../lib/asr-utils";
-import { hydrateSnapshot, dehydrateSnapshot, type CompactSnapshotWire } from "../lib/asr-snapshot";
+import { CONFIG, createSlug, normalizeName, trackEvent } from "../lib/asr-utils";
+import {
+  hydrateSnapshot,
+  hydrateDirectorySnapshot,
+  isDirectorySnapshotWire,
+  dehydrateSnapshot,
+  type CompactSnapshotWire,
+  type DirectorySnapshotWire,
+  type PlayerDetailPayload,
+  type CourseDetailPayload,
+} from "../lib/asr-snapshot";
 import { useDataStore, type ASRDataState } from "../store/useDataStore";
 import type { ComputedASRState } from "../types";
 
@@ -15,12 +24,20 @@ if (typeof Worker !== "undefined") {
 let workerRequestSeq = 0;
 
 function runComputeInWorker(
-  payload: { rM: string; rF: string; rLive: string; rSet: string; hasTotalError: boolean; hasPartialError: boolean },
+  payload: {
+    rM: string;
+    rF: string;
+    rLive: string;
+    rSet: string;
+    hasTotalError: boolean;
+    hasPartialError: boolean;
+  },
   timeoutMs = 15000,
 ): Promise<Partial<ASRDataState>> {
   if (!dataWorker) {
     return import("../lib/asr-data-compute").then(
-      ({ computeAllState }) => computeAllState(payload) as unknown as Partial<ASRDataState>,
+      ({ computeAllState }) =>
+        computeAllState(payload) as unknown as Partial<ASRDataState>,
     );
   }
 
@@ -73,7 +90,268 @@ function runComputeInWorker(
 }
 
 const IS_STATIC_DEPLOY = import.meta.env.VITE_STATIC_DEPLOY === "true";
+const DETAIL_CACHE_KEY = "asr_speed_entity_detail_cache_v1";
+const MAX_DETAIL_CACHE_ITEMS = 40;
+const PREFETCH_DEBOUNCE_MS = 130;
+const MAX_CONCURRENT_PREFETCH = 2;
+const VISIBILITY_THROTTLE_MS = 90 * 1000;
+
 let snapshotEndpointUnavailable = IS_STATIC_DEPLOY;
+let activePrefetchCount = 0;
+
+interface DetailCacheEntry<T> {
+  snapshotStamp: number;
+  payload: T;
+  touchedAt: number;
+}
+
+const inFlightDetailPromises = new Map<string, Promise<boolean>>();
+const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function getNormalizedBaseUrl(): string {
+  const baseUrl = import.meta.env.BASE_URL || "/";
+  return baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+}
+
+async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
+  try {
+    const store = (await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
+      string,
+      DetailCacheEntry<T>
+    > | null;
+    if (!store || !store[cacheKey]) return null;
+    const entry = store[cacheKey];
+    const currentStamp = Number(useDataStore.getState().lastUpdated || 0);
+    if (
+      currentStamp > 0 &&
+      entry.snapshotStamp > 0 &&
+      entry.snapshotStamp !== currentStamp
+    ) {
+      return null;
+    }
+    entry.touchedAt = Date.now();
+    localforage.setItem(DETAIL_CACHE_KEY, store).catch(() => {});
+    return entry.payload;
+  } catch {
+    return null;
+  }
+}
+
+async function writeDetailCache<T>(cacheKey: string, payload: T): Promise<void> {
+  try {
+    const store =
+      ((await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
+        string,
+        DetailCacheEntry<T>
+      > | null) || {};
+    const snapshotStamp = Number(useDataStore.getState().lastUpdated || 0);
+    store[cacheKey] = {
+      snapshotStamp,
+      payload,
+      touchedAt: Date.now(),
+    };
+    const keys = Object.keys(store);
+    if (keys.length > MAX_DETAIL_CACHE_ITEMS) {
+      keys
+        .sort((a, b) => (store[a]?.touchedAt || 0) - (store[b]?.touchedAt || 0))
+        .slice(0, keys.length - MAX_DETAIL_CACHE_ITEMS)
+        .forEach((oldKey) => {
+          delete store[oldKey];
+        });
+    }
+    await localforage.setItem(DETAIL_CACHE_KEY, store);
+  } catch {
+    // Ignore IndexedDB quota errors
+  }
+}
+
+export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
+  const raw = String(slugOrKey || "").trim();
+  if (!raw) return false;
+  const normKey = normalizeName(raw);
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) {
+    return true;
+  }
+
+  const slug = createSlug(raw);
+  const cacheKey = `player:${slug}`;
+  const existing = inFlightDetailPromises.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const cached = await readDetailCache<PlayerDetailPayload>(cacheKey);
+      if (cached && cached.pKey) {
+        useDataStore.getState().hydratePlayerDetail(cached);
+        return true;
+      }
+
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return false;
+      }
+
+      const urls: string[] = [];
+      if (!snapshotEndpointUnavailable) {
+        urls.push(`/api/players/${encodeURIComponent(slug)}`);
+      }
+      if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
+        urls.push(`${getNormalizedBaseUrl()}data/players/${encodeURIComponent(slug)}.json`);
+      }
+
+      for (const url of urls) {
+        try {
+          const res = await fetch(url, {
+            headers: { Accept: "application/json" },
+            cache: "no-cache",
+          });
+          const ct = res.headers.get("content-type") || "";
+          if (res.ok && ct.includes("application/json")) {
+            const payload = (await res.json()) as PlayerDetailPayload;
+            if (payload && payload.pKey) {
+              useDataStore.getState().hydratePlayerDetail(payload);
+              writeDetailCache(cacheKey, payload).catch(() => {});
+              return true;
+            }
+          }
+        } catch {
+          // Try next endpoint
+        }
+      }
+      return false;
+    } finally {
+      inFlightDetailPromises.delete(cacheKey);
+    }
+  })();
+
+  inFlightDetailPromises.set(cacheKey, task);
+  return task;
+}
+
+export async function fetchCourseDetail(slugOrName: string): Promise<boolean> {
+  const raw = String(slugOrName || "").trim();
+  if (!raw) return false;
+  const upperName = raw.toUpperCase();
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedCourses[upperName]) {
+    return true;
+  }
+
+  const slug = createSlug(raw);
+  const cacheKey = `course:${slug}`;
+  const existing = inFlightDetailPromises.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const cached = await readDetailCache<CourseDetailPayload>(cacheKey);
+      if (cached && cached.courseName) {
+        useDataStore.getState().hydrateCourseDetail(cached);
+        return true;
+      }
+
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return false;
+      }
+
+      const urls: string[] = [];
+      if (!snapshotEndpointUnavailable) {
+        urls.push(`/api/courses/${encodeURIComponent(slug)}`);
+      }
+      if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
+        urls.push(`${getNormalizedBaseUrl()}data/courses/${encodeURIComponent(slug)}.json`);
+      }
+
+      for (const url of urls) {
+        try {
+          const res = await fetch(url, {
+            headers: { Accept: "application/json" },
+            cache: "no-cache",
+          });
+          const ct = res.headers.get("content-type") || "";
+          if (res.ok && ct.includes("application/json")) {
+            const payload = (await res.json()) as CourseDetailPayload;
+            if (payload && payload.courseName) {
+              useDataStore.getState().hydrateCourseDetail(payload);
+              writeDetailCache(cacheKey, payload).catch(() => {});
+              return true;
+            }
+          }
+        } catch {
+          // Try next endpoint
+        }
+      }
+      return false;
+    } finally {
+      inFlightDetailPromises.delete(cacheKey);
+    }
+  })();
+
+  inFlightDetailPromises.set(cacheKey, task);
+  return task;
+}
+
+export function prefetchPlayerDetail(slugOrKey: string): void {
+  const raw = String(slugOrKey || "").trim();
+  if (!raw) return;
+  const normKey = normalizeName(raw);
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) return;
+
+  const timerKey = `p:${normKey}`;
+  if (prefetchTimers.has(timerKey)) return;
+
+  const timer = setTimeout(() => {
+    prefetchTimers.delete(timerKey);
+    if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
+    activePrefetchCount += 1;
+    fetchPlayerDetail(raw).finally(() => {
+      activePrefetchCount = Math.max(0, activePrefetchCount - 1);
+    });
+  }, PREFETCH_DEBOUNCE_MS);
+  prefetchTimers.set(timerKey, timer);
+}
+
+export function cancelPrefetchPlayerDetail(slugOrKey: string): void {
+  const normKey = normalizeName(String(slugOrKey || ""));
+  const timerKey = `p:${normKey}`;
+  const timer = prefetchTimers.get(timerKey);
+  if (timer) {
+    clearTimeout(timer);
+    prefetchTimers.delete(timerKey);
+  }
+}
+
+export function prefetchCourseDetail(slugOrName: string): void {
+  const raw = String(slugOrName || "").trim();
+  if (!raw) return;
+  const upperName = raw.toUpperCase();
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedCourses[upperName]) return;
+
+  const timerKey = `c:${upperName}`;
+  if (prefetchTimers.has(timerKey)) return;
+
+  const timer = setTimeout(() => {
+    prefetchTimers.delete(timerKey);
+    if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
+    activePrefetchCount += 1;
+    fetchCourseDetail(raw).finally(() => {
+      activePrefetchCount = Math.max(0, activePrefetchCount - 1);
+    });
+  }, PREFETCH_DEBOUNCE_MS);
+  prefetchTimers.set(timerKey, timer);
+}
+
+export function cancelPrefetchCourseDetail(slugOrName: string): void {
+  const upperName = String(slugOrName || "").trim().toUpperCase();
+  const timerKey = `c:${upperName}`;
+  const timer = prefetchTimers.get(timerKey);
+  if (timer) {
+    clearTimeout(timer);
+    prefetchTimers.delete(timerKey);
+  }
+}
 
 export const useFetchASRData = () => {
   const setData = useDataStore((s) => s.setData);
@@ -93,13 +371,27 @@ export const useFetchASRData = () => {
       let restored = false;
 
       if (isInitialFetch) {
-        // Stage 1: localforage precomputed snapshot (supports both compact & full formats)
+        // Stage 1: localforage precomputed snapshot (directory, compact, or full)
         if (!restored) {
           try {
-            const cachedSnap = await localforage.getItem<CompactSnapshotWire | ComputedASRState>(CONFIG.SNAPSHOT_KEY);
-            if (cachedSnap && Array.isArray(cachedSnap.masterCourseList)) {
+            const cachedSnap = await localforage.getItem<
+              DirectorySnapshotWire | CompactSnapshotWire | ComputedASRState
+            >(CONFIG.SNAPSHOT_KEY);
+            if (isDirectorySnapshotWire(cachedSnap)) {
+              const hydrated = hydrateDirectorySnapshot(cachedSnap);
+              setData({
+                ...hydrated,
+                snapshotKind: "directory",
+                isLoading: false,
+              });
+              restored = true;
+            } else if (cachedSnap && Array.isArray(cachedSnap.masterCourseList)) {
               const hydrated = hydrateSnapshot(cachedSnap);
-              setData({ ...hydrated, isLoading: false });
+              setData({
+                ...hydrated,
+                snapshotKind: "full",
+                isLoading: false,
+              });
               restored = true;
             }
           } catch (e) {
@@ -107,10 +399,11 @@ export const useFetchASRData = () => {
           }
         }
 
-        // Stage 3: Cached raw CSVs hydrated via worker
+        // Stage 2: Cached raw CSVs hydrated via worker
         if (!restored) {
           try {
-            const rawCached = await localforage.getItem<Record<string, string>>(RAW_CSV_KEY);
+            const rawCached =
+              await localforage.getItem<Record<string, string>>(RAW_CSV_KEY);
             if (rawCached && rawCached.rM && rawCached.rF && rawCached.rLive) {
               const resultingData = await runComputeInWorker(
                 {
@@ -123,11 +416,18 @@ export const useFetchASRData = () => {
                 },
                 5000,
               );
-              setData({ ...resultingData, isLoading: false });
+              setData({
+                ...resultingData,
+                snapshotKind: "full",
+                isLoading: false,
+              });
               restored = true;
             }
           } catch (e) {
-            console.warn("Failed to hydrate cached raw sheets from localforage:", e);
+            console.warn(
+              "Failed to hydrate cached raw sheets from localforage:",
+              e,
+            );
           }
         }
 
@@ -138,49 +438,102 @@ export const useFetchASRData = () => {
         }
       }
 
+      // If offline and already hydrated, exit cleanly without failing
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.onLine === false &&
+        (restored || useDataStore.getState().masterCourseList.length > 0)
+      ) {
+        setFetchStatus({ isLoading: false, isSyncing: false });
+        inFlightRef.current = false;
+        return;
+      }
+
       try {
-        // Fast path: fetch precomputed compressed snapshot with ETag validation
-        // Skipped on static deploys (e.g. GitHub Pages) where /api/snapshot does not exist
+        // Stage 3a: Fast path via Express /api/snapshot with ETag validation
+        // Cold load boots from lightweight ?mode=directory first, then upgrades to full in background
         let snapshotHandled = false;
         if (!snapshotEndpointUnavailable) {
           try {
-            const savedEtag = restored || !isInitialFetch
-              ? await localforage.getItem<string>(ETAG_KEY)
-              : null;
-            const headers: Record<string, string> = {};
-            if (savedEtag) {
-              headers["If-None-Match"] = savedEtag;
-            }
-            const snapRes = await fetch(
-              `/api/snapshot?v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`,
-              { headers, cache: "no-cache" },
-            );
-            const contentType = snapRes.headers.get("content-type") || "";
-            if (snapRes.status === 304) {
-              lastSyncAtRef.current = Date.now();
-              setFetchStatus({ isLoading: false, isSyncing: false, hasError: false });
-              snapshotHandled = true;
-            } else if (snapRes.ok && contentType.includes("application/json")) {
-              const snapPayload = (await snapRes.json()) as CompactSnapshotWire | ComputedASRState;
-              if (snapPayload && Array.isArray(snapPayload.masterCourseList)) {
-                const nextEtag = snapRes.headers.get("etag");
-                const hydrated = hydrateSnapshot(snapPayload);
-                setData({ ...hydrated, isLoading: false });
-                setFetchStatus({ isSyncing: false, hasError: false });
-                lastSyncAtRef.current = Date.now();
-                snapshotHandled = true;
-                try {
-                  await localforage.setItem(CONFIG.SNAPSHOT_KEY, snapPayload);
-                  if (nextEtag) await localforage.setItem(ETAG_KEY, nextEtag);
-                } catch (storageError) {
-                  console.warn("Could not write snapshot cache to localforage.", storageError);
+            if (!restored && isInitialFetch) {
+              const dirRes = await fetch(
+                `/api/snapshot?mode=directory&v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`,
+                { headers: { Accept: "application/json" }, cache: "no-cache" },
+              );
+              const dirCt = dirRes.headers.get("content-type") || "";
+              if (dirRes.ok && dirCt.includes("application/json")) {
+                const dirPayload = await dirRes.json();
+                if (isDirectorySnapshotWire(dirPayload)) {
+                  const hydrated = hydrateDirectorySnapshot(dirPayload);
+                  setData({
+                    ...hydrated,
+                    snapshotKind: "directory",
+                    isLoading: false,
+                  });
+                  restored = true;
                 }
+              } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
+                snapshotEndpointUnavailable = true;
               }
-            } else if (snapRes.status === 404 || !contentType.includes("application/json")) {
-              snapshotEndpointUnavailable = true;
+            }
+
+            if (!snapshotEndpointUnavailable) {
+              const savedEtag =
+                (restored && useDataStore.getState().snapshotKind === "full") ||
+                !isInitialFetch
+                  ? await localforage.getItem<string>(ETAG_KEY)
+                  : null;
+              const headers: Record<string, string> = {};
+              if (savedEtag) {
+                headers["If-None-Match"] = savedEtag;
+              }
+              const snapRes = await fetch(
+                `/api/snapshot?v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`,
+                { headers, cache: "no-cache" },
+              );
+              const contentType = snapRes.headers.get("content-type") || "";
+              if (snapRes.status === 304) {
+                lastSyncAtRef.current = Date.now();
+                setFetchStatus({
+                  isLoading: false,
+                  isSyncing: false,
+                  hasError: false,
+                });
+                snapshotHandled = true;
+              } else if (snapRes.ok && contentType.includes("application/json")) {
+                const snapPayload = (await snapRes.json()) as
+                  | CompactSnapshotWire
+                  | ComputedASRState;
+                if (snapPayload && Array.isArray(snapPayload.masterCourseList)) {
+                  const nextEtag = snapRes.headers.get("etag");
+                  const hydrated = hydrateSnapshot(snapPayload);
+                  setData({
+                    ...hydrated,
+                    snapshotKind: "full",
+                    isLoading: false,
+                  });
+                  setFetchStatus({ isSyncing: false, hasError: false });
+                  lastSyncAtRef.current = Date.now();
+                  snapshotHandled = true;
+                  try {
+                    await localforage.setItem(CONFIG.SNAPSHOT_KEY, snapPayload);
+                    if (nextEtag) await localforage.setItem(ETAG_KEY, nextEtag);
+                  } catch (storageError) {
+                    console.warn(
+                      "Could not write snapshot cache to localforage.",
+                      storageError,
+                    );
+                  }
+                }
+              } else if (
+                snapRes.status === 404 ||
+                !contentType.includes("application/json")
+              ) {
+                snapshotEndpointUnavailable = true;
+              }
             }
           } catch {
-            // Static deploy or offline: gracefully fall back to direct Google Sheets CSVs
+            // Static deploy or offline: gracefully fall back to static snapshot or direct Sheets CSVs
           }
         }
 
@@ -188,36 +541,67 @@ export const useFetchASRData = () => {
           return;
         }
 
-        // Stage 3b: Prebuilt static snapshot.json fast-path (GitHub Pages / static builds)
+        // Stage 3b: Prebuilt static snapshot-directory.json -> snapshot.json fast-path (GitHub Pages / static builds)
         if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
-          try {
-            const baseUrl = import.meta.env.BASE_URL || "/";
-            const normalizedBase = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-            const staticRes = await fetch(
-              `${normalizedBase}snapshot.json`,
-              { headers: { Accept: "application/json" }, cache: "no-cache" },
-            );
-            const staticCt = staticRes.headers.get("content-type") || "";
-            if (staticRes.ok && staticCt.includes("application/json")) {
-              const staticPayload = (await staticRes.json()) as CompactSnapshotWire | ComputedASRState;
-              if (staticPayload && Array.isArray(staticPayload.masterCourseList)) {
-                const hydrated = hydrateSnapshot(staticPayload);
-                setData({ ...hydrated, isLoading: false });
-                setFetchStatus({ isLoading: false, isSyncing: !isInitialFetch, hasError: false });
-                restored = true;
-                try {
-                  await localforage.setItem(CONFIG.SNAPSHOT_KEY, staticPayload);
-                } catch {
-                  // Ignore IndexedDB quota errors
+          const normalizedBase = getNormalizedBaseUrl();
+          for (const filename of ["snapshot-directory.json", "snapshot.json"]) {
+            if (
+              filename === "snapshot-directory.json" &&
+              (restored || useDataStore.getState().snapshotKind === "full")
+            ) {
+              continue;
+            }
+            try {
+              const staticRes = await fetch(`${normalizedBase}${filename}`, {
+                headers: { Accept: "application/json" },
+                cache: "no-cache",
+              });
+              const staticCt = staticRes.headers.get("content-type") || "";
+              if (staticRes.ok && staticCt.includes("application/json")) {
+                const staticPayload = await staticRes.json();
+                if (isDirectorySnapshotWire(staticPayload)) {
+                  const hydrated = hydrateDirectorySnapshot(staticPayload);
+                  setData({
+                    ...hydrated,
+                    snapshotKind: "directory",
+                    isLoading: false,
+                  });
+                  setFetchStatus({
+                    isLoading: false,
+                    isSyncing: true,
+                    hasError: false,
+                  });
+                  restored = true;
+                } else if (
+                  staticPayload &&
+                  Array.isArray(staticPayload.masterCourseList)
+                ) {
+                  const hydrated = hydrateSnapshot(staticPayload);
+                  setData({
+                    ...hydrated,
+                    snapshotKind: "full",
+                    isLoading: false,
+                  });
+                  setFetchStatus({
+                    isLoading: false,
+                    isSyncing: !isInitialFetch,
+                    hasError: false,
+                  });
+                  restored = true;
+                  try {
+                    await localforage.setItem(CONFIG.SNAPSHOT_KEY, staticPayload);
+                  } catch {
+                    // Ignore IndexedDB quota errors
+                  }
                 }
               }
+            } catch {
+              // Static snapshot unavailable; continue to next source
             }
-          } catch {
-            // Static snapshot unavailable; continue to direct Google Sheets fetch
           }
         }
 
-        // Fallback path: direct 4-CSV fetch + Web Worker compute (live sheet freshness)
+        // Stage 4: Direct 4-CSV fetch + Web Worker compute (live sheet freshness)
         const { fetchGoogleSheetCSV } = await import("../lib/asr-data");
         const safeFetch = async (gid: string, retries: number = 2) => {
           for (let i = 0; i <= retries; i++) {
@@ -253,7 +637,10 @@ export const useFetchASRData = () => {
 
         if (!hasTotalError) {
           try {
-            const oldCsvs = await localforage.getItem<Record<string, string | null>>(RAW_CSV_KEY);
+            const oldCsvs =
+              await localforage.getItem<Record<string, string | null>>(
+                RAW_CSV_KEY,
+              );
             if (oldCsvs && !isInitialFetch) {
               if (
                 oldCsvs.rM === rM &&
@@ -283,7 +670,10 @@ export const useFetchASRData = () => {
             hasPartialError,
           });
         } catch (workerErr) {
-          console.warn("Worker failed, falling back to main-thread compute:", workerErr);
+          console.warn(
+            "Worker failed, falling back to main-thread compute:",
+            workerErr,
+          );
           const { computeAllState } = await import("../lib/asr-data-compute");
           resultingData = computeAllState({
             rM: rM || "",
@@ -295,12 +685,14 @@ export const useFetchASRData = () => {
           }) as unknown as Partial<ASRDataState>;
         }
 
-        setData({ ...resultingData, isLoading: false });
+        setData({ ...resultingData, snapshotKind: "full", isLoading: false });
         setFetchStatus({ isSyncing: false });
         lastSyncAtRef.current = Date.now();
 
         try {
-          const compact = dehydrateSnapshot(resultingData as unknown as ComputedASRState);
+          const compact = dehydrateSnapshot(
+            resultingData as unknown as ComputedASRState,
+          );
           await localforage.setItem(CONFIG.SNAPSHOT_KEY, compact);
         } catch (storageError) {
           console.warn("Could not write cache to localforage.", storageError);
@@ -325,7 +717,10 @@ export const useFetchASRData = () => {
     const intervalMs = CONFIG.REFRESH_INTERVAL || 300000;
 
     const interval = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
         return;
       }
       fetchData(false);
@@ -334,7 +729,8 @@ export const useFetchASRData = () => {
     const handleVisibilityChange = () => {
       if (
         document.visibilityState === "visible" &&
-        Date.now() - lastSyncAtRef.current >= intervalMs
+        Date.now() - lastSyncAtRef.current >=
+          Math.min(intervalMs, VISIBILITY_THROTTLE_MS)
       ) {
         fetchData(false);
       }
@@ -347,7 +743,10 @@ export const useFetchASRData = () => {
     return () => {
       clearInterval(interval);
       if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        document.removeEventListener(
+          "visibilitychange",
+          handleVisibilityChange,
+        );
       }
     };
   }, [fetchData]);

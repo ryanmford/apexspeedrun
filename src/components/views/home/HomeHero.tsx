@@ -63,10 +63,22 @@ export const HomeHero = React.memo(
     const heroContainerRef = React.useRef<HTMLDivElement>(null);
     const isHeroVisibleRef = React.useRef(true);
 
+    const reducedMotionRef = React.useRef(false);
+
     React.useEffect(() => {
+      const mq =
+        typeof window !== "undefined" && window.matchMedia
+          ? window.matchMedia("(prefers-reduced-motion: reduce)")
+          : null;
+      reducedMotionRef.current = Boolean(mq?.matches);
+
       const video = videoRef.current;
       if (!video) return;
       video.load();
+      if (reducedMotionRef.current) {
+        video.pause();
+        return;
+      }
       if (isHeroVisibleRef.current && document.visibilityState === "visible") {
         video.play()?.catch(() => {});
       }
@@ -74,10 +86,17 @@ export const HomeHero = React.memo(
 
     React.useEffect(() => {
       const container = heroContainerRef.current;
+      const mq =
+        typeof window !== "undefined" && window.matchMedia
+          ? window.matchMedia("(prefers-reduced-motion: reduce)")
+          : null;
+      reducedMotionRef.current = Boolean(mq?.matches);
+
       const syncPlayback = () => {
         const video = videoRef.current;
         if (!video) return;
         const shouldPlay =
+          !reducedMotionRef.current &&
           isHeroVisibleRef.current &&
           (typeof document === "undefined" || document.visibilityState === "visible");
         if (shouldPlay) {
@@ -86,6 +105,12 @@ export const HomeHero = React.memo(
           video.pause();
         }
       };
+
+      const onMotionChange = (e: MediaQueryListEvent) => {
+        reducedMotionRef.current = e.matches;
+        syncPlayback();
+      };
+      mq?.addEventListener?.("change", onMotionChange);
 
       let observer: IntersectionObserver | null = null;
       if (container && typeof IntersectionObserver !== "undefined") {
@@ -102,6 +127,7 @@ export const HomeHero = React.memo(
       document.addEventListener("visibilitychange", syncPlayback);
       return () => {
         observer?.disconnect();
+        mq?.removeEventListener?.("change", onMotionChange);
         document.removeEventListener("visibilitychange", syncPlayback);
       };
     }, []);
@@ -117,10 +143,8 @@ export const HomeHero = React.memo(
         ref={heroContainerRef}
         variants={itemVariants}
         className={cn(
-          "relative h-[105dvh] sm:h-[105dvh] w-[100vw] ml-[calc(50%-50vw)] mr-[calc(50%-50vw)] flex flex-col justify-start overflow-hidden transition-colors duration-500 group border-b z-10",
-          theme === "dark"
-            ? "bg-[#0A0A0A] border-white/5"
-            : "bg-black border-white/10",
+          "relative h-[100dvh] md:h-[calc(100dvh-40px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-500 group z-10",
+          theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
         )}
       >
         <div className="absolute inset-0 z-0 bg-black">

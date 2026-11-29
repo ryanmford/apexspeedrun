@@ -6,6 +6,7 @@ export interface SeoInjectionOptions {
   ogType?: string;
   ogImageWidth?: number;
   ogImageHeight?: number;
+  ogImageAlt?: string;
   noIndex?: boolean;
   jsonLd?: Record<string, unknown> | null;
 }
@@ -48,6 +49,7 @@ export function injectMetaTags(
   const safeCanonical = escapeHtml(opts.canonicalUrl);
   const safeOgImage = escapeHtml(opts.ogImageUrl);
   const safeOgType = escapeHtml(opts.ogType || "website");
+  const safeImageAlt = escapeHtml(opts.ogImageAlt || opts.title);
   const width = opts.ogImageWidth ?? 1200;
   const height = opts.ogImageHeight ?? 630;
 
@@ -116,7 +118,7 @@ export function injectMetaTags(
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+property="og:image:alt"[^>]*>/i,
-    `<meta property="og:image:alt" content="${safeTitle}">`,
+    `<meta property="og:image:alt" content="${safeImageAlt}">`,
   );
   out = replaceOrInjectHeadTag(
     out,
@@ -141,7 +143,7 @@ export function injectMetaTags(
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+(?:name|property)="twitter:image:alt"[^>]*>/i,
-    `<meta name="twitter:image:alt" content="${safeTitle}">`,
+    `<meta name="twitter:image:alt" content="${safeImageAlt}">`,
   );
 
   if (opts.noIndex) {
@@ -166,6 +168,32 @@ export function injectMetaTags(
 
 export function normalizeOrigin(origin: string): string {
   return String(origin || "https://apexspeedrun.com").replace(/\/+$/, "");
+}
+
+export function buildRobotsTxt(origin: string): string {
+  const base = normalizeOrigin(origin);
+  return [
+    "User-agent: *",
+    "Allow: /",
+    "Disallow: /api/",
+    "",
+    `Sitemap: ${base}/sitemap.xml`,
+    "",
+  ].join("\n");
+}
+
+export function buildSitemapXml(
+  urls: string[],
+  lastmod = new Date().toISOString().split("T")[0],
+): string {
+  const uniqueUrls = Array.from(new Set(urls));
+  const safeLastmod = escapeHtml(lastmod);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${uniqueUrls
+    .map(
+      (u) =>
+        `  <url>\n    <loc>${escapeHtml(u)}</loc>\n    <lastmod>${safeLastmod}</lastmod>\n  </url>`,
+    )
+    .join("\n")}\n</urlset>\n`;
 }
 
 export function buildWebAppJsonLd(

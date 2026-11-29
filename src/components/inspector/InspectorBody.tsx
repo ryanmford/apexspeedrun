@@ -4,6 +4,7 @@ import { useSettersDerived } from "../../hooks/useDerivedData";
 import { useLeaderboards } from "../../hooks/useAppCalculations";
 import { DetailsSkeleton } from "../common/Skeletons";
 import { cn } from "../../lib/asr-utils";
+import { fetchCourseDetail, fetchPlayerDetail } from "../../hooks/useASRData";
 import { SearchX, AlertCircle } from "lucide-react";
 import type { CourseData, PlayerProfile, TeamProfile } from "../../types";
 
@@ -106,6 +107,18 @@ export const InspectorBody = React.memo(
 
     const finalData = data || item;
     const finalMode = (initialMode || options?.initialMode) as "all-time" | "2026" | undefined;
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+
+    React.useEffect(() => {
+      if (isNotFound || snapshotKind !== "directory" || !finalData) return;
+      if (type === "player" || type === "setter") {
+        const key = String(finalData.pKey || finalData.name || "");
+        if (key) fetchPlayerDetail(key);
+      } else if (type === "course") {
+        const key = String(finalData.name || "");
+        if (key) fetchCourseDetail(key);
+      }
+    }, [type, finalData, isNotFound, snapshotKind]);
 
     if (isNotFound) {
       return (

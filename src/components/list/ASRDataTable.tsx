@@ -7,15 +7,24 @@ import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual';
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
+import {
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+} from "../../hooks/useASRData";
 
 interface ColumnDef<T> {
   key: keyof T | string;
-  label: string;
+  label: React.ReactNode;
   type?: string;
   isRank?: boolean;
   color?: string;
   width?: string;
   getValue?: (item: T) => React.ReactNode;
+  onHeaderClick?: () => void;
+  isActiveSort?: boolean;
+  headerTitle?: string;
 }
 
 interface ASRDataTableProps<T = Record<string, unknown>> {
@@ -92,7 +101,7 @@ const MemoizedVirtualRow = React.memo(({
         ? c.getValue(item)
         : item[c.key as keyof typeof item]) as React.ReactNode,
       color: c.color,
-      label: c.label,
+      label: typeof c.label === "string" ? c.label : String(c.key),
     }));
   }, [statColumns, item]);
 
@@ -182,13 +191,30 @@ export const ASRDataTable = React.memo(
   const setActiveCourseId = useAppStore(s => s.setActiveCourseId);
 
   const handleItemHover = React.useCallback((item: Record<string, unknown>, isHovering: boolean) => {
+    const itemName = String(item?.name || "");
+    const itemPKey = String(item?.pKey || "");
+    const isCourseItem = enableMapHighlight || Boolean(item?.parsedCoords) || "totalAllTimeRuns" in item;
+    const isPlayerItem = !isCourseItem && Boolean(itemPKey || ("rating" in item && itemName));
+
     if (isHovering) {
       prefetchEntity(item);
-      if (enableMapHighlight) {
-        setActiveCourseId((item?.id as string) || (item?.pKey as string) || null);
+      if (isCourseItem && itemName) {
+        prefetchCourseDetail(itemName);
+      } else if (isPlayerItem) {
+        prefetchPlayerDetail(itemPKey || itemName);
       }
-    } else if (enableMapHighlight) {
-      setActiveCourseId(null);
+      if (enableMapHighlight) {
+        setActiveCourseId((item?.id as string) || (item?.pKey as string) || itemName || null);
+      }
+    } else {
+      if (isCourseItem && itemName) {
+        cancelPrefetchCourseDetail(itemName);
+      } else if (isPlayerItem) {
+        cancelPrefetchPlayerDetail(itemPKey || itemName);
+      }
+      if (enableMapHighlight) {
+        setActiveCourseId(null);
+      }
     }
   }, [prefetchEntity, setActiveCourseId, enableMapHighlight]);
  
@@ -367,7 +393,25 @@ export const ASRDataTable = React.memo(
    c.width ? c.width : viewType === "card" ? (isCompact ? "min-w-[50px]" : "min-w-[50px] sm:min-w-[80px] lg:min-w-[120px]") : "w-20 sm:w-24 lg:w-32 px-1 sm:px-4 lg:px-6"
  )}
  >
- {c.label}
+ {c.onHeaderClick ? (
+   <button
+     type="button"
+     onClick={c.onHeaderClick}
+     title={c.headerTitle}
+     className={cn(
+       "inline-flex items-center justify-end gap-1 uppercase tracking-widest transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mr-1",
+       c.isActiveSort
+         ? theme === "dark"
+           ? "text-blue-400 opacity-100"
+           : "text-blue-600 opacity-100"
+         : "hover:opacity-100",
+     )}
+   >
+     {c.label}
+   </button>
+ ) : (
+   c.label
+ )}
  </div>
  ))}
  {showVideoColumn && <div className={cn("shrink-0", viewType === "card" ? (isCompact ? "w-10 ml-2 sm:ml-3" : "w-10 sm:w-12 ml-2 sm:ml-3") : "w-10 sm:w-16 lg:w-20 pr-4 sm:pr-6 lg:pr-8 ml-2")} />}

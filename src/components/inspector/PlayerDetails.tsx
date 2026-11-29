@@ -142,10 +142,11 @@ export const PlayerDetails = React.memo(
     }, [player.pKey, player.name]);
 
     const handleOpenFilteredMap = useCallback(
-      (country: string | null, city: string | null) => {
+      (country: string | null, city: string | null, setterName?: string | null) => {
         const params = new URLSearchParams();
         if (country) params.set("country", country);
         if (city) params.set("city", city);
+        if (setterName) params.set("setter", setterName);
         const qs = params.toString();
         navigate(qs ? `/courses?${qs}` : "/courses");
       },
@@ -607,14 +608,39 @@ export const PlayerDetails = React.memo(
                     onSelectFilter={(country, city) =>
                       setSetLocFilter({ country, city })
                     }
-                    onOpenMap={handleOpenFilteredMap}
+                    onOpenMap={(country, city) =>
+                      handleOpenFilteredMap(country, city, player.name)
+                    }
                     theme={theme}
                   />
                 </div>
               )}
 
               <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
-                <SectionTitle>VERIFIED SETS</SectionTitle>
+                <div className="flex items-center justify-between gap-3">
+                  <SectionTitle>VERIFIED SETS</SectionTitle>
+                  {coursesSet.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenFilteredMap(
+                          setLocFilter.country,
+                          setLocFilter.city,
+                          player.name,
+                        )
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-[4px] border text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer",
+                        theme === "dark"
+                          ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800 hover:border-blue-500/40"
+                          : "bg-zinc-100 border-black/15 text-zinc-800 hover:bg-zinc-200 hover:border-blue-500/40",
+                      )}
+                    >
+                      <span>VIEW ON MAP</span>
+                      <span className="text-blue-500">({filteredRankListSets.length})</span>
+                    </button>
+                  )}
+                </div>
                 {filteredRankListSets.length > 0 ? (
                   <ASRRankList
                     athletes={filteredRankListSets}

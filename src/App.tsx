@@ -18,7 +18,6 @@ import {
 import { ASRHeader } from "./components/common/ASRHeader";
 import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
 import { ASRNavDock } from "./components/common/ASRNavDock";
-import { ASRLiveTicker } from "./components/common/ASRLiveTicker";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
 import { OfflineIndicator } from "./components/common/OfflineIndicator";
@@ -263,7 +262,11 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       return;
     }
     const updateHeroOverlap = () => {
-      const threshold = Math.max(window.innerHeight - 108, 260);
+      const heroBottom =
+        window.innerWidth >= 768
+          ? window.innerHeight - 40
+          : window.innerHeight;
+      const threshold = Math.max(heroBottom - 72, 240);
       setIsOverDarkHero(window.scrollY < threshold);
     };
     updateHeroOverlap();
@@ -339,13 +342,6 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           overDarkHero={view === "home" && isOverDarkHero}
           activeEntitySlug={activeEntitySlug}
         />
-        {view === "home" && !isLoading && (
-          <ASRLiveTicker
-            theme={theme}
-            overDarkHero={isOverDarkHero}
-            onEntityClick={navigateToEntity}
-          />
-        )}
       </div>
 
       <main
@@ -354,9 +350,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           "flex-1 w-full mx-auto flex flex-col relative",
           (view === "courses" || view === "admin") ? "max-w-none pt-0" : "max-w-7xl pt-0 sm:pt-4",
           view === "home"
-            ? isLoading
-              ? "pt-0 -mt-[calc(68px+var(--safe-top))] sm:-mt-[calc(74px+var(--safe-top))]"
-              : "pt-0 -mt-[calc(104px+var(--safe-top))] sm:-mt-[calc(114px+var(--safe-top))]"
+            ? "pt-0 -mt-[calc(66px+var(--safe-top))] sm:-mt-[calc(72px+var(--safe-top))]"
             : ""
         )}
       >
@@ -438,10 +432,11 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                         THE REQUESTED VIEW "{view.toUpperCase()}" IS NOT AVAILABLE.
                       </p>
                       <button
+                        type="button"
                         onClick={() => {
-                          navigate("/rankings", { replace: false });
+                          navigate("/home", { replace: false });
                         }}
-                        className="mt-6 px-6 py-2 rounded-full border border-current text-[9px] font-black uppercase tracking-widest hover:bg-current/5 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-95"
+                        className="mt-6 px-6 py-2.5 min-h-[44px] rounded-full border border-current text-[10px] font-black uppercase tracking-widest hover:bg-current/5 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-95"
                       >
                         RETURN HOME
                       </button>
@@ -584,6 +579,8 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
             onEntityClick={navigateToEntity}
             theme={theme}
             initialMode={(inspectorData as { options?: { initialMode?: "all-time" | "2026" } })?.options?.initialMode}
+            isNotFound={(inspectorData as { isNotFound?: boolean })?.isNotFound}
+            requestedId={(inspectorData as { requestedId?: string })?.requestedId}
           />
         </React.Suspense>
         </RouteErrorBoundary>

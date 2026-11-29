@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect, startTransition } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { MapPin } from "lucide-react";
 import {
   cn,
   normalizeName,
@@ -43,7 +45,44 @@ export const RegionDetails = React.memo(
       return pKeys;
     }, [playerList_M_AT, playerList_F_AT]);
 
-    const [activeTab, setActiveTab] = useState("players");
+    const [searchParams, setSearchParams] = useSearchParams();
+    const location = useLocation();
+    const navigate = useNavigate();
+    const urlTab = searchParams.get("tab");
+    const validTabs = ["players", "courses"];
+    const initialTabSafe =
+      urlTab && validTabs.includes(urlTab) ? urlTab : "players";
+
+    const [uiTab, setUiTab] = useState(initialTabSafe);
+    const [contentTab, setContentTab] = useState(initialTabSafe);
+
+    useEffect(() => {
+      if (urlTab && validTabs.includes(urlTab) && urlTab !== uiTab) {
+        setUiTab(urlTab);
+        startTransition(() => {
+          setContentTab(urlTab);
+        });
+      }
+    }, [urlTab]);
+
+    const handleTabChange = (nextTab: string) => {
+      setUiTab(nextTab);
+      scrollToTop();
+      startTransition(() => {
+        setContentTab(nextTab);
+        setSearchParams(
+          (prev) => {
+            if (nextTab === "players") {
+              prev.delete("tab");
+            } else {
+              prev.set("tab", nextTab);
+            }
+            return prev;
+          },
+          { replace: true, preventScrollReset: true, state: location.state },
+        );
+      });
+    };
 
     const scrollRef = React.useContext(ModalScrollContext);
 
@@ -56,12 +95,21 @@ export const RegionDetails = React.memo(
     };
 
     const regionNameUpper = region.name.toUpperCase().replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, '').trim();
-    const parts = regionNameUpper.split(",");
-    const potentialCountry = parts[parts.length - 1]?.trim() || "";
+    const parts = regionNameUpper.split(",").map((p) => p.trim()).filter(Boolean);
+    const potentialCountry = parts[parts.length - 1] || "";
+    const potentialCity = parts.length > 1 ? parts[0] : "";
     const computedFlagInfo = fixCountryEntity(potentialCountry, region.flag || "");
     const finalFlag = (computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️") 
       ? computedFlagInfo.flag 
       : getCombinedFlags(region.name);
+
+    const handleViewOnMap = () => {
+      const params = new URLSearchParams();
+      if (potentialCountry) params.set("country", computedFlagInfo.name || potentialCountry);
+      if (potentialCity) params.set("city", potentialCity);
+      const qs = params.toString();
+      navigate(qs ? `/courses?${qs}` : "/courses");
+    };
 
     const regionalCourses = useMemo(() => {
       const allCourses: CourseData[] = dataContext.masterCourseList || [];
@@ -137,6 +185,23 @@ export const RegionDetails = React.memo(
               <span className="truncate">{region.name}</span>
             </span>
           }
+          subtitle={
+            regionalCourses.length > 0 ? (
+              <button
+                type="button"
+                onClick={handleViewOnMap}
+                className={cn(
+                  "mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "bg-blue-500/15 border-blue-500/30 text-blue-300 hover:bg-blue-500/25"
+                    : "bg-blue-50 border-blue-500/25 text-blue-700 hover:bg-blue-100",
+                )}
+              >
+                <MapPin size={12} strokeWidth={2.5} />
+                <span>VIEW ON MAP ({regionalCourses.length})</span>
+              </button>
+            ) : undefined
+          }
         />
 
         <div
@@ -153,11 +218,8 @@ export const RegionDetails = React.memo(
                 { label: "PLAYERS", value: "players" },
                 { label: "COURSES", value: "courses" },
               ]}
-              activeOption={activeTab}
-              onChange={(t) => {
-                setActiveTab(t);
-                scrollToTop();
-              }}
+              activeOption={uiTab}
+              onChange={handleTabChange}
               layoutId="region-tabs"
               theme={theme}
               className="w-full"
@@ -171,7 +233,7 @@ export const RegionDetails = React.memo(
             theme === "dark" ? "bg-[#050505]" : "bg-[#FAFAFA]",
           )}
         >
-          {activeTab === "players" && (
+          {contentTab === "players" && (
             <InspectorTabContainer>
               <div className="grid grid-cols-2 gap-4">
                 <ASRStatCard label="PLAYERS" value={regionalPlayers.length} />
@@ -204,7 +266,7 @@ export const RegionDetails = React.memo(
             </InspectorTabContainer>
           )}
 
-          {activeTab === "courses" && (
+          {contentTab === "courses" && (
             <InspectorTabContainer>
               <div className="grid grid-cols-2 gap-4">
                 <ASRStatCard label="COURSES" value={regionalCourses.length} />

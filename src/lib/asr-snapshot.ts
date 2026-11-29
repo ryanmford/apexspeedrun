@@ -561,3 +561,198 @@ export function buildCourseDetailPayload(
   };
 }
 
+export function isDirectorySnapshotWire(
+  raw: unknown,
+): raw is DirectorySnapshotWire {
+  return Boolean(
+    raw &&
+      typeof raw === "object" &&
+      (raw as DirectorySnapshotWire).__directory === 1 &&
+      Array.isArray((raw as DirectorySnapshotWire).masterCourseList),
+  );
+}
+
+/**
+ * Hydrates a lightweight DirectorySnapshotWire into a render-ready ComputedASRState
+ * (with empty per-entity perf/run history maps that hydrate lazily on demand).
+ */
+export function hydrateDirectorySnapshot(
+  raw: DirectorySnapshotWire,
+): ComputedASRState {
+  const data = raw.data || [];
+  const openData = raw.openData || [];
+  const season26Data = raw.season26Data || [];
+  const masterCourseList = raw.masterCourseList || [];
+  const settersWithImpact = raw.settersWithImpact || [];
+  const teamsAggregated = raw.teamsAggregated || {
+    gyms: { open: [], allTime: [], season26: [] },
+    teams: { open: [], allTime: [], season26: [] },
+  };
+
+  const atMet: Record<string, PlayerProfile> = {};
+  const dnMap: Record<string, string> = {};
+  for (const p of [...openData, ...season26Data, ...data]) {
+    if (!p?.name) continue;
+    const pKey = p.pKey || normalizeName(p.name);
+    if (!atMet[pKey]) atMet[pKey] = p;
+    if (!dnMap[pKey]) dnMap[pKey] = p.name;
+  }
+
+  const cMet: Record<string, CourseData> = {};
+  for (const c of masterCourseList) {
+    if (!c?.name) continue;
+    cMet[c.name.toUpperCase()] = c;
+  }
+
+  const setterMet: Record<string, SetterProfile> = {};
+  for (const s of settersWithImpact) {
+    if (!s?.name) continue;
+    setterMet[normalizeName(s.name)] = s;
+  }
+
+  const settersList: SetterProfile[] = [...settersWithImpact]
+    .sort((a, b) => (b.impact || 0) - (a.impact || 0))
+    .map((s, i) => ({ ...s, currentRank: i + 1 }));
+
+  const { courseList_AT, courseList_OP, courseList_2026 } =
+    buildCourseLists(masterCourseList);
+
+  const recentFeed: RecentFeedItem[] = (raw.recentFeed || []).map((item) => {
+    const { pKey, courseKey, ...rest } = item;
+    const normPKey = pKey || normalizeName(item.name || "");
+    const normCKey = courseKey || String(item.courseName || "").toUpperCase();
+    return {
+      ...rest,
+      athlete: atMet[normPKey],
+      course: { ...(cMet[normCKey] || {}), name: item.courseName },
+    };
+  });
+
+  return {
+    data,
+    openData,
+    season26Data,
+    atPerfs: {},
+    opPerfs: {},
+    season26Perfs: {},
+    lbAT: { M: {}, F: {} },
+    lbOpen: { M: {}, F: {} },
+    lbSeason26: { M: {}, F: {} },
+    atMet,
+    dnMap,
+    cMet,
+    atRawBest: {},
+    opRawBest: {},
+    season26RawBest: {},
+    recentFeed,
+    courseRunsHistory: {},
+    masterCourseList,
+    searchLocations: raw.searchLocations || [],
+    kpiStats: raw.kpiStats ?? null,
+    kpiTrends: raw.kpiTrends ?? null,
+    settersWithImpact,
+    setterMet,
+    teamsAggregated,
+    playerLB_AT: buildPlayerLeaderboardMap(data, atMet, true),
+    playerLB_2026: buildPlayerLeaderboardMap(season26Data, atMet, "2026"),
+    playerLB_OP: buildPlayerLeaderboardMap(openData, atMet, false),
+    courseRecords_M_AT: {},
+    courseRecords_F_AT: {},
+    courseRecords_M_OP: {},
+    courseRecords_F_OP: {},
+    courseRecords_M_2026: {},
+    courseRecords_F_2026: {},
+    playerList_M_AT: buildPlayerList(data, season26Data, openData, true, "M"),
+    playerList_F_AT: buildPlayerList(data, season26Data, openData, true, "F"),
+    playerList_M_OP: buildPlayerList(data, season26Data, openData, false, "M"),
+    playerList_F_OP: buildPlayerList(data, season26Data, openData, false, "F"),
+    playerList_M_2026: buildPlayerList(data, season26Data, openData, "2026", "M"),
+    playerList_F_2026: buildPlayerList(data, season26Data, openData, "2026", "F"),
+    courseList_AT,
+    courseList_OP,
+    courseList_2026,
+    settersList,
+    teamList_gyms_AT: buildTeamList(teamsAggregated, "gyms", true),
+    teamList_teams_AT: buildTeamList(teamsAggregated, "teams", true),
+    teamList_gyms_OP: buildTeamList(teamsAggregated, "gyms", false),
+    teamList_teams_OP: buildTeamList(teamsAggregated, "teams", false),
+    teamList_gyms_2026: buildTeamList(teamsAggregated, "gyms", "2026"),
+    teamList_teams_2026: buildTeamList(teamsAggregated, "teams", "2026"),
+  };
+}
+
+export function filterCoursesByLocationAndSetter<
+  T extends Partial<
+    Pick<
+      CourseData,
+      | "country"
+      | "city"
+      | "setter"
+      | "leadSetters"
+      | "assistantsetters"
+      | "leadSettersNormalized"
+      | "assistantSettersNormalized"
+    >
+  > & {
+    isDivider?: boolean;
+  },
+>(
+  courses: readonly T[],
+  filters: { country?: string; city?: string; setter?: string },
+): T[] {
+  const normCountry = normalizeName(filters.country || "");
+  const normCity = normalizeName(filters.city || "");
+  const normSetter = normalizeName(filters.setter || "");
+  if (!normCountry && !normCity && !normSetter) return [...courses];
+
+  const toStringList = (val?: string | string[]): string[] => {
+    if (!val) return [];
+    return Array.isArray(val) ? val : [val];
+  };
+
+  return courses.filter((item) => {
+    if (item?.isDivider) return true;
+    if (normCountry) {
+      const itemCountry = normalizeName(String(item.country || ""));
+      if (itemCountry !== normCountry && !itemCountry.includes(normCountry)) {
+        return false;
+      }
+    }
+    if (normCity) {
+      const itemCity = normalizeName(String(item.city || ""));
+      if (itemCity !== normCity && !itemCity.includes(normCity)) {
+        return false;
+      }
+    }
+    if (normSetter) {
+      const preNormalized = [
+        ...(item.leadSettersNormalized || []),
+        ...(item.assistantSettersNormalized || []),
+      ]
+        .map((n) => normalizeName(n))
+        .filter(Boolean);
+
+      const rawCombined = [
+        ...toStringList(item.leadSetters),
+        ...toStringList(item.assistantsetters),
+        ...toStringList(item.setter),
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      const parsedNames = rawCombined
+        .split(/[,&+/]|\band\b/i)
+        .map((n) => normalizeName(n))
+        .filter(Boolean);
+
+      const allNames = [...preNormalized, ...parsedNames];
+      const exactOrPartial = allNames.some(
+        (n) => n === normSetter || n.includes(normSetter),
+      );
+      if (!exactOrPartial) return false;
+    }
+    return true;
+  });
+}
+
+

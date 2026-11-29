@@ -1,21 +1,63 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+function disableHmrClientWsPlugin(): Plugin {
   return {
-    base: '/',
+    name: 'asr-disable-hmr-ws',
+    apply: 'serve',
+    transformIndexHtml(html) {
+      return html.replace(
+        /<script type="module" src="\/@vite\/client"><\/script>/g,
+        '',
+      );
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, '.', '');
+  const hmrDisabled = process.env.DISABLE_HMR === 'true';
+  const rawBase = process.env.VITE_BASE_PATH || env.VITE_BASE_PATH || '/';
+  const basePath = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+
+  return {
+    base: basePath,
     plugins: [
       react(),
       tailwindcss(),
+      ...(hmrDisabled ? [disableHmrClientWsPlugin()] : []),
       VitePWA({
         registerType: 'autoUpdate',
-        injectRegister: null,
+        injectRegister: 'auto',
+        devOptions: {
+          enabled: !hmrDisabled,
+          type: 'module',
+        },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
-          globIgnores: ['**/assets/aistudio/**', '**/og/**'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+          globIgnores: [
+            '**/assets/aistudio/**',
+            '**/og/**',
+            '**/data/**',
+            '**/map-vendor-*.js',
+            '**/404.html',
+            '**/snapshot.json',
+            '**/snapshot-directory.json',
+            'players/**',
+            'courses/**',
+            'setters/**',
+            'gyms/**',
+            'teams/**',
+            'regions/**',
+          ],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /\/snapshot(?:-directory)?\.json$/,
+            /\/data\/.*\.json$/,
+          ],
           runtimeCaching: [
             {
               urlPattern: ({ url }) =>
@@ -98,7 +140,7 @@ export default defineConfig(() => {
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: !hmrDisabled,
     },
   };
 });

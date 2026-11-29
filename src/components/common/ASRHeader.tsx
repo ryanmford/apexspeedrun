@@ -170,20 +170,41 @@ export const ASRHeader = React.memo(
         className={cn(
           "relative z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-300 select-none border-b",
           isOverDarkHero
-            ? "bg-black/45 backdrop-blur-md border-white/[0.08] shadow-none pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]"
+            ? "bg-gradient-to-b from-black/70 via-black/35 to-transparent border-transparent shadow-none pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]"
             : cn(
                 "backdrop-blur-xl pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]",
                 theme === "dark"
-                  ? "bg-zinc-950/85 border-white/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.2)]"
-                  : "bg-white/90 border-black/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.03)]",
+                  ? "bg-zinc-950/90 border-white/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.2)]"
+                  : "bg-white/92 border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.03)]",
               ),
         )}
       >
         {/* Primary Top Row */}
-        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
-          {/* Left Zone: Brand + Apex Network Switcher */}
-          <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-            <div ref={switcherRef} className="relative">
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+          {/* Left Zone: Brand + Compact Apex Apps Switcher */}
+          <div
+            ref={switcherRef}
+            className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setIsNetworkOpen(false);
+                onNavigateView("home");
+              }}
+              aria-label="Apex Speed Run Home"
+              className={cn(
+                "flex items-center gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors cursor-pointer",
+                useDarkSurface ? "text-white" : "text-zinc-950",
+              )}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.85)] shrink-0" />
+              <span className="font-display text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
+                APEX SPEED RUN
+              </span>
+            </button>
+
+            <div className="relative">
               <button
                 ref={triggerRef}
                 type="button"
@@ -197,24 +218,21 @@ export const ASRHeader = React.memo(
                 }}
                 aria-expanded={isNetworkOpen}
                 aria-haspopup="menu"
-                aria-label="Apex Ecosystem apps"
+                aria-label="Switch Apex app"
                 className={cn(
-                  "min-h-[44px] px-2.5 sm:px-3 rounded-xl flex items-center gap-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
+                  "min-h-[44px] min-w-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
                   isOverDarkHero
-                    ? "bg-black/35 border border-white/15 hover:bg-black/55 text-white"
+                    ? "border-white/20 bg-black/35 text-zinc-100 hover:text-white hover:bg-black/55 hover:border-white/35"
                     : theme === "dark"
-                      ? "hover:bg-white/[0.06] text-white"
-                      : "hover:bg-black/[0.04] text-zinc-950",
+                      ? "border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-white/20"
+                      : "border-black/10 bg-black/[0.04] text-zinc-700 hover:text-zinc-950 hover:border-black/25",
                 )}
               >
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.85)] shrink-0" />
-                <span className="font-display font-black uppercase tracking-tight text-xs sm:text-sm whitespace-nowrap">
-                  APEX SPEED RUN
-                </span>
+                <span className="hidden sm:inline">Apps</span>
                 <ChevronDown
                   size={14}
                   className={cn(
-                    "opacity-65 transition-transform duration-200 shrink-0",
+                    "transition-transform duration-200 shrink-0",
                     isNetworkOpen && "rotate-180",
                   )}
                 />
@@ -224,16 +242,16 @@ export const ASRHeader = React.memo(
                 <div
                   ref={menuRef}
                   role="menu"
-                  aria-label="Switch Apex app"
+                  aria-label="Apex Apps"
                   className={cn(
-                    "absolute left-0 mt-2 w-72 rounded-2xl border p-2 shadow-2xl z-[120] asr-dialog-in",
+                    "absolute left-0 top-[calc(100%+8px)] w-60 rounded-2xl border p-1.5 shadow-2xl z-[120] asr-dialog-in",
                     theme === "dark"
-                      ? "bg-zinc-950 border-white/12 text-zinc-100"
+                      ? "bg-zinc-950/98 border-white/12 text-zinc-100"
                       : "bg-white border-black/10 text-zinc-900",
                   )}
                 >
-                  <div className="px-2.5 py-1.5 text-[10px] font-black uppercase tracking-widest opacity-50">
-                    Apex Ecosystem
+                  <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-zinc-500">
+                    Apex Apps
                   </div>
 
                   {/* Current App: APEX SPEED RUN */}
@@ -246,21 +264,16 @@ export const ASRHeader = React.memo(
                       triggerRef.current?.focus();
                     }}
                     className={cn(
-                      "w-full text-left flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "w-full text-left flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "bg-blue-500/12 border-blue-500/30"
                         : "bg-blue-50 border-blue-500/25",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
-                        APEX SPEED RUN
-                      </div>
-                      <div className="text-[11px] opacity-65 mt-0.5">
-                        Timed speed courses &amp; LQ rankings
-                      </div>
-                    </div>
+                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                      <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                      APEX SPEED RUN
+                    </span>
                     <Check size={14} className="text-blue-500 shrink-0" />
                   </button>
 
@@ -272,23 +285,16 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
-                        APEX SKILL RUN
-                      </div>
-                      <div className="text-[11px] opacity-65 mt-0.5">
-                        {activeEntitySlug
-                          ? "View athlete skill challenges"
-                          : "LVL 1–100 challenge league"}
-                      </div>
-                    </div>
+                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                      <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
+                      APEX SKILL RUN
+                    </span>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
                   </a>
 
@@ -300,23 +306,16 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
-                        APEX PARKOUR WORLD
-                      </div>
-                      <div className="text-[11px] opacity-65 mt-0.5">
-                        {activeEntitySlug
-                          ? "View athlete belts & career log"
-                          : "Belts, coaching & career ledger"}
-                      </div>
-                    </div>
+                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                      <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
+                      APEX PARKOUR WORLD
+                    </span>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
                   </a>
 
@@ -328,28 +327,23 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[42px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span
-                          className={cn(
-                            "w-2 h-2 rounded-full shrink-0 ring-1",
-                            theme === "dark"
-                              ? "bg-white ring-white/30"
-                              : "bg-zinc-950 ring-black/20",
-                          )}
-                        />
-                        APEX MOVEMENT
-                      </div>
-                      <div className="text-[11px] opacity-65 mt-0.5">
-                        Parent brand, mentorship &amp; community
-                      </div>
-                    </div>
+                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                      <span
+                        className={cn(
+                          "w-2 h-2 rounded-full shrink-0 ring-1",
+                          theme === "dark"
+                            ? "bg-white ring-white/30"
+                            : "bg-zinc-950 ring-black/20",
+                        )}
+                      />
+                      APEX MOVEMENT
+                    </span>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
                   </a>
                 </div>

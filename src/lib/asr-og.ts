@@ -31,9 +31,12 @@ export async function getOgFontData(rootDir = process.cwd()): Promise<Buffer> {
 export class OgImageCache {
   private cache = new Map<string, Buffer>();
   private readonly maxKeys: number;
+  private readonly maxBytes: number;
+  private totalBytes = 0;
 
-  constructor(maxKeys = 500) {
+  constructor(maxKeys = 500, maxBytes = 24 * 1024 * 1024) {
     this.maxKeys = maxKeys;
+    this.maxBytes = maxBytes;
   }
 
   get(title: string, desc: string): Buffer | null {
@@ -48,16 +51,34 @@ export class OgImageCache {
   }
 
   set(title: string, desc: string, buffer: Buffer): void {
+    if (buffer.length > this.maxBytes) return;
     const key = this.hash(title, desc);
-    if (this.cache.has(key)) {
+    const existing = this.cache.get(key);
+    if (existing) {
+      this.totalBytes -= existing.length;
       this.cache.delete(key);
-    } else if (this.cache.size >= this.maxKeys) {
+    }
+    while (
+      this.cache.size > 0 &&
+      (this.cache.size >= this.maxKeys || this.totalBytes + buffer.length > this.maxBytes)
+    ) {
       const oldestKey = this.cache.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.cache.delete(oldestKey);
-      }
+      if (oldestKey === undefined) break;
+      const oldestBuf = this.cache.get(oldestKey);
+      if (oldestBuf) this.totalBytes -= oldestBuf.length;
+      this.cache.delete(oldestKey);
     }
     this.cache.set(key, buffer);
+    this.totalBytes += buffer.length;
+  }
+
+  stats() {
+    return {
+      entries: this.cache.size,
+      maxEntries: this.maxKeys,
+      bytes: this.totalBytes,
+      maxBytes: this.maxBytes,
+    };
   }
 
   private hash(title: string, desc: string): string {

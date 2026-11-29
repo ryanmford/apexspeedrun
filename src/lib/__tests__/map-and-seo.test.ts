@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { describe, it, expect } from "vitest";
 import {
   parseSafeHttpUrl,
@@ -11,7 +13,11 @@ import {
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildCourseJsonLd,
+  buildRobotsTxt,
+  buildSitemapXml,
 } from "../asr-seo";
+import { OgImageCache } from "../asr-og";
+import { resolvePageMeta } from "../../meta-injector";
 import {
   coordBucketKey,
   buildCoursesGeoJson,
@@ -186,5 +192,96 @@ describe("Mapbox GeoJSON & clustering math utilities", () => {
     expect(normalizeHeading(-15)).toBe(345);
     expect(shortestAngleDelta(350, 10)).toBe(20);
     expect(getCourseDisplayName("Tivoli Speed Run")).toBe("Tivoli");
+  });
+});
+
+describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () => {
+  it("generates robots.txt disallowing /api/ and pointing to sitemap.xml", () => {
+    const robots = buildRobotsTxt("https://apexspeedrun.com/");
+    expect(robots).toContain("User-agent: *");
+    expect(robots).toContain("Disallow: /api/");
+    expect(robots).toContain("Sitemap: https://apexspeedrun.com/sitemap.xml");
+  });
+
+  it("generates deduplicated, XML-escaped sitemap.xml", () => {
+    const xml = buildSitemapXml(
+      [
+        "https://apexspeedrun.com/",
+        "https://apexspeedrun.com/",
+        "https://apexspeedrun.com/courses/tivoli?a=1&b=2",
+      ],
+      "2026-11-29",
+    );
+    expect(xml.match(/<url>/g)?.length).toBe(2);
+    expect(xml).toContain("&amp;b=2");
+    expect(xml).toContain("<lastmod>2026-11-29</lastmod>");
+  });
+
+  it("injects noindex robots meta when noIndex is true", () => {
+    const shell = `<!doctype html><html><head><title>Old</title></head><body></body></html>`;
+    const out = injectMetaTags(shell, {
+      title: "PAGE NOT FOUND — APEX SPEED RUN",
+      description: "Not found",
+      canonicalUrl: "https://apexspeedrun.com/nope",
+      ogImageUrl: "https://apexspeedrun.com/apexspeedrun.png",
+      noIndex: true,
+    });
+    expect(out).toContain(`<meta name="robots" content="noindex, nofollow">`);
+  });
+
+  it("flags unknown routes and missing entity slugs as notFound in resolvePageMeta", () => {
+    const minimalState = {
+      data: [{ name: "Joey Adrian", pKey: "joeyadrian", gender: "M", rating: 99.1 }],
+      season26Data: [],
+      openData: [],
+      masterCourseList: [{ name: "TIVOLI", city: "Denver", country: "United States" }],
+      cMet: { TIVOLI: { name: "TIVOLI", city: "Denver", country: "United States" } },
+      settersWithImpact: [{ name: "Joey Adrian", sets: 3, impact: 40 }],
+      setterMet: { joeyadrian: { name: "Joey Adrian", sets: 3, impact: 40 } },
+      teamList_teams_AT: [],
+      teamList_gyms_AT: [],
+    } as unknown as Parameters<typeof resolvePageMeta>[0];
+
+    const unknownRoute = resolvePageMeta(minimalState, "/does-not-exist", new URLSearchParams());
+    expect(unknownRoute.notFound).toBe(true);
+
+    const missingPlayer = resolvePageMeta(minimalState, "/players/not-a-real-athlete", new URLSearchParams());
+    expect(missingPlayer.notFound).toBe(true);
+
+    const missingCourse = resolvePageMeta(minimalState, "/courses/not-a-real-course", new URLSearchParams());
+    expect(missingCourse.notFound).toBe(true);
+
+    const validPlayer = resolvePageMeta(minimalState, "/players/joey-adrian", new URLSearchParams());
+    expect(validPlayer.notFound).toBe(false);
+    expect(validPlayer.title).toContain("JOEY ADRIAN");
+
+    const validCourse = resolvePageMeta(minimalState, "/courses/tivoli", new URLSearchParams());
+    expect(validCourse.notFound).toBe(false);
+    expect(validCourse.title).toContain("TIVOLI");
+
+    const validRegion = resolvePageMeta(minimalState, "/regions/denver", new URLSearchParams());
+    expect(validRegion.notFound).toBe(false);
+  });
+
+  it("enforces byte-bounded LRU eviction on OgImageCache", () => {
+    const cache = new OgImageCache(10, 100);
+    cache.set("a", "1", Buffer.alloc(60, 1));
+    cache.set("b", "2", Buffer.alloc(60, 2));
+    expect(cache.get("a", "1")).toBeNull();
+    expect(cache.get("b", "2")).not.toBeNull();
+    expect(cache.stats().bytes).toBe(60);
+    expect(cache.stats().entries).toBe(1);
+  });
+
+  it("keeps public/assets/aistudio free of committed temporary images", () => {
+    const dir = path.resolve(process.cwd(), "public", "assets", "aistudio");
+    if (!fs.existsSync(dir)) {
+      expect(true).toBe(true);
+      return;
+    }
+    const strayFiles = fs
+      .readdirSync(dir)
+      .filter((name) => !name.startsWith("."));
+    expect(strayFiles).toEqual([]);
   });
 });

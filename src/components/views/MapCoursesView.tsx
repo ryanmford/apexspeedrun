@@ -15,12 +15,14 @@ import { useDebounce } from "../../hooks/useDataHooks";
 import { useAppStore } from "../../store/useAppStore";
 import { cn, normalizeForSearch } from "../../lib/asr-utils";
 import { computeDistanceKm } from "../../lib/geo-utils";
+import { filterCoursesByLocationAndSetter } from "../../lib/asr-snapshot";
 import {
   ChevronLeft,
   ChevronRight,
   Navigation,
   Compass,
   MapPin,
+  User,
   X,
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
@@ -65,6 +67,8 @@ export const MapCoursesView = React.memo(
     const search = searchParams.get("q") || searchParams.get(searchKey) || "";
     const urlCountry = (searchParams.get("country") || "").trim();
     const urlCity = (searchParams.get("city") || "").trim();
+    const urlSetter = (searchParams.get("setter") || "").trim();
+    const rawSort = searchParams.get("sort");
     const [stackedCourses, setStackedCourses] = React.useState<
       StackedCourseItem[]
     >([]);
@@ -89,14 +93,72 @@ export const MapCoursesView = React.memo(
     const mapFilterMode = useAppStore((s) => s.mapFilterMode);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
 
+    type MapSortMode = "runs_desc" | "runs_asc" | "nearest";
+    const sortMode: MapSortMode =
+      (rawSort === "nearest" || (!rawSort && courseSortMode === "nearest")) &&
+      userLocation
+        ? "nearest"
+        : rawSort === "runs_asc"
+          ? "runs_asc"
+          : "runs_desc";
+
+    const setSortMode = React.useCallback(
+      (nextSort: MapSortMode) => {
+        if (nextSort === "nearest") {
+          setCourseSortMode("nearest");
+        } else {
+          setCourseSortMode("runs");
+        }
+        startTransition(() => {
+          setSearchParams(
+            (prev) => {
+              if (nextSort === "runs_desc") {
+                prev.delete("sort");
+              } else {
+                prev.set("sort", nextSort);
+              }
+              return prev;
+            },
+            { replace: true, state: location.state },
+          );
+        });
+      },
+      [setCourseSortMode, setSearchParams, location.state],
+    );
+
+    const toggleRunsSort = React.useCallback(() => {
+      setSortMode(sortMode === "runs_desc" ? "runs_asc" : "runs_desc");
+    }, [sortMode, setSortMode]);
+
     const runKey = isAllTimeContext
       ? "totalAllTimeRuns"
       : eventType === "2026"
         ? "season26Runs"
         : "totalAllTimeRuns";
+    const isRunsSort = sortMode === "runs_desc" || sortMode === "runs_asc";
     const columns = React.useMemo(
-      () => [{ label: "RUNS", key: runKey }],
-      [runKey],
+      () => [
+        {
+          label: (
+            <span className="inline-flex items-center gap-0.5">
+              <span>RUNS</span>
+              {isRunsSort && (
+                <span aria-hidden="true">
+                  {sortMode === "runs_asc" ? "↑" : "↓"}
+                </span>
+              )}
+            </span>
+          ),
+          key: runKey,
+          onHeaderClick: toggleRunsSort,
+          isActiveSort: isRunsSort,
+          headerTitle:
+            sortMode === "runs_desc"
+              ? "Sorted by most runs (click for fewest)"
+              : "Sorted by fewest runs (click for most)",
+        },
+      ],
+      [runKey, isRunsSort, sortMode, toggleRunsSort],
     );
 
     // Courses already run by the pinned athlete (for map emerald rings & Run/Unrun filter)
@@ -165,7 +227,7 @@ export const MapCoursesView = React.memo(
 
     const debouncedSearch = useDebounce(search, 300);
 
-    const coursesWithDistance = useMemo(() => {
+    const coursesWithDistance = useMemo<MapCourseItem[]>(() => {
       if (!userLocation) return courseList;
       return courseList.map((item) => {
         if (item?.isDivider || !item?.parsedCoords) return item;
@@ -191,44 +253,61 @@ export const MapCoursesView = React.memo(
       });
     }, [setSearchParams, location.state]);
 
+    const clearSetterFilter = React.useCallback(() => {
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            prev.delete("setter");
+            return prev;
+          },
+          { replace: true, state: location.state },
+        );
+      });
+    }, [setSearchParams, location.state]);
+
+    const clearAllFilters = React.useCallback(() => {
+      setMapFilterMode("all");
+      setActiveCourseId(null);
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            prev.delete("country");
+            prev.delete("city");
+            prev.delete("setter");
+            prev.delete("q");
+            prev.delete(searchKey);
+            return prev;
+          },
+          { replace: true, state: location.state },
+        );
+      });
+    }, [setMapFilterMode, setActiveCourseId, setSearchParams, location.state, searchKey]);
+
     const searchedData = useMemo(() => {
       const term = normalizeForSearch(String(debouncedSearch || ""));
-      const normCountry = normalizeForSearch(urlCountry);
-      const normCity = normalizeForSearch(urlCity);
       const searchTerms = term ? term.split(/[\s,]+/).filter(Boolean) : [];
       const activeClearedFilter =
         pinnedPlayerKey && clearedSet.size > 0 ? mapFilterMode : "all";
 
-      if (
-        !searchTerms.length &&
-        !normCountry &&
-        !normCity &&
-        activeClearedFilter === "all"
-      ) {
-        return coursesWithDistance;
+      const basePool = filterCoursesByLocationAndSetter<MapCourseItem>(
+        coursesWithDistance,
+        {
+          country: urlCountry,
+          city: urlCity,
+          setter: urlSetter,
+        },
+      );
+
+      if (!searchTerms.length && activeClearedFilter === "all") {
+        return basePool;
       }
 
-      return coursesWithDistance.filter((item) => {
+      return basePool.filter((item) => {
         if (item?.isDivider) return true;
         if (activeClearedFilter === "cleared") {
           if (!clearedSet.has((item.name || "").toUpperCase())) return false;
         } else if (activeClearedFilter === "unrun") {
           if (clearedSet.has((item.name || "").toUpperCase())) return false;
-        }
-        if (normCountry) {
-          const itemCountry = normalizeForSearch(String(item.country || ""));
-          if (
-            itemCountry !== normCountry &&
-            !itemCountry.includes(normCountry)
-          ) {
-            return false;
-          }
-        }
-        if (normCity) {
-          const itemCity = normalizeForSearch(String(item.city || ""));
-          if (itemCity !== normCity && !itemCity.includes(normCity)) {
-            return false;
-          }
         }
         if (searchTerms.length > 0) {
           const key = item?.searchKey || "";
@@ -240,6 +319,7 @@ export const MapCoursesView = React.memo(
       debouncedSearch,
       urlCountry,
       urlCity,
+      urlSetter,
       coursesWithDistance,
       pinnedPlayerKey,
       clearedSet,
@@ -300,17 +380,24 @@ export const MapCoursesView = React.memo(
             return latOk && lngOk;
           });
 
-      if (userLocation && courseSortMode === "nearest") {
-        const realItems = filtered.filter((item) => !item?.isDivider);
+      const realItems = filtered.filter((item) => !item?.isDivider);
+      if (userLocation && sortMode === "nearest") {
         return [...realItems].sort((a, b) => {
           const da = typeof a.distanceKm === "number" ? a.distanceKm : Infinity;
           const db = typeof b.distanceKm === "number" ? b.distanceKm : Infinity;
           return da - db;
         });
       }
+      if (sortMode === "runs_asc") {
+        return [...realItems].sort((a, b) => {
+          const ra = Number((a as Record<string, unknown>)[runKey] || 0);
+          const rb = Number((b as Record<string, unknown>)[runKey] || 0);
+          return ra - rb;
+        });
+      }
 
       return filtered;
-    }, [searchedData, visibleBounds, userLocation, courseSortMode]);
+    }, [searchedData, visibleBounds, userLocation, sortMode, runKey]);
 
     const handleJumpToNearest = React.useCallback(() => {
       if (!nearestOverallCourse) return;
@@ -404,18 +491,46 @@ export const MapCoursesView = React.memo(
               placeholder={`search ${courseCount} courses...`}
               enableFocusShortcut="slash"
             />
-            {(urlCountry || urlCity) && (
-              <div className="flex items-center gap-1.5 px-1">
-                <button
-                  type="button"
-                  onClick={clearLocationFilter}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-95 transition-transform"
-                  title="Clear location filter"
-                >
-                  <MapPin size={10} />
-                  <span>{[urlCity, urlCountry].filter(Boolean).join(", ")}</span>
-                  <X size={11} />
-                </button>
+            {(urlCountry || urlCity || urlSetter) && (
+              <div className="flex flex-wrap items-center gap-1.5 px-1">
+                {(urlCountry || urlCity) && (
+                  <button
+                    type="button"
+                    onClick={clearLocationFilter}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-95 transition-transform"
+                    title="Clear location filter"
+                  >
+                    <MapPin size={10} />
+                    <span>{[urlCity, urlCountry].filter(Boolean).join(", ")}</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {urlSetter && (
+                  <button
+                    type="button"
+                    onClick={clearSetterFilter}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-black uppercase tracking-widest active:scale-95 transition-transform"
+                    title="Clear setter filter"
+                  >
+                    <User size={10} />
+                    <span>{urlSetter}</span>
+                    <X size={11} />
+                  </button>
+                )}
+                {(urlCountry || urlCity) && urlSetter && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className={cn(
+                      "px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
+                      isDark
+                        ? "border-white/15 text-zinc-300 hover:text-white"
+                        : "border-black/15 text-zinc-700 hover:text-black",
+                    )}
+                  >
+                    RESET ALL
+                  </button>
+                )}
               </div>
             )}
             {hasPinnedFilter && (
@@ -458,14 +573,14 @@ export const MapCoursesView = React.memo(
                     if (!userLocation) {
                       mapRef.current?.locateUser?.();
                     } else {
-                      setCourseSortMode(
-                        courseSortMode === "nearest" ? "runs" : "nearest",
+                      setSortMode(
+                        sortMode === "nearest" ? "runs_desc" : "nearest",
                       );
                     }
                   }}
                   className={cn(
                     "flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
-                    userLocation && courseSortMode === "nearest"
+                    userLocation && sortMode === "nearest"
                       ? "bg-blue-600 border-blue-400 text-white shadow-[0_0_12px_rgba(59,130,246,0.4)]"
                       : isDark
                         ? "bg-zinc-900/80 border-white/10 text-zinc-400 hover:text-white"
@@ -476,21 +591,21 @@ export const MapCoursesView = React.memo(
                     size={10}
                     strokeWidth={2.5}
                     className={cn(
-                      userLocation && courseSortMode === "nearest"
+                      userLocation && sortMode === "nearest"
                         ? "fill-current"
                         : "",
                     )}
                   />
                   <span>
-                    {userLocation && courseSortMode === "nearest"
+                    {userLocation && sortMode === "nearest"
                       ? "SORT: NEAREST"
                       : "NEAREST"}
                   </span>
                 </button>
-                {userLocation && courseSortMode === "nearest" && (
+                {userLocation && sortMode === "nearest" && (
                   <button
                     type="button"
-                    onClick={() => setCourseSortMode("runs")}
+                    onClick={() => setSortMode("runs_desc")}
                     className={cn(
                       "px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
                       isDark
@@ -660,7 +775,7 @@ export const MapCoursesView = React.memo(
                     ) => void
                   }
                   middleLabel={
-                    userLocation && courseSortMode === "nearest"
+                    userLocation && sortMode === "nearest"
                       ? "COURSE • DISTANCE"
                       : "COURSE"
                   }
@@ -695,8 +810,8 @@ export const MapCoursesView = React.memo(
               totalCourses={courseList.filter((c) => c && !c.isDivider).length}
               searchQuery={debouncedSearch}
               filterKey={
-                urlCountry || urlCity || mapFilterMode !== "all"
-                  ? `${urlCountry}|${urlCity}|${mapFilterMode}`
+                urlCountry || urlCity || urlSetter || mapFilterMode !== "all"
+                  ? `${urlCountry}|${urlCity}|${urlSetter}|${mapFilterMode}`
                   : ""
               }
               clearedSet={clearedSet}

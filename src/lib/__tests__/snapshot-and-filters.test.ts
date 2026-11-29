@@ -3,6 +3,9 @@ import {
   dehydrateSnapshot,
   hydrateSnapshot,
   serializeDirectorySnapshot,
+  isDirectorySnapshotWire,
+  hydrateDirectorySnapshot,
+  filterCoursesByLocationAndSetter,
   buildPlayerDetailPayload,
   buildCourseDetailPayload,
 } from "../asr-snapshot";
@@ -192,5 +195,67 @@ describe("Snapshot dehydration, hydration & per-entity payloads", () => {
 
     const missingCourse = buildCourseDetailPayload(state, "unknown-course");
     expect(missingCourse).toBeNull();
+  });
+
+  it("hydrates a lean directory snapshot into runnable client store state", () => {
+    const state = makeFixtureState();
+    const dir = serializeDirectorySnapshot(state);
+    expect(isDirectorySnapshotWire(dir)).toBe(true);
+    expect(isDirectorySnapshotWire({ __compact: 1 })).toBe(false);
+
+    const hydrated = hydrateDirectorySnapshot(dir);
+    expect(hydrated.data).toHaveLength(2);
+    expect(hydrated.masterCourseList).toHaveLength(1);
+    expect(hydrated.playerList_M_AT?.some((p) => p.pKey === "joeyadrian")).toBe(true);
+    expect(hydrated.recentFeed?.[0].athlete?.name).toBe("Joey Adrian");
+    expect(hydrated.atPerfs).toEqual({});
+    expect(hydrated.courseRunsHistory).toEqual({});
+  });
+
+  it("filters courses by country, city, and lead/assist setter cleanly", () => {
+    const courses: CourseData[] = [
+      {
+        name: "TIVOLI",
+        country: "United States",
+        city: "Denver",
+        setter: "Joey Adrian",
+        assistantsetters: "Taylor Mathis",
+      },
+      {
+        name: "IRON WORKS",
+        country: "Sweden",
+        city: "Stockholm",
+        setter: "Leon",
+      },
+      {
+        name: "HARBOURFRONT",
+        country: "Canada",
+        city: "Toronto",
+        setter: "Joey Adrian",
+      },
+    ];
+
+    expect(
+      filterCoursesByLocationAndSetter(courses, { setter: "Joey Adrian" }).map((c) => c.name),
+    ).toEqual(["TIVOLI", "HARBOURFRONT"]);
+
+    expect(
+      filterCoursesByLocationAndSetter(courses, { setter: "Taylor Mathis" }).map((c) => c.name),
+    ).toEqual(["TIVOLI"]);
+
+    expect(
+      filterCoursesByLocationAndSetter(courses, {
+        country: "United States",
+        city: "Denver",
+        setter: "Joey Adrian",
+      }).map((c) => c.name),
+    ).toEqual(["TIVOLI"]);
+
+    expect(
+      filterCoursesByLocationAndSetter(courses, {
+        country: "Sweden",
+        setter: "Joey Adrian",
+      }),
+    ).toEqual([]);
   });
 });

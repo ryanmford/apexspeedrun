@@ -2,14 +2,19 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs/promises";
+import crypto from "crypto";
+import zlib from "zlib";
 import {
   getPageMeta,
   getSnapshotBundle,
+  getSnapshotHealth,
+  getDynamicSitemap,
+  warmSnapshotCache,
   getPlayerDetailBySlug,
   getCourseDetailBySlug,
 } from "./src/meta-injector.ts";
 import { getSafeHostFromHeaders, isValidSheetGid } from "./src/lib/server-utils.ts";
-import { injectMetaTags } from "./src/lib/asr-seo.ts";
+import { injectMetaTags, buildRobotsTxt } from "./src/lib/asr-seo.ts";
 import {
   OgImageCache,
   getOgFontData,
@@ -19,7 +24,7 @@ import {
   MAPBOX_OG_HEIGHT,
 } from "./src/lib/asr-og.ts";
 
-const ogCache = new OgImageCache(500);
+const ogCache = new OgImageCache(500, 24 * 1024 * 1024);
 const SPREADSHEET_ID =
   process.env.SPREADSHEET_ID || "1DcLZyAO2QZij_176vsC7_rWWTVbxwt8X9Jw7YWM_7j4";
 
@@ -78,6 +83,94 @@ function getRequestOrigin(req: express.Request): string {
     return `https://${hostHeader}`;
   }
   return envOrigin || "https://apexspeedrun.com";
+}
+
+function etagMatches(req: express.Request, etag: string): boolean {
+  const raw = req.headers["if-none-match"];
+  if (!raw || typeof raw !== "string") return false;
+  const cleanTarget = etag.replace(/^W\//, "").trim();
+  return raw.split(",").some((candidate) => {
+    const trimmed = candidate.trim();
+    return trimmed === "*" || trimmed.replace(/^W\//, "") === cleanTarget;
+  });
+}
+
+function sendCompressedPayload(
+  req: express.Request,
+  res: express.Response,
+  opts: {
+    raw: string | Buffer;
+    gzip?: Buffer;
+    brotli?: Buffer;
+    contentType: string;
+    etag: string;
+    cacheControl: string;
+  },
+) {
+  res.setHeader("ETag", opts.etag);
+  res.setHeader("Cache-Control", opts.cacheControl);
+  res.setHeader("Vary", "Accept-Encoding");
+
+  if (etagMatches(req, opts.etag)) {
+    return res.status(304).end();
+  }
+
+  res.setHeader("Content-Type", opts.contentType);
+  const acceptEncoding = String(req.headers["accept-encoding"] || "");
+  if (acceptEncoding.includes("br")) {
+    const compressed =
+      opts.brotli ||
+      zlib.brotliCompressSync(
+        typeof opts.raw === "string" ? Buffer.from(opts.raw, "utf8") : opts.raw,
+        { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+      );
+    res.setHeader("Content-Encoding", "br");
+    return res.status(200).send(compressed);
+  }
+  if (acceptEncoding.includes("gzip")) {
+    const compressed =
+      opts.gzip ||
+      zlib.gzipSync(
+        typeof opts.raw === "string" ? Buffer.from(opts.raw, "utf8") : opts.raw,
+        { level: 6 },
+      );
+    res.setHeader("Content-Encoding", "gzip");
+    return res.status(200).send(compressed);
+  }
+  return res.status(200).send(opts.raw);
+}
+
+function extractInlineScriptHashes(html: string): string[] {
+  const hashes = new Set<string>();
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    const attrs = match[1] || "";
+    const body = match[2] || "";
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    if (/\btype\s*=\s*["']application\/(?:ld\+)?json["']/i.test(attrs)) continue;
+    if (!body.trim()) continue;
+    const digest = crypto.createHash("sha256").update(body, "utf8").digest("base64");
+    hashes.add(`'sha256-${digest}'`);
+  }
+  return Array.from(hashes);
+}
+
+function buildProductionCsp(inlineScriptHashes: string[]): string {
+  const scriptTokens = ["'self'", ...inlineScriptHashes, "https://api.mapbox.com", "blob:"].join(" ");
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    `script-src ${scriptTokens}`,
+    "worker-src 'self' blob:",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.mapbox.com",
+    "font-src 'self' data: https://fonts.gstatic.com https://api.mapbox.com",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' blob: https:",
+    "connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com https://cdnjs.cloudflare.com https:",
+    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com https://www.tiktok.com",
+  ].join("; ");
 }
 
 function createCompressedStaticMiddleware(distPath: string) {
@@ -142,12 +235,41 @@ async function startServer() {
   app.disable("x-powered-by");
   app.set("trust proxy", true);
   const PORT = Number(process.env.PORT) || 3000;
+  const isProd = process.env.NODE_ENV === "production";
+
+  let cachedIndexHtml = "";
+  let productionCsp = "";
+  if (isProd) {
+    const distPath = path.join(process.cwd(), "dist");
+    cachedIndexHtml = await fs.readFile(path.join(distPath, "index.html"), "utf-8");
+    productionCsp = buildProductionCsp(extractInlineScriptHashes(cachedIndexHtml));
+  }
 
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    if (req.path.endsWith("service-worker.js") || req.path.endsWith("sw.js")) {
-      res.setHeader("Service-Worker-Allowed", "/");
+    res.setHeader(
+      "Permissions-Policy",
+      "camera=(), microphone=(), geolocation=(self), payment=()",
+    );
+    if (isProd && productionCsp) {
+      res.setHeader("Content-Security-Policy", productionCsp);
+    }
+    if (isProd && (req.secure || req.headers["x-forwarded-proto"] === "https")) {
+      res.setHeader(
+        "Strict-Transport-Security",
+        "max-age=31536000; includeSubDomains",
+      );
+    }
+    if (
+      req.path.endsWith("service-worker.js") ||
+      req.path.endsWith("sw.js") ||
+      req.path.endsWith("manifest.json")
+    ) {
+      res.setHeader("Cache-Control", "no-store");
+      if (req.path.endsWith("service-worker.js") || req.path.endsWith("sw.js")) {
+        res.setHeader("Service-Worker-Allowed", "/");
+      }
     }
     next();
   });
@@ -156,11 +278,40 @@ async function startServer() {
     res.status(200).json({
       status: "ok",
       service: "apex-speed-run",
+      uptimeSec: Math.round(process.uptime()),
+      snapshot: getSnapshotHealth(),
+      ogCache: ogCache.stats(),
       timestamp: new Date().toISOString(),
     });
   });
 
-  // Precomputed compressed snapshot endpoint with ETag & SWR caching
+  // Dynamic robots.txt and sitemap.xml
+  app.get("/robots.txt", (req, res) => {
+    const body = buildRobotsTxt(getRequestOrigin(req));
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.status(200).send(body);
+  });
+
+  app.get("/sitemap.xml", async (req, res) => {
+    try {
+      const sitemap = await getDynamicSitemap(getRequestOrigin(req));
+      if (!sitemap) {
+        return res.status(503).send("Sitemap temporarily unavailable");
+      }
+      return sendCompressedPayload(req, res, {
+        raw: sitemap.xml,
+        contentType: "application/xml; charset=utf-8",
+        etag: sitemap.etag,
+        cacheControl: "public, max-age=3600, stale-while-revalidate=86400",
+      });
+    } catch (error) {
+      console.error("Sitemap endpoint error:", error);
+      return res.status(500).send("Failed to generate sitemap");
+    }
+  });
+
+  // Precomputed compressed snapshot endpoint (full or lean directory mode) with ETag & Brotli/Gzip
   app.get("/api/snapshot", async (req, res) => {
     try {
       const bundle = await getSnapshotBundle();
@@ -168,59 +319,71 @@ async function startServer() {
         return res.status(503).json({ error: "Snapshot temporarily unavailable" });
       }
 
-      res.setHeader("ETag", bundle.etag);
-      res.setHeader("Cache-Control", "public, no-cache");
-      res.setHeader("Vary", "Accept-Encoding");
-
-      if (req.headers["if-none-match"] === bundle.etag) {
-        return res.status(304).end();
-      }
-
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      const acceptEncoding = String(req.headers["accept-encoding"] || "");
-      if (acceptEncoding.includes("gzip")) {
-        res.setHeader("Content-Encoding", "gzip");
-        return res.status(200).send(bundle.gzipBuffer);
-      }
-      return res.status(200).send(bundle.json);
+      const isDirectory = req.query.mode === "directory";
+      return sendCompressedPayload(req, res, {
+        raw: isDirectory ? bundle.directoryJson : bundle.json,
+        gzip: isDirectory ? bundle.directoryGzipBuffer : bundle.gzipBuffer,
+        brotli: isDirectory ? bundle.directoryBrotliBuffer : bundle.brotliBuffer,
+        contentType: "application/json; charset=utf-8",
+        etag: isDirectory ? bundle.directoryEtag : bundle.etag,
+        cacheControl: "public, no-cache",
+      });
     } catch (error) {
       console.error("Snapshot endpoint error:", error);
       return res.status(500).json({ error: "Failed to load snapshot" });
     }
   });
 
-  // Per-entity player detail endpoint
+  // Per-entity player detail endpoint with ETag & compression
   app.get("/api/players/:slug", async (req, res) => {
     const slug = String(req.params.slug || "").trim();
     if (!SAFE_SLUG_PATTERN.test(slug)) {
       return res.status(400).json({ error: "Invalid player slug" });
     }
     try {
-      const detail = await getPlayerDetailBySlug(slug);
+      const [detail, health] = await Promise.all([
+        getPlayerDetailBySlug(slug),
+        Promise.resolve(getSnapshotHealth()),
+      ]);
       if (!detail) {
         return res.status(404).json({ error: "Player not found" });
       }
-      res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-      return res.status(200).json(detail);
+      const rawJson = JSON.stringify(detail);
+      const snapTag = (health.etag || "v1").replace(/"/g, "");
+      return sendCompressedPayload(req, res, {
+        raw: rawJson,
+        contentType: "application/json; charset=utf-8",
+        etag: `W/"p-${slug}-${snapTag}"`,
+        cacheControl: "public, max-age=300, stale-while-revalidate=600",
+      });
     } catch (error) {
       console.error("Player detail endpoint error:", error);
       return res.status(500).json({ error: "Failed to load player detail" });
     }
   });
 
-  // Per-entity course detail endpoint
+  // Per-entity course detail endpoint with ETag & compression
   app.get("/api/courses/:slug", async (req, res) => {
     const slug = String(req.params.slug || "").trim();
     if (!SAFE_SLUG_PATTERN.test(slug)) {
       return res.status(400).json({ error: "Invalid course slug" });
     }
     try {
-      const detail = await getCourseDetailBySlug(slug);
+      const [detail, health] = await Promise.all([
+        getCourseDetailBySlug(slug),
+        Promise.resolve(getSnapshotHealth()),
+      ]);
       if (!detail) {
         return res.status(404).json({ error: "Course not found" });
       }
-      res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-      return res.status(200).json(detail);
+      const rawJson = JSON.stringify(detail);
+      const snapTag = (health.etag || "v1").replace(/"/g, "");
+      return sendCompressedPayload(req, res, {
+        raw: rawJson,
+        contentType: "application/json; charset=utf-8",
+        etag: `W/"c-${slug}-${snapTag}"`,
+        cacheControl: "public, max-age=300, stale-while-revalidate=600",
+      });
     } catch (error) {
       console.error("Course detail endpoint error:", error);
       return res.status(500).json({ error: "Failed to load course detail" });
@@ -268,7 +431,7 @@ async function startServer() {
     }
   });
 
-  // Generate Dynamic OG Images (rate-limited + LRU cached)
+  // Generate Dynamic OG Images (rate-limited + byte-bounded LRU keyed by snapshot ETag)
   app.get("/api/og.png", ogRateLimit, async (req, res) => {
     try {
       let title =
@@ -302,10 +465,11 @@ async function startServer() {
         }
       }
 
+      const snapshotTag = getSnapshotHealth().etag || "cold";
       const coordsKey = mapCoords
         ? `${mapCoords[0].toFixed(4)},${mapCoords[1].toFixed(4)}`
         : "none";
-      const cacheKeyDesc = `${desc}${JSON.stringify(stats || [])}${coordsKey}:${mapImageDataUri ? "1" : "0"}`;
+      const cacheKeyDesc = `${snapshotTag}|${desc}${JSON.stringify(stats || [])}${coordsKey}:${mapImageDataUri ? "1" : "0"}`;
       const cachedBuffer = ogCache.get(title, cacheKeyDesc);
       if (cachedBuffer) {
         res.setHeader("Content-Type", "image/png");
@@ -333,9 +497,9 @@ async function startServer() {
     }
   });
 
-  const STATIC_EXT_REGEX = /\.(png|jpe?g|gif|webp|svg|ico|css|js|json|xml|map|woff2?|ttf|eot|mp4|webm)$/i;
+  const STATIC_EXT_REGEX = /\.(png|jpe?g|gif|webp|svg|ico|css|js|json|xml|txt|map|woff2?|ttf|eot|mp4|webm)$/i;
 
-  if (process.env.NODE_ENV !== "production") {
+  if (!isProd) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "custom",
@@ -364,10 +528,11 @@ async function startServer() {
           ogImageUrl,
           ogImageWidth: MAPBOX_OG_WIDTH,
           ogImageHeight: MAPBOX_OG_HEIGHT,
+          noIndex: Boolean(meta.notFound),
           jsonLd: meta.jsonLd || null,
         });
         return res
-          .status(200)
+          .status(meta.notFound ? 404 : 200)
           .set({ "Content-Type": "text/html", "Cache-Control": "no-cache" })
           .end(template);
       } catch (e: unknown) {
@@ -377,7 +542,6 @@ async function startServer() {
     });
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    const cachedIndexHtml = await fs.readFile(path.join(distPath, "index.html"), "utf-8");
 
     app.use(createCompressedStaticMiddleware(distPath));
     app.use(
@@ -408,10 +572,11 @@ async function startServer() {
           ogImageUrl,
           ogImageWidth: MAPBOX_OG_WIDTH,
           ogImageHeight: MAPBOX_OG_HEIGHT,
+          noIndex: Boolean(meta.notFound),
           jsonLd: meta.jsonLd || null,
         });
         return res
-          .status(200)
+          .status(meta.notFound ? 404 : 200)
           .set({ "Content-Type": "text/html", "Cache-Control": "no-cache" })
           .end(template);
       } catch (e) {
@@ -422,6 +587,7 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    warmSnapshotCache();
   });
 }
 

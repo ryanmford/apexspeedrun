@@ -592,7 +592,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             "circle-color": "rgba(59, 130, 246, 0.26)",
             "circle-radius": 18,
             "circle-stroke-width": 2.5,
-            "circle-stroke-color": "#ffffff",
+            "circle-stroke-color": dark || isSatellite ? "#ffffff" : "#18181b",
           },
         });
       }
@@ -611,6 +611,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         });
       }
     }, []);
+
+    const setupSourcesAndLayersRef = useRef(setupSourcesAndLayers);
+    setupSourcesAndLayersRef.current = setupSourcesAndLayers;
 
     const fitMapToCourses = useCallback(() => {
       const map = mapRef.current;
@@ -799,7 +802,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       map.on("style.load", () => {
         styleLoadedRef.current = true;
-        setupSourcesAndLayers(map);
+        setupSourcesAndLayersRef.current(map);
         setMapReady(true);
         emitBounds(map);
       });
@@ -992,7 +995,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         mapRef.current = null;
         setMapReady(false);
       };
-    }, [emitBounds, getMapPadding, setMapReady, setupSourcesAndLayers]);
+    }, [emitBounds, getMapPadding, setMapReady]);
 
     // Sync courses GeoJSON without rebuilding map
     useEffect(() => {

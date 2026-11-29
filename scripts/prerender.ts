@@ -20,7 +20,8 @@ import {
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildCourseJsonLd,
-  escapeHtml,
+  buildRobotsTxt,
+  buildSitemapXml,
 } from "../src/lib/asr-seo.ts";
 import {
   getOgFontData,
@@ -133,9 +134,19 @@ async function run() {
     ogImageHeight: MAPBOX_OG_HEIGHT,
     jsonLd: webAppJsonLd,
   });
+  const notFoundHtml = injectMetaTags(baseHtml, {
+    title: "PAGE NOT FOUND — APEX SPEED RUN",
+    description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
+    canonicalUrl: `${BASE_URL}/404.html`,
+    ogImageUrl: `${BASE_URL}/apexspeedrun.png`,
+    ogImageWidth: MAPBOX_OG_WIDTH,
+    ogImageHeight: MAPBOX_OG_HEIGHT,
+    noIndex: true,
+    jsonLd: webAppJsonLd,
+  });
   await Promise.all([
     fs.writeFile(baseHtmlPath, rootHtml, "utf8"),
-    fs.writeFile(path.join(DIST_DIR, "404.html"), rootHtml, "utf8"),
+    fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf8"),
   ]);
 
   const allCourses = Object.keys(data.cMet || {});
@@ -346,19 +357,18 @@ async function run() {
     await fs.writeFile(path.join(courseDir, "index.html"), pageHtml, "utf8");
   });
 
-  // 5. Write sitemap.xml
+  // 5. Write sitemap.xml & robots.txt
   const lastmod = new Date().toISOString().split("T")[0];
   const uniqueUrls = Array.from(new Set(sitemapUrls));
-  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${uniqueUrls
-    .map(
-      (u) =>
-        `  <url>\n    <loc>${escapeHtml(u)}</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`,
-    )
-    .join("\n")}\n</urlset>\n`;
-  await fs.writeFile(path.join(DIST_DIR, "sitemap.xml"), sitemapXml, "utf8");
+  const sitemapXml = buildSitemapXml(uniqueUrls, lastmod);
+  const robotsTxt = buildRobotsTxt(BASE_URL);
+  await Promise.all([
+    fs.writeFile(path.join(DIST_DIR, "sitemap.xml"), sitemapXml, "utf8"),
+    fs.writeFile(path.join(DIST_DIR, "robots.txt"), robotsTxt, "utf8"),
+  ]);
 
   console.log(
-    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), snapshot.json, snapshot-directory.json, and sitemap.xml (${uniqueUrls.length} URLs).`,
+    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), snapshot.json, snapshot-directory.json, robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
   );
 }
 

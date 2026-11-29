@@ -10,6 +10,7 @@ import {
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import {
   dehydrateSnapshot,
+  serializeDirectorySnapshot,
   buildPlayerDetailPayload,
   buildCourseDetailPayload,
   type PlayerDetailPayload,
@@ -19,6 +20,8 @@ import {
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildCourseJsonLd,
+  buildSitemapXml,
+  normalizeOrigin,
 } from "./lib/asr-seo.ts";
 import type { ComputedASRState, CourseData, PlayerProfile } from "./types.ts";
 
@@ -29,32 +32,84 @@ export interface MetaData {
   ogStats?: { value: string; label: string }[];
   ogMapCoords?: [number, number] | null;
   jsonLd?: Record<string, unknown>;
+  notFound?: boolean;
 }
 
 export interface SnapshotBundle {
   state: ComputedASRState;
   json: string;
   gzipBuffer: Buffer;
+  brotliBuffer: Buffer;
   etag: string;
+  directoryJson: string;
+  directoryGzipBuffer: Buffer;
+  directoryBrotliBuffer: Buffer;
+  directoryEtag: string;
   lastUpdated: number;
 }
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const KNOWN_STATIC_ROUTES = new Set([
+  "",
+  "home",
+  "rankings",
+  "courses",
+  "hof",
+  "annotator",
+  "players",
+  "setters",
+  "teams",
+  "gyms",
+  "regions",
+]);
 
 let cachedData: ComputedASRState | null = null;
 let cachedBundle: SnapshotBundle | null = null;
 let lastFetchTime = 0;
 let inflightFetch: Promise<ComputedASRState> | null = null;
+const sitemapCache = new Map<string, { xml: string; etag: string }>();
+
+function safeDecodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
 
 function buildSnapshotBundle(state: ComputedASRState): SnapshotBundle {
   const json = JSON.stringify(dehydrateSnapshot(state));
-  const gzipBuffer = zlib.gzipSync(Buffer.from(json, "utf8"), { level: 6 });
+  const rawBuf = Buffer.from(json, "utf8");
+  const gzipBuffer = zlib.gzipSync(rawBuf, { level: 6 });
+  const brotliBuffer = zlib.brotliCompressSync(rawBuf, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+  });
   const hash = crypto.createHash("sha1").update(json).digest("hex").slice(0, 16);
+
+  const directoryJson = JSON.stringify(serializeDirectorySnapshot(state));
+  const dirBuf = Buffer.from(directoryJson, "utf8");
+  const directoryGzipBuffer = zlib.gzipSync(dirBuf, { level: 6 });
+  const directoryBrotliBuffer = zlib.brotliCompressSync(dirBuf, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+  });
+  const dirHash = crypto
+    .createHash("sha1")
+    .update(directoryJson)
+    .digest("hex")
+    .slice(0, 16);
+
+  sitemapCache.clear();
+
   return {
     state,
     json,
     gzipBuffer,
+    brotliBuffer,
     etag: `"asr-${hash}"`,
+    directoryJson,
+    directoryGzipBuffer,
+    directoryBrotliBuffer,
+    directoryEtag: `"asr-${dirHash}-dir"`,
     lastUpdated: Date.now(),
   };
 }
@@ -133,6 +188,25 @@ async function ensureCachedData(): Promise<ComputedASRState | null> {
   return cachedData;
 }
 
+export function warmSnapshotCache(): void {
+  ensureCachedData().catch((e) =>
+    console.error("Startup snapshot warm-up failed:", e),
+  );
+}
+
+export function getSnapshotHealth() {
+  return {
+    loaded: Boolean(cachedBundle),
+    players: cachedBundle?.state.data?.length ?? 0,
+    courses: cachedBundle?.state.masterCourseList?.length ?? 0,
+    etag: cachedBundle?.etag ?? null,
+    directoryEtag: cachedBundle?.directoryEtag ?? null,
+    lastUpdated: cachedBundle
+      ? new Date(cachedBundle.lastUpdated).toISOString()
+      : null,
+  };
+}
+
 export async function getSnapshotBundle(): Promise<SnapshotBundle | null> {
   const data = await ensureCachedData();
   if (!data) return null;
@@ -140,6 +214,51 @@ export async function getSnapshotBundle(): Promise<SnapshotBundle | null> {
     cachedBundle = buildSnapshotBundle(data);
   }
   return cachedBundle;
+}
+
+export async function getDynamicSitemap(
+  origin = "https://apexspeedrun.com",
+): Promise<{ xml: string; etag: string } | null> {
+  const bundle = await getSnapshotBundle();
+  if (!bundle) return null;
+  const base = normalizeOrigin(origin);
+  const cacheKey = `${base}|${bundle.etag}`;
+  const cached = sitemapCache.get(cacheKey);
+  if (cached) return cached;
+
+  const urls: string[] = [
+    `${base}/`,
+    `${base}/home`,
+    `${base}/rankings`,
+    `${base}/courses`,
+    `${base}/hof`,
+  ];
+
+  const seenPlayers = new Set<string>();
+  for (const p of [
+    ...(bundle.state.data || []),
+    ...(bundle.state.season26Data || []),
+    ...(bundle.state.openData || []),
+  ]) {
+    if (!p?.name) continue;
+    const slug = createSlug(p.name);
+    if (!slug || seenPlayers.has(slug)) continue;
+    seenPlayers.add(slug);
+    urls.push(`${base}/players/${slug}`);
+  }
+
+  for (const courseStr of Object.keys(bundle.state.cMet || {})) {
+    const slug = createSlug(courseStr);
+    if (slug) urls.push(`${base}/courses/${slug}`);
+  }
+
+  const lastmod = new Date(bundle.lastUpdated).toISOString().split("T")[0];
+  const xml = buildSitemapXml(urls, lastmod);
+  const hash = crypto.createHash("sha1").update(xml).digest("hex").slice(0, 16);
+  const entry = { xml, etag: `"asr-sm-${hash}"` };
+  if (sitemapCache.size > 16) sitemapCache.clear();
+  sitemapCache.set(cacheKey, entry);
+  return entry;
 }
 
 export async function getPlayerDetailBySlug(slug: string): Promise<PlayerDetailPayload | null> {
@@ -174,186 +293,309 @@ export function resolvePageMeta(
   let ogStats: { value: string; label: string }[] | undefined;
   let ogMapCoords: [number, number] | null = null;
   let jsonLd: Record<string, unknown> = defaultJsonLd;
+  let notFound = false;
 
   try {
-    const parts = urlPath.replace(/^\//, "").split("/");
+    const cleanedPath = urlPath.replace(/^\/+|\/+$/g, "");
+    const parts = cleanedPath ? cleanedPath.split("/") : [""];
+    const section = parts[0] || "";
     const rawEvent = searchParams.get("eventType");
     const eventType = rawEvent === "2026" ? "2026" : rawEvent === "open" ? "open" : "all-time";
 
-    if (parts[0] === "players" && parts[1]) {
-      const slug = normalizeName(decodeURIComponent(parts[1]));
-      const isAllTime = eventType === "all-time";
+    if (!KNOWN_STATIC_ROUTES.has(section) || parts.length > 2) {
+      return {
+        title: "PAGE NOT FOUND — APEX SPEED RUN",
+        description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
+        jsonLd: defaultJsonLd,
+        notFound: true,
+      };
+    }
 
+    if (parts.length === 1) {
+      if (section === "rankings") {
+        title = "RANKINGS — APEX SPEED RUN";
+        description = "GLOBAL SPEED PARKOUR LEADERBOARDS, LQ RATINGS, SETTERS, TEAMS & REGIONS.";
+      } else if (section === "courses") {
+        title = "COURSES & MAP — APEX SPEED RUN";
+        description = "EXPLORE VERIFIED URBAN SPEED PARKOUR COURSES WORLDWIDE.";
+      } else if (section === "hof") {
+        title = "HALL OF FAME — APEX SPEED RUN";
+        description = "ALL-TIME SPEED PARKOUR RECORDS, STREAKS & MILESTONES.";
+      } else if (section === "annotator") {
+        title = "VIDEO ANNOTATOR — APEX SPEED RUN";
+        description = "PRECISION FRAME TIMING AND OVERLAY TOOL FOR SPEED RUN SUBMISSIONS.";
+      }
+      return { title, description, ogType, ogStats, ogMapCoords, jsonLd, notFound };
+    }
+
+    const decodedSegment = safeDecodeSegment(parts[1]);
+    if (!decodedSegment) {
+      return {
+        title: "PAGE NOT FOUND — APEX SPEED RUN",
+        description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
+        jsonLd: defaultJsonLd,
+        notFound: true,
+      };
+    }
+    const slug = normalizeName(decodedSegment);
+
+    if (section === "players") {
+      const isAllTime = eventType === "all-time";
       const rankData = isAllTime
         ? state.data || []
         : eventType === "2026"
           ? state.season26Data || []
           : state.openData || [];
-      const player = rankData.find((p: PlayerProfile) => normalizeName(p.name || "") === slug);
+      const player =
+        rankData.find((p: PlayerProfile) => normalizeName(p.name || "") === slug) ||
+        (state.data || []).find((p: PlayerProfile) => normalizeName(p.name || "") === slug);
 
-      if (player) {
-        const flags = getCombinedFlags(player).trim();
-        const titlePrefix = flags ? `${flags} ` : "";
-        title = `${titlePrefix}${player.name.toUpperCase()}`;
-        const leaderboards = isAllTime
-          ? state.playerLB_AT
-          : eventType === "2026"
-            ? state.playerLB_2026
-            : state.playerLB_OP;
-        const gender = player.gender || "M";
-        const pKey = player.pKey || normalizeName(player.name || "");
-        const lbRank = leaderboards?.[gender]?.[pKey]?.rank;
-        const rank = lbRank || "UR";
-        const rating = player.rating ? player.rating.toFixed(2) : "0.00";
-        const gym =
-          player.homeGym && player.homeGym !== CONFIG.FALLBACKS.UNAFFILIATED
-            ? player.homeGym
-            : player.countryName && player.countryName !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
-              ? player.countryName
-              : "Unknown Location";
-
-        const coursesCount = player.courses || 0;
-        const runsCount = player.runs || 0;
-        const winsCount = player.wins || 0;
-        const firesCount = isAllTime
-          ? player.allTimeFireCount || 0
-          : eventType === "2026"
-            ? player.season26FireCount || 0
-            : player.openFireCount || 0;
-
-        let newDesc = `COURSES: ${coursesCount} | RUNS: ${runsCount}`;
-        if (winsCount > 0) newDesc += ` | WR: ${winsCount}`;
-        if (firesCount > 0) newDesc += ` | 🔥 ${firesCount}`;
-
-        if (isAllTime) {
-          description = newDesc.toUpperCase();
-        } else if (eventType === "2026") {
-          description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
-        } else {
-          description = `OPEN SEASON STATS: ${rating} RATING | OPEN RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
-        }
-
-        const setterData = (state.settersWithImpact || []).find(
-          (s) => normalizeName(s.name) === slug,
-        );
-        const setsCount = setterData?.sets || 0;
-        const impactCount = setterData?.impact || 0;
-
-        ogType = "player";
-        ogStats = [
-          { value: rating, label: "LQ" },
-          { value: rank === "UR" ? "UR" : `${rank}`, label: "RANK" },
-        ];
-
-        if (setsCount > 0) {
-          ogStats.push({ value: setsCount.toString(), label: "SETS" });
-        }
-        if (impactCount > 0) {
-          ogStats.push({ value: impactCount.toString(), label: "IMPACT" });
-        }
-
-        const completedCourses: string[] = [];
-        const allCourses = Object.keys(state.cMet || {});
-        for (const c of allCourses) {
-          if (
-            state.lbAT?.M?.[c]?.[pKey] ||
-            state.lbAT?.F?.[c]?.[pKey] ||
-            state.lbSeason26?.M?.[c]?.[pKey] ||
-            state.lbSeason26?.F?.[c]?.[pKey]
-          ) {
-            completedCourses.push(c);
-          }
-        }
-        const coursesWithCoords = completedCourses.filter(
-          (c) => state.cMet?.[c]?.parsedCoords,
-        );
-        const pool = coursesWithCoords.length > 0 ? coursesWithCoords : completedCourses;
-        const selectedCourse = pool.length > 0 ? pool[0] : null;
-        ogMapCoords =
-          selectedCourse && state.cMet?.[selectedCourse]
-            ? state.cMet[selectedCourse].parsedCoords || null
-            : null;
-
-        jsonLd = buildPersonJsonLd(origin, {
-          name: player.name,
-          slug: createSlug(player.name),
-          role: "player",
-          countryName: player.countryName,
-          homeGym: player.homeGym,
-          igHandle: player.igHandle,
-          description,
-        });
+      if (!player) {
+        return {
+          title: "PLAYER NOT FOUND — APEX SPEED RUN",
+          description: "THIS ATHLETE PROFILE COULD NOT BE FOUND ON APEX SPEED RUN.",
+          jsonLd: defaultJsonLd,
+          notFound: true,
+        };
       }
-    } else if (parts[0] === "courses" && parts[1]) {
-      const slug = normalizeName(decodeURIComponent(parts[1]));
+
+      const flags = getCombinedFlags(player).trim();
+      const titlePrefix = flags ? `${flags} ` : "";
+      title = `${titlePrefix}${player.name.toUpperCase()}`;
+      const leaderboards = isAllTime
+        ? state.playerLB_AT
+        : eventType === "2026"
+          ? state.playerLB_2026
+          : state.playerLB_OP;
+      const gender = player.gender || "M";
+      const pKey = player.pKey || normalizeName(player.name || "");
+      const lbRank = leaderboards?.[gender]?.[pKey]?.rank;
+      const rank = lbRank || "UR";
+      const rating = player.rating ? player.rating.toFixed(2) : "0.00";
+      const gym =
+        player.homeGym && player.homeGym !== CONFIG.FALLBACKS.UNAFFILIATED
+          ? player.homeGym
+          : player.countryName && player.countryName !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
+            ? player.countryName
+            : "Unknown Location";
+
+      const coursesCount = player.courses || 0;
+      const runsCount = player.runs || 0;
+      const winsCount = player.wins || 0;
+      const firesCount = isAllTime
+        ? player.allTimeFireCount || 0
+        : eventType === "2026"
+          ? player.season26FireCount || 0
+          : player.openFireCount || 0;
+
+      let newDesc = `COURSES: ${coursesCount} | RUNS: ${runsCount}`;
+      if (winsCount > 0) newDesc += ` | WR: ${winsCount}`;
+      if (firesCount > 0) newDesc += ` | 🔥 ${firesCount}`;
+
+      if (isAllTime) {
+        description = newDesc.toUpperCase();
+      } else if (eventType === "2026") {
+        description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
+      } else {
+        description = `OPEN SEASON STATS: ${rating} RATING | OPEN RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
+      }
+
+      const setterData = (state.settersWithImpact || []).find(
+        (s) => normalizeName(s.name) === slug,
+      );
+      const setsCount = setterData?.sets || 0;
+      const impactCount = setterData?.impact || 0;
+
+      ogType = "player";
+      ogStats = [
+        { value: rating, label: "LQ" },
+        { value: rank === "UR" ? "UR" : `${rank}`, label: "RANK" },
+      ];
+
+      if (setsCount > 0) {
+        ogStats.push({ value: setsCount.toString(), label: "SETS" });
+      }
+      if (impactCount > 0) {
+        ogStats.push({ value: impactCount.toString(), label: "IMPACT" });
+      }
+
+      const completedCourses: string[] = [];
+      const allCourses = Object.keys(state.cMet || {});
+      for (const c of allCourses) {
+        if (
+          state.lbAT?.M?.[c]?.[pKey] ||
+          state.lbAT?.F?.[c]?.[pKey] ||
+          state.lbSeason26?.M?.[c]?.[pKey] ||
+          state.lbSeason26?.F?.[c]?.[pKey]
+        ) {
+          completedCourses.push(c);
+        }
+      }
+      const coursesWithCoords = completedCourses.filter(
+        (c) => state.cMet?.[c]?.parsedCoords,
+      );
+      const pool = coursesWithCoords.length > 0 ? coursesWithCoords : completedCourses;
+      const selectedCourse = pool.length > 0 ? pool[0] : null;
+      ogMapCoords =
+        selectedCourse && state.cMet?.[selectedCourse]
+          ? state.cMet[selectedCourse].parsedCoords || null
+          : null;
+
+      jsonLd = buildPersonJsonLd(origin, {
+        name: player.name,
+        slug: createSlug(player.name),
+        role: "player",
+        countryName: player.countryName,
+        homeGym: player.homeGym,
+        igHandle: player.igHandle,
+        description,
+      });
+    } else if (section === "courses") {
       const masterCourse = (state.masterCourseList || []).find(
         (c) => normalizeName(c.name || "") === slug,
       );
       const courseStr =
         masterCourse?.name?.toUpperCase() ||
         Object.keys(state.cMet || {}).find((c) => normalizeName(c) === slug);
-      if (courseStr) {
-        const cMetInfo = state.cMet?.[courseStr];
-        const courseInfo: CourseData = {
-          ...(cMetInfo || {}),
-          ...(masterCourse || {}),
-          name: masterCourse?.name || cMetInfo?.name || courseStr,
+
+      if (!courseStr) {
+        return {
+          title: "COURSE NOT FOUND — APEX SPEED RUN",
+          description: "THIS SPEED RUN COURSE COULD NOT BE FOUND.",
+          jsonLd: defaultJsonLd,
+          notFound: true,
         };
-        const flags = getCombinedFlags(courseInfo).trim();
-        const titlePrefix = flags ? `${flags} ` : "";
-        title = `${titlePrefix}${courseStr.toUpperCase()} SPEED RUN`;
-
-        const isAllTime = eventType === "all-time";
-        const leaderboards = isAllTime
-          ? state.lbAT
-          : eventType === "2026"
-            ? state.lbSeason26
-            : state.lbOpen;
-
-        let mBest = Infinity;
-        let fBest = Infinity;
-
-        if (leaderboards) {
-          const mData = leaderboards.M?.[courseStr] || {};
-          const fData = leaderboards.F?.[courseStr] || {};
-
-          const mTimes = Object.values(mData);
-          const fTimes = Object.values(fData);
-
-          if (mTimes.length) mBest = Math.min(...mTimes);
-          if (fTimes.length) fBest = Math.min(...fTimes);
-        }
-
-        const locStr = formatOgLocation(courseInfo);
-        description = `📍 ${locStr}`;
-        ogType = "course";
-        const recordPrefix = isAllTime ? "WR" : eventType === "2026" ? "2026" : "OPEN";
-        ogStats = [
-          { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: `${recordPrefix} (M)` },
-          { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: `${recordPrefix} (W)` },
-        ];
-        ogMapCoords = courseInfo.parsedCoords || null;
-
-        jsonLd = buildCourseJsonLd(origin, {
-          name: courseInfo.name,
-          slug: createSlug(courseInfo.name),
-          city: courseInfo.city,
-          stateProv: courseInfo.stateProv,
-          country: courseInfo.country,
-          length: courseInfo.length,
-          elevation: courseInfo.elevation,
-          mRecord: mBest !== Infinity ? mBest : null,
-          fRecord: fBest !== Infinity ? fBest : null,
-          parsedCoords: courseInfo.parsedCoords || null,
-          description: `${courseInfo.name} Speed Run in ${locStr}.`,
-        });
       }
+
+      const cMetInfo = state.cMet?.[courseStr];
+      const courseInfo: CourseData = {
+        ...(cMetInfo || {}),
+        ...(masterCourse || {}),
+        name: masterCourse?.name || cMetInfo?.name || courseStr,
+      };
+      const flags = getCombinedFlags(courseInfo).trim();
+      const titlePrefix = flags ? `${flags} ` : "";
+      title = `${titlePrefix}${courseStr.toUpperCase()} SPEED RUN`;
+
+      const isAllTime = eventType === "all-time";
+      const leaderboards = isAllTime
+        ? state.lbAT
+        : eventType === "2026"
+          ? state.lbSeason26
+          : state.lbOpen;
+
+      let mBest = Infinity;
+      let fBest = Infinity;
+
+      if (leaderboards) {
+        const mData = leaderboards.M?.[courseStr] || {};
+        const fData = leaderboards.F?.[courseStr] || {};
+
+        const mTimes = Object.values(mData);
+        const fTimes = Object.values(fData);
+
+        if (mTimes.length) mBest = Math.min(...mTimes);
+        if (fTimes.length) fBest = Math.min(...fTimes);
+      }
+
+      const locStr = formatOgLocation(courseInfo);
+      description = `📍 ${locStr}`;
+      ogType = "course";
+      const recordPrefix = isAllTime ? "WR" : eventType === "2026" ? "2026" : "OPEN";
+      ogStats = [
+        { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: `${recordPrefix} (M)` },
+        { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: `${recordPrefix} (W)` },
+      ];
+      ogMapCoords = courseInfo.parsedCoords || null;
+
+      jsonLd = buildCourseJsonLd(origin, {
+        name: courseInfo.name,
+        slug: createSlug(courseInfo.name),
+        city: courseInfo.city,
+        stateProv: courseInfo.stateProv,
+        country: courseInfo.country,
+        length: courseInfo.length,
+        elevation: courseInfo.elevation,
+        mRecord: mBest !== Infinity ? mBest : null,
+        fRecord: fBest !== Infinity ? fBest : null,
+        parsedCoords: courseInfo.parsedCoords || null,
+        description: `${courseInfo.name} Speed Run in ${locStr}.`,
+      });
+    } else if (section === "setters") {
+      const setter =
+        state.setterMet?.[slug] ||
+        (state.settersWithImpact || []).find((s) => normalizeName(s.name || "") === slug);
+      if (!setter) {
+        return {
+          title: "SETTER NOT FOUND — APEX SPEED RUN",
+          description: "THIS COURSE SETTER PROFILE COULD NOT BE FOUND.",
+          jsonLd: defaultJsonLd,
+          notFound: true,
+        };
+      }
+      title = `${setter.name.toUpperCase()} — COURSE SETTER`;
+      description = `SETS: ${setter.sets || 0} | IMPACT: ${setter.impact || 0} VERIFIED RUNS ON APEX SPEED RUN.`;
+      ogType = "player";
+      ogStats = [
+        { value: String(setter.sets || 0), label: "SETS" },
+        { value: String(setter.impact || 0), label: "IMPACT" },
+      ];
+      jsonLd = buildPersonJsonLd(origin, {
+        name: setter.name,
+        slug: createSlug(setter.name),
+        role: "setter",
+        description,
+      });
+    } else if (section === "teams" || section === "gyms") {
+      const teamPool = [
+        ...(state.teamList_teams_AT || []),
+        ...(state.teamList_gyms_AT || []),
+      ];
+      const team = teamPool.find((t) => normalizeName(t.name || "") === slug);
+      if (!team) {
+        return {
+          title: "TEAM NOT FOUND — APEX SPEED RUN",
+          description: "THIS TEAM OR GYM COULD NOT BE FOUND ON APEX SPEED RUN.",
+          jsonLd: defaultJsonLd,
+          notFound: true,
+        };
+      }
+      title = `${team.name.toUpperCase()} — APEX SPEED RUN`;
+      description = `MEMBERS: ${team.playersCount || 0} | SCORE: ${(team.pts || 0).toFixed(2)} PTS.`;
+    } else if (section === "regions") {
+      const matchedCourse = (state.masterCourseList || []).find(
+        (c) =>
+          normalizeName(c.country || "") === slug ||
+          normalizeName(c.city || "") === slug,
+      );
+      const matchedPlayer = (state.data || []).find(
+        (p) => normalizeName(p.countryName || "") === slug,
+      );
+      if (!matchedCourse && !matchedPlayer) {
+        return {
+          title: "REGION NOT FOUND — APEX SPEED RUN",
+          description: "THIS REGION COULD NOT BE FOUND ON APEX SPEED RUN.",
+          jsonLd: defaultJsonLd,
+          notFound: true,
+        };
+      }
+      const regionName =
+        (matchedCourse && normalizeName(matchedCourse.city || "") === slug
+          ? matchedCourse.city
+          : matchedCourse?.country || matchedPlayer?.countryName || decodedSegment) ||
+        decodedSegment;
+      title = `${regionName.toUpperCase()} — APEX SPEED RUN`;
+      description = `EXPLORE VERIFIED SPEED PARKOUR COURSES AND ATHLETES IN ${regionName.toUpperCase()}.`;
+    } else {
+      notFound = true;
+      title = "PAGE NOT FOUND — APEX SPEED RUN";
+      description = "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.";
     }
   } catch (e) {
     console.error("Meta evaluation error", e);
   }
 
-  return { title, description, ogType, ogStats, ogMapCoords, jsonLd };
+  return { title, description, ogType, ogStats, ogMapCoords, jsonLd, notFound };
 }
 
 export async function getPageMeta(
