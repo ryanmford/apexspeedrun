@@ -42,7 +42,12 @@ export const ProfileHeader = React.memo(
               theme === "dark" ? "bg-zinc-800" : "bg-zinc-200",
             )}
           >
-            <div className="w-full h-full rounded-full bg-[#030303] overflow-hidden flex items-center justify-center p-0.5">
+            <div
+              className={cn(
+                "w-full h-full rounded-full overflow-hidden flex items-center justify-center p-0.5",
+                theme === "dark" ? "bg-[#030303]" : "bg-white",
+              )}
+            >
               {avatar}
             </div>
           </div>

@@ -7,16 +7,21 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useRef,
 } from "react";
-import { useLocation, useNavigate, Routes, Route, Navigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
 import {
   AlertCircle,
+  ArrowLeftRight,
+  Pin,
 } from "lucide-react";
 import { ASRHeader } from "./components/common/ASRHeader";
+import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
 import { ASRNavDock } from "./components/common/ASRNavDock";
 import { ASRLiveTicker } from "./components/common/ASRLiveTicker";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
+import { OfflineIndicator } from "./components/common/OfflineIndicator";
 
 const CHUNK_RELOAD_KEY = "asr_chunk_reload_ts";
 
@@ -85,6 +90,7 @@ import { useDataStore } from "./store/useDataStore";
 import {
   CONFIG,
   cn,
+  createSlug,
   trackPageview,
 } from "./lib/asr-utils";
 
@@ -102,24 +108,50 @@ import {
 } from "./hooks/useDerivedData";
 import { useFetchASRData } from "./hooks/useASRData";
 
-export default function App() {
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
+function LegacyMapRedirect() {
+  const { id } = useParams();
+  const location = useLocation();
+  const target = id ? `/courses/${encodeURIComponent(id)}` : "/courses";
+  return <Navigate to={`${target}${location.search}`} replace />;
+}
+
+function getInitialTheme(): "light" | "dark" {
+  if (typeof window !== "undefined") {
     try {
-      if (typeof localStorage !== "undefined") {
-        const p = localStorage.getItem(CONFIG.PREFS_KEY);
-        if (p) {
-          const prefs = JSON.parse(p);
-          if (prefs.theme === "light" || prefs.theme === "dark") return prefs.theme;
-        }
+      const url = new URL(window.location.href);
+      const handoff = url.searchParams.get("theme");
+      if (handoff === "light" || handoff === "dark") {
+        url.searchParams.delete("theme");
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${url.pathname}${url.search}${url.hash}`,
+        );
+        return handoff;
       }
-    } catch (e) {
-      console.warn("localStorage not available in current environment", e);
+    } catch {
+      // Ignore malformed URLs in restricted iframes
     }
-    if (typeof window !== "undefined" && window.matchMedia) {
-      if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+  }
+  try {
+    if (typeof localStorage !== "undefined") {
+      const p = localStorage.getItem(CONFIG.PREFS_KEY);
+      if (p) {
+        const prefs = JSON.parse(p);
+        if (prefs.theme === "light" || prefs.theme === "dark") return prefs.theme;
+      }
     }
-    return "dark";
-  });
+  } catch (e) {
+    console.warn("localStorage not available in current environment", e);
+  }
+  if (typeof window !== "undefined" && window.matchMedia) {
+    if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+  }
+  return "dark";
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
   
   // Initiate global data fetching
   useFetchASRData();
@@ -137,6 +169,8 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   const isLoading = useDataStore((s) => s.isLoading);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
 
   const { eventType, setEventType } = useURLState();
   const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } = useAppNavigation();
@@ -183,8 +217,24 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     backgroundLocation = (backgroundLocation.state as { backgroundLocation: typeof activeLocation }).backgroundLocation;
   }
 
+  const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
   const inspectorDataObj = useInspectorData() || { current: null, history: [], historyIndex: -1 };
   const inspectorData = inspectorDataObj.current;
+
+  const isCourseInspectorOpen = inspectorData?.type === "course";
+  const prevCourseInspectorOpenRef = useRef(false);
+  useEffect(() => {
+    if (prevCourseInspectorOpenRef.current && !isCourseInspectorOpen) {
+      setActiveCourseId(null);
+    }
+    prevCourseInspectorOpenRef.current = isCourseInspectorOpen;
+  }, [isCourseInspectorOpen, setActiveCourseId]);
+
+  const activeEntitySlug =
+    (inspectorData?.type === "player" || inspectorData?.type === "setter") &&
+    inspectorData.data?.name
+      ? createSlug(String(inspectorData.data.name))
+      : null;
 
   const view = backgroundLocation.pathname.split("/")[1] || "rankings";
 
@@ -232,6 +282,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       )}
 
       <div className="w-full flex flex-col pointer-events-auto sticky top-0 z-[70]">
+        <OfflineIndicator theme={theme} />
         {view === "home" && !isLoading && (
           <ASRLiveTicker
             theme={theme}
@@ -243,28 +294,11 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           setTheme={setTheme}
           eventType={eventType}
           setEventType={setEventType}
-          hideTabs={view === "hof" || view === "setters" || view === "home"}
+          currentView={view}
+          onNavigateView={handleViewChange}
+          hideTabs={view === "hof" || view === "setters" || view === "home" || view === "admin"}
           isTransparent={view === "home"}
-          showSearch={view === "home"}
-          leftSlot={view === "hof" ? (
-            <button
-              type="button"
-              onClick={() => {
-                window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-                if (document.scrollingElement) {
-                  document.scrollingElement.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-                }
-                document.documentElement.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-                document.body.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-              }}
-              className="flex items-center text-left cursor-pointer group outline-none select-none transition-transform active:scale-95 py-1 -my-1"
-              aria-label="Scroll to top of Hall of Fame"
-            >
-              <h1 className="text-lg sm:text-xl font-black italic uppercase tracking-widest text-zinc-900 dark:text-zinc-100 group-hover:text-blue-500 transition-colors">
-                HALL OF FAME
-              </h1>
-            </button>
-          ) : undefined}
+          activeEntitySlug={activeEntitySlug}
         />
       </div>
 
@@ -272,14 +306,14 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
           (view === "courses" || view === "admin") ? "max-w-none pt-0" : "max-w-7xl pt-0 sm:pt-4",
-          view === "home" ? "pt-0 -mt-[calc(140px+var(--pwa-top-clear))] sm:-mt-[calc(160px+var(--pwa-top-clear))]" : ""
+          view === "home" ? "pt-0 -mt-[calc(112px+var(--pwa-top-clear))] sm:-mt-[calc(126px+var(--pwa-top-clear))]" : ""
         )}
       >
         <div className="flex-1 flex flex-col">
             <RouteErrorBoundary resetKey={backgroundLocation.pathname}>
             <React.Suspense fallback={
               <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                <div className="w-10 h-10 border-4 border-zinc-900 dark:border-zinc-100 border-t-transparent dark:border-t-transparent rounded-full animate-spin opacity-50" />
+                <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
               </div>
             }>
             <Routes location={backgroundLocation}>
@@ -319,7 +353,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                     <HomeView />
                   </motion.div>
                 } />
-                <Route path="/map/:id?" element={<Navigate to="/courses" replace />} />
+                <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route path="/courses/:id?" element={
                   <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
                     <MapCoursesView theme={theme} />
@@ -371,6 +405,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       </main>
 
       <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
+      <ASRGlobalSearch theme={theme} />
 
       {/* Details Modal */}
       <ASRBaseModal
@@ -402,6 +437,76 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           inspectorData?.data?.courseName ||
           inspectorData?.data?.athleteName ||
           "Detail"
+        }
+        headerActions={
+          (inspectorData?.type === "player" || inspectorData?.type === "setter") &&
+          (inspectorData.data?.pKey || inspectorData.data?.name) ? (
+            (() => {
+              const targetKey = String(
+                inspectorData.data?.pKey || inspectorData.data?.name || "",
+              );
+              const isPinned = pinnedPlayerKey === targetKey;
+              const currentParams = new URLSearchParams(activeLocation.search);
+              const isCompareOpen = Boolean(currentParams.get("compare"));
+              const toggleCompare = () => {
+                const next = new URLSearchParams(activeLocation.search);
+                if (next.get("compare")) {
+                  next.delete("compare");
+                } else {
+                  next.set("compare", "open");
+                }
+                const qs = next.toString();
+                navigate(`${activeLocation.pathname}${qs ? `?${qs}` : ""}`, {
+                  state: activeLocation.state,
+                  replace: true,
+                });
+              };
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPinnedPlayerKey(isPinned ? null : targetKey)
+                    }
+                    className={cn(
+                      "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isPinned
+                        ? "text-blue-500 bg-blue-500/15"
+                        : theme === "dark"
+                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                          : "text-zinc-500 hover:text-black hover:bg-slate-100",
+                    )}
+                    title={isPinned ? "Unpin athlete from Home" : "Pin athlete to Home"}
+                    aria-label={isPinned ? "Unpin athlete from Home" : "Pin athlete to Home"}
+                    aria-pressed={isPinned}
+                  >
+                    <Pin
+                      size={17}
+                      strokeWidth={2.5}
+                      className={isPinned ? "fill-blue-500" : ""}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleCompare}
+                    className={cn(
+                      "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isCompareOpen
+                        ? "text-blue-500 bg-blue-500/15"
+                        : theme === "dark"
+                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                          : "text-zinc-500 hover:text-black hover:bg-slate-100",
+                    )}
+                    title={isCompareOpen ? "Close Head-to-Head" : "Compare head-to-head"}
+                    aria-label={isCompareOpen ? "Close Head-to-Head" : "Compare head-to-head"}
+                    aria-pressed={isCompareOpen}
+                  >
+                    <ArrowLeftRight size={17} strokeWidth={2.5} />
+                  </button>
+                </>
+              );
+            })()
+          ) : undefined
         }
       >
         <RouteErrorBoundary

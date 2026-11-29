@@ -2,12 +2,24 @@ import crypto from "crypto";
 import zlib from "zlib";
 import {
   normalizeName,
+  createSlug,
   CONFIG,
   getCombinedFlags,
   formatOgLocation,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
-import { dehydrateSnapshot } from "./lib/asr-snapshot.ts";
+import {
+  dehydrateSnapshot,
+  buildPlayerDetailPayload,
+  buildCourseDetailPayload,
+  type PlayerDetailPayload,
+  type CourseDetailPayload,
+} from "./lib/asr-snapshot.ts";
+import {
+  buildWebAppJsonLd,
+  buildPersonJsonLd,
+  buildCourseJsonLd,
+} from "./lib/asr-seo.ts";
 import type { ComputedASRState, CourseData, PlayerProfile } from "./types.ts";
 
 export interface MetaData {
@@ -16,6 +28,7 @@ export interface MetaData {
   ogType?: "player" | "course";
   ogStats?: { value: string; label: string }[];
   ogMapCoords?: [number, number] | null;
+  jsonLd?: Record<string, unknown>;
 }
 
 export interface SnapshotBundle {
@@ -76,7 +89,6 @@ async function fetchSheets(): Promise<ComputedASRState> {
   const hasPartialError = !hasTotalError && (!mensCsv || !womensCsv || !liveCsv || !setsCsv);
 
   if (hasTotalError && cachedData) {
-    // Keep last known good snapshot on total upstream outage
     lastFetchTime = Date.now() - CACHE_TTL_MS + 60_000;
     return cachedData;
   }
@@ -116,7 +128,6 @@ async function ensureCachedData(): Promise<ComputedASRState | null> {
     }
   }
   if (isStale) {
-    // Stale-while-revalidate: serve immediately and refresh in background
     triggerRefresh().catch((e) => console.error("Background sheet refresh failed", e));
   }
   return cachedData;
@@ -131,21 +142,38 @@ export async function getSnapshotBundle(): Promise<SnapshotBundle | null> {
   return cachedBundle;
 }
 
+export async function getPlayerDetailBySlug(slug: string): Promise<PlayerDetailPayload | null> {
+  const data = await ensureCachedData();
+  if (!data) return null;
+  return buildPlayerDetailPayload(data, slug);
+}
+
+export async function getCourseDetailBySlug(slug: string): Promise<CourseDetailPayload | null> {
+  const data = await ensureCachedData();
+  if (!data) return null;
+  return buildCourseDetailPayload(data, slug);
+}
+
 export function resolvePageMeta(
   state: ComputedASRState | null,
   urlPath: string,
   searchParams: URLSearchParams,
+  origin = "https://apexspeedrun.com",
 ): MetaData {
   const baseTitle = "APEX SPEED RUN";
   const baseDesc = "FINDING THE FASTEST HUMANS IRL 🌎 🌍 🌏";
+  const defaultJsonLd = buildWebAppJsonLd(origin, state?.kpiStats ?? null);
 
-  if (!state) return { title: baseTitle, description: baseDesc };
+  if (!state) {
+    return { title: baseTitle, description: baseDesc, jsonLd: defaultJsonLd };
+  }
 
   let title = baseTitle;
   let description = baseDesc;
   let ogType: "player" | "course" | undefined;
   let ogStats: { value: string; label: string }[] | undefined;
   let ogMapCoords: [number, number] | null = null;
+  let jsonLd: Record<string, unknown> = defaultJsonLd;
 
   try {
     const parts = urlPath.replace(/^\//, "").split("/");
@@ -245,6 +273,16 @@ export function resolvePageMeta(
           selectedCourse && state.cMet?.[selectedCourse]
             ? state.cMet[selectedCourse].parsedCoords || null
             : null;
+
+        jsonLd = buildPersonJsonLd(origin, {
+          name: player.name,
+          slug: createSlug(player.name),
+          role: "player",
+          countryName: player.countryName,
+          homeGym: player.homeGym,
+          igHandle: player.igHandle,
+          description,
+        });
       }
     } else if (parts[0] === "courses" && parts[1]) {
       const slug = normalizeName(decodeURIComponent(parts[1]));
@@ -295,16 +333,34 @@ export function resolvePageMeta(
           { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: `${recordPrefix} (W)` },
         ];
         ogMapCoords = courseInfo.parsedCoords || null;
+
+        jsonLd = buildCourseJsonLd(origin, {
+          name: courseInfo.name,
+          slug: createSlug(courseInfo.name),
+          city: courseInfo.city,
+          stateProv: courseInfo.stateProv,
+          country: courseInfo.country,
+          length: courseInfo.length,
+          elevation: courseInfo.elevation,
+          mRecord: mBest !== Infinity ? mBest : null,
+          fRecord: fBest !== Infinity ? fBest : null,
+          parsedCoords: courseInfo.parsedCoords || null,
+          description: `${courseInfo.name} Speed Run in ${locStr}.`,
+        });
       }
     }
   } catch (e) {
     console.error("Meta evaluation error", e);
   }
 
-  return { title, description, ogType, ogStats, ogMapCoords };
+  return { title, description, ogType, ogStats, ogMapCoords, jsonLd };
 }
 
-export async function getPageMeta(urlPath: string, searchParams: URLSearchParams): Promise<MetaData> {
+export async function getPageMeta(
+  urlPath: string,
+  searchParams: URLSearchParams,
+  origin = "https://apexspeedrun.com",
+): Promise<MetaData> {
   const data = await ensureCachedData();
-  return resolvePageMeta(data, urlPath, searchParams);
+  return resolvePageMeta(data, urlPath, searchParams, origin);
 }

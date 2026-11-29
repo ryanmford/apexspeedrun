@@ -9,6 +9,7 @@ import { getCombinedFlags, isPlaceholderPlayer } from "../../lib/asr-utils";
 import type { CourseData, PlayerProfile } from "../../types";
 import { FEATURED_DATE_OVERRIDES } from "./home/featuredOverrides";
 import { HomeHero } from "./home/HomeHero";
+import { HomePinnedCard } from "./home/HomePinnedCard";
 import {
   OfTheDaySection,
   type DailyRecordFeature,
@@ -412,6 +413,8 @@ export const HomeView = React.memo(() => {
       />
 
       <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
+
+      <HomePinnedCard theme={theme} />
 
       <OfTheDaySection
         topPlayer={topPlayer}

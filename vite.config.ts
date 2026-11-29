@@ -18,16 +18,19 @@ export default defineConfig(() => {
           globIgnores: ['**/assets/aistudio/**', '**/og/**'],
           runtimeCaching: [
             {
-              urlPattern: ({ url }) => url.pathname === '/api/snapshot',
+              urlPattern: ({ url }) =>
+                url.pathname === '/api/snapshot' ||
+                url.pathname.endsWith('/snapshot.json') ||
+                url.pathname.endsWith('/snapshot-directory.json'),
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'asr-snapshot-cache',
-                expiration: { maxEntries: 2, maxAgeSeconds: 60 * 60 * 24 },
+                expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
             {
-              urlPattern: /^https:\/\/(?:[a-c]\.tile\.openstreetmap\.org|server\.arcgisonline\.com)\/.*/i,
+              urlPattern: /^https:\/\/(?:api\.mapbox\.com|[a-c]\.basemaps\.cartocdn\.com|[a-c]\.tile\.openstreetmap\.org|server\.arcgisonline\.com)\/.*/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'asr-map-tiles-cache',
@@ -65,11 +68,29 @@ export default defineConfig(() => {
             'react-vendor': ['react', 'react-dom', 'react-router-dom'],
             'ui-vendor': ['lucide-react', 'motion'],
             'state-vendor': ['zustand'],
+            'map-vendor': ['mapbox-gl'],
           },
         },
       },
     },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-router-dom',
+        'lucide-react',
+        'motion/react',
+        'zustand',
+        'localforage',
+        '@tanstack/react-virtual',
+        'mapbox-gl',
+      ],
+    },
     resolve: {
+      dedupe: ['react', 'react-dom', 'react-router-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },

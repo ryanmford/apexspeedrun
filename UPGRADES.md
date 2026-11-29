@@ -8,6 +8,41 @@ Keep entries concise (4–6 lines). Do **not** log Speed-Run-only timing, LQ, or
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SPEED-009] 2026-11-28 — Micro-Parity Polish & Critical Data Mapping Fixes vs Skill Run
+* **Files:** `src/components/inspector/ASRRivalryDrawer.tsx`, `src/components/views/MapCoursesView.tsx`, `src/App.tsx`, `src/components/common/ASRHeader.tsx`, `src/components/common/ASRBaseModal.tsx`, `src/components/common/ASRGlobalSearch.tsx`, `src/components/common/ASRVideoModal.tsx`, `src/components/common/ASRSubmitModal.tsx`, `src/components/common/ASROnboarding.tsx`, `src/components/common/ASRBottomSheet.tsx`, `src/components/common/ASRNavDock.tsx`, `src/components/ASRMap.tsx`, `src/components/inspector/InspectorComponents.tsx`
+* **Change:** Fixed `PlayerPerformance` field mapping (`label`/`num`/`points`) in Head-to-Head and pinned-athlete map `clearedSet`; matched Skill Run's exact modal header action order (Pin first with filled active state, Compare second) and desktop nav order (`Home`, `Courses`, `Rankings`, `HOF`); upgraded `ASRBaseModal` with swipe-down grab bar, `{ allowGlobalSearch: true }`, and visible `-bottom-9` Link Copied toast; added `/` shortcut + Quick Jumps to Command Palette; migrated `ASRSubmitModal` to `ASRModalShell`, `ASROnboarding` to `useModalBehavior`, and `ASRVideoModal` to `closingExplicitlyRef` history cleanup; fixed relative GPS heading cone rotation and light-mode avatar ring.
+* **Applies To:** `apexskillrun` (back-port: `vite.config.ts` `optimizeDeps.include` + React dedupe guard for disabled-HMR previews), `apexparkourworld`, `APEX-MOVEMENT-CO`
+
+### [SPEED-008] 2026-11-28 — Full Skill Run Parity: URL-Driven Head-to-Head Compare Drawer, Ecosystem Header, Command Palette & LIFO Modal Stack
+* **Files:** `src/components/inspector/ASRRivalryDrawer.tsx`, `src/components/common/ASRHeader.tsx`, `src/components/common/ASRGlobalSearch.tsx`, `src/components/common/ASRNavDock.tsx`, `src/components/common/ASRFooter.tsx`, `src/components/views/home/HomeKpiGrid.tsx`, `src/hooks/useModalBehavior.ts`, `src/App.tsx`
+* **Change:** Replaced inline rivalry widget with Skill Run's URL-driven `?compare=` Head-to-Head drawer (opposing stat bars, Pass Target, 3-tab Shared/Only A/Only B course matrix, shareable link), added Apex Network Switcher header with desktop nav + `?theme=` handoff, global `⌘K` Command Palette with persisted recent searches, LIFO focus-trapping modal stack, mobile-only `ASRNavDock`, and Home Mission Progress strip (`100 Countries · 1,000 Courses · 10,000 Players`).
+* **Applies To:** `apexskillrun` (back-port: 2-decimal precision & Speed Run Run/Unrun map filter parity), `apexparkourworld`, `APEX-MOVEMENT-CO`
+
+### [SPEED-007] 2026-11-28 — Mapbox GL JS v3 3D Globe Restoration & Pinned-Athlete Run/Unrun Map Filter
+* **Files:** `src/lib/mapbox.ts`, `src/components/ASRMap.tsx`, `src/components/views/MapCoursesView.tsx`, `src/components/views/map/map-utils.ts`, `src/index.css`, `vite.config.ts`
+* **Change:** Aligned `ASRMap` with `apexskillrun` and `apexparkourworld` on `mapbox-gl` v3 with 3D Globe projection, atmospheric fog, `style.load` source/layer installation, north compass reset, emerald cleared-course ring for pinned athletes, `ALL / UNRUN / RUN` filter chips, and empty viewport "Zoom to N Matches" recovery card.
+* **Applies To:** `apexskillrun`, `apexparkourworld` (`N/A` for `APEX-MOVEMENT-CO`)
+
+### [SPEED-006] 2026-11-28 — Retention Toolkit: Pinned Athlete Card, Interactive Locations Card & Extracted SetterDisplay
+* **Files:** `src/store/useAppStore.ts`, `src/components/views/home/HomePinnedCard.tsx`, `src/components/inspector/ASRLocationsCard.tsx`, `src/components/inspector/SetterDisplay.tsx`, `src/components/common/ASRBaseModal.tsx`
+* **Change:** Added localStorage-persisted pinned profile card on Home with modal header pin toggle, country/city profile location breakdown with map jump (`?country=&city=`), and extracted reusable avatar-backed `SetterDisplay`.
+* **Applies To:** `apexskillrun` (v2 pin + location filter polish), `apexparkourworld` (`N/A` for `APEX-MOVEMENT-CO`)
+
+### [SPEED-005] 2026-11-28 — Stacked Spot Picker, Antimeridian Cluster Math & Smoothed Compass Heading Hook
+* **Files:** `src/hooks/useUserLocation.ts`, `src/components/views/map/map-utils.ts`, `src/components/views/map/StackedSpotPicker.tsx`
+* **Change:** Built antimeridian-safe cluster zoom extents, co-located stacked spot picker modal, and smoothed compass heading hook (later paired with Mapbox GL JS v3 3D Globe in `SPEED-007`).
+* **Applies To:** `apexskillrun`, `apexparkourworld` (`N/A` for `APEX-MOVEMENT-CO`)
+
+### [SPEED-004] 2026-11-28 — Universal 7-Provider Video Proof Resolver & Hardened Video Modal
+* **Files:** `src/lib/asr-utils.ts`, `src/components/common/ASRVideoModal.tsx`
+* **Change:** Added `parseSafeHttpUrl`, `isSafeHttpUrl`, and `resolveVideoEmbed` supporting YouTube (nocookie + Shorts portrait), Instagram, Google Drive file/folder, Vimeo, TikTok, and direct `<video>` with timeout recovery and modal accessibility behavior.
+* **Applies To:** `apexskillrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
+### [SPEED-003] 2026-11-28 — Static Snapshot Fast-Path, Shared SEO/OG Pipeline, Rate-Limited OG Endpoint & Entity JSON APIs
+* **Files:** `src/lib/asr-seo.ts`, `src/lib/asr-og.ts`, `src/lib/asr-snapshot.ts`, `server.ts`, `scripts/prerender.ts`, `src/hooks/useASRData.ts`, `.github/workflows/deploy.yml`, `src/lib/__tests__/map-and-seo.test.ts`, `src/lib/__tests__/snapshot-and-filters.test.ts`
+* **Change:** Deduplicated Satori OG generation & Schema.org JSON-LD meta injection across runtime and prerender, added `/api/health`, `/api/players/:slug`, `/api/courses/:slug`, sliding-window OG rate limiting, static `dist/snapshot.json` fast-path hydration, and hourly GitHub Pages prerender cron.
+* **Applies To:** `apexskillrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
 ### [SPEED-002] 2026-11-28 — Cross-App Sync Ledger & SHA-Pinned Raw Fetch Protocol
 * **Files:** `AGENTS.md`, `UPGRADES.md`
 * **Change:** Established per-repo `UPGRADES.md` ledger and SHA-pinned raw GitHub sync protocol.
@@ -24,4 +59,14 @@ Keep entries concise (4–6 lines). Do **not** log Speed-Run-only timing, LQ, or
 
 Track foreign IDs (`SKILL-###`, `APW-###`, `HQ-###`) here once ported (`[x]`) or intentionally skipped (`[N/A]`).
 
+- [x] `SKILL-001` (2026-11-28) — Dual-theme discipline, bottom ergonomics, `>= 16px` input guard, and lean list rows verified active
+- [x] `SKILL-002` (2026-11-28) — Ported static prerendering snapshot/entity JSON pipeline and added `map-and-seo.test.ts` + `snapshot-and-filters.test.ts` (v2 logged in `SPEED-003`)
+- [x] `SKILL-003` (2026-11-28) — Ported non-blocking `React.startTransition` tab/filter transitions with URL sync to `RankingsView` (already active in `PlayerDetails`)
 - [x] `SKILL-004` (2026-11-28) — Cross-app sync protocol installed
+- [x] `SKILL-005` (2026-11-28) — Ported `usePWAInstall`, `useOnlineStatus`, `useModalBehavior`, `ASRModalShell`, `PWAInstallButton`, and `OfflineIndicator`
+- [x] `APW-001` (2026-11-28) — ETag `/api/snapshot` + `localforage` hydration + static `snapshot.json` fast-path active (v2 logged in `SPEED-003`)
+- [N/A] `APW-002` (2026-11-28) — Speed Run retains its existing virtualized `ASRDataTable` and `ASRRankList` architecture
+- [x] `APW-003` (2026-11-28) — Shared `asr-og.ts` & `asr-seo.ts` per-entity OpenGraph + Schema.org JSON-LD pipeline shipped (logged in `SPEED-003`)
+- [x] `APW-004` (2026-11-28) — Cross-app sync protocol installed
+- [x] `HQ-001` (2026-11-28) — Single-source `--font-display`/`--font-sans`/`--font-mono` CSS variables and centralized `CONFIG` verified active
+- [x] `HQ-002` (2026-11-28) — Ecosystem constitution anchor & sync ledger integrated

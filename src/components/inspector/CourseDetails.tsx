@@ -10,7 +10,6 @@ import {
   Calendar,
   MapPin,
   Play,
-  Eye,
   ArrowDown,
   Check,
 } from "lucide-react";
@@ -19,9 +18,6 @@ import {
   formatLocation,
   THEME,
   getCombinedFlags,
-  normalizeName,
-  getSetterLevel,
-  splitNameList,
 } from "../../lib/asr-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { ProfileHeader, ASRPatronPill, SectionTitle, InspectorTabContainer } from "./InspectorComponents";
@@ -41,6 +37,7 @@ import { ModalScrollContext } from "../common/ASRBaseModal";
 
 import { CourseData, ASRDataContext } from "../../types";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
+import { SetterDisplay } from "./SetterDisplay";
 
 interface CourseDetailsProps {
   course: CourseData;
@@ -49,107 +46,6 @@ interface CourseDetailsProps {
   theme: "light" | "dark";
 }
 
-const SetterDisplay = ({
-  text,
-  dataContext,
-  onSetterClick,
-  theme,
-  isLead,
-}: {
-  text: string;
-  dataContext: ASRDataContext;
-  onSetterClick?: (type: string, data: Record<string, unknown>) => void;
-  theme: "light" | "dark";
-  isLead?: boolean;
-}) => {
-  if (!text) return null;
-  const rawNames = splitNameList(text);
-  if (rawNames.length === 0) return null;
-  
-  const names = [...rawNames].sort((a, b) => {
-    const aKey = normalizeName(a);
-    const bKey = normalizeName(b);
-    
-    const aImpact = dataContext?.setterMet?.[aKey]?.impact || 0;
-    const bImpact = dataContext?.setterMet?.[bKey]?.impact || 0;
-    
-    const aSets = dataContext?.setterMet?.[aKey]?.sets || 0;
-    const bSets = dataContext?.setterMet?.[bKey]?.sets || 0;
-    
-    const aLevel = Number(getSetterLevel(aImpact, aSets) || 0);
-    const bLevel = Number(getSetterLevel(bImpact, bSets) || 0);
-    
-    if (aLevel !== bLevel) return bLevel - aLevel;
-    return bImpact - aImpact;
-  });
-
-  return (
-    <div className="flex flex-col gap-3 mt-1 relative w-full">
-      {/* timeline line */}
-      <div
-        className={cn(
-          "absolute left-[25px] top-4 bottom-4 w-[2px]",
-          "bg-black/10 dark:bg-white/10",
-        )}
-      />
-      {names.map((name: string, i: number) => {
-        const pKey = normalizeName(name);
-        const pImpact = dataContext?.setterMet?.[pKey]?.impact || 0;
-        const pSets = dataContext?.setterMet?.[pKey]?.sets || 0;
-        const certLevel = getSetterLevel(pImpact, pSets);
-        const hasBadge = !!certLevel;
-
-        return (
-          <button
-            key={i}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSetterClick?.("setter", { name });
-            }}
-            className={cn(
-              "group flex flex-col relative pl-[52px] pr-5 py-3.5 rounded-[1.25rem] border transition-all text-left w-full outline-none hover:scale-[1.02] active:scale-95 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
-              "theme-focus",
-              theme === "dark"
-                ? "bg-zinc-900/60 border-zinc-800 hover:bg-zinc-800"
-                : "bg-white border-zinc-200 hover:bg-zinc-50 shadow-sm",
-            )}
-          >
-            <div
-              className={cn(
-                "absolute left-[8px] top-1/2 -translate-y-1/2 w-[34px] h-[34px] rounded-full border-[3px] flex items-center justify-center transition-colors",
-                theme === "dark"
-                  ? "bg-[#050505] border-[#050505] group-hover:bg-zinc-800 group-hover:border-zinc-800"
-                  : "bg-white border-white group-hover:bg-zinc-50 group-hover:border-zinc-50",
-                theme === "dark" ? "text-zinc-200" : "text-zinc-800",
-              )}
-            >
-              <Eye size={14} className={cn(isLead ? "opacity-90" : "opacity-60")} />
-            </div>
-            <div className="flex justify-between items-center w-full min-w-0 gap-3">
-              <div className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    "font-black text-sm uppercase tracking-tight truncate",
-                    theme === "dark"
-                      ? "text-zinc-200 group-hover:text-white"
-                      : "text-zinc-800 group-hover:text-black",
-                  )}
-                >
-                  {name}
-                </span>
-                {hasBadge && (
-                  <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-[4px] px-1.5 py-[1px] min-w-[20px] shadow-[0_0_8px_rgba(220,38,38,0.3)] leading-none border border-red-500/50 font-black text-[10px]">
-                    {certLevel}
-                  </span>
-                )}
-              </div>
-            </div>
-          </button>
-        );
-      })}
-    </div>
-  );
-};
 
 export const CourseDetails = React.memo(
   ({ course, dataContext, onEntityClick, theme }: CourseDetailsProps) => {

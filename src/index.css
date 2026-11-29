@@ -314,3 +314,78 @@ video::-webkit-media-controls-start-playback-button {
     transform: scale3d(0.84, 0.84, 1);
   }
 }
+
+/* Shared Modal & Sheet Entrance Transitions (ASRModalShell / StackedSpotPicker) */
+@keyframes asr-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes asr-dialog-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes asr-sheet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.asr-backdrop-in {
+  animation: asr-backdrop-fade 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.asr-dialog-in {
+  animation: asr-dialog-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.asr-sheet-in {
+  animation: asr-sheet-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Mapbox GL Canvas & Attribution Polish */
+#asr-map-container .mapboxgl-canvas {
+  outline: none;
+}
+
+#asr-map-container .mapboxgl-ctrl-bottom-left,
+#asr-map-container .mapboxgl-ctrl-bottom-right {
+  z-index: 15;
+}
+
+#asr-map-container .mapboxgl-ctrl-attrib {
+  font-size: 10px;
+  border-radius: 9999px;
+  padding: 2px 8px;
+}
+
+.dark #asr-map-container .mapboxgl-ctrl-attrib {
+  background-color: rgba(9, 9, 11, 0.72);
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.dark #asr-map-container .mapboxgl-ctrl-attrib a {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.dark #asr-map-container .mapboxgl-ctrl-attrib-button {
+  background-color: rgba(255, 255, 255, 0.75);
+}
+
+

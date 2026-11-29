@@ -1,990 +1,835 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  Swords,
-  RefreshCw,
-  ArrowRight,
-  ChevronDown,
-  ChevronUp,
+  Search,
+  X,
+  Check,
+  Link2,
+  ArrowLeftRight,
+  Target,
+  ChevronRight,
 } from "lucide-react";
+import { useDataStore } from "../../store/useDataStore";
 import {
   cn,
-  formatLocation,
+  copyTextWithFallback,
+  createSlug,
   getCombinedFlags,
-  normalizeName,
-  isPlaceholderPlayer,
-  THEME,
   normalizeForSearch,
 } from "../../lib/asr-utils";
-import { ASRSearchInput } from "../common/ASRSearchInput";
-import { ASREmptyState } from "../common/ASREmptyState";
-import { FallbackAvatar } from "../common/FallbackAvatar";
-import { SectionTitle } from "./InspectorComponents";
-import { useAppStore } from "../../store/useAppStore";
-import { PlayerProfile, CourseData, ASRDataContext } from "../../types";
+import type { ASRDataContext, PlayerProfile, PlayerPerformance } from "../../types";
 
-interface ASRRivalryDrawerProps {
-  playerA: PlayerProfile;
-  dataContext: ASRDataContext;
+export interface ASRCompareDrawerProps {
+  basePlayer: PlayerProfile & Record<string, unknown>;
+  opponentSlug: string; // "open" when picker only, or slug/pKey of opponent
+  onSelectOpponent: (slug: string | null) => void;
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
+  dataContext: ASRDataContext;
   theme: "light" | "dark";
 }
 
-interface RawRunItem {
-  label?: string;
-  course?: string;
-  num?: number;
-  time?: number;
-  points?: number;
-  pts?: number;
-  rank?: number;
-  date?: string | null;
-  videoUrl?: string;
-}
+type MatrixTab = "shared" | "onlyBase" | "onlyOpp";
 
-interface AthleteSummaryStats {
-  pKey: string;
+interface CoursePerfSummary {
   name: string;
-  meta: PlayerProfile;
-  rank: number | string;
-  rating: number;
-  pts: number;
-  wins: number;
-  courses: number;
-  runs: number;
-  wrPct: number;
+  time: number;
+  lq: number;
+  rank: number;
 }
 
-const formatRank = (r: number | string | undefined) =>
-  !r || r === "UR" ? "UR" : String(r);
+interface SharedCourseRow {
+  name: string;
+  timeA: number;
+  timeB: number;
+  lqA: number;
+  lqB: number;
+  delta: number; // timeA - timeB (negative => A is faster)
+  winner: "A" | "B" | "TIE";
+}
 
-export const ASRRivalryDrawer = React.memo(
+function buildPlayerCourseMap(
+  runs: PlayerPerformance[] | undefined,
+): Map<string, CoursePerfSummary> {
+  const map = new Map<string, CoursePerfSummary>();
+  if (!Array.isArray(runs)) return map;
+
+  for (const r of runs) {
+    const rawName = String(r?.label || r?.course || "").trim();
+    if (!rawName) continue;
+    const upper = rawName.toUpperCase();
+    const time = Number(r.num ?? r.time ?? 0);
+    const lq = Number(r.points ?? r.pts ?? 0);
+    const rank = Number(r.rank || 0);
+    if (!upper || !Number.isFinite(time) || time <= 0) continue;
+
+    const existing = map.get(upper);
+    if (!existing || time < existing.time) {
+      map.set(upper, {
+        name: rawName,
+        time,
+        lq: Number.isFinite(lq) ? lq : 0,
+        rank,
+      });
+    }
+  }
+  return map;
+}
+
+export const ASRCompareDrawer = React.memo(
   ({
-    playerA,
-    dataContext,
+    basePlayer,
+    opponentSlug,
+    onSelectOpponent,
     onEntityClick,
+    dataContext,
     theme,
-  }: ASRRivalryDrawerProps) => {
-    const isRivalryOpen = useAppStore((s) => s.isRivalryOpen);
-    const setIsRivalryOpen = useAppStore((s) => s.setIsRivalryOpen);
-    const rivalryOpponentKey = useAppStore((s) => s.rivalryOpponentKey);
-    const setRivalryOpponentKey = useAppStore((s) => s.setRivalryOpponentKey);
+  }: ASRCompareDrawerProps) => {
+    const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
+    const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const setterMet = useDataStore((s) => s.setterMet);
+    const cMet = useDataStore((s) => s.cMet);
 
     const [searchQuery, setSearchQuery] = useState("");
-    const [isPickingRival, setIsPickingRival] = useState(false);
+    const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
+    const [copiedLink, setCopiedLink] = useState(false);
 
-    const atMet = useMemo<Record<string, PlayerProfile>>(
-      () => dataContext.atMet || {},
-      [dataContext.atMet],
-    );
-    const cMet = useMemo<Record<string, CourseData>>(
-      () => dataContext.cMet || {},
-      [dataContext.cMet],
-    );
-    const pRaw = useMemo<Record<string, Record<string, RawRunItem[]>>>(
-      () => (dataContext.pRaw || {}) as Record<string, Record<string, RawRunItem[]>>,
-      [dataContext.pRaw],
-    );
-
-    const pKeyA = playerA.pKey || normalizeName(playerA.name);
-    const metaA = atMet[pKeyA] || playerA;
-    const genderA = (metaA.gender as "M" | "F") || "M";
-
-    // Prevent stale cross-gender opponent when switching between Men's and Women's profiles
-    const effectiveRivalKey = useMemo(() => {
-      if (!rivalryOpponentKey || rivalryOpponentKey === pKeyA) return null;
-      const oppMeta = atMet[rivalryOpponentKey];
-      if (!oppMeta) return null;
-      if ((oppMeta.gender || "M") !== genderA) return null;
-      return rivalryOpponentKey;
-    }, [rivalryOpponentKey, pKeyA, atMet, genderA]);
-
-    // Reset local picker/search state when card collapses or primary athlete changes
-    useEffect(() => {
-      if (!isRivalryOpen) {
-        setSearchQuery("");
-        setIsPickingRival(false);
+    const allPlayers = useMemo(() => {
+      const seen = new Set<string>();
+      const out: PlayerProfile[] = [];
+      for (const p of [...(playerList_M_AT || []), ...(playerList_F_AT || [])]) {
+        if (!p || p.isDivider) continue;
+        const key = p.pKey || p.name;
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          out.push(p);
+        }
       }
-    }, [isRivalryOpen, pKeyA]);
+      return out;
+    }, [playerList_M_AT, playerList_F_AT]);
 
-    const activeLB = useMemo<Record<string, PlayerProfile>>(() => {
-      const lb = dataContext.lbAT;
-      return {
-        ...(lb?.M || {}),
-        ...(lb?.F || {}),
-      };
-    }, [dataContext.lbAT]);
-
-    const getAthleteStats = React.useCallback(
-      (pKey: string, fallbackMeta?: PlayerProfile): AthleteSummaryStats => {
-        const meta: PlayerProfile =
-          atMet[pKey] ||
-          fallbackMeta || {
-            pKey,
-            name: pKey,
-            gender: "M",
-            rating: 0,
-            runs: 0,
-          };
-        const lbEntry: Partial<PlayerProfile> = activeLB[pKey] || {};
-        const rawRuns = pRaw["all-time"]?.[pKey] || [];
-
-        const rank = lbEntry.rank || "UR";
-        const rating = Number(lbEntry.rating ?? meta.rating ?? 0);
-        const pts = Number(
-          lbEntry.pts ??
-            rawRuns.reduce((sum, r) => sum + Number(r.points ?? r.pts ?? 0), 0),
-        );
-        const courses = Number(lbEntry.courses ?? rawRuns.length ?? 0);
-        const runs = Number(lbEntry.runs ?? rawRuns.length ?? 0);
-        const wins = Number(
-          lbEntry.wins ?? rawRuns.filter((r) => r.rank === 1).length ?? 0,
-        );
-        const denom = courses || runs;
-        const wrPct = denom > 0 ? (wins / denom) * 100 : 0;
-
-        return {
-          pKey,
-          name: String(meta.name || pKey),
-          meta,
-          rank,
-          rating,
-          pts,
-          wins,
-          courses,
-          runs,
-          wrPct,
-        };
-      },
-      [atMet, activeLB, pRaw],
-    );
-
-    const statsA = useMemo(
-      () => getAthleteStats(pKeyA, metaA),
-      [getAthleteStats, pKeyA, metaA],
-    );
-
-    const statsB = useMemo(
-      () => (effectiveRivalKey ? getAthleteStats(effectiveRivalKey) : null),
-      [effectiveRivalKey, getAthleteStats],
-    );
-
-    // Build candidate pool with shared course counts for smart rival suggestions
-    const candidateAthletes = useMemo(() => {
-      const allTimeRunsAMap = new Set(
-        (pRaw["all-time"]?.[pKeyA] || []).map((r) =>
-          String(r.label || r.course || "").toUpperCase(),
-        ),
+    const baseKey = basePlayer.pKey || basePlayer.name;
+    const baseRecord = useMemo(() => {
+      return (
+        allPlayers.find(
+          (p) =>
+            p.pKey === baseKey ||
+            normalizeForSearch(p.name) === normalizeForSearch(basePlayer.name),
+        ) || basePlayer
       );
+    }, [allPlayers, baseKey, basePlayer]);
 
-      const list: Array<{
-        pKey: string;
-        name: string;
-        meta: PlayerProfile;
-        rating: number;
-        rank: number | string;
-        sharedCount: number;
-        sameGender: boolean;
-        searchStr: string;
-      }> = [];
+    const baseCourseMap = useMemo(
+      () => buildPlayerCourseMap(atPerfs?.[baseRecord.pKey]),
+      [atPerfs, baseRecord.pKey],
+    );
 
-      Object.entries<PlayerProfile>(atMet).forEach(([k, m]) => {
-        if (k === pKeyA) return;
-        if (!m || !m.name || isPlaceholderPlayer(m.name)) return;
+    const opponent = useMemo(() => {
+      if (!opponentSlug || opponentSlug === "open") return null;
+      const target = opponentSlug.toLowerCase();
+      return (
+        allPlayers.find(
+          (p) =>
+            createSlug(p.name) === target ||
+            normalizeForSearch(p.name) === normalizeForSearch(target) ||
+            String(p.pKey || "").toLowerCase() === target,
+        ) || null
+      );
+    }, [allPlayers, opponentSlug]);
 
-        const atRuns = pRaw["all-time"]?.[k] || [];
-        if (atRuns.length === 0) return;
-
-        let shared = 0;
-        atRuns.forEach((r) => {
-          const cName = String(r.label || r.course || "").toUpperCase();
-          if (cName && allTimeRunsAMap.has(cName)) shared++;
-        });
-
-        const lbData: Partial<PlayerProfile> = activeLB[k] || {};
-        const rating = Number(lbData.rating ?? m.rating ?? 0);
-        const rank = lbData.rank || "UR";
-
-        list.push({
-          pKey: k,
-          name: m.name,
-          meta: m,
-          rating,
-          rank,
-          sharedCount: shared,
-          sameGender: (m.gender || "M") === genderA,
-          searchStr:
-            m.searchKey ||
-            normalizeForSearch(
-              `${m.name} ${m.location || ""} ${m.countryName || ""} ${m.homeGym || ""}`,
-            ),
-        });
-      });
-
-      // Sort: same gender with shared courses first, then by sharedCount desc, then by smallest LQ difference
-      list.sort((a, b) => {
-        if (a.sameGender !== b.sameGender) return a.sameGender ? -1 : 1;
-        if (b.sharedCount !== a.sharedCount)
-          return b.sharedCount - a.sharedCount;
-        const diffA = Math.abs(a.rating - statsA.rating);
-        const diffB = Math.abs(b.rating - statsA.rating);
-        return diffA - diffB;
-      });
-
-      return list;
-    }, [atMet, pRaw, pKeyA, genderA, activeLB, statsA.rating]);
-
-    const filteredCandidates = useMemo(() => {
+    // Suggest 6 closest-LQ peers (favoring same gender & shared courses) when search is empty
+    const candidates = useMemo(() => {
+      const pool = allPlayers.filter(
+        (p) => p.pKey !== baseRecord.pKey && p.name !== baseRecord.name,
+      );
       const q = normalizeForSearch(searchQuery);
-      if (!q) return candidateAthletes.filter((c) => c.sameGender).slice(0, 25);
-      return candidateAthletes
-        .filter((c) => c.sameGender && c.searchStr.includes(q))
-        .slice(0, 40);
-    }, [candidateAthletes, searchQuery]);
-
-    // Shared courses calculation
-    const sharedCoursesData = useMemo(() => {
-      if (!effectiveRivalKey) {
-        return {
-          items: [],
-          winsA: 0,
-          winsB: 0,
-          ties: 0,
-          winPctA: 0,
-          winPctB: 0,
-          avgMargin: 0,
-        };
+      if (q.length >= 1) {
+        return pool
+          .filter((p) =>
+            normalizeForSearch(
+              `${p.name} ${p.location || ""} ${p.homeGym || ""}`,
+            ).includes(q),
+          )
+          .sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
+          .slice(0, 10);
       }
 
-      const runsA = pRaw["all-time"]?.[pKeyA] || [];
-      const runsB = pRaw["all-time"]?.[effectiveRivalKey] || [];
+      const baseRating = Number(baseRecord.rating || 0);
+      const baseGen = baseRecord.gender;
 
-      const mapA = new Map<string, RawRunItem>();
-      runsA.forEach((r) => {
-        const cKey = String(r.label || r.course || "").toUpperCase();
-        if (cKey) mapA.set(cKey, r);
-      });
+      return [...pool]
+        .filter((p) => (p.courses || 0) >= 3)
+        .map((p) => {
+          const oppCourses = buildPlayerCourseMap(atPerfs?.[p.pKey]);
+          let sharedCount = 0;
+          baseCourseMap.forEach((_, courseKey) => {
+            if (oppCourses.has(courseKey)) sharedCount += 1;
+          });
+          const lqDiff = Math.abs(Number(p.rating || 0) - baseRating);
+          const sameGenderBonus = baseGen && p.gender === baseGen ? 0 : 12;
+          const sharedBonus = sharedCount > 0 ? -Math.min(sharedCount, 5) * 1.5 : 4;
+          return { player: p, sharedCount, score: lqDiff + sameGenderBonus + sharedBonus };
+        })
+        .sort((a, b) => a.score - b.score)
+        .slice(0, 6)
+        .map((entry) => entry.player);
+    }, [allPlayers, baseRecord, searchQuery, atPerfs, baseCourseMap]);
 
-      const shared: Array<{
-        courseKey: string;
-        courseName: string;
-        flag: string;
-        city: string;
-        timeA: number;
-        timeB: number;
-        ptsA: number;
-        ptsB: number;
-        rankA: number;
-        rankB: number;
-        diff: number; // timeA - timeB (negative means A was faster)
-        absDiff: number;
-        winner: "A" | "B" | "TIE";
-      }> = [];
+    const comparison = useMemo(() => {
+      if (!opponent) return null;
+
+      const oppCourseMap = buildPlayerCourseMap(atPerfs?.[opponent.pKey]);
+
+      const shared: SharedCourseRow[] = [];
+      const onlyBase: CoursePerfSummary[] = [];
+      const onlyOpp: CoursePerfSummary[] = [];
 
       let winsA = 0;
       let winsB = 0;
       let ties = 0;
-      let totalAbsDiff = 0;
 
-      runsB.forEach((rB) => {
-        const cKey = String(rB.label || rB.course || "").toUpperCase();
-        const rA = mapA.get(cKey);
-        if (!rA) return;
-
-        const timeA = Number(rA.num ?? rA.time ?? 0);
-        const timeB = Number(rB.num ?? rB.time ?? 0);
-        if (timeA <= 0 || timeB <= 0) return;
-
-        const ptsA = Number(rA.points ?? rA.pts ?? 0);
-        const ptsB = Number(rB.points ?? rB.pts ?? 0);
-        const rankA = Number(rA.rank ?? 0);
-        const rankB = Number(rB.rank ?? 0);
-
-        const diff = timeA - timeB;
-        const absDiff = Math.abs(diff);
-        totalAbsDiff += absDiff;
-
-        let winner: "A" | "B" | "TIE" = "TIE";
-        if (diff < -0.0001) {
-          winner = "A";
-          winsA++;
-        } else if (diff > 0.0001) {
-          winner = "B";
-          winsB++;
+      baseCourseMap.forEach((aPerf, key) => {
+        const bPerf = oppCourseMap.get(key);
+        if (bPerf) {
+          const delta = Number((aPerf.time - bPerf.time).toFixed(2));
+          let winner: "A" | "B" | "TIE" = "TIE";
+          if (delta < 0) {
+            winner = "A";
+            winsA += 1;
+          } else if (delta > 0) {
+            winner = "B";
+            winsB += 1;
+          } else {
+            ties += 1;
+          }
+          shared.push({
+            name: aPerf.name,
+            timeA: aPerf.time,
+            timeB: bPerf.time,
+            lqA: aPerf.lq,
+            lqB: bPerf.lq,
+            delta,
+            winner,
+          });
         } else {
-          ties++;
+          onlyBase.push(aPerf);
         }
-
-        const cInfo: Partial<CourseData> = cMet[cKey] || {};
-        shared.push({
-          courseKey: cKey,
-          courseName: String(rA.label || rB.label || cKey),
-          flag: String(cInfo.flag || "🏳️"),
-          city: String(cInfo.city || cInfo.country || ""),
-          timeA,
-          timeB,
-          ptsA,
-          ptsB,
-          rankA,
-          rankB,
-          diff,
-          absDiff,
-          winner,
-        });
       });
 
-      // Sort shared courses by tightest race (smallest absDiff) first
-      shared.sort((a, b) => a.absDiff - b.absDiff);
+      oppCourseMap.forEach((bPerf, key) => {
+        if (!baseCourseMap.has(key)) {
+          onlyOpp.push(bPerf);
+        }
+      });
 
-      const total = shared.length;
+      shared.sort(
+        (a, b) =>
+          Math.abs(a.delta) - Math.abs(b.delta) ||
+          a.name.localeCompare(b.name),
+      );
+      onlyBase.sort((a, b) => b.lq - a.lq || a.name.localeCompare(b.name));
+      onlyOpp.sort((a, b) => b.lq - a.lq || a.name.localeCompare(b.name));
+
+      const baseLQ = Number(baseRecord.rating || 0);
+      const oppLQ = Number(opponent.rating || 0);
+      const lqGap = oppLQ - baseLQ;
+
+      const baseCourses = Math.max(
+        Number(baseRecord.courses || 0),
+        baseCourseMap.size,
+      );
+      const oppCourses = Math.max(
+        Number(opponent.courses || 0),
+        oppCourseMap.size,
+      );
+
+      const baseWRs = Number(baseRecord.wins || 0);
+      const oppWRs = Number(opponent.wins || 0);
+
+      const baseWRPct = baseCourses > 0 ? (baseWRs / baseCourses) * 100 : 0;
+      const oppWRPct = oppCourses > 0 ? (oppWRs / oppCourses) * 100 : 0;
+
+      const baseSetter = setterMet?.[baseRecord.pKey] || {
+        impact: 0,
+        sets: 0,
+      };
+      const oppSetter = setterMet?.[opponent.pKey] || { impact: 0, sets: 0 };
+
+      const closestLoss =
+        shared
+          .filter((r) => r.winner === "B")
+          .sort((a, b) => a.delta - b.delta)[0] || null;
+
+      const metrics = [
+        {
+          label: "LQ Rating",
+          a: baseLQ,
+          b: oppLQ,
+          fmt: (v: number) => v.toFixed(2),
+        },
+        {
+          label: "Total Points",
+          a: Number(baseRecord.pts || 0),
+          b: Number(opponent.pts || 0),
+          fmt: (v: number) => v.toFixed(2),
+        },
+        {
+          label: "World Records",
+          a: baseWRs,
+          b: oppWRs,
+          fmt: (v: number) => String(Math.round(v)),
+        },
+        {
+          label: "WR %",
+          a: baseWRPct,
+          b: oppWRPct,
+          fmt: (v: number) => `${v.toFixed(2)}%`,
+        },
+        {
+          label: "Courses",
+          a: baseCourses,
+          b: oppCourses,
+          fmt: (v: number) => String(Math.round(v)),
+        },
+        {
+          label: "Verified Runs",
+          a: Number(baseRecord.runs || baseCourseMap.size),
+          b: Number(opponent.runs || oppCourseMap.size),
+          fmt: (v: number) => String(Math.round(v)),
+        },
+        {
+          label: "Setter Impact",
+          a: Number(baseSetter.impact || 0),
+          b: Number(oppSetter.impact || 0),
+          fmt: (v: number) => String(Math.round(v)),
+        },
+      ];
+
       return {
-        items: shared,
+        metrics,
+        shared,
+        onlyBase,
+        onlyOpp,
         winsA,
         winsB,
         ties,
-        winPctA: total > 0 ? (winsA / total) * 100 : 0,
-        winPctB: total > 0 ? (winsB / total) * 100 : 0,
-        avgMargin: total > 0 ? totalAbsDiff / total : 0,
+        lqGap,
+        closestLoss,
       };
-    }, [effectiveRivalKey, pRaw, pKeyA, cMet]);
+    }, [opponent, baseRecord, baseCourseMap, atPerfs, setterMet]);
 
-    const showPicker = !effectiveRivalKey || isPickingRival;
-
-    const compareBetter = (
-      valA: number | string,
-      valB: number | string,
-      lowerIsBetter = false,
-    ): "A" | "B" | "TIE" => {
-      if (lowerIsBetter) {
-        const numA = typeof valA === "number" ? valA : Infinity;
-        const numB = typeof valB === "number" ? valB : Infinity;
-        if (numA === numB) return "TIE";
-        return numA < numB ? "A" : "B";
+    const handleCopyMatchup = async () => {
+      const ok = await copyTextWithFallback(window.location.href);
+      if (ok) {
+        setCopiedLink(true);
+        window.setTimeout(() => setCopiedLink(false), 2000);
       }
-      const nA = Number(valA) || 0;
-      const nB = Number(valB) || 0;
-      if (Math.abs(nA - nB) < 0.001) return "TIE";
-      return nA > nB ? "A" : "B";
+    };
+
+    const openCourseInspector = (courseName: string) => {
+      const upper = courseName.toUpperCase();
+      const courseObj =
+        cMet?.[upper] || dataContext?.cMet?.[upper] || { name: courseName };
+      onEntityClick(
+        "course",
+        courseObj as unknown as Record<string, unknown>,
+      );
     };
 
     return (
       <div
         className={cn(
-          "w-full transition-all duration-300 rounded-[1.5rem] border overflow-hidden",
-          THEME.BENTO_CARD(theme),
-          isRivalryOpen &&
-            (theme === "dark"
-              ? "border-violet-500/30"
-              : "border-violet-500/30"),
+          "border-b px-4 py-5 space-y-4",
+          theme === "dark"
+            ? "bg-zinc-950/90 border-blue-500/25"
+            : "bg-blue-50/40 border-blue-500/20",
         )}
       >
-        {/* Collapsible Bento Header */}
-        <button
-          type="button"
-          onClick={() => {
-            const next = !isRivalryOpen;
-            setIsRivalryOpen(next);
-            if (!next) {
-              setIsPickingRival(false);
-            }
-          }}
-          className="w-full px-4 py-3 flex items-center justify-between outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div
+        {/* Top Bar */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <ArrowLeftRight size={15} className="text-blue-500 shrink-0" />
+            <span className="text-[11px] font-black uppercase tracking-widest text-blue-500 truncate">
+              Head-to-Head
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {opponent && (
+              <button
+                type="button"
+                onClick={handleCopyMatchup}
+                className={cn(
+                  "min-h-[34px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "border-white/12 text-zinc-200 hover:bg-white/8"
+                    : "border-black/10 text-zinc-700 hover:bg-black/5",
+                )}
+              >
+                {copiedLink ? (
+                  <Check size={12} className="text-emerald-500" />
+                ) : (
+                  <Link2 size={12} />
+                )}
+                <span>{copiedLink ? "Copied" : "Copy Link"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSelectOpponent(null)}
+              aria-label="Close head-to-head comparison"
               className={cn(
-                "w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-colors",
+                "w-8 h-8 rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 theme === "dark"
-                  ? "bg-violet-500/15 text-violet-400 border-violet-500/30"
-                  : "bg-violet-500/10 text-violet-600 border-violet-500/20",
+                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                  : "text-zinc-500 hover:text-black hover:bg-black/5",
               )}
             >
-              <Swords size={18} />
-            </div>
-            <div className="flex flex-col text-left justify-center min-w-0">
-              <span
-                className={cn(
-                  "font-black tracking-tight text-[15px] leading-[1] uppercase truncate",
-                  "theme-text-base",
-                )}
-              >
-                HEAD-TO-HEAD RIVALRY
-              </span>
-              <span
-                className={cn(
-                  "text-[11px] uppercase tracking-wider font-semibold opacity-60 leading-[1] mt-1 truncate",
-                  "theme-text-faint",
-                )}
-              >
-                {statsB ? `VS. ${statsB.name}` : "Compare stats & shared courses"}
-              </span>
-            </div>
+              <X size={16} />
+            </button>
           </div>
+        </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {statsB && (
-              <div
+        {/* Picker Mode */}
+        {!opponent ? (
+          <div className="space-y-3">
+            <div
+              className={cn(
+                "flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border",
+                theme === "dark"
+                  ? "bg-zinc-900/90 border-white/10"
+                  : "bg-white border-black/10",
+              )}
+            >
+              <Search size={15} className="opacity-50 shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={`Compare ${baseRecord.name} against...`}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
                 className={cn(
-                  "px-2.5 py-1 rounded-lg border text-[11px] font-black tabular-nums tracking-tight flex items-center gap-1.5",
-                  theme === "dark"
-                    ? "bg-violet-500/10 border-violet-500/25 text-white"
-                    : "bg-violet-50 border-violet-200 text-zinc-900",
+                  "w-full bg-transparent outline-none text-[16px] font-medium placeholder:opacity-50",
+                  theme === "dark" ? "text-white" : "text-zinc-900",
                 )}
-              >
-                <span
-                  className={cn(
-                    sharedCoursesData.winsA > sharedCoursesData.winsB
-                      ? "text-blue-500"
-                      : "",
-                  )}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear rival search"
+                  className="p-1 opacity-60 hover:opacity-100"
                 >
-                  {sharedCoursesData.winsA}
-                </span>
-                <span className="opacity-30">-</span>
-                <span
-                  className={cn(
-                    sharedCoursesData.winsB > sharedCoursesData.winsA
-                      ? "text-red-500"
-                      : "",
-                  )}
-                >
-                  {sharedCoursesData.winsB}
-                </span>
-              </div>
-            )}
-            <div className="flex items-center justify-center">
-              {isRivalryOpen ? (
-                <ChevronUp size={20} className="opacity-50" />
-              ) : (
-                <ChevronDown size={20} className="opacity-50" />
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="text-[10px] font-black uppercase tracking-widest opacity-50 px-1">
+              {searchQuery.trim()
+                ? "Matching Athletes"
+                : "Closest LQ Rivals"}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-60 overflow-y-auto overscroll-contain">
+              {candidates.map((cand) => {
+                const flag = getCombinedFlags(cand).trim();
+                return (
+                  <button
+                    key={cand.pKey || cand.name}
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      onSelectOpponent(createSlug(cand.name));
+                    }}
+                    className={cn(
+                      "min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      theme === "dark"
+                        ? "bg-zinc-900/60 border-white/8 hover:border-blue-500/50 hover:bg-blue-500/10"
+                        : "bg-white border-black/8 hover:border-blue-500/40 hover:bg-blue-50/70",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {flag && <span className="text-sm shrink-0">{flag}</span>}
+                      <span className="text-xs font-black uppercase truncate">
+                        {cand.name}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] font-black tabular-nums text-blue-500 shrink-0">
+                      {Number(cand.rating || 0).toFixed(2)}
+                    </span>
+                  </button>
+                );
+              })}
+              {candidates.length === 0 && (
+                <div className="col-span-full text-center text-xs opacity-55 py-4">
+                  No matching athletes found.
+                </div>
               )}
             </div>
           </div>
-        </button>
+        ) : (
+          comparison && (
+            <div className="space-y-4">
+              {/* Matchup Header */}
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-black uppercase tracking-widest text-blue-500">
+                    Athlete A
+                  </div>
+                  <div className="text-xs font-black uppercase truncate mt-0.5">
+                    {baseRecord.name}
+                  </div>
+                </div>
 
-        {/* Expanded Rivalry Body */}
-        {isRivalryOpen && (
-          <div
-            className={cn(
-              "px-4 pb-5 pt-4 animate-in slide-in-from-top-4 fade-in duration-300 flex flex-col gap-5 border-t",
-              theme === "dark" ? "border-white/5" : "border-black/5",
-            )}
-          >
-            {showPicker ? (
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <SectionTitle noPadding>
-                    SELECT OPPONENT FOR {statsA.name}
-                  </SectionTitle>
-                  {effectiveRivalKey && (
-                    <button
-                      type="button"
-                      onClick={() => setIsPickingRival(false)}
-                      className="text-[10px] font-black uppercase tracking-widest text-violet-500 hover:underline"
-                    >
-                      CANCEL
-                    </button>
+                <div className="flex flex-col items-center justify-center px-2">
+                  <span className="text-[10px] font-black uppercase tracking-widest opacity-45">
+                    VS
+                  </span>
+                  {comparison.shared.length > 0 && (
+                    <span className="font-mono text-[10px] font-black tabular-nums mt-0.5">
+                      <span className="text-blue-500">{comparison.winsA}</span>
+                      <span className="opacity-40">-</span>
+                      <span className="text-emerald-500">
+                        {comparison.winsB}
+                      </span>
+                      {comparison.ties > 0 && (
+                        <>
+                          <span className="opacity-40">-</span>
+                          <span className="opacity-70">{comparison.ties}</span>
+                        </>
+                      )}
+                    </span>
                   )}
                 </div>
 
-                <ASRSearchInput
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  theme={theme}
-                  placeholder="Search athlete by name, city, or gym..."
-                />
+                <div className="min-w-0 text-right">
+                  <button
+                    type="button"
+                    onClick={() => onSelectOpponent("open")}
+                    className="text-[10px] font-black uppercase tracking-widest opacity-55 hover:text-blue-500 transition-colors"
+                  >
+                    Change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onEntityClick(
+                        "player",
+                        opponent as unknown as Record<string, unknown>,
+                      )
+                    }
+                    className="block w-full text-right text-xs font-black uppercase truncate mt-0.5 hover:text-blue-500 transition-colors"
+                  >
+                    {opponent.name}
+                  </button>
+                </div>
+              </div>
 
-                <div className="flex flex-col gap-2">
-                  <span className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500 pl-1">
-                    {searchQuery.trim()
-                      ? "MATCHING ATHLETES"
-                      : "SUGGESTED RIVALS"}
-                  </span>
+              {/* Pass Target / Gap Readout */}
+              <div
+                className={cn(
+                  "p-3 rounded-xl border text-xs leading-relaxed flex items-start gap-2.5",
+                  theme === "dark"
+                    ? "bg-blue-500/10 border-blue-500/25 text-zinc-200"
+                    : "bg-blue-500/8 border-blue-500/20 text-zinc-800",
+                )}
+              >
+                <Target size={15} className="text-blue-500 shrink-0 mt-0.5" />
+                <div>
+                  {comparison.lqGap <= 0 ? (
+                    <>
+                      <strong>{baseRecord.name}</strong> leads{" "}
+                      <strong>{opponent.name}</strong> by{" "}
+                      <span className="font-mono font-black text-emerald-500 tabular-nums">
+                        +{Math.abs(comparison.lqGap).toFixed(2)}
+                      </span>{" "}
+                      LQ.
+                      {comparison.shared.length > 0 && (
+                        <>
+                          {" "}
+                          Shared course H2H:{" "}
+                          <span className="font-mono font-black tabular-nums">
+                            {comparison.winsA}W–{comparison.winsB}L
+                            {comparison.ties > 0 ? `–${comparison.ties}T` : ""}
+                          </span>
+                          .
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      Gap:{" "}
+                      <span className="font-mono font-black tabular-nums">
+                        -{comparison.lqGap.toFixed(2)}
+                      </span>{" "}
+                      LQ.{" "}
+                      {comparison.closestLoss ? (
+                        <>
+                          Closest flip:{" "}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openCourseInspector(comparison.closestLoss!.name)
+                            }
+                            className="font-bold underline decoration-blue-500/50 hover:text-blue-500 transition-colors"
+                          >
+                            {comparison.closestLoss.name}
+                          </button>{" "}
+                          (
+                          <span className="font-mono font-black text-blue-500 tabular-nums">
+                            +{comparison.closestLoss.delta.toFixed(2)}s
+                          </span>
+                          ).
+                        </>
+                      ) : comparison.onlyOpp.length > 0 ? (
+                        <>
+                          {opponent.name} has{" "}
+                          <span className="font-mono font-black text-blue-500">
+                            {comparison.onlyOpp.length}
+                          </span>{" "}
+                          courses {baseRecord.name} hasn&apos;t run yet.
+                        </>
+                      ) : (
+                        <>Improve course times to close the gap.</>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
 
-                  {filteredCandidates.length > 0 ? (
-                    <div className="flex flex-col gap-2 max-h-[320px] overflow-y-auto overscroll-contain pr-0.5">
-                      {filteredCandidates.map((cand) => (
-                        <button
-                          type="button"
-                          key={cand.pKey}
-                          onClick={() => {
-                            setRivalryOpponentKey(cand.pKey);
-                            setSearchQuery("");
-                            setIsPickingRival(false);
-                          }}
+              {/* Metric Comparison Bars */}
+              <div className="space-y-2.5">
+                {comparison.metrics.map((m) => {
+                  const maxVal = Math.max(m.a, m.b, 1);
+                  const pctA = Math.min(100, (m.a / maxVal) * 100);
+                  const pctB = Math.min(100, (m.b / maxVal) * 100);
+                  const aWins = m.a > m.b;
+                  const bWins = m.b > m.a;
+                  return (
+                    <div key={m.label} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                        <span
                           className={cn(
-                            "flex items-center justify-between p-3 rounded-2xl border text-left transition-colors active:scale-[0.99] shrink-0",
-                            theme === "dark"
-                              ? "bg-zinc-900/60 border-white/10 hover:bg-zinc-900 hover:border-violet-500/30"
-                              : "bg-white border-black/10 hover:bg-zinc-50 hover:border-violet-500/30 shadow-sm",
+                            "font-black",
+                            aWins ? "text-blue-500" : "opacity-75",
                           )}
                         >
-                          <div className="flex items-center gap-3 min-w-0 pr-2">
-                            <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 bg-zinc-900 border border-white/10 flex items-center justify-center">
-                              <FallbackAvatar
-                                name={cand.name}
-                                sizeCls="text-sm"
-                              />
-                            </div>
-                            <div className="flex flex-col min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs shrink-0">
-                                  {getCombinedFlags(cand.meta)}
-                                </span>
-                                <span
-                                  className={cn(
-                                    "text-sm font-black uppercase tracking-tight truncate",
-                                    theme === "dark"
-                                      ? "text-white"
-                                      : "text-zinc-900",
-                                  )}
-                                >
-                                  {cand.name}
-                                </span>
-                              </div>
-                              <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 truncate">
-                                {formatLocation(cand.meta)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 shrink-0">
-                            {cand.sharedCount > 0 && (
-                              <span
-                                className={cn(
-                                  "px-2 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border",
-                                  theme === "dark"
-                                    ? "bg-violet-500/15 border-violet-500/30 text-violet-400"
-                                    : "bg-violet-50 border-violet-200 text-violet-600",
-                                )}
-                              >
-                                {cand.sharedCount} SHARED
-                              </span>
+                          {m.fmt(m.a)}
+                        </span>
+                        <span className="font-sans text-[10px] font-black uppercase tracking-widest opacity-50">
+                          {m.label}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-black",
+                            bWins ? "text-emerald-500" : "opacity-75",
+                          )}
+                        >
+                          {m.fmt(m.b)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 h-1.5">
+                        <div className="bg-current/10 rounded-full overflow-hidden flex justify-end">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all duration-300",
+                              aWins
+                                ? "bg-blue-500"
+                                : "bg-zinc-400 dark:bg-zinc-600",
                             )}
-                            <div className="flex flex-col items-end">
-                              <span
-                                className={cn(
-                                  "text-xs font-black tabular-nums",
-                                  theme === "dark"
-                                    ? "text-white"
-                                    : "text-zinc-900",
-                                )}
-                              >
-                                {cand.rating.toFixed(2)} LQ
-                              </span>
-                              <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
-                                {formatRank(cand.rank)}
-                              </span>
-                            </div>
+                            style={{ width: `${pctA}%` }}
+                          />
+                        </div>
+                        <div className="bg-current/10 rounded-full overflow-hidden">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all duration-300",
+                              bWins
+                                ? "bg-emerald-500"
+                                : "bg-zinc-400 dark:bg-zinc-600",
+                            )}
+                            style={{ width: `${pctB}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Shared vs. Exclusive Course Matrix */}
+              <div className="pt-2 space-y-2.5">
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-current/[0.05]">
+                  {[
+                    {
+                      id: "shared" as MatrixTab,
+                      label: `Shared (${comparison.shared.length})`,
+                    },
+                    {
+                      id: "onlyBase" as MatrixTab,
+                      label: `Only A (${comparison.onlyBase.length})`,
+                    },
+                    {
+                      id: "onlyOpp" as MatrixTab,
+                      label: `Only B (${comparison.onlyOpp.length})`,
+                    },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setMatrixTab(tab.id)}
+                      className={cn(
+                        "py-1.5 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors truncate",
+                        matrixTab === tab.id
+                          ? theme === "dark"
+                            ? "bg-zinc-800 text-white"
+                            : "bg-white text-zinc-950 shadow-xs"
+                          : "opacity-60 hover:opacity-100",
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {matrixTab === "shared" ? (
+                  comparison.shared.length > 0 ? (
+                    <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
+                      {comparison.shared.map((row) => (
+                        <button
+                          key={row.name}
+                          type="button"
+                          onClick={() => openCourseInspector(row.name)}
+                          className={cn(
+                            "w-full min-h-[42px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                            theme === "dark"
+                              ? "hover:bg-white/6"
+                              : "hover:bg-black/5",
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={cn(
+                                "w-2 h-2 rounded-full shrink-0",
+                                row.winner === "A"
+                                  ? "bg-blue-500"
+                                  : row.winner === "B"
+                                    ? "bg-emerald-500"
+                                    : "bg-zinc-400",
+                              )}
+                            />
+                            <span className="text-xs font-bold uppercase truncate">
+                              {row.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                            <span
+                              className={cn(
+                                "font-black",
+                                row.winner === "A"
+                                  ? "text-blue-500"
+                                  : "opacity-65",
+                              )}
+                            >
+                              {row.timeA.toFixed(2)}s
+                            </span>
+                            <span className="opacity-30">/</span>
+                            <span
+                              className={cn(
+                                "font-black",
+                                row.winner === "B"
+                                  ? "text-emerald-500"
+                                  : "opacity-65",
+                              )}
+                            >
+                              {row.timeB.toFixed(2)}s
+                            </span>
+                            <span
+                              className={cn(
+                                "text-[10px] font-black px-1.5 py-0.5 rounded-md",
+                                row.winner === "A"
+                                  ? "bg-blue-500/15 text-blue-500"
+                                  : row.winner === "B"
+                                    ? "bg-emerald-500/15 text-emerald-500"
+                                    : "bg-current/10 opacity-60",
+                              )}
+                            >
+                              {row.delta === 0
+                                ? "0.00s"
+                                : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)}s`}
+                            </span>
+                            <ChevronRight size={13} className="opacity-35" />
                           </div>
                         </button>
                       ))}
                     </div>
                   ) : (
-                    <ASREmptyState
-                      theme={theme}
-                      title="NO ATHLETES FOUND"
-                      message="NO PLAYERS MATCH YOUR SEARCH."
-                    />
-                  )}
-                </div>
-              </div>
-            ) : (
-              statsB && (
-                <>
-                  {/* Action Row for Switching Rival */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500 pl-1">
-                      ACTIVE MATCHUP
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery("");
-                        setIsPickingRival(true);
-                      }}
-                      className={cn(
-                        "flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95",
-                        theme === "dark"
-                          ? "border-violet-500/30 bg-violet-950/30 text-violet-300 hover:bg-violet-900/40"
-                          : "border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100",
-                      )}
-                    >
-                      <RefreshCw size={11} />
-                      <span>CHANGE RIVAL</span>
-                    </button>
-                  </div>
-
-                  {/* Top Versus Banner */}
-                  <div
-                    className={cn(
-                      "rounded-[1.5rem] border p-4 sm:p-5 flex flex-col gap-4",
-                      theme === "dark"
-                        ? "bg-zinc-950 border-white/10"
-                        : "bg-white border-black/10 shadow-sm",
-                    )}
-                  >
-                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
-                      {/* Athlete A */}
-                      <div className="flex flex-col items-center text-center min-w-0">
-                        <div className="w-14 h-14 rounded-full overflow-hidden bg-zinc-900 border-2 border-blue-500/60 flex items-center justify-center mb-2">
-                          <FallbackAvatar name={statsA.name} sizeCls="text-xl" />
-                        </div>
-                        <div className="flex items-center justify-center gap-1 w-full">
-                          <span className="text-xs shrink-0">
-                            {getCombinedFlags(statsA.meta)}
-                          </span>
-                          <span
-                            className={cn(
-                              "text-xs sm:text-sm font-black uppercase tracking-tight truncate",
-                              theme === "dark" ? "text-white" : "text-zinc-900",
-                            )}
-                          >
-                            {statsA.name}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 truncate max-w-full tabular-nums">
-                          {formatRank(statsA.rank)}, {statsA.rating.toFixed(2)}
-                        </span>
-                      </div>
-
-                      {/* Center H2H Record */}
-                      <div className="flex flex-col items-center justify-center px-2">
-                        <span className="text-[9px] font-black uppercase tracking-[0.2em] text-zinc-500 mb-1">
-                          COURSE H2H
-                        </span>
-                        <div
-                          className={cn(
-                            "px-3 py-1.5 rounded-xl border flex items-center gap-2 font-black text-lg sm:text-xl tabular-nums tracking-tight",
-                            theme === "dark"
-                              ? "bg-zinc-900 border-white/10 text-white"
-                              : "bg-zinc-100 border-black/10 text-zinc-900",
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              sharedCoursesData.winsA > sharedCoursesData.winsB
-                                ? "text-blue-500"
-                                : "",
-                            )}
-                          >
-                            {sharedCoursesData.winsA}
-                          </span>
-                          <span className="opacity-30 text-sm">-</span>
-                          <span
-                            className={cn(
-                              sharedCoursesData.winsB > sharedCoursesData.winsA
-                                ? "text-red-500"
-                                : "",
-                            )}
-                          >
-                            {sharedCoursesData.winsB}
-                          </span>
-                        </div>
-                        {sharedCoursesData.ties > 0 && (
-                          <span className="text-[9px] font-black uppercase tracking-widest text-zinc-500 mt-1">
-                            {sharedCoursesData.ties}{" "}
-                            {sharedCoursesData.ties === 1 ? "TIE" : "TIES"}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Athlete B */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRivalryOpponentKey(pKeyA);
-                          setIsRivalryOpen(false);
-                          setIsPickingRival(false);
-                          onEntityClick("player", {
-                            ...statsB.meta,
-                            name: statsB.name,
-                            pKey: statsB.pKey,
-                          });
-                        }}
-                        className="flex flex-col items-center text-center min-w-0 group focus:outline-none"
-                      >
-                        <div className="w-14 h-14 rounded-full overflow-hidden bg-zinc-900 border-2 border-red-500/60 flex items-center justify-center mb-2 group-hover:scale-105 transition-transform">
-                          <FallbackAvatar name={statsB.name} sizeCls="text-xl" />
-                        </div>
-                        <div className="flex items-center justify-center gap-1 w-full">
-                          <span className="text-xs shrink-0">
-                            {getCombinedFlags(statsB.meta)}
-                          </span>
-                          <span
-                            className={cn(
-                              "text-xs sm:text-sm font-black uppercase tracking-tight truncate group-hover:underline",
-                              theme === "dark" ? "text-white" : "text-zinc-900",
-                            )}
-                          >
-                            {statsB.name}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 truncate max-w-full tabular-nums">
-                          {formatRank(statsB.rank)}, {statsB.rating.toFixed(2)}
-                        </span>
-                      </button>
+                    <div className="text-center text-xs opacity-50 py-4">
+                      No shared courses logged yet.
                     </div>
-
-                    {/* Visual Win Share Bar */}
-                    {sharedCoursesData.items.length > 0 && (
-                      <div className="flex flex-col gap-1.5 pt-2 border-t border-black/5 dark:border-white/5">
-                        <div className="grid grid-cols-3 items-center text-[10px] font-black uppercase tracking-widest tabular-nums whitespace-nowrap">
-                          <span className="text-blue-500 text-left">
-                            {sharedCoursesData.winPctA.toFixed(2)}%
-                          </span>
-                          <span className="text-zinc-500 text-center">
-                            {sharedCoursesData.items.length}{" "}
-                            {sharedCoursesData.items.length === 1
-                              ? "COURSE"
-                              : "COURSES"}
-                          </span>
-                          <span className="text-red-500 text-right">
-                            {sharedCoursesData.winPctB.toFixed(2)}%
-                          </span>
-                        </div>
-                        <div className="w-full h-2 rounded-full overflow-hidden flex bg-zinc-200 dark:bg-zinc-800">
-                          <div
-                            style={{ width: `${sharedCoursesData.winPctA}%` }}
-                            className="bg-blue-500 h-full transition-all duration-300"
-                          />
-                          <div
-                            style={{
-                              width: `${Math.max(
-                                0,
-                                100 -
-                                  sharedCoursesData.winPctA -
-                                  sharedCoursesData.winPctB,
-                              )}%`,
-                            }}
-                            className="bg-zinc-500/40 h-full"
-                          />
-                          <div
-                            style={{ width: `${sharedCoursesData.winPctB}%` }}
-                            className="bg-red-500 h-full transition-all duration-300"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* All-Time Stats: Side-by-Side Breakdown */}
-                  <div className="flex flex-col gap-3">
-                    <SectionTitle noPadding>ALL-TIME STATS</SectionTitle>
-                    <div
-                      className={cn(
-                        "rounded-[1.5rem] border divide-y overflow-hidden",
-                        theme === "dark"
-                          ? "bg-zinc-950 border-white/10 divide-white/5"
-                          : "bg-white border-black/10 divide-black/5 shadow-sm",
-                      )}
-                    >
-                      {[
-                        {
-                          label: "GLOBAL RANK",
-                          valA: formatRank(statsA.rank),
-                          valB: formatRank(statsB.rank),
-                          winner: compareBetter(statsA.rank, statsB.rank, true),
-                        },
-                        {
-                          label: "LQ",
-                          valA: statsA.rating.toFixed(2),
-                          valB: statsB.rating.toFixed(2),
-                          winner: compareBetter(statsA.rating, statsB.rating),
-                        },
-                        {
-                          label: "POINTS",
-                          valA: statsA.pts.toFixed(2),
-                          valB: statsB.pts.toFixed(2),
-                          winner: compareBetter(statsA.pts, statsB.pts),
-                        },
-                        {
-                          label: "WORLD RECORDS",
-                          valA: String(statsA.wins),
-                          valB: String(statsB.wins),
-                          winner: compareBetter(statsA.wins, statsB.wins),
-                        },
-                        {
-                          label: "WR %",
-                          valA: statsA.wrPct.toFixed(2),
-                          valB: statsB.wrPct.toFixed(2),
-                          winner: compareBetter(statsA.wrPct, statsB.wrPct),
-                        },
-                        {
-                          label: "COURSES",
-                          valA: String(statsA.courses),
-                          valB: String(statsB.courses),
-                          winner: compareBetter(statsA.courses, statsB.courses),
-                        },
-                      ].map((row) => (
-                        <div
-                          key={row.label}
-                          className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3 text-xs tabular-nums"
-                        >
-                          <div className="flex items-center justify-start">
-                            <span
-                              className={cn(
-                                "font-black text-sm sm:text-base",
-                                row.winner === "A"
-                                  ? "text-blue-500"
-                                  : theme === "dark"
-                                    ? "text-zinc-400"
-                                    : "text-zinc-600",
-                              )}
-                            >
-                              {row.valA}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-col items-center justify-center px-2 text-center">
-                            <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
-                              {row.label}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-end">
-                            <span
-                              className={cn(
-                                "font-black text-sm sm:text-base",
-                                row.winner === "B"
-                                  ? "text-red-500"
-                                  : theme === "dark"
-                                    ? "text-zinc-400"
-                                    : "text-zinc-600",
-                              )}
-                            >
-                              {row.valB}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Shared Courses Breakdown */}
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between">
-                      <SectionTitle noPadding>
-                        SHARED COURSES ({sharedCoursesData.items.length})
-                      </SectionTitle>
-                    </div>
-
-                    {sharedCoursesData.items.length > 0 ? (
-                      <div className="flex flex-col gap-2.5">
-                        {sharedCoursesData.items.map((item) => (
+                  )
+                ) : (
+                  (() => {
+                    const rows =
+                      matrixTab === "onlyBase"
+                        ? comparison.onlyBase
+                        : comparison.onlyOpp;
+                    const dotColor =
+                      matrixTab === "onlyBase"
+                        ? "bg-blue-500"
+                        : "bg-emerald-500";
+                    return rows.length > 0 ? (
+                      <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
+                        {rows.map((row) => (
                           <button
+                            key={row.name}
                             type="button"
-                            key={item.courseKey}
-                            onClick={() => {
-                              setIsRivalryOpen(false);
-                              setIsPickingRival(false);
-                              onEntityClick("course", { name: item.courseName });
-                            }}
+                            onClick={() => openCourseInspector(row.name)}
                             className={cn(
-                              "w-full rounded-2xl border p-3.5 flex flex-col gap-2.5 text-left transition-colors active:scale-[0.99]",
+                              "w-full min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
                               theme === "dark"
-                                ? "bg-zinc-950 border-white/10 hover:border-white/20"
-                                : "bg-white border-black/10 hover:border-black/20 shadow-sm",
+                                ? "hover:bg-white/6"
+                                : "hover:bg-black/5",
                             )}
                           >
-                            {/* Course Header Row */}
-                            <div className="flex items-center justify-between w-full border-b pb-2 border-black/5 dark:border-white/5">
-                              <div className="flex items-center gap-2 min-w-0 pr-2">
-                                <span className="text-xs shrink-0">
-                                  {item.flag}
-                                </span>
-                                <span
-                                  className={cn(
-                                    "text-xs font-black uppercase tracking-wider truncate",
-                                    theme === "dark"
-                                      ? "text-white"
-                                      : "text-zinc-900",
-                                  )}
-                                >
-                                  {item.courseName}
-                                </span>
-                                {item.city && (
-                                  <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 truncate hidden sm:inline">
-                                    • {item.city}
-                                  </span>
-                                )}
-                              </div>
-                              <ArrowRight
-                                size={13}
-                                className="text-zinc-500 shrink-0"
-                              />
-                            </div>
-
-                            {/* Times & Hundredths Differential */}
-                            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 tabular-nums">
-                              {/* Player A Course Result */}
-                              <div className="flex flex-col items-start">
-                                <span
-                                  className={cn(
-                                    "text-base sm:text-lg font-black tracking-tight",
-                                    item.winner === "A"
-                                      ? "text-blue-500"
-                                      : theme === "dark"
-                                        ? "text-zinc-400"
-                                        : "text-zinc-600",
-                                  )}
-                                >
-                                  {item.timeA.toFixed(2)}
-                                </span>
-                                <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                                  {formatRank(item.rankA)}, {item.ptsA.toFixed(2)}
-                                </span>
-                              </div>
-
-                              {/* Differential Badge */}
-                              <div
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
                                 className={cn(
-                                  "px-2.5 py-1 rounded-lg border text-[11px] font-black uppercase tracking-wider flex items-center justify-center",
-                                  item.winner === "A"
-                                    ? "bg-blue-500/10 border-blue-500/30 text-blue-500"
-                                    : item.winner === "B"
-                                      ? "bg-red-500/10 border-red-500/30 text-red-500"
-                                      : "bg-zinc-500/10 border-zinc-500/30 text-zinc-400",
+                                  "w-2 h-2 rounded-full shrink-0",
+                                  dotColor,
                                 )}
-                              >
-                                <span>{item.absDiff.toFixed(2)}</span>
-                              </div>
-
-                              {/* Player B Course Result */}
-                              <div className="flex flex-col items-end">
-                                <span
-                                  className={cn(
-                                    "text-base sm:text-lg font-black tracking-tight",
-                                    item.winner === "B"
-                                      ? "text-red-500"
-                                      : theme === "dark"
-                                        ? "text-zinc-400"
-                                        : "text-zinc-600",
-                                  )}
-                                >
-                                  {item.timeB.toFixed(2)}
-                                </span>
-                                <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                                  {formatRank(item.rankB)}, {item.ptsB.toFixed(2)}
-                                </span>
-                              </div>
+                              />
+                              <span className="text-xs font-bold uppercase truncate">
+                                {row.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                              <span className="font-black opacity-80">
+                                {row.time.toFixed(2)}s
+                              </span>
+                              <span className="text-[10px] opacity-55">
+                                {row.lq.toFixed(2)} LQ
+                              </span>
+                              <ChevronRight size={13} className="opacity-35" />
                             </div>
                           </button>
                         ))}
                       </div>
                     ) : (
-                      <ASREmptyState
-                        theme={theme}
-                        title="NO SHARED COURSES"
-                        message="THESE ATHLETES HAVE NOT RUN THE SAME COURSE YET."
-                      />
-                    )}
-                  </div>
-                </>
-              )
-            )}
-          </div>
+                      <div className="text-center text-xs opacity-50 py-4">
+                        No courses in this bucket.
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            </div>
+          )
         )}
       </div>
     );
   },
 );
+
+export const ASRRivalryDrawer = ASRCompareDrawer;

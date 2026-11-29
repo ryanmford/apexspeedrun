@@ -1,0 +1,235 @@
+import React, { useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import { Pin, X, ArrowUpRight, ArrowLeftRight, Map as MapIcon } from "lucide-react";
+import { useAppStore } from "../../../store/useAppStore";
+import { useDataStore } from "../../../store/useDataStore";
+import { useAppNavigation } from "../../../hooks/useDerivedData";
+import { cn, createSlug, getCombinedFlags } from "../../../lib/asr-utils";
+import type { PlayerProfile } from "../../../types";
+
+export const HomePinnedCard = React.memo(
+  ({ theme }: { theme: "light" | "dark" }) => {
+    const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
+    const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
+    const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const navigate = useNavigate();
+    const { navigateToEntity } = useAppNavigation();
+
+    const pinnedData = useMemo(() => {
+      if (!pinnedPlayerKey) return null;
+      const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
+      const player = all.find(
+        (p): p is PlayerProfile =>
+          Boolean(
+            p &&
+              !p.isDivider &&
+              (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+          ),
+      );
+      if (!player) return null;
+
+      const perfs = atPerfs?.[player.pKey] || [];
+      const uniqueCourses = Math.max(player.courses || 0, perfs.length);
+      const wins =
+        typeof player.wins === "number"
+          ? player.wins
+          : perfs.filter((r) => r.rank === 1).length;
+      const remainingToQualify = Math.max(0, 3 - uniqueCourses);
+      const winPct =
+        uniqueCourses > 0 ? (wins / uniqueCourses) * 100 : 0;
+
+      return {
+        player,
+        uniqueCourses,
+        wins,
+        winPct,
+        remainingToQualify,
+      };
+    }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs]);
+
+    if (!pinnedData) return null;
+
+    const { player, uniqueCourses, wins, winPct, remainingToQualify } =
+      pinnedData;
+    const flag = getCombinedFlags(player).trim();
+    const rankDisplay =
+      player.currentRank && player.currentRank !== "UR"
+        ? `#${player.currentRank}`
+        : "UR";
+
+    const handleOpenCompare = () => {
+      navigate(`/players/${createSlug(player.name)}?compare=open`);
+    };
+
+    const handleOpenMap = () => {
+      navigate("/courses");
+    };
+
+    return (
+      <section
+        aria-label="Pinned athlete record"
+        className="w-full max-w-4xl mx-auto mt-3 mb-1 px-1"
+      >
+        <div
+          className={cn(
+            "rounded-3xl border p-5 sm:p-6 transition-colors",
+            theme === "dark"
+              ? "bg-zinc-950/90 border-blue-500/25"
+              : "bg-white border-blue-500/25 shadow-sm",
+          )}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+                <Pin size={12} className="fill-blue-500 shrink-0" />
+                <span>Pinned Athlete</span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  navigateToEntity(
+                    "player",
+                    player as unknown as Record<string, unknown>,
+                  )
+                }
+                className="mt-1 flex items-center gap-2 text-left group outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+              >
+                {flag && <span className="text-lg leading-none">{flag}</span>}
+                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors">
+                  {player.name}
+                </h2>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPinnedPlayerKey(null)}
+              aria-label="Unpin athlete"
+              title="Unpin"
+              className={cn(
+                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                theme === "dark"
+                  ? "text-zinc-500 hover:text-white hover:bg-white/10"
+                  : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
+              )}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* Inline Performance Readout */}
+          <div className="mt-4 grid grid-cols-4 gap-3 sm:gap-5 border-y py-3.5 border-current/10">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                Rank
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
+                {rankDisplay}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                LQ
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5 text-blue-500">
+                {Number(player.rating || 0).toFixed(2)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                Courses
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
+                {uniqueCourses}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                WRs
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
+                {wins}
+              </div>
+            </div>
+          </div>
+
+          {/* Action Row */}
+          <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p
+              className={cn(
+                "text-xs font-medium leading-relaxed",
+                theme === "dark" ? "text-zinc-300" : "text-zinc-600",
+              )}
+            >
+              {remainingToQualify > 0 ? (
+                <>
+                  Log{" "}
+                  <strong className="font-mono text-blue-500">
+                    {remainingToQualify}
+                  </strong>{" "}
+                  more unique{" "}
+                  {remainingToQualify === 1 ? "course" : "courses"} to qualify
+                  for an official global rank.
+                </>
+              ) : (
+                <>
+                  WR rate:{" "}
+                  <strong className="font-mono tabular-nums text-blue-500">
+                    {winPct.toFixed(2)}%
+                  </strong>{" "}
+                  across{" "}
+                  <strong className="font-mono tabular-nums">
+                    {player.runs || uniqueCourses}
+                  </strong>{" "}
+                  verified runs.
+                </>
+              )}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleOpenMap}
+                className="min-h-[40px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <MapIcon size={14} />
+                <span>Course Map</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenCompare}
+                className={cn(
+                  "min-h-[40px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "border-white/12 text-zinc-200 hover:bg-white/8"
+                    : "border-black/12 text-zinc-800 hover:bg-black/5",
+                )}
+              >
+                <ArrowLeftRight size={13} />
+                <span>Compare</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigateToEntity(
+                    "player",
+                    player as unknown as Record<string, unknown>,
+                  )
+                }
+                className={cn(
+                  "min-h-[40px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "border-white/12 text-zinc-300 hover:bg-white/8"
+                    : "border-black/12 text-zinc-700 hover:bg-black/5",
+                )}
+              >
+                <span>Profile</span>
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  },
+);

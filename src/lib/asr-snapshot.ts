@@ -430,3 +430,134 @@ export function hydrateSnapshot(
     teamList_teams_2026: buildTeamList(teamsAggregated, "teams", "2026"),
   };
 }
+
+export interface DirectorySnapshotWire {
+  __directory: 1;
+  generatedAt: number;
+  kpiStats: ComputedASRState["kpiStats"];
+  kpiTrends: ComputedASRState["kpiTrends"];
+  data: PlayerProfile[];
+  season26Data: PlayerProfile[];
+  openData: PlayerProfile[];
+  masterCourseList: CourseData[];
+  settersWithImpact: SetterProfile[];
+  teamsAggregated: TeamsAggregated;
+  searchLocations: ComputedASRState["searchLocations"];
+  recentFeed: CompactFeedItem[];
+}
+
+/**
+ * Produces a lightweight directory payload for ultra-fast initial paint on static deploys
+ * before the full compact snapshot finishes downloading in the background.
+ */
+export function serializeDirectorySnapshot(
+  state: ComputedASRState,
+): DirectorySnapshotWire {
+  const compact = dehydrateSnapshot(state);
+  return {
+    __directory: 1,
+    generatedAt: Date.now(),
+    kpiStats: compact.kpiStats ?? null,
+    kpiTrends: compact.kpiTrends ?? null,
+    data: compact.data || [],
+    season26Data: compact.season26Data || [],
+    openData: compact.openData || [],
+    masterCourseList: compact.masterCourseList || [],
+    settersWithImpact: compact.settersWithImpact || [],
+    teamsAggregated: compact.teamsAggregated || {
+      gyms: { open: [], allTime: [], season26: [] },
+      teams: { open: [], allTime: [], season26: [] },
+    },
+    searchLocations: compact.searchLocations || [],
+    recentFeed: (compact.recentFeed || []).slice(0, 60),
+  };
+}
+
+export interface PlayerDetailPayload {
+  slug: string;
+  pKey: string;
+  player: PlayerProfile;
+  setter: SetterProfile | null;
+  atPerfs: NonNullable<ComputedASRState["atPerfs"]>[string];
+  season26Perfs: NonNullable<ComputedASRState["season26Perfs"]>[string];
+  opPerfs: NonNullable<ComputedASRState["opPerfs"]>[string];
+}
+
+export function buildPlayerDetailPayload(
+  state: ComputedASRState,
+  slugOrKey: string,
+): PlayerDetailPayload | null {
+  const target = normalizeName(slugOrKey);
+  if (!target) return null;
+
+  const pool = [
+    ...(state.data || []),
+    ...(state.season26Data || []),
+    ...(state.openData || []),
+  ];
+  const player =
+    state.atMet?.[target] ||
+    pool.find((p) => normalizeName(p.name) === target || p.pKey === target);
+  if (!player) return null;
+
+  const pKey = player.pKey || normalizeName(player.name);
+  const setter =
+    (state.settersWithImpact || []).find(
+      (s) => normalizeName(s.name) === pKey,
+    ) || null;
+
+  return {
+    slug: slugOrKey,
+    pKey,
+    player,
+    setter,
+    atPerfs: state.atPerfs?.[pKey] || [],
+    season26Perfs: state.season26Perfs?.[pKey] || [],
+    opPerfs: state.opPerfs?.[pKey] || [],
+  };
+}
+
+export interface CourseDetailPayload {
+  slug: string;
+  courseName: string;
+  course: CourseData;
+  runsHistory: NonNullable<ComputedASRState["courseRunsHistory"]>[string];
+  recordsM_AT: NonNullable<ComputedASRState["courseRecords_M_AT"]>[string];
+  recordsF_AT: NonNullable<ComputedASRState["courseRecords_F_AT"]>[string];
+  recordsM_2026: NonNullable<ComputedASRState["courseRecords_M_2026"]>[string];
+  recordsF_2026: NonNullable<ComputedASRState["courseRecords_F_2026"]>[string];
+}
+
+export function buildCourseDetailPayload(
+  state: ComputedASRState,
+  slugOrName: string,
+): CourseDetailPayload | null {
+  const target = normalizeName(slugOrName);
+  if (!target) return null;
+
+  const masterCourse = (state.masterCourseList || []).find(
+    (c) => normalizeName(c.name) === target,
+  );
+  const cKey =
+    masterCourse?.name?.toUpperCase() ||
+    Object.keys(state.cMet || {}).find((k) => normalizeName(k) === target);
+  if (!cKey) return null;
+
+  const course: CourseData = {
+    ...(state.cMet?.[cKey] || {}),
+    ...(masterCourse || {}),
+    name: masterCourse?.name || state.cMet?.[cKey]?.name || cKey,
+  };
+
+  return {
+    slug: slugOrName,
+    courseName: cKey,
+    course,
+    runsHistory: state.courseRunsHistory?.[cKey] || [],
+    recordsM_AT: state.courseRecords_M_AT?.[cKey] || [],
+    recordsF_AT: state.courseRecords_F_AT?.[cKey] || [],
+    recordsM_2026: state.courseRecords_M_2026?.[cKey] || [],
+    recordsF_2026: state.courseRecords_F_2026?.[cKey] || [],
+  };
+}
+

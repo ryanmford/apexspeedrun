@@ -30,11 +30,30 @@
 
     <!-- PWA Setup -->
     <link rel="manifest" href="/manifest.json">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Apex">
+    <meta name="apple-mobile-web-app-title" content="Apex Speed">
     <link rel="icon" type="image/png" href="/apexspeedrun.png">
     <link rel="apple-touch-icon" href="/apexspeedrun.png">
+
+    <script type="application/ld+json" data-asr-jsonld="true">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Apex Speed Run",
+        "alternateName": "ASR",
+        "url": "https://apexspeedrun.com/",
+        "applicationCategory": "SportsApplication",
+        "operatingSystem": "Any",
+        "description": "Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified urban course directory.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-B4W7YVST8N"></script>

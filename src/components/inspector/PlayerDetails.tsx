@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
-import { useSearchParams, useLocation } from "react-router-dom";
+import React, { useMemo, useState, useCallback } from "react";
+import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
+import { ASRLocationsCard } from "./ASRLocationsCard";
 import {
   Calendar,
   Instagram,
@@ -29,7 +30,7 @@ import {
   SectionTitle,
   InspectorTabContainer,
 } from "./InspectorComponents";
-import { ASRRivalryDrawer } from "./ASRRivalryDrawer";
+import { ASRCompareDrawer } from "./ASRRivalryDrawer";
 import { TokenChip, TrophyStand, FlatCard } from "./VaultComponents";
 import { ASRPromotionBanner, PromoType } from "../common/ASRPromotionBanner";
 import {
@@ -43,7 +44,6 @@ import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
-import { useAppStore } from "../../store/useAppStore";
 
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
@@ -66,6 +66,16 @@ export const PlayerDetails = React.memo(
   }: PlayerDetailsProps) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
+    const navigate = useNavigate();
+
+    const [runLocFilter, setRunLocFilter] = useState<{
+      country: string | null;
+      city: string | null;
+    }>({ country: null, city: null });
+    const [setLocFilter, setSetLocFilter] = useState<{
+      country: string | null;
+      city: string | null;
+    }>({ country: null, city: null });
 
     const urlTab = searchParams.get("tab");
     const validTabs = ["runs", "sets", "vault", "bio"];
@@ -106,14 +116,41 @@ export const PlayerDetails = React.memo(
     };
 
     const [isSortOpen, setIsSortOpen] = useState(false);
-    const setIsRivalryOpen = useAppStore((s) => s.setIsRivalryOpen);
+
+    const compareParam = searchParams.get("compare");
+    const setCompareOpponent = useCallback(
+      (slug: string | null) => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            if (slug) {
+              next.set("compare", slug);
+            } else {
+              next.delete("compare");
+            }
+            return next;
+          },
+          { replace: true, state: location.state, preventScrollReset: true },
+        );
+      },
+      [setSearchParams, location.state],
+    );
 
     React.useEffect(() => {
-      setIsRivalryOpen(false);
-      return () => {
-        setIsRivalryOpen(false);
-      };
-    }, [player.pKey, player.name, setIsRivalryOpen]);
+      setRunLocFilter({ country: null, city: null });
+      setSetLocFilter({ country: null, city: null });
+    }, [player.pKey, player.name]);
+
+    const handleOpenFilteredMap = useCallback(
+      (country: string | null, city: string | null) => {
+        const params = new URLSearchParams();
+        if (country) params.set("country", country);
+        if (city) params.set("city", city);
+        const qs = params.toString();
+        navigate(qs ? `/courses?${qs}` : "/courses");
+      },
+      [navigate],
+    );
 
     const randomRunsPromo = useMemo(() => {
       const types: PromoType[] = ["skool"];
@@ -145,7 +182,34 @@ export const PlayerDetails = React.memo(
     } = usePlayerDetailsData(player, contentMode, dataContext);
 
     const sortedRankListRuns = useMemo(() => {
-      const result = [...rankListRuns];
+      const cMet = dataContext?.cMet || {};
+      const filtered =
+        runLocFilter.country || runLocFilter.city
+          ? rankListRuns.filter((item) => {
+              const key = String(
+                item.course || item.label || item.name || "",
+              ).toUpperCase();
+              const courseMeta = cMet[key];
+              const itemCountry = String(
+                courseMeta?.country || item.country || "",
+              ).trim();
+              const itemCity = String(
+                courseMeta?.city || item.city || "",
+              ).trim();
+              if (
+                runLocFilter.country &&
+                itemCountry !== runLocFilter.country
+              ) {
+                return false;
+              }
+              if (runLocFilter.city && itemCity !== runLocFilter.city) {
+                return false;
+              }
+              return true;
+            })
+          : rankListRuns;
+
+      const result = [...filtered];
       result.sort((a, b) => {
         if (sortCategory === "date") {
           const primary = (a._sortDate || 0) - (b._sortDate || 0);
@@ -168,7 +232,29 @@ export const PlayerDetails = React.memo(
         }
       });
       return result;
-    }, [rankListRuns, sortCategory, sortDirection]);
+    }, [rankListRuns, sortCategory, sortDirection, runLocFilter, dataContext?.cMet]);
+
+    const filteredRankListSets = useMemo(() => {
+      if (!setLocFilter.country && !setLocFilter.city) return rankListSets;
+      const cMet = dataContext?.cMet || {};
+      return rankListSets.filter((item) => {
+        const key = String(item.label || item.name || "").toUpperCase();
+        const courseMeta = cMet[key];
+        const itemCountry = String(
+          courseMeta?.country || (item as Record<string, unknown>).country || "",
+        ).trim();
+        const itemCity = String(
+          courseMeta?.city || (item as Record<string, unknown>).city || "",
+        ).trim();
+        if (setLocFilter.country && itemCountry !== setLocFilter.country) {
+          return false;
+        }
+        if (setLocFilter.city && itemCity !== setLocFilter.city) {
+          return false;
+        }
+        return true;
+      });
+    }, [rankListSets, setLocFilter, dataContext?.cMet]);
 
     const assignedShoe = useMemo(() => {
       const rawShoe = vitals.shoe;
@@ -260,6 +346,17 @@ export const PlayerDetails = React.memo(
             </div>
           }
         />
+
+        {compareParam && (
+          <ASRCompareDrawer
+            basePlayer={meta || player}
+            opponentSlug={compareParam}
+            onSelectOpponent={setCompareOpponent}
+            onEntityClick={onEntityClick}
+            dataContext={dataContext}
+            theme={theme}
+          />
+        )}
 
         <div
           className={cn(
@@ -365,20 +462,28 @@ export const PlayerDetails = React.memo(
                     </div>
                   ))}
                 </div>
-
-                <div className="px-4 pb-6">
-                  <ASRRivalryDrawer
-                    playerA={meta || player}
-                    dataContext={dataContext}
-                    onEntityClick={onEntityClick}
-                    theme={theme}
-                  />
-                </div>
               </div>
 
               {contentMode === "all-time" && (
                 <div className="px-6 pb-2">
                   <ASRWeeklyActivityChart runs={allRuns} themeColor="pink" />
+                </div>
+              )}
+
+              {rankListRuns.length > 0 && (
+                <div className="px-6 pt-4">
+                  <ASRLocationsCard
+                    items={rankListRuns}
+                    cMet={dataContext?.cMet}
+                    mode="runs"
+                    selectedCountry={runLocFilter.country}
+                    selectedCity={runLocFilter.city}
+                    onSelectFilter={(country, city) =>
+                      setRunLocFilter({ country, city })
+                    }
+                    onOpenMap={handleOpenFilteredMap}
+                    theme={theme}
+                  />
                 </div>
               )}
 
@@ -491,11 +596,28 @@ export const PlayerDetails = React.memo(
                 <ASRWeeklyActivityChart runs={mappedSetsChartData} type="set" themeColor="emerald" />
               </div>
 
+              {rankListSets.length > 0 && (
+                <div className="px-6 pt-4">
+                  <ASRLocationsCard
+                    items={rankListSets}
+                    cMet={dataContext?.cMet}
+                    mode="sets"
+                    selectedCountry={setLocFilter.country}
+                    selectedCity={setLocFilter.city}
+                    onSelectFilter={(country, city) =>
+                      setSetLocFilter({ country, city })
+                    }
+                    onOpenMap={handleOpenFilteredMap}
+                    theme={theme}
+                  />
+                </div>
+              )}
+
               <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
                 <SectionTitle>VERIFIED SETS</SectionTitle>
-                {rankListSets.length > 0 ? (
+                {filteredRankListSets.length > 0 ? (
                   <ASRRankList
-                    athletes={rankListSets}
+                    athletes={filteredRankListSets}
                     valueLabel="RUNS"
                     onEntityClick={onEntityClick}
                     dataContext={dataContext}
@@ -506,7 +628,11 @@ export const PlayerDetails = React.memo(
                   <ASREmptyState 
                     theme={theme}
                     title="NO VERIFIED SETS"
-                    message="THIS PLAYER HAS NOT SET ANY OFFICIAL COURSES YET."
+                    message={
+                      setLocFilter.country || setLocFilter.city
+                        ? "NO COURSES SET IN THIS SELECTED LOCATION."
+                        : "THIS PLAYER HAS NOT SET ANY OFFICIAL COURSES YET."
+                    }
                   />
                 )}
                 <div className="pt-8 relative z-10">

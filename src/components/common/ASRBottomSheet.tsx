@@ -2,18 +2,19 @@ import React, { useRef, useEffect, useState, useLayoutEffect, useMemo, useCallba
 import { motion, useMotionValue, useTransform, animate, PanInfo, type AnimationPlaybackControls } from "motion/react";
 
 function useWindowSize() {
-  const [size, setSize] = useState({ 
-    width: window.innerWidth, 
-    height: window.innerHeight 
-  });
+  const [size, setSize] = useState(() => ({
+    width: typeof window !== "undefined" ? window.innerWidth : 0,
+    height: typeof window !== "undefined" ? window.innerHeight : 0,
+  }));
   useLayoutEffect(() => {
     const handleResize = () => {
-      setSize({ 
-        width: window.innerWidth, 
-        height: window.innerHeight 
-      });
+      setSize((prev) =>
+        prev.width === window.innerWidth && prev.height === window.innerHeight
+          ? prev
+          : { width: window.innerWidth, height: window.innerHeight },
+      );
     };
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", handleResize, { passive: true });
     return () => {
       window.removeEventListener("resize", handleResize);
     };
@@ -48,7 +49,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
   const prevHeightRef = useRef<number>(0);
 
   const { height } = useWindowSize();
-  const H = height || window.innerHeight;
+  const H = height || (typeof window !== "undefined" ? window.innerHeight : 800);
 
   const sortedSnaps = useMemo(() => [...snapPoints].sort((a, b) => a - b), [snapPoints]);
   const minSnap = sortedSnaps[0] ?? 0;
@@ -63,6 +64,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
   const y = useMotionValue(getVisualY(initialSnap));
 
   const bgOpacity = useTransform(y, [H * 0.12, H * 0.78], [0.4, 0], { clamp: true });
+  const bgDisplay = useTransform(bgOpacity, (v) => (v <= 0.005 ? "none" : "block"));
 
   // Fade out completely once top edge passes viewport bottom so box-shadow never peeks
   const sheetOpacity = useTransform(y, [H - 8, H + 32], [1, 0], { clamp: true });
@@ -87,11 +89,11 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
   // Sync external activeSnap control and explicit resetSignal triggers
   useEffect(() => {
     const isResetTriggered = resetSignal !== prevResetSignalRef.current;
-    const isHeightChanged = prevHeightRef.current !== 0 && prevHeightRef.current !== height;
+    const isHeightChanged = prevHeightRef.current !== 0 && prevHeightRef.current !== H;
     prevResetSignalRef.current = resetSignal;
-    prevHeightRef.current = height;
+    prevHeightRef.current = H;
 
-    if (activeSnap !== undefined && activeSnap !== null && height > 0) {
+    if (activeSnap !== undefined && activeSnap !== null && H > 0) {
       if (!isResetTriggered && !isHeightChanged && skipEffectSnapRef.current === activeSnap) {
         skipEffectSnapRef.current = null;
         return;
@@ -177,7 +179,11 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
       {/* Optional backdrop: uses backdrop-blur and a subtle dark tint */}
       <motion.div
         className="fixed inset-0 z-40 pointer-events-none backdrop-blur-[2px]"
-        style={{ opacity: bgOpacity, backgroundColor: "rgba(0,0,0,0.3)" }}
+        style={{
+          opacity: bgOpacity,
+          display: bgDisplay,
+          backgroundColor: "rgba(0,0,0,0.3)",
+        }}
       />
 
       <motion.div

@@ -20,6 +20,11 @@ export const CONFIG = {
     UNKNOWN_FLAG: "🏳️",
     UNAFFILIATED: "UNAFFILIATED",
   },
+  LINKS: {
+    SKILL_RUN: "https://apexskillrun.com",
+    APW: "https://apexparkourworld.com",
+    HQ: "https://apexmovement.com",
+  },
 };
 
 export const THEME = {
@@ -1070,3 +1075,232 @@ export const parseCourseDifficulty = (diff: string): string => {
 
   return diff;
 };
+
+export const parseSafeHttpUrl = (raw: string | null | undefined): URL | null => {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+export const isSafeHttpUrl = (raw: string | null | undefined): boolean =>
+  parseSafeHttpUrl(raw) !== null;
+
+const YOUTUBE_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "youtu.be",
+  "www.youtu.be",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+]);
+
+const INSTAGRAM_HOSTS = new Set([
+  "instagram.com",
+  "www.instagram.com",
+  "m.instagram.com",
+  "instagr.am",
+]);
+
+const VIMEO_HOSTS = new Set([
+  "vimeo.com",
+  "www.vimeo.com",
+  "player.vimeo.com",
+]);
+
+const TIKTOK_HOSTS = new Set([
+  "tiktok.com",
+  "www.tiktok.com",
+  "m.tiktok.com",
+]);
+
+export const extractYouTubeId = (url: string | null | undefined): string | null => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!YOUTUBE_HOSTS.has(host)) return null;
+
+  let candidate: string | null;
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    candidate = parsed.pathname.split("/").filter(Boolean)[0] || null;
+  } else {
+    const vParam = parsed.searchParams.get("v");
+    if (vParam) {
+      candidate = vParam;
+    } else {
+      const m = parsed.pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:\/|$)/i);
+      candidate = m ? m[1] : null;
+    }
+  }
+
+  return candidate && /^[A-Za-z0-9_-]{11}$/.test(candidate) ? candidate : null;
+};
+
+export interface VideoEmbedSpec {
+  kind: "iframe" | "video";
+  src: string;
+  provider:
+    | "youtube"
+    | "instagram"
+    | "gdrive-file"
+    | "gdrive-folder"
+    | "vimeo"
+    | "tiktok"
+    | "direct";
+  layout: "landscape" | "portrait" | "card";
+}
+
+export const resolveVideoEmbed = (url: string | null | undefined): VideoEmbedSpec | null => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return null;
+
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname;
+
+  // 1. YouTube (watch, youtu.be, shorts, embed, live)
+  const ytId = extractYouTubeId(parsed.href);
+  if (ytId) {
+    const isShort = YOUTUBE_HOSTS.has(host) && /^\/shorts\//i.test(pathname);
+    return {
+      kind: "iframe",
+      src: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`,
+      provider: "youtube",
+      layout: isShort ? "portrait" : "landscape",
+    };
+  }
+
+  // 2. Instagram (/p/, /reel/, /reels/, /tv/, with or without username prefix)
+  if (INSTAGRAM_HOSTS.has(host)) {
+    const igMatch = pathname.match(/^\/(?:[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if (igMatch && igMatch[2]) {
+      const rawType = igMatch[1].toLowerCase();
+      const normType = rawType === "reels" ? "reel" : rawType;
+      return {
+        kind: "iframe",
+        src: `https://www.instagram.com/${normType}/${igMatch[2]}/embed/`,
+        provider: "instagram",
+        layout: "card",
+      };
+    }
+  }
+
+  // 3. Google Drive file preview & folder grid
+  if (host === "drive.google.com") {
+    const gdFileMatch = pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if (gdFileMatch && gdFileMatch[1]) {
+      return {
+        kind: "iframe",
+        src: `https://drive.google.com/file/d/${gdFileMatch[1]}/preview`,
+        provider: "gdrive-file",
+        layout: "landscape",
+      };
+    }
+    const gdFolderMatch = pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if (gdFolderMatch && gdFolderMatch[1]) {
+      return {
+        kind: "iframe",
+        src: `https://drive.google.com/embeddedfolderview?id=${gdFolderMatch[1]}#grid`,
+        provider: "gdrive-folder",
+        layout: "card",
+      };
+    }
+  }
+
+  // 4. Vimeo
+  if (VIMEO_HOSTS.has(host)) {
+    const vimeoMatch = pathname.match(/^\/(?:video\/)?(\d+)(?:\/|$)/i);
+    if (vimeoMatch && vimeoMatch[1]) {
+      return {
+        kind: "iframe",
+        src: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1`,
+        provider: "vimeo",
+        layout: "landscape",
+      };
+    }
+  }
+
+  // 5. TikTok
+  if (TIKTOK_HOSTS.has(host)) {
+    const ttMatch = pathname.match(/\/video\/(\d+)(?:\/|$)/i);
+    if (ttMatch && ttMatch[1]) {
+      return {
+        kind: "iframe",
+        src: `https://www.tiktok.com/embed/v2/${ttMatch[1]}`,
+        provider: "tiktok",
+        layout: "portrait",
+      };
+    }
+  }
+
+  // 6. Direct video file (.mp4, .webm, .mov, .m4v, .ogg)
+  if (/\.(mp4|webm|mov|m4v|ogg)$/i.test(pathname)) {
+    return {
+      kind: "video",
+      src: parsed.href,
+      provider: "direct",
+      layout: "landscape",
+    };
+  }
+
+  return null;
+};
+
+export const buildSisterAppUrl = (
+  baseUrl: string,
+  options?: { path?: string; theme?: "light" | "dark" },
+): string => {
+  const trimmedBase = baseUrl.replace(/\/+$/, "");
+  const cleanPath = options?.path ? `/${options.path.replace(/^\/+/, "")}` : "";
+  const url = `${trimmedBase}${cleanPath}`;
+  if (options?.theme) {
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}theme=${options.theme}`;
+  }
+  return url;
+};
+
+export const getSearchShortcutLabel = (): string => {
+  if (typeof navigator === "undefined") return "Ctrl K";
+  const platform = `${navigator.platform || ""} ${navigator.userAgent || ""}`.toLowerCase();
+  return /mac|iphone|ipad|ipod/.test(platform) ? "⌘K" : "Ctrl K";
+};
+
+export const copyTextWithFallback = async (text: string): Promise<boolean> => {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to textarea copy fallback
+  }
+  try {
+    if (typeof document === "undefined") return false;
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
+

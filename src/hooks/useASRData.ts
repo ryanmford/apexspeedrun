@@ -188,7 +188,36 @@ export const useFetchASRData = () => {
           return;
         }
 
-        // Fallback path: direct 4-CSV fetch + Web Worker compute (GitHub Pages / static builds)
+        // Stage 3b: Prebuilt static snapshot.json fast-path (GitHub Pages / static builds)
+        if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
+          try {
+            const baseUrl = import.meta.env.BASE_URL || "/";
+            const normalizedBase = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+            const staticRes = await fetch(
+              `${normalizedBase}snapshot.json`,
+              { headers: { Accept: "application/json" }, cache: "no-cache" },
+            );
+            const staticCt = staticRes.headers.get("content-type") || "";
+            if (staticRes.ok && staticCt.includes("application/json")) {
+              const staticPayload = (await staticRes.json()) as CompactSnapshotWire | ComputedASRState;
+              if (staticPayload && Array.isArray(staticPayload.masterCourseList)) {
+                const hydrated = hydrateSnapshot(staticPayload);
+                setData({ ...hydrated, isLoading: false });
+                setFetchStatus({ isLoading: false, isSyncing: !isInitialFetch, hasError: false });
+                restored = true;
+                try {
+                  await localforage.setItem(CONFIG.SNAPSHOT_KEY, staticPayload);
+                } catch {
+                  // Ignore IndexedDB quota errors
+                }
+              }
+            }
+          } catch {
+            // Static snapshot unavailable; continue to direct Google Sheets fetch
+          }
+        }
+
+        // Fallback path: direct 4-CSV fetch + Web Worker compute (live sheet freshness)
         const { fetchGoogleSheetCSV } = await import("../lib/asr-data");
         const safeFetch = async (gid: string, retries: number = 2) => {
           for (let i = 0; i <= retries; i++) {

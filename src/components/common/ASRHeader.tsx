@@ -1,21 +1,42 @@
-import React from "react";
-import { Moon, Sun, CloudOff, RefreshCw } from "lucide-react";
-import { cn } from "../../lib/asr-utils";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Moon,
+  Sun,
+  Search,
+  Plus,
+  ChevronDown,
+  ArrowUpRight,
+  Check,
+} from "lucide-react";
+import {
+  CONFIG,
+  buildSisterAppUrl,
+  cn,
+  getSearchShortcutLabel,
+} from "../../lib/asr-utils";
 import { ASRNeonToggle } from "./ASRNeonToggle";
-import { ASRGlobalSearch } from "./ASRGlobalSearch";
-import { useDataStore } from "../../store/useDataStore";
+import { PWAInstallButton } from "./PWAInstallButton";
+import { useAppStore } from "../../store/useAppStore";
 
 interface ASRHeaderProps {
   theme: "light" | "dark";
   setTheme: (theme: "light" | "dark") => void;
   eventType: "all-time" | "2026";
   setEventType: (type: "all-time" | "2026") => void;
+  currentView: string;
+  onNavigateView: (view: string) => void;
   hideTabs?: boolean;
   centerSlot?: React.ReactNode;
-  leftSlot?: React.ReactNode;
   isTransparent?: boolean;
-  showSearch?: boolean;
+  activeEntitySlug?: string | null;
 }
+
+const DESKTOP_NAV_ITEMS = [
+  { id: "home", label: "Home" },
+  { id: "courses", label: "Courses" },
+  { id: "rankings", label: "Rankings" },
+  { id: "hof", label: "HOF" },
+] as const;
 
 export const ASRHeader = React.memo(
   ({
@@ -23,99 +44,349 @@ export const ASRHeader = React.memo(
     setTheme,
     eventType,
     setEventType,
+    currentView,
+    onNavigateView,
     hideTabs,
     centerSlot,
-    leftSlot,
     isTransparent,
-    showSearch,
+    activeEntitySlug,
   }: ASRHeaderProps) => {
-    const isSyncing = useDataStore((s) => s.isSyncing);
-    const hasError = useDataStore((s) => s.hasError);
+    const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
+    const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+    const [isNetworkOpen, setIsNetworkOpen] = useState(false);
+    const [isOverDarkHero, setIsOverDarkHero] = useState(Boolean(isTransparent));
+    const switcherRef = useRef<HTMLDivElement>(null);
+
+    const shortcutLabel = getSearchShortcutLabel();
+    const isMapOrRankings =
+      currentView === "courses" ||
+      currentView === "rankings" ||
+      ["players", "teams", "gyms", "regions", "setters"].includes(currentView);
+
+    // Track whether the transparent Home header is still over the dark video hero
+    useEffect(() => {
+      if (!isTransparent) {
+        setIsOverDarkHero(false);
+        return;
+      }
+      const updateHeroOverlap = () => {
+        const threshold = Math.max(window.innerHeight - 96, 260);
+        setIsOverDarkHero(window.scrollY < threshold);
+      };
+      updateHeroOverlap();
+      window.addEventListener("scroll", updateHeroOverlap, { passive: true });
+      window.addEventListener("resize", updateHeroOverlap, { passive: true });
+      return () => {
+        window.removeEventListener("scroll", updateHeroOverlap);
+        window.removeEventListener("resize", updateHeroOverlap);
+      };
+    }, [isTransparent]);
+
+    useEffect(() => {
+      if (!isNetworkOpen) return;
+      const onPointerDown = (e: MouseEvent) => {
+        if (
+          switcherRef.current &&
+          !switcherRef.current.contains(e.target as Node)
+        ) {
+          setIsNetworkOpen(false);
+        }
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") setIsNetworkOpen(false);
+      };
+      document.addEventListener("mousedown", onPointerDown);
+      document.addEventListener("keydown", onKey);
+      return () => {
+        document.removeEventListener("mousedown", onPointerDown);
+        document.removeEventListener("keydown", onKey);
+      };
+    }, [isNetworkOpen]);
+
+    const useDarkSurface = theme === "dark" || isOverDarkHero;
+    const surfaceTheme: "light" | "dark" = useDarkSurface ? "dark" : "light";
+
+    const skillRunHref = buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
+      path: activeEntitySlug ? `/players/${activeEntitySlug}` : undefined,
+      theme,
+    });
+    const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
+      path: activeEntitySlug ? `/athletes/${activeEntitySlug}` : undefined,
+      theme,
+    });
+
     return (
       <header
         className={cn(
-          "z-[60] w-full px-4 pb-3 sm:pb-4 flex items-center backdrop-blur-xl pointer-events-auto transition-[background-color,border-color,box-shadow] duration-300 gap-2 select-none border-b",
-          isTransparent
-            ? cn(
-                "bg-transparent shadow-none pt-2 sm:pt-4",
-                theme === "dark" ? "border-white/0" : "border-black/0",
-              )
+          "z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-300 select-none border-b",
+          isOverDarkHero
+            ? "bg-gradient-to-b from-black/55 via-black/25 to-transparent border-transparent shadow-none pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]"
             : cn(
-                "pt-[max(0.75rem,var(--safe-top))] sm:pt-[max(1rem,var(--safe-top))]",
+                "backdrop-blur-xl pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]",
                 theme === "dark"
-                  ? "bg-zinc-950/70 border-white/[0.05] shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-                  : "bg-white/70 border-black/[0.05] shadow-[0_4px_30px_rgba(0,0,0,0.02)]",
+                  ? "bg-zinc-950/85 border-white/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.2)]"
+                  : "bg-white/90 border-black/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.03)]",
               ),
         )}
       >
-        <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex min-w-0 pr-2 sm:pr-8 flex-1">
-            {showSearch && (
-              <div className="w-full">
-                <ASRGlobalSearch theme={theme} />
-              </div>
-            )}
-            {leftSlot && (
-              <div className="w-full flex items-center">{leftSlot}</div>
-            )}
+        {/* Primary Top Row */}
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
+          {/* Left Zone: Brand + Apex Network Switcher */}
+          <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <div ref={switcherRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsNetworkOpen((v) => !v)}
+                aria-expanded={isNetworkOpen}
+                aria-haspopup="menu"
+                aria-label="Apex Network apps"
+                className={cn(
+                  "min-h-[40px] px-2.5 sm:px-3 rounded-xl flex items-center gap-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
+                  isOverDarkHero
+                    ? "bg-black/35 border border-white/15 hover:bg-black/55 text-white"
+                    : theme === "dark"
+                      ? "hover:bg-white/[0.06] text-white"
+                      : "hover:bg-black/[0.04] text-zinc-950",
+                )}
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.85)] shrink-0" />
+                <span className="font-display font-black uppercase tracking-tight text-xs sm:text-sm whitespace-nowrap">
+                  APEX SPEED RUN
+                </span>
+                <ChevronDown
+                  size={14}
+                  className={cn(
+                    "opacity-65 transition-transform duration-200 shrink-0",
+                    isNetworkOpen && "rotate-180",
+                  )}
+                />
+              </button>
+
+              {isNetworkOpen && (
+                <div
+                  role="menu"
+                  aria-label="Switch Apex app"
+                  className={cn(
+                    "absolute left-0 mt-2 w-72 rounded-2xl border p-2 shadow-2xl z-[120] asr-dialog-in",
+                    theme === "dark"
+                      ? "bg-zinc-950 border-white/12 text-zinc-100"
+                      : "bg-white border-black/10 text-zinc-900",
+                  )}
+                >
+                  <div className="px-2.5 py-1.5 text-[10px] font-black uppercase tracking-widest opacity-50">
+                    Apex Ecosystem
+                  </div>
+
+                  {/* Current App: APEX SPEED RUN */}
+                  <div
+                    role="menuitem"
+                    className={cn(
+                      "flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border",
+                      theme === "dark"
+                        ? "bg-blue-500/12 border-blue-500/30"
+                        : "bg-blue-50 border-blue-500/25",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                        <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                        APEX SPEED RUN
+                      </div>
+                      <div className="text-[11px] opacity-65 mt-0.5">
+                        Timed speed courses &amp; LQ rankings
+                      </div>
+                    </div>
+                    <Check size={14} className="text-blue-500 shrink-0" />
+                  </div>
+
+                  {/* Sister App: APEX SKILL RUN */}
+                  <a
+                    role="menuitem"
+                    href={skillRunHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setIsNetworkOpen(false)}
+                    className={cn(
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors",
+                      theme === "dark"
+                        ? "hover:bg-white/5"
+                        : "hover:bg-black/5",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                        <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
+                        APEX SKILL RUN
+                      </div>
+                      <div className="text-[11px] opacity-65 mt-0.5">
+                        {activeEntitySlug
+                          ? "View athlete skill challenges"
+                          : "LVL 1–100 challenge league"}
+                      </div>
+                    </div>
+                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                  </a>
+
+                  {/* Sister App: APEX PARKOUR WORLD */}
+                  <a
+                    role="menuitem"
+                    href={apwHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setIsNetworkOpen(false)}
+                    className={cn(
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors",
+                      theme === "dark"
+                        ? "hover:bg-white/5"
+                        : "hover:bg-black/5",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                        <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
+                        APEX PARKOUR WORLD
+                      </div>
+                      <div className="text-[11px] opacity-65 mt-0.5">
+                        {activeEntitySlug
+                          ? "View athlete reps & training log"
+                          : "Training, coaching & spots hub"}
+                      </div>
+                    </div>
+                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                  </a>
+                </div>
+              )}
+            </div>
           </div>
 
-          {!hideTabs ? (
-            <div className="flex w-full min-w-0 justify-center">
-              <ASRNeonToggle
-                options={[
-                  { label: "ALL-TIME", value: "all-time" },
-                  { label: "2026", value: "2026" },
-                ]}
-                activeOption={eventType}
-                onChange={(t) => setEventType(t as "all-time" | "2026")}
-                layoutId="header-pill"
-                theme={theme}
-                className="w-full max-w-[200px] sm:max-w-[240px] sm:w-[240px]"
-              />
-            </div>
-          ) : centerSlot ? (
-            <div className="flex shrink-0 justify-center px-4 max-w-[400px]">
-              {centerSlot}
-            </div>
-          ) : null}
-
-          <div
-            className={cn(
-              "flex items-center justify-end gap-2 shrink-0",
-              !hideTabs || centerSlot ? "flex-1" : "flex-none",
-            )}
+          {/* Center Zone: Desktop Navigation */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-1"
           >
-            {hasError ? (
-              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-500/10 text-red-500 border border-red-500/20 text-[9px] font-black tracking-widest uppercase">
-                <CloudOff size={10} /> OFFLINE
-              </div>
-            ) : isSyncing ? (
-              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 text-[9px] font-black tracking-widest uppercase opacity-70">
-                <RefreshCw size={10} className="animate-spin" /> SYNCING
-              </div>
-            ) : null}
+            {DESKTOP_NAV_ITEMS.map((item) => {
+              const isActive =
+                currentView === item.id ||
+                (item.id === "rankings" &&
+                  ["players", "teams", "gyms", "regions", "setters"].includes(
+                    currentView,
+                  ));
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigateView(item.id)}
+                  className={cn(
+                    "min-h-[40px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    isActive
+                      ? useDarkSurface
+                        ? "text-white bg-white/[0.12]"
+                        : "text-zinc-950 bg-black/[0.06]"
+                      : useDarkSurface
+                        ? "text-zinc-200/80 hover:text-white hover:bg-white/[0.08]"
+                        : "text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.04]",
+                  )}
+                >
+                  {item.label}
+                  {isActive && (
+                    <span className="absolute bottom-1 left-3.5 right-3.5 h-0.5 rounded-full bg-blue-500" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Zone: Search Trigger, Desktop Submit, PWA Install, Theme Toggle */}
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+
             <button
+              type="button"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label="Open global search"
+              className={cn(
+                "w-9 h-9 sm:w-auto sm:min-h-[40px] sm:px-3 rounded-full border flex items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                isOverDarkHero
+                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
+                  : theme === "dark"
+                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:border-blue-500/40"
+                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40 shadow-xs",
+              )}
+            >
+              <Search size={14} strokeWidth={2.5} />
+              <span className="hidden lg:inline opacity-70 font-medium">
+                Search
+              </span>
+              <kbd
+                className={cn(
+                  "hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono",
+                  useDarkSurface
+                    ? "bg-white/15 text-zinc-100"
+                    : "bg-black/5 text-zinc-600",
+                )}
+              >
+                {shortcutLabel}
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsSubmitModalOpen(true)}
+              className="hidden md:inline-flex min-h-[40px] px-3.5 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white"
+            >
+              <Plus size={14} strokeWidth={2.75} />
+              <span>Submit</span>
+            </button>
+
+            <PWAInstallButton
+              theme={theme}
+              surfaceTheme={surfaceTheme}
+              compact
+            />
+
+            <button
+              type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "group/theme min-w-12 h-12 flex items-center justify-center rounded-full border transition-all duration-300 active:scale-[0.97] outline-none overflow-hidden backdrop-blur-md relative",
-                theme === "dark"
-                  ? "bg-zinc-900/80 border-white/10 text-white/70 hover:text-white hover:bg-zinc-800 hover:border-white/20 shadow-[0_4px_24px_rgba(0,0,0,0.5)]"
-                  : "bg-white border-slate-200 text-slate-700 hover:text-slate-900 hover:bg-slate-50 hover:border-slate-300 shadow-sm shadow-black/5",
+                "w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                isOverDarkHero
+                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
+                  : theme === "dark"
+                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:bg-zinc-800"
+                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
               )}
             >
-              <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-transparent to-white/10 opacity-0 group-hover/theme:opacity-100 transition-opacity duration-500"></div>
-              <div className="relative z-10 transition-transform duration-500 group-hover/theme:rotate-12 group-active/theme:-rotate-12">
-                {theme === "dark" ? (
-                  <Sun size={18} strokeWidth={2} />
-                ) : (
-                  <Moon size={18} strokeWidth={2.5} />
-                )}
-              </div>
+              {theme === "dark" ? (
+                <Sun size={16} strokeWidth={2.2} />
+              ) : (
+                <Moon size={16} strokeWidth={2.2} />
+              )}
             </button>
           </div>
         </div>
+
+        {/* Secondary Compact Row: Division Toggle (only on Rankings / Courses) */}
+        {!hideTabs && isMapOrRankings && (
+          <div className="w-full max-w-6xl mx-auto flex items-center justify-center">
+            <ASRNeonToggle
+              options={[
+                { label: "ALL-TIME", value: "all-time" },
+                { label: "2026", value: "2026" },
+              ]}
+              activeOption={eventType}
+              onChange={(t) => setEventType(t as "all-time" | "2026")}
+              layoutId="header-pill"
+              theme={theme}
+              className="w-full max-w-[260px] sm:max-w-[320px]"
+            />
+          </div>
+        )}
+
+        {hideTabs && centerSlot && (
+          <div className="w-full max-w-6xl mx-auto flex items-center justify-center">
+            {centerSlot}
+          </div>
+        )}
       </header>
     );
   },

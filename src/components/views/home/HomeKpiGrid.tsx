@@ -1,8 +1,15 @@
-import React from "react";
-import { MapPin, User, ArrowRight, Trophy, Users } from "lucide-react";
+import React, { useMemo } from "react";
+import { MapPin, User, ArrowRight, Trophy, Users, Globe, Target } from "lucide-react";
 import { motion } from "motion/react";
 import { CountUp } from "../../common/CountUp";
+import { cn } from "../../../lib/asr-utils";
 import type { KpiStats } from "../../../types";
+
+const MISSION_TARGETS = {
+  countries: 100,
+  courses: 1000,
+  players: 10000,
+} as const;
 
 interface TrendPoint {
   value: number;
@@ -104,6 +111,41 @@ export const HomeKpiGrid = React.memo(
     onNavigateTeams,
     onNavigateHof,
   }: HomeKpiGridProps) => {
+    const missionItems = useMemo(() => {
+      const countriesCount = Number(kpi?.countries || 0);
+      const coursesCount = Number(kpi?.courses || 0);
+      const playersCount = Number(kpi?.players || 0);
+      return [
+        {
+          label: "COUNTRIES",
+          current: countriesCount,
+          target: MISSION_TARGETS.countries,
+          barClass: "bg-indigo-500",
+          textClass: "text-indigo-500",
+          icon: <Globe className="w-3.5 h-3.5 text-indigo-500" />,
+        },
+        {
+          label: "COURSES",
+          current: coursesCount,
+          target: MISSION_TARGETS.courses,
+          barClass: "bg-emerald-500",
+          textClass: "text-emerald-500",
+          icon: <MapPin className="w-3.5 h-3.5 text-emerald-500" />,
+        },
+        {
+          label: "PLAYERS",
+          current: playersCount,
+          target: MISSION_TARGETS.players,
+          barClass: "bg-blue-500",
+          textClass: "text-blue-500",
+          icon: <User className="w-3.5 h-3.5 text-blue-500" />,
+        },
+      ].map((m) => ({
+        ...m,
+        pct: Math.min(100, Math.max(0, (m.current / m.target) * 100)),
+      }));
+    }, [kpi?.countries, kpi?.courses, kpi?.players]);
+
     if (isLoading) {
       return (
         <motion.div
@@ -311,6 +353,47 @@ export const HomeKpiGrid = React.memo(
               </span>
             </div>
             <ArrowRight className="w-5 h-5 text-amber-500 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300" />
+          </div>
+        </div>
+
+        {/* Mission Progress Strip: 100 Countries · 1,000 Courses · 10,000 Players */}
+        <div className="col-span-12 rounded-3xl p-5 sm:p-6 border bg-black/[0.03] dark:bg-white/[0.04] border-black/5 dark:border-white/5 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <Target className="w-4 h-4 text-blue-500 shrink-0" />
+              <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white">
+                Network Mission
+              </span>
+            </div>
+            <span className="text-[10px] font-mono tabular-nums uppercase tracking-widest text-zinc-500">
+              100 · 1,000 · 10,000
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {missionItems.map((m) => (
+              <div key={m.label} className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                  <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+                    {m.icon}
+                    {m.label}
+                  </span>
+                  <span className={cn("font-black", m.textClass)}>
+                    {m.current.toLocaleString()} / {m.target.toLocaleString()}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full overflow-hidden bg-black/10 dark:bg-white/10">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all duration-700",
+                      m.barClass,
+                    )}
+                    style={{
+                      width: `${Math.max(m.pct, m.current > 0 ? 2 : 0)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </motion.div>
