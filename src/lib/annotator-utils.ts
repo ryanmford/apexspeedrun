@@ -27,6 +27,14 @@ export interface AnnotatorShape {
   strokeScale: number;
 }
 
+export interface AnnotatorMask {
+  id: string;
+  /** Freehand eraser stroke path in normalized [0..1] coordinates */
+  points: Point2D[];
+  /** Resolution-independent brush radius scale (1..12, default 4) */
+  radiusScale: number;
+}
+
 export interface AnnotatorKeyframe {
   id: string;
   /** Exact timestamp in source video (seconds) */
@@ -38,6 +46,8 @@ export interface AnnotatorKeyframe {
   /** Optional short rule caption rendered on HUD, e.g. PASS LEFT */
   note: string;
   shapes: AnnotatorShape[];
+  /** Non-destructive occlusion eraser strokes so shapes appear behind body parts */
+  masks?: AnnotatorMask[];
 }
 
 export interface AnnotatorProjectV2 {
@@ -83,7 +93,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 3,
     isPolygon: true,
     defaultBadge: "START",
-    hint: "Trace the start block surface (3+ pts). Click first point or press Enter to close.",
+    hint: "Trace the start block (3+ pts). Click first point or press Enter to close.",
   },
   laser: {
     type: "laser",
@@ -93,7 +103,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 2,
     isPolygon: false,
     defaultBadge: "CP",
-    hint: "Plot 2+ points for the laser plane. Hold Shift to snap vertical/horizontal. Press Enter to finish.",
+    hint: "Click start & end points (hold Shift to snap straight).",
   },
   arrow: {
     type: "arrow",
@@ -124,7 +134,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 3,
     isPolygon: true,
     defaultBadge: "STOP",
-    hint: "Trace the stop block surface (3+ pts). Initial contact stops the clock.",
+    hint: "Trace the stop block (3+ pts). Initial contact stops the clock.",
   },
 };
 
@@ -141,7 +151,7 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     fullLabel: "Yellow Laser · Left",
     color: "#facc15",
     hotkey: "2",
-    hint: "Yellow laser on your LEFT. Plot 2+ pts (hold Shift to snap straight). Double-click or Enter to finish.",
+    hint: "Yellow laser on your LEFT. Hold Shift to snap vertical/horizontal.",
   },
   "laser-red": {
     ...SHAPE_PRESETS.laser,
@@ -150,7 +160,7 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     fullLabel: "Red Laser · Right",
     color: "#ef4444",
     hotkey: "3",
-    hint: "Red laser on your RIGHT. Plot 2+ pts (hold Shift to snap straight). Double-click or Enter to finish.",
+    hint: "Red laser on your RIGHT. Hold Shift to snap vertical/horizontal.",
   },
   arrow: {
     ...SHAPE_PRESETS.arrow,
@@ -195,6 +205,13 @@ export const QUICK_RULE_CAPTIONS: string[] = [
   "UNDER",
   "INITIAL TOUCH",
   "NO STEP",
+];
+
+export const ERASER_BRUSH_PRESETS: Array<{ label: string; scale: number }> = [
+  { label: "S", scale: 2 },
+  { label: "M", scale: 4 },
+  { label: "L", scale: 7 },
+  { label: "XL", scale: 11 },
 ];
 
 export const DEFAULT_FREEZE_DURATION = 0.66;
@@ -248,7 +265,6 @@ export function findCrossedKeyframe(
   lastHandledId: string | null,
 ): AnnotatorKeyframe | undefined {
   if (currTime < prevTime) return undefined;
-  // Ignore big seek jumps (> 0.6s) during normal playback ticks
   if (currTime - prevTime > 0.6) return undefined;
 
   for (const kf of keyframes) {
@@ -288,10 +304,6 @@ export function sortKeyframes(keyframes: AnnotatorKeyframe[]): AnnotatorKeyframe
   return [...keyframes].sort((a, b) => a.time - b.time);
 }
 
-/**
- * Suggests a consistent label (START, CP 1, CP 2, STOP, etc.) based on
- * the shape types in a keyframe and existing checkpoints before it.
- */
 export function inferKeyframeLabel(
   existingSorted: AnnotatorKeyframe[],
   newTime: number,
@@ -311,10 +323,6 @@ export function inferKeyframeLabel(
   return `CP ${priorCheckpoints + 1}`;
 }
 
-/**
- * Re-numbers auto-generated `CP N` labels chronologically after edits/deletes,
- * leaving custom user labels (e.g. "WALL VAULT") untouched.
- */
 export function renumberCheckpointLabels(
   keyframes: AnnotatorKeyframe[],
 ): AnnotatorKeyframe[] {
@@ -410,10 +418,6 @@ export function evaluateRulesQa(
   };
 }
 
-/**
- * Converts pointer client coordinates over an `object-contain` canvas
- * into normalized video coordinates [0..1].
- */
 export function clientToNormalizedPoint(
   clientX: number,
   clientY: number,
@@ -451,10 +455,6 @@ export function clientToNormalizedPoint(
   return { x, y };
 }
 
-/**
- * Snaps a candidate point relative to an anchor point to the nearest
- * 45-degree increment (0°, 45°, 90°, etc.) in pixel space for crisp vertical/horizontal lasers.
- */
 export function snapPointToAngle(
   anchor: Point2D,
   candidate: Point2D,
@@ -514,6 +514,79 @@ export function hitTestKeyframeVertex(
   return best;
 }
 
+function pointToSegmentDistancePx(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function isPointInPolygonPx(
+  px: number,
+  py: number,
+  poly: Array<{ x: number; y: number }>,
+): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect =
+      yi > py !== yj > py &&
+      px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Hit-tests the body/segments of shapes in a keyframe so admins can drag an
+ * entire laser line, arrow, or block without moving corners one by one.
+ */
+export function hitTestKeyframeShapeBody(
+  normPoint: Point2D,
+  keyframe: AnnotatorKeyframe | undefined,
+  videoWidth: number,
+  videoHeight: number,
+  segmentThresholdPx: number,
+): string | null {
+  if (!keyframe || videoWidth <= 0 || videoHeight <= 0) return null;
+  const px = normPoint.x * videoWidth;
+  const py = normPoint.y * videoHeight;
+
+  // Iterate top-most (last drawn) shapes first
+  for (let sIdx = keyframe.shapes.length - 1; sIdx >= 0; sIdx--) {
+    const shape = keyframe.shapes[sIdx];
+    const pts = shape.points.map((p) => ({ x: p.x * videoWidth, y: p.y * videoHeight }));
+    if (pts.length < 2) continue;
+
+    const isPoly = SHAPE_PRESETS[shape.type].isPolygon && pts.length >= 3;
+    if (isPoly && isPointInPolygonPx(px, py, pts)) {
+      return shape.id;
+    }
+
+    const edgeCount = isPoly ? pts.length : pts.length - 1;
+    for (let i = 0; i < edgeCount; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      if (pointToSegmentDistancePx(px, py, a.x, a.y, b.x, b.y) <= segmentThresholdPx) {
+        return shape.id;
+      }
+    }
+  }
+  return null;
+}
+
 export function isNearFirstPoint(
   normPoint: Point2D,
   points: Point2D[],
@@ -528,6 +601,15 @@ export function isNearFirstPoint(
     (normPoint.y - first.y) * videoHeight,
   );
   return dist <= thresholdPx;
+}
+
+export function getMaskBrushWidthPx(
+  radiusScale: number,
+  w: number,
+  h: number,
+): number {
+  const unit = Math.max(0.65, Math.min(w, h) / 720);
+  return Math.max(8, (radiusScale || 4) * 5.2 * unit);
 }
 
 /**
@@ -573,6 +655,20 @@ export function parseAnnotatorProject(raw: unknown): AnnotatorProjectV2 | null {
         });
       }
 
+      const rawMasks = Array.isArray(k.masks) ? k.masks : [];
+      const masks: AnnotatorMask[] = [];
+      for (const rawMask of rawMasks) {
+        if (!rawMask || typeof rawMask !== "object") continue;
+        const m = rawMask as Record<string, unknown>;
+        const points = sanitizePoints(m.points);
+        if (points.length < 1) continue;
+        masks.push({
+          id: typeof m.id === "string" && m.id ? m.id : makeId("mk"),
+          points,
+          radiusScale: Math.max(1, Math.min(16, Number(m.radiusScale) || 4)),
+        });
+      }
+
       keyframes.push({
         id: typeof k.id === "string" && k.id ? k.id : makeId("kf"),
         time,
@@ -583,6 +679,7 @@ export function parseAnnotatorProject(raw: unknown): AnnotatorProjectV2 | null {
         label: typeof k.label === "string" ? k.label.slice(0, 24) : "CP",
         note: typeof k.note === "string" ? k.note.slice(0, 64) : "",
         shapes,
+        ...(masks.length > 0 ? { masks } : {}),
       });
     }
 
@@ -670,7 +767,6 @@ function normalizeShapeType(v: unknown): AnnotatorShapeType {
   ) {
     return v;
   }
-  // Gracefully map any legacy touch-cp shapes to start-block polygon rendering
   if (v === "touch-cp") return "start-block";
   return "laser";
 }
@@ -703,10 +799,83 @@ export function slugifyFilenamePart(input: string, fallback = "asr_course"): str
   return cleaned || fallback;
 }
 
-/**
- * Shared pure Canvas2D renderer used identically across live preview,
- * deterministic MP4 export, and PNG checkpoint guide generation.
- */
+// Module-scoped reusable offscreen canvas for occlusion mask compositing
+let sharedMaskCanvas: HTMLCanvasElement | null = null;
+
+function getOffscreenOverlayCanvas(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  if (!sharedMaskCanvas) {
+    sharedMaskCanvas = document.createElement("canvas");
+  }
+  if (sharedMaskCanvas.width !== w || sharedMaskCanvas.height !== h) {
+    sharedMaskCanvas.width = w;
+    sharedMaskCanvas.height = h;
+  }
+  return sharedMaskCanvas;
+}
+
+function applyMaskStrokes(
+  ctx: CanvasRenderingContext2D,
+  masks: AnnotatorMask[],
+  w: number,
+  h: number,
+): void {
+  if (masks.length === 0) return;
+  const unit = Math.max(0.65, Math.min(w, h) / 720);
+
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.strokeStyle = "#000000";
+  ctx.fillStyle = "#000000";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.shadowColor = "#000000";
+  ctx.shadowBlur = 2.5 * unit;
+
+  for (const mask of masks) {
+    if (mask.points.length === 0) continue;
+    const brushW = getMaskBrushWidthPx(mask.radiusScale, w, h);
+    if (mask.points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(mask.points[0].x * w, mask.points[0].y * h, brushW / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(mask.points[0].x * w, mask.points[0].y * h);
+      for (let i = 1; i < mask.points.length; i++) {
+        ctx.lineTo(mask.points[i].x * w, mask.points[i].y * h);
+      }
+      ctx.lineWidth = brushW;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function renderShapeHandlesToCanvas(
+  ctx: CanvasRenderingContext2D,
+  shape: AnnotatorShape,
+  w: number,
+  h: number,
+  hoveredPointIndex?: number | null,
+): void {
+  const unit = Math.max(0.65, Math.min(w, h) / 720);
+  const baseR = Math.max(6, 7 * unit);
+  ctx.save();
+  shape.points.forEach((p, idx) => {
+    const isHovered = hoveredPointIndex === idx;
+    const r = isHovered ? baseR * 1.35 : baseR;
+    ctx.beginPath();
+    ctx.arc(p.x * w, p.y * h, r, 0, Math.PI * 2);
+    ctx.fillStyle = isHovered ? "#ffffff" : shape.color;
+    ctx.fill();
+    ctx.strokeStyle = "#09090b";
+    ctx.lineWidth = 2.2 * unit;
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
 export function renderShapeToCanvas(
   ctx: CanvasRenderingContext2D,
   shape: AnnotatorShape,
@@ -737,7 +906,6 @@ export function renderShapeToCanvas(
     const shaftEndX = end.x - Math.cos(angle) * (headLen * 0.65);
     const shaftEndY = end.y - Math.sin(angle) * (headLen * 0.65);
 
-    // Outer dark contrast casing for shaft
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
     ctx.lineTo(shaftEndX, shaftEndY);
@@ -745,7 +913,6 @@ export function renderShapeToCanvas(
     ctx.lineWidth = outerCasingW;
     ctx.stroke();
 
-    // Inner bright shaft
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
     ctx.lineTo(shaftEndX, shaftEndY);
@@ -756,7 +923,6 @@ export function renderShapeToCanvas(
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Arrowhead polygon
     const leftX = end.x - headLen * Math.cos(angle - Math.PI / 6);
     const leftY = end.y - headLen * Math.sin(angle - Math.PI / 6);
     const rightX = end.x - headLen * Math.cos(angle + Math.PI / 6);
@@ -773,7 +939,6 @@ export function renderShapeToCanvas(
     ctx.fillStyle = shape.color;
     ctx.fill();
   } else if (shape.type === "laser" || pts.length < 3) {
-    // Dark contrast casing
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -781,7 +946,6 @@ export function renderShapeToCanvas(
     ctx.lineWidth = outerCasingW;
     ctx.stroke();
 
-    // Glowing core beam
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -792,7 +956,6 @@ export function renderShapeToCanvas(
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Crisp endpoint nodes
     const endCapR = Math.max(3.5 * unit, strokeW * 0.75);
     for (const cap of [pts[0], pts[pts.length - 1]]) {
       ctx.beginPath();
@@ -804,7 +967,6 @@ export function renderShapeToCanvas(
       ctx.stroke();
     }
   } else {
-    // Polygon: start-block, stop-block, no-go
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -813,7 +975,6 @@ export function renderShapeToCanvas(
     ctx.fillStyle = hexWithAlpha(shape.color, shape.type === "no-go" ? 0.22 : 0.28);
     ctx.fill();
 
-    // Dark outer casing for bright outdoor concrete legibility
     ctx.strokeStyle = "rgba(0, 0, 0, 0.72)";
     ctx.lineWidth = outerCasingW;
     if (shape.type === "no-go") {
@@ -821,7 +982,6 @@ export function renderShapeToCanvas(
     }
     ctx.stroke();
 
-    // Colored core border
     ctx.strokeStyle = shape.color;
     ctx.lineWidth = strokeW;
     ctx.shadowBlur = 10 * unit;
@@ -830,7 +990,6 @@ export function renderShapeToCanvas(
     ctx.shadowBlur = 0;
     ctx.setLineDash([]);
 
-    // Draw bold X at centroid for no-go zones
     if (shape.type === "no-go") {
       const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
       const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
@@ -856,23 +1015,11 @@ export function renderShapeToCanvas(
     }
   }
 
-  // Optional draggable editor handles
-  if (options?.showHandles) {
-    const baseR = Math.max(6, 7 * unit);
-    pts.forEach((pt, idx) => {
-      const isHovered = options.hoveredPointIndex === idx;
-      const r = isHovered ? baseR * 1.35 : baseR;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = isHovered ? "#ffffff" : shape.color;
-      ctx.fill();
-      ctx.strokeStyle = "#09090b";
-      ctx.lineWidth = 2.2 * unit;
-      ctx.stroke();
-    });
-  }
-
   ctx.restore();
+
+  if (options?.showHandles) {
+    renderShapeHandlesToCanvas(ctx, shape, w, h, options.hoveredPointIndex);
+  }
 }
 
 export function renderHudBannerToCanvas(
@@ -914,7 +1061,6 @@ export function renderHudBannerToCanvas(
   const y = h - margin - barH;
   const radius = Math.round(6 * unit);
 
-  // Subtle dark lower bar container
   ctx.fillStyle = "rgba(9, 9, 11, 0.88)";
   roundRectPath(ctx, x, y, barW, barH, radius);
   ctx.fill();
@@ -922,7 +1068,6 @@ export function renderHudBannerToCanvas(
   ctx.lineWidth = Math.max(1, 1.5 * unit);
   ctx.stroke();
 
-  // Accent badge block on left
   if (label) {
     ctx.fillStyle = accent;
     roundRectPath(ctx, x, y, Math.min(badgeBoxW, barW), barH, radius);
@@ -935,7 +1080,6 @@ export function renderHudBannerToCanvas(
     ctx.fillText(label, x + Math.min(badgeBoxW, barW) / 2, y + barH / 2 + unit);
   }
 
-  // Optional concise rule caption
   if (note) {
     const textX = x + badgeBoxW + (label ? gap * 0.85 : padX);
     const availW = barW - (textX - x) - padX * 0.7;
@@ -948,7 +1092,6 @@ export function renderHudBannerToCanvas(
     }
   }
 
-  // Subtle top-left course tag when provided
   const cleanCourse = (courseName || "").trim().toUpperCase();
   if (cleanCourse) {
     ctx.font = `800 ${courseFontSize}px system-ui, -apple-system, sans-serif`;
@@ -986,21 +1129,83 @@ export function renderKeyframeOverlay(
     showHandles?: boolean;
     selectedShapeId?: string | null;
     hoveredVertex?: VertexHit | null;
+    activeEraserStroke?: AnnotatorMask | null;
   },
 ): void {
-  for (const shape of keyframe.shapes) {
-    renderShapeToCanvas(ctx, shape, w, h, {
-      showHandles: options?.showHandles,
-      isSelected: options?.selectedShapeId === shape.id,
-      hoveredPointIndex:
-        options?.hoveredVertex?.shapeId === shape.id
-          ? options.hoveredVertex.pointIndex
-          : null,
-    });
+  const allMasks: AnnotatorMask[] = [
+    ...(keyframe.masks || []),
+    ...(options?.activeEraserStroke ? [options.activeEraserStroke] : []),
+  ];
+
+  const offscreen =
+    allMasks.length > 0 ? getOffscreenOverlayCanvas(w, h) : null;
+  const offCtx = offscreen ? offscreen.getContext("2d") : null;
+
+  if (offscreen && offCtx) {
+    offCtx.clearRect(0, 0, w, h);
+    for (const shape of keyframe.shapes) {
+      renderShapeToCanvas(offCtx, shape, w, h, { showHandles: false });
+    }
+    applyMaskStrokes(offCtx, allMasks, w, h);
+    ctx.drawImage(offscreen, 0, 0);
+
+    // Draw editor handles ON TOP of masked composite so corners remain editable
+    if (options?.showHandles) {
+      for (const shape of keyframe.shapes) {
+        renderShapeHandlesToCanvas(
+          ctx,
+          shape,
+          w,
+          h,
+          options.hoveredVertex?.shapeId === shape.id
+            ? options.hoveredVertex.pointIndex
+            : null,
+        );
+      }
+    }
+  } else {
+    for (const shape of keyframe.shapes) {
+      renderShapeToCanvas(ctx, shape, w, h, {
+        showHandles: options?.showHandles,
+        isSelected: options?.selectedShapeId === shape.id,
+        hoveredPointIndex:
+          options?.hoveredVertex?.shapeId === shape.id
+            ? options.hoveredVertex.pointIndex
+            : null,
+      });
+    }
   }
+
   if (options?.showHudOverlay !== false) {
     renderHudBannerToCanvas(ctx, keyframe, w, h, options?.courseName);
   }
+}
+
+export function renderEraserCursorToCanvas(
+  ctx: CanvasRenderingContext2D,
+  cursorPoint: Point2D,
+  radiusScale: number,
+  w: number,
+  h: number,
+): void {
+  const brushW = getMaskBrushWidthPx(radiusScale, w, h);
+  const cx = cursorPoint.x * w;
+  const cy = cursorPoint.y * h;
+  const r = brushW / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 4]);
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function renderDraftShapeToCanvas(
@@ -1024,7 +1229,6 @@ export function renderDraftShapeToCanvas(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // Draw dashed draft segments + live rubber-band to cursor
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) {
@@ -1047,7 +1251,6 @@ export function renderDraftShapeToCanvas(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Vertices
   const r = Math.max(6, 7 * unit);
   pts.forEach((p, idx) => {
     const isCloseTarget = idx === 0 && snapToClose;
@@ -1102,7 +1305,7 @@ function isLightHex(hex: string): boolean {
 
 /**
  * Generates a runnable Node.js + FFmpeg + Resvg 4K/60fps HD render script
- * matching the v2 multi-shape keyframe + HUD rules banner layout 1:1.
+ * matching the v2 multi-shape keyframe + non-destructive occlusion masks + HUD layout 1:1.
  */
 export function buildNodeRenderScriptV2(project: AnnotatorProjectV2): string {
   const safeInput =
@@ -1239,9 +1442,30 @@ function shapeToSvg(shape, w, h, unit) {
   \`;
 }
 
+function masksToSvgDef(masks, w, h, unit) {
+  if (!masks || masks.length === 0) return "";
+  const paths = masks.map((m) => {
+    const pts = (m.points || []).map((p) => ({ x: p.x * w, y: p.y * h }));
+    if (pts.length === 0) return "";
+    const brushW = Math.max(8, (m.radiusScale || 4) * 5.2 * unit);
+    if (pts.length === 1) {
+      return \`<circle cx="\${pts[0].x.toFixed(2)}" cy="\${pts[0].y.toFixed(2)}" r="\${(brushW / 2).toFixed(2)}" fill="black" />\`;
+    }
+    const ptsStr = pts.map((p) => \`\${p.x.toFixed(2)},\${p.y.toFixed(2)}\`).join(" ");
+    return \`<polyline points="\${ptsStr}" fill="none" stroke="black" stroke-width="\${brushW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />\`;
+  }).join("\\n");
+  return \`<mask id="occlusion-mask"><rect width="\${w}" height="\${h}" fill="white" />\${paths}</mask>\`;
+}
+
 function renderKeyframeOverlayPng(kf, w, h, outFile) {
   const unit = Math.max(0.65, Math.min(w, h) / 720);
   const shapesSvg = (kf.shapes || []).map((s) => shapeToSvg(s, w, h, unit)).join("\\n");
+  const hasMasks = Array.isArray(kf.masks) && kf.masks.length > 0;
+  const maskDef = hasMasks ? masksToSvgDef(kf.masks, w, h, unit) : "";
+  const wrappedShapes = hasMasks
+    ? \`<g mask="url(#occlusion-mask)">\${shapesSvg}</g>\`
+    : shapesSvg;
+
   let hudSvg = "";
 
   if (PROJECT.showHudOverlay !== false) {
@@ -1291,8 +1515,9 @@ function renderKeyframeOverlayPng(kf, w, h, outFile) {
         <feMergeNode in="SourceGraphic" />
       </feMerge>
     </filter>
+    \${maskDef}
   </defs>
-  \${shapesSvg}
+  \${wrappedShapes}
   \${hudSvg}
 </svg>\`;
 

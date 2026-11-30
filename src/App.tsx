@@ -448,10 +448,12 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           </React.Suspense>
           </RouteErrorBoundary>
         </div>
-        {view !== "courses" && <ASRFooter />}
+        {view !== "courses" && view !== "admin" && <ASRFooter />}
       </main>
 
-      <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
+      {view !== "admin" && (
+        <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
+      )}
       <ASRGlobalSearch theme={theme} />
 
       {/* Details Modal */}

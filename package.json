@@ -26,6 +26,7 @@
     "localforage": "^1.10.0",
     "lucide-react": "^0.546.0",
     "mapbox-gl": "^3.36.0",
+    "mediabunny": "^1.66.5",
     "motion": "^12.23.24",
     "mp4-muxer": "^5.2.2",
     "react": "^19.0.0",

@@ -12,6 +12,7 @@ import {
   findNearbyKeyframe,
   formatAnnotatorTimer,
   getShapeDisplayName,
+  hitTestKeyframeShapeBody,
   hitTestKeyframeVertex,
   inferKeyframeLabel,
   isNearFirstPoint,
@@ -20,6 +21,12 @@ import {
   snapPointToAngle,
   stepFrameTime,
 } from "../annotator-utils";
+import {
+  buildAvcCodecCandidates,
+  computeTargetDimensions,
+  formatResolutionTag,
+  snapToStandardFps,
+} from "../annotator-export";
 
 const sampleKeyframes: AnnotatorKeyframe[] = [
   {
@@ -284,5 +291,123 @@ describe("annotator-utils", () => {
     expect(script).toContain("iron-works_rules_4k.mp4");
     expect(script).toContain("PASS LEFT");
     expect(script).toContain("renderKeyframeOverlayPng");
+    expect(script).toContain('id="occlusion-mask"');
+    expect(script).toContain('mask="url(#occlusion-mask)"');
+  });
+
+  it("hit-tests polygon interiors and laser line segments for whole-shape dragging", () => {
+    // Center of start-block polygon ([0.1..0.3], [0.2..0.4])
+    expect(
+      hitTestKeyframeShapeBody(
+        { x: 0.2, y: 0.3 },
+        sampleKeyframes[0],
+        1000,
+        1000,
+        14,
+      ),
+    ).toBe("sh_1");
+
+    // Near midpoint of vertical laser sh_2 at x=0.4, y=0.2..0.8
+    expect(
+      hitTestKeyframeShapeBody(
+        { x: 0.405, y: 0.65 },
+        sampleKeyframes[1],
+        1000,
+        1000,
+        14,
+      ),
+    ).toBe("sh_2");
+
+    // Far away from any shape
+    expect(
+      hitTestKeyframeShapeBody(
+        { x: 0.9, y: 0.9 },
+        sampleKeyframes[0],
+        1000,
+        1000,
+        14,
+      ),
+    ).toBeNull();
+  });
+
+  it("round-trips and sanitizes non-destructive occlusion masks in v2 JSON projects", () => {
+    const withMasks = {
+      version: 2,
+      courseName: "Harbourfront",
+      sourceFilename: "joey-harbourfront1.mp4",
+      fps: 60,
+      defaultFreezeDuration: 0.66,
+      showHudOverlay: true,
+      keyframes: [
+        {
+          ...sampleKeyframes[1],
+          masks: [
+            {
+              id: "mk_leg",
+              radiusScale: 7,
+              points: [
+                { x: 0.39, y: 0.45 },
+                { x: 0.41, y: 0.55 },
+              ],
+            },
+            {
+              id: "mk_empty_should_drop",
+              radiusScale: 4,
+              points: [],
+            },
+          ],
+        },
+      ],
+      updatedAt: "2026-11-30T00:00:00.000Z",
+    };
+
+    const parsed = parseAnnotatorProject(withMasks);
+    expect(parsed?.keyframes[0].masks).toHaveLength(1);
+    expect(parsed?.keyframes[0].masks?.[0].id).toBe("mk_leg");
+    expect(parsed?.keyframes[0].masks?.[0].radiusScale).toBe(7);
+    expect(parsed?.keyframes[0].masks?.[0].points).toHaveLength(2);
+  });
+
+  it("computes native 4K dimensions (horizontal & vertical) without upscaling 1080p", () => {
+    expect(computeTargetDimensions(3840, 2160, 3840)).toEqual({
+      width: 3840,
+      height: 2160,
+    });
+    expect(computeTargetDimensions(2160, 3840, 3840)).toEqual({
+      width: 2160,
+      height: 3840,
+    });
+    expect(computeTargetDimensions(1920, 1080, 3840)).toEqual({
+      width: 1920,
+      height: 1080,
+    });
+    expect(computeTargetDimensions(3840, 2160, 1920)).toEqual({
+      width: 1920,
+      height: 1080,
+    });
+    expect(computeTargetDimensions(2160, 3840, 1920)).toEqual({
+      width: 1080,
+      height: 1920,
+    });
+  });
+
+  it("selects H.264 Level 5.2 for 4K60 and Level 5.1 for 4K30, and snaps standard frame rates", () => {
+    const uhd60 = buildAvcCodecCandidates(3840, 2160, 60);
+    expect(uhd60.codecs[0]).toBe("avc1.640034");
+    expect(uhd60.bitrate).toBe(40_000_000);
+
+    const uhd30 = buildAvcCodecCandidates(2160, 3840, 30);
+    expect(uhd30.codecs[0]).toBe("avc1.640033");
+    expect(uhd30.bitrate).toBe(28_000_000);
+
+    const hd60 = buildAvcCodecCandidates(1920, 1080, 60);
+    expect(hd60.codecs[0]).toBe("avc1.64002a");
+
+    expect(snapToStandardFps(23.976)).toBe(24);
+    expect(snapToStandardFps(29.97)).toBe(30);
+    expect(snapToStandardFps(59.94)).toBe(60);
+    expect(formatResolutionTag(3840, 2160)).toBe("4K");
+    expect(formatResolutionTag(2160, 3840)).toBe("4K");
+    expect(formatResolutionTag(1920, 1080)).toBe("1080p");
   });
 });
