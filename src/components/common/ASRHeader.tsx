@@ -18,6 +18,7 @@ import {
 import { ASRNeonToggle } from "./ASRNeonToggle";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
+import { preloadRouteChunk } from "../../lib/route-preload";
 
 interface ASRHeaderProps {
   theme: "light" | "dark";
@@ -191,6 +192,8 @@ export const ASRHeader = React.memo(
           >
             <button
               type="button"
+              onPointerEnter={() => preloadRouteChunk("home")}
+              onFocus={() => preloadRouteChunk("home")}
               onClick={() => {
                 setIsNetworkOpen(false);
                 onNavigateView("home");
@@ -370,9 +373,11 @@ export const ASRHeader = React.memo(
                 <button
                   key={item.id}
                   type="button"
+                  onPointerEnter={() => preloadRouteChunk(item.id)}
+                  onFocus={() => preloadRouteChunk(item.id)}
                   onClick={() => onNavigateView(item.id)}
                   className={cn(
-                    "min-h-[40px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "min-h-[44px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                     isActive
                       ? useDarkSurface
                         ? "text-white bg-white/[0.12]"

@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
 import { MapPin, User, ArrowRight, Trophy, Users, Globe, Target, Timer } from "lucide-react";
-import { motion } from "motion/react";
 import { CountUp } from "../../common/CountUp";
 import { cn } from "../../../lib/asr-utils";
 import type { KpiStats } from "../../../types";
@@ -84,11 +83,6 @@ interface HomeKpiGridProps {
   onNavigateHof: () => void;
 }
 
-const itemVariants = {
-  hidden: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
-};
-
 const KPI_CARD_BASE =
   "col-span-12 sm:col-span-6 relative overflow-hidden bg-zinc-100/95 dark:bg-zinc-900/90 border border-black/5 dark:border-white/5 rounded-3xl p-6 sm:p-8 flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-zinc-200/80 dark:hover:bg-zinc-800/90 hover:-translate-y-1 active:scale-[0.98] min-h-[220px]";
 
@@ -158,10 +152,7 @@ export const HomeKpiGrid = React.memo(
 
     if (isLoading) {
       return (
-        <motion.div
-          variants={itemVariants}
-          className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2"
-        >
+        <div className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2">
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
@@ -173,15 +164,12 @@ export const HomeKpiGrid = React.memo(
               <div className="w-full h-12 bg-black/10 dark:bg-white/10 rounded-xl mt-4" />
             </div>
           ))}
-        </motion.div>
+        </div>
       );
     }
 
     return (
-      <motion.div
-        variants={itemVariants}
-        className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2"
-      >
+      <div className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2">
         {/* Card 1: PLAYERS & RUNS */}
         <div className={KPI_CARD_BASE} onClick={onNavigatePlayers}>
           <div className="absolute inset-x-0 bottom-0 top-1/4 opacity-20 group-hover:opacity-40 pointer-events-none transition-opacity duration-500 flex items-end mask-image-bottom">
@@ -406,7 +394,7 @@ export const HomeKpiGrid = React.memo(
             ))}
           </div>
         </div>
-      </motion.div>
+      </div>
     );
   },
 );

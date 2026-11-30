@@ -860,7 +860,7 @@ declare global {
 export const trackEvent = (eventName: string, params = {}) => {
   if (typeof window !== "undefined" && window.gtag) {
     window.gtag("event", eventName, params);
-  } else {
+  } else if (import.meta.env.DEV) {
     console.log(`[GA4 Event] ${eventName}`, params);
   }
 };

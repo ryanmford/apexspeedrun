@@ -157,6 +157,7 @@ export const PlayerDetails = React.memo(
 
     const scrollRef = React.useContext(ModalScrollContext);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
 
     const scrollToTop = () => {
@@ -196,11 +197,22 @@ export const PlayerDetails = React.memo(
       : buildSisterAppUrl(CONFIG.LINKS.APW, { theme });
 
     const handleFindUnrunCourses = useCallback(() => {
-      if (pinnedPlayerKey && pinnedPlayerKey === (meta?.pKey || player.pKey)) {
-        setMapFilterMode("unrun");
+      const targetKey = meta?.pKey || player.pKey;
+      if (targetKey && pinnedPlayerKey !== targetKey) {
+        setPinnedPlayerKey(targetKey);
       }
+      setMapFilterMode("unrun");
       navigate("/courses");
-    }, [pinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
+    }, [pinnedPlayerKey, setPinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
+
+    const handleFindBoostCourses = useCallback(() => {
+      const targetKey = meta?.pKey || player.pKey;
+      if (targetKey && pinnedPlayerKey !== targetKey) {
+        setPinnedPlayerKey(targetKey);
+      }
+      setMapFilterMode("boost");
+      navigate("/courses");
+    }, [pinnedPlayerKey, setPinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
 
     const sortedRankListRuns = useMemo(() => {
       const cMet = dataContext?.cMet || {};
@@ -521,6 +533,7 @@ export const PlayerDetails = React.memo(
                   theme={theme}
                   onEntityClick={onEntityClick}
                   onFindUnrunCourses={handleFindUnrunCourses}
+                  onFindBoostCourses={handleFindBoostCourses}
                 />
               </div>
 

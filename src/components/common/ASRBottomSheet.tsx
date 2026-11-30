@@ -1,5 +1,12 @@
-import React, { useRef, useEffect, useState, useLayoutEffect, useMemo, useCallback } from "react";
-import { motion, useMotionValue, useTransform, animate, PanInfo, type AnimationPlaybackControls } from "motion/react";
+import React, {
+  useRef,
+  useEffect,
+  useState,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+} from "react";
+import { prefersReducedMotion } from "../../lib/asr-utils";
 
 function useWindowSize() {
   const [size, setSize] = useState(() => ({
@@ -32,6 +39,26 @@ interface BottomSheetProps {
 }
 
 const OFFSCREEN_BUFFER_PX = 48;
+const DRAG_ACTIVATION_PX = 6;
+const ELASTIC_FACTOR = 0.05;
+const SNAP_TRANSITION = "transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, border-radius 220ms ease";
+const BACKDROP_TRANSITION = "opacity 220ms ease";
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function mapRange(
+  value: number,
+  inMin: number,
+  inMax: number,
+  outMin: number,
+  outMax: number,
+): number {
+  if (inMax === inMin) return outMin;
+  const t = clamp((value - inMin) / (inMax - inMin), 0, 1);
+  return outMin + t * (outMax - outMin);
+}
 
 export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
   children,
@@ -41,17 +68,40 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
   onSnapChange,
   resetSignal = 0,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const animControlsRef = useRef<AnimationPlaybackControls | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const currentYRef = useRef<number>(0);
   const dragStartSnapIndexRef = useRef<number>(0);
   const skipEffectSnapRef = useRef<number | null>(null);
   const prevResetSignalRef = useRef<number>(resetSignal);
   const prevHeightRef = useRef<number>(0);
+  const initializedRef = useRef<boolean>(false);
+
+  const dragStateRef = useRef<{
+    pointerId: number | null;
+    startClientY: number;
+    startSheetY: number;
+    lastClientY: number;
+    lastTime: number;
+    velocityY: number;
+    active: boolean;
+  }>({
+    pointerId: null,
+    startClientY: 0,
+    startSheetY: 0,
+    lastClientY: 0,
+    lastTime: 0,
+    velocityY: 0,
+    active: false,
+  });
 
   const { height } = useWindowSize();
   const H = height || (typeof window !== "undefined" ? window.innerHeight : 800);
 
-  const sortedSnaps = useMemo(() => [...snapPoints].sort((a, b) => a - b), [snapPoints]);
+  const sortedSnaps = useMemo(
+    () => [...snapPoints].sort((a, b) => a - b),
+    [snapPoints],
+  );
   const minSnap = sortedSnaps[0] ?? 0;
   const maxSnap = sortedSnaps[sortedSnaps.length - 1] ?? 0.85;
 
@@ -61,17 +111,40 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     [H],
   );
 
-  const y = useMotionValue(getVisualY(initialSnap));
+  const applyVisualY = useCallback(
+    (nextY: number, animateTransition: boolean) => {
+      currentYRef.current = nextY;
+      const sheetEl = sheetRef.current;
+      const backdropEl = backdropRef.current;
+      const useAnim = animateTransition && !prefersReducedMotion();
 
-  const bgOpacity = useTransform(y, [H * 0.12, H * 0.78], [0.4, 0], { clamp: true });
-  const bgDisplay = useTransform(bgOpacity, (v) => (v <= 0.005 ? "none" : "block"));
+      const highestY = getVisualY(maxSnap);
+      const sheetOpacity = mapRange(nextY, H - 8, H + 32, 1, 0);
+      const radius = mapRange(
+        nextY,
+        highestY,
+        highestY + 40,
+        maxSnap >= 0.95 ? 0 : 32,
+        32,
+      );
+      const bgOpacity = mapRange(nextY, H * 0.12, H * 0.78, 0.4, 0);
 
-  // Fade out completely once top edge passes viewport bottom so box-shadow never peeks
-  const sheetOpacity = useTransform(y, [H - 8, H + 32], [1, 0], { clamp: true });
+      if (sheetEl) {
+        sheetEl.style.transition = useAnim ? SNAP_TRANSITION : "none";
+        sheetEl.style.transform = `translate3d(0, ${nextY}px, 0)`;
+        sheetEl.style.opacity = String(sheetOpacity);
+        sheetEl.style.borderTopLeftRadius = `${radius}px`;
+        sheetEl.style.borderTopRightRadius = `${radius}px`;
+      }
 
-  // Flatten border radius near the highest snap point to seal off "little holes" (only if it hits the top notch)
-  const highestY = getVisualY(maxSnap);
-  const borderRadius = useTransform(y, [highestY, highestY + 40], [maxSnap >= 0.95 ? 0 : 32, 32], { clamp: true });
+      if (backdropEl) {
+        backdropEl.style.transition = useAnim ? BACKDROP_TRANSITION : "none";
+        backdropEl.style.opacity = String(bgOpacity);
+        backdropEl.style.display = bgOpacity <= 0.005 ? "none" : "block";
+      }
+    },
+    [H, getVisualY, maxSnap],
+  );
 
   const isHidden =
     minSnap <= 0 &&
@@ -79,154 +152,214 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     activeSnap !== null &&
     activeSnap <= 0;
 
-  // Stop any running animation on unmount
-  useEffect(() => {
-    return () => {
-      animControlsRef.current?.stop();
-    };
-  }, []);
+  // Initial position without animating on mount
+  useLayoutEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    const startSnap =
+      activeSnap !== undefined && activeSnap !== null ? activeSnap : initialSnap;
+    applyVisualY(getVisualY(startSnap), false);
+    prevHeightRef.current = H;
+  }, [activeSnap, initialSnap, getVisualY, applyVisualY, H]);
 
-  // Sync external activeSnap control and explicit resetSignal triggers
+  // Sync external activeSnap control, viewport resizes, and resetSignal triggers
   useEffect(() => {
     const isResetTriggered = resetSignal !== prevResetSignalRef.current;
-    const isHeightChanged = prevHeightRef.current !== 0 && prevHeightRef.current !== H;
+    const isHeightChanged =
+      prevHeightRef.current !== 0 && prevHeightRef.current !== H;
     prevResetSignalRef.current = resetSignal;
     prevHeightRef.current = H;
 
     if (activeSnap !== undefined && activeSnap !== null && H > 0) {
-      if (!isResetTriggered && !isHeightChanged && skipEffectSnapRef.current === activeSnap) {
+      if (
+        !isResetTriggered &&
+        !isHeightChanged &&
+        skipEffectSnapRef.current === activeSnap
+      ) {
         skipEffectSnapRef.current = null;
         return;
       }
       skipEffectSnapRef.current = null;
-
-      animControlsRef.current?.stop();
-      animControlsRef.current = animate(y, getVisualY(activeSnap), {
-        type: "spring",
-        stiffness: 420,
-        damping: 38,
-        mass: 0.8,
-      });
+      applyVisualY(getVisualY(activeSnap), !isHeightChanged);
     }
-  }, [activeSnap, height, resetSignal, getVisualY, y]);
+  }, [activeSnap, H, resetSignal, getVisualY, applyVisualY]);
 
-  const handleDragStart = () => {
-    animControlsRef.current?.stop();
-    const currentY = y.get();
-    let startIdx = 0;
-    let minDist = Infinity;
-    for (let i = 0; i < sortedSnaps.length; i++) {
-      const dist = Math.abs(currentY - getLogicalY(sortedSnaps[i]));
-      if (dist < minDist) {
-        minDist = dist;
-        startIdx = i;
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (isHidden) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select")) return;
+
+      // When fully expanded, let scrollable list content scroll natively while keeping handle & header draggable
+      if (
+        activeSnap !== undefined &&
+        activeSnap !== null &&
+        activeSnap >= 0.8 &&
+        target?.closest("[data-sheet-scrollable='true']")
+      ) {
+        return;
       }
-    }
-    dragStartSnapIndexRef.current = startIdx;
-  };
 
-  const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    const currentY = y.get();
-    const velocity = info.velocity.y;
-
-    // Predict where the sheet would land based on current velocity
-    const predictedY = currentY + velocity * 0.22;
-
-    // Find closest snap point using logical Y so dismiss (0) isn't biased by offscreen buffer
-    let closestIndex = 0;
-    let minDistance = Math.abs(predictedY - getLogicalY(sortedSnaps[0]));
-
-    for (let i = 1; i < sortedSnaps.length; i++) {
-      const distance = Math.abs(predictedY - getLogicalY(sortedSnaps[i]));
-      if (distance < minDistance) {
-        minDistance = distance;
-        closestIndex = i;
+      const currentY = currentYRef.current;
+      let startIdx = 0;
+      let minDist = Infinity;
+      for (let i = 0; i < sortedSnaps.length; i++) {
+        const dist = Math.abs(currentY - getLogicalY(sortedSnaps[i]));
+        if (dist < minDist) {
+          minDist = dist;
+          startIdx = i;
+        }
       }
-    }
+      dragStartSnapIndexRef.current = startIdx;
 
-    // Crisp short flick support (Google Maps style): step one snap in flick direction
-    const startIdx = dragStartSnapIndexRef.current;
-    if (closestIndex === startIdx) {
-      if (velocity > 280 && info.offset.y > 15) {
-        closestIndex = Math.max(0, startIdx - 1);
-      } else if (velocity < -280 && info.offset.y < -15) {
-        closestIndex = Math.min(sortedSnaps.length - 1, startIdx + 1);
+      dragStateRef.current = {
+        pointerId: e.pointerId,
+        startClientY: e.clientY,
+        startSheetY: currentY,
+        lastClientY: e.clientY,
+        lastTime: performance.now(),
+        velocityY: 0,
+        active: false,
+      };
+    },
+    [isHidden, activeSnap, sortedSnaps, getLogicalY],
+  );
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const state = dragStateRef.current;
+      if (state.pointerId !== e.pointerId) return;
+
+      const totalDeltaY = e.clientY - state.startClientY;
+      if (!state.active) {
+        if (Math.abs(totalDeltaY) < DRAG_ACTIVATION_PX) return;
+        state.active = true;
+        try {
+          sheetRef.current?.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore pointer capture errors on synthetic events
+        }
       }
-    }
 
-    const targetSnap = sortedSnaps[closestIndex];
-    const targetY = getVisualY(targetSnap);
+      const now = performance.now();
+      const dt = Math.max(now - state.lastTime, 1);
+      const instantVelocity = ((e.clientY - state.lastClientY) / dt) * 1000;
+      state.velocityY = state.velocityY * 0.4 + instantVelocity * 0.6;
+      state.lastClientY = e.clientY;
+      state.lastTime = now;
 
-    animControlsRef.current?.stop();
-    animControlsRef.current = animate(y, targetY, {
-      type: "spring",
-      stiffness: 420,
-      damping: 38,
-      mass: 0.8,
-      velocity,
-    });
-
-    if (onSnapChange) {
-      if (targetSnap !== activeSnap) {
-        skipEffectSnapRef.current = targetSnap;
+      const minVisualY = getVisualY(maxSnap);
+      const maxVisualY = getVisualY(minSnap);
+      let nextY = state.startSheetY + totalDeltaY;
+      if (nextY < minVisualY) {
+        nextY = minVisualY + (nextY - minVisualY) * ELASTIC_FACTOR;
+      } else if (nextY > maxVisualY) {
+        nextY = maxVisualY + (nextY - maxVisualY) * ELASTIC_FACTOR;
       }
-      onSnapChange(targetSnap);
-    }
-  };
+
+      applyVisualY(nextY, false);
+    },
+    [getVisualY, maxSnap, minSnap, applyVisualY],
+  );
+
+  const finishDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const state = dragStateRef.current;
+      if (state.pointerId !== e.pointerId) return;
+
+      const wasActive = state.active;
+      const velocity = state.velocityY;
+      const offsetY = e.clientY - state.startClientY;
+
+      state.pointerId = null;
+      state.active = false;
+
+      if (wasActive) {
+        try {
+          if (sheetRef.current?.hasPointerCapture(e.pointerId)) {
+            sheetRef.current.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore release errors
+        }
+      } else {
+        return;
+      }
+
+      const currentY = currentYRef.current;
+      const predictedY = currentY + velocity * 0.22;
+
+      let closestIndex = 0;
+      let minDistance = Math.abs(predictedY - getLogicalY(sortedSnaps[0]));
+      for (let i = 1; i < sortedSnaps.length; i++) {
+        const distance = Math.abs(predictedY - getLogicalY(sortedSnaps[i]));
+        if (distance < minDistance) {
+          minDistance = distance;
+          closestIndex = i;
+        }
+      }
+
+      // Crisp short flick support (Google Maps style): step one snap in flick direction
+      const startIdx = dragStartSnapIndexRef.current;
+      if (closestIndex === startIdx) {
+        if (velocity > 280 && offsetY > 15) {
+          closestIndex = Math.max(0, startIdx - 1);
+        } else if (velocity < -280 && offsetY < -15) {
+          closestIndex = Math.min(sortedSnaps.length - 1, startIdx + 1);
+        }
+      }
+
+      const targetSnap = sortedSnaps[closestIndex];
+      const targetY = getVisualY(targetSnap);
+      applyVisualY(targetY, true);
+
+      if (onSnapChange) {
+        if (targetSnap !== activeSnap) {
+          skipEffectSnapRef.current = targetSnap;
+        }
+        onSnapChange(targetSnap);
+      }
+    },
+    [sortedSnaps, getLogicalY, getVisualY, applyVisualY, onSnapChange, activeSnap],
+  );
 
   return (
     <>
-      {/* Optional backdrop: uses backdrop-blur and a subtle dark tint */}
-      <motion.div
+      <div
+        ref={backdropRef}
         className="fixed inset-0 z-40 pointer-events-none backdrop-blur-[2px]"
         style={{
-          opacity: bgOpacity,
-          display: bgDisplay,
+          opacity: 0,
+          display: "none",
           backgroundColor: "rgba(0,0,0,0.3)",
         }}
       />
 
-      <motion.div
-        ref={containerRef}
+      <div
+        ref={sheetRef}
         aria-hidden={isHidden}
-        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-t border-black/10 dark:border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden ${
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-t border-black/10 dark:border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden will-change-transform ${
           isHidden ? "pointer-events-none" : "pointer-events-auto"
         }`}
         style={{
-          y,
-          opacity: sheetOpacity,
-          height: H, // sheet is full height but pushed down via Y
-          borderTopLeftRadius: borderRadius,
-          borderTopRightRadius: borderRadius,
+          height: H,
+          touchAction: "none",
         }}
-        drag="y"
-        dragConstraints={{ top: getVisualY(maxSnap), bottom: getVisualY(minSnap) }}
-        dragElastic={0.05}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-        dragMomentum={false}
       >
         <div className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing">
           <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/15 shadow-[inset_0_1px_1px_rgba(0,0,0,0.1)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)]" />
         </div>
 
-        <div
-          className="flex-1 w-full overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]"
-          onPointerDown={(e) => {
-            // When fully expanded, let scrollable list content scroll natively and inputs focus cleanly,
-            // while keeping the drag handle and non-scrollable header draggable to pull the sheet down.
-            if (activeSnap !== undefined && activeSnap !== null && activeSnap >= 0.8) {
-              const target = e.target as HTMLElement | null;
-              if (target?.closest("[data-sheet-scrollable='true'], input, textarea, select")) {
-                e.stopPropagation();
-              }
-            }
-          }}
-        >
+        <div className="flex-1 w-full overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">
           {children}
         </div>
-      </motion.div>
+      </div>
     </>
   );
 };
-

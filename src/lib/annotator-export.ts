@@ -2,7 +2,11 @@ import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from "mediabunny";
 import {
   type AnnotatorKeyframe,
+  computeFreezeAnimState,
+  computeLiveRunClock,
   renderKeyframeOverlay,
+  renderLiveRunTimerToCanvas,
+  resolveTrimBounds,
   slugifyFilenamePart,
   sortKeyframes,
 } from "./annotator-utils";
@@ -27,6 +31,11 @@ export interface Mp4ExportOptions {
   includeAudio: boolean;
   showHudOverlay: boolean;
   courseName: string;
+  trimStart?: number;
+  trimEnd?: number | null;
+  showLiveTimer?: boolean;
+  freezeSfx?: boolean;
+  verticalSafeHud?: boolean;
   signal?: AbortSignal;
   onProgress?: (p: Mp4ExportProgress) => void;
 }
@@ -59,6 +68,13 @@ interface TimelineSlice {
   startSec: number;
   endSec: number;
   frameCount: number;
+  keyframe?: AnnotatorKeyframe;
+}
+
+interface ActualAudioSegment {
+  kind: "video" | "freeze";
+  sourceStartSec: number;
+  outputDurationSec: number;
   keyframe?: AnnotatorKeyframe;
 }
 
@@ -275,6 +291,109 @@ export async function probeVideoFile(
   }
 }
 
+function classifyKeyframeCueKind(
+  kf: AnnotatorKeyframe | undefined,
+): "start" | "stop" | "cp" {
+  if (!kf) return "cp";
+  if (
+    kf.shapes.some((s) => s.type === "start-block") ||
+    /^START$/i.test(kf.label.trim())
+  ) {
+    return "start";
+  }
+  if (
+    kf.shapes.some((s) => s.type === "stop-block") ||
+    /^STOP$/i.test(kf.label.trim())
+  ) {
+    return "stop";
+  }
+  return "cp";
+}
+
+/**
+ * Synthesizes a crisp, punchy 55ms tactile lock-in sound directly into PCM
+ * samples (zero external audio assets required).
+ */
+function mixFreezeSfxIntoChannels(
+  channels: Float32Array[],
+  startSample: number,
+  sampleRate: number,
+  kind: "start" | "stop" | "cp",
+): void {
+  const sfxDurSec = kind === "stop" ? 0.085 : 0.055;
+  const sfxLen = Math.min(
+    Math.round(sampleRate * sfxDurSec),
+    channels[0].length - startSample,
+  );
+  if (sfxLen <= 0 || startSample < 0) return;
+
+  const gain = kind === "cp" ? 0.2 : 0.24;
+  for (let i = 0; i < sfxLen; i++) {
+    const t = i / sampleRate;
+    const attack = Math.min(1, i / Math.max(1, sampleRate * 0.002));
+    const decay = Math.exp(-t * (kind === "stop" ? 36 : 54));
+    let wave: number;
+
+    if (kind === "start") {
+      // Rising crisp lock tone (520 -> 880 Hz + snappy mechanical click)
+      const f = 520 + (t / sfxDurSec) * 360;
+      wave =
+        Math.sin(2 * Math.PI * f * t) * 0.72 +
+        Math.sin(2 * Math.PI * f * 2 * t) * 0.28;
+    } else if (kind === "stop") {
+      // Definitive double-harmonic chime (740 Hz + 1110 Hz)
+      wave =
+        Math.sin(2 * Math.PI * 740 * t) * 0.65 +
+        Math.sin(2 * Math.PI * 1110 * t) * 0.35;
+    } else {
+      // Precision laser lock tick (980 Hz tight ping + crisp sub-click)
+      wave =
+        Math.sin(2 * Math.PI * 980 * t) * 0.68 +
+        Math.sin(2 * Math.PI * 1960 * t) * 0.22 * Math.exp(-t * 95);
+    }
+
+    const sampleVal = wave * attack * decay * gain;
+    for (let ch = 0; ch < channels.length; ch++) {
+      const idx = startSample + i;
+      channels[ch][idx] = Math.max(-0.98, Math.min(0.98, channels[ch][idx] + sampleVal));
+    }
+  }
+}
+
+let previewAudioCtx: AudioContext | null = null;
+
+/**
+ * Plays the exact same synthesized Freeze Lock-In SFX during live browser preview.
+ */
+export function playFreezeCuePreview(
+  kf: AnnotatorKeyframe,
+  enabled: boolean,
+  muted: boolean,
+): void {
+  if (!enabled || muted || typeof window === "undefined") return;
+  if (typeof AudioContext === "undefined") return;
+  try {
+    if (!previewAudioCtx) {
+      previewAudioCtx = new AudioContext();
+    }
+    if (previewAudioCtx.state === "suspended") {
+      void previewAudioCtx.resume();
+    }
+    const sr = previewAudioCtx.sampleRate;
+    const kind = classifyKeyframeCueKind(kf);
+    const len = Math.round(sr * 0.1);
+    const buf = previewAudioCtx.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
+    mixFreezeSfxIntoChannels([data], 0, sr, kind);
+    const src = previewAudioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(previewAudioCtx.destination);
+    src.start();
+  } catch {
+    // Ignore autoplay-policy restrictions
+  }
+}
+
 function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const clamped = Math.max(
@@ -353,19 +472,22 @@ function buildTimelineSlices(
   duration: number,
   keyframes: AnnotatorKeyframe[],
   fps: number,
+  trimStart?: number,
+  trimEnd?: number | null,
 ): TimelineSlice[] {
+  const { startSec, endSec } = resolveTrimBounds(duration, trimStart, trimEnd);
   const sorted = sortKeyframes(keyframes).filter(
     (kf) =>
-      kf.time >= 0 &&
-      kf.time <= duration + 0.05 &&
+      kf.time >= startSec - 0.05 &&
+      kf.time <= endSec + 0.05 &&
       (kf.shapes.length > 0 || kf.note.trim().length > 0),
   );
 
   const slices: TimelineSlice[] = [];
-  let cursor = 0;
+  let cursor = startSec;
 
   for (const kf of sorted) {
-    const kfTime = Math.min(duration, Math.max(cursor, kf.time));
+    const kfTime = Math.min(endSec, Math.max(cursor, kf.time));
     const sliceDur = kfTime - cursor;
     const videoFrames = Math.max(0, Math.round(sliceDur * fps));
     if (videoFrames > 0) {
@@ -394,12 +516,12 @@ function buildTimelineSlices(
     cursor = kfTime;
   }
 
-  const tailFrames = Math.max(0, Math.round((duration - cursor) * fps));
+  const tailFrames = Math.max(0, Math.round((endSec - cursor) * fps));
   if (tailFrames > 0) {
     slices.push({
       kind: "video",
       startSec: cursor,
-      endSec: duration,
+      endSec,
       frameCount: tailFrames,
     });
   }
@@ -407,15 +529,24 @@ function buildTimelineSlices(
   return slices;
 }
 
-async function decodeAndSpliceAudio(
-  sourceFile: File,
-  slices: TimelineSlice[],
-  fps: number,
-): Promise<{
+interface DecodedSourceAudio {
   sampleRate: number;
   numberOfChannels: number;
-  channelData: Float32Array[];
+  channels: Float32Array[];
+  bitrate: number;
+}
+
+async function decodeSourceAudioTrack(
+  sourceFile: File | null,
+  includeAudio: boolean,
+  freezeSfx: boolean,
+): Promise<{
+  decoded: DecodedSourceAudio | null;
+  sampleRate: number;
+  numberOfChannels: number;
+  bitrate: number;
 } | null> {
+  if (!includeAudio && !freezeSfx) return null;
   if (
     typeof AudioContext === "undefined" ||
     typeof AudioEncoder === "undefined" ||
@@ -424,78 +555,134 @@ async function decodeAndSpliceAudio(
     return null;
   }
 
-  const audioCtx = new AudioContext();
-  try {
-    const buf = await sourceFile.arrayBuffer();
-    const decoded = await audioCtx.decodeAudioData(buf.slice(0));
-    const sampleRate = decoded.sampleRate;
-    const numberOfChannels = Math.min(2, decoded.numberOfChannels);
-
-    const aacSupport = await AudioEncoder.isConfigSupported({
-      codec: "mp4a.40.2",
-      sampleRate,
-      numberOfChannels,
-      bitrate: 192_000,
-    });
-    const audioBitrate = aacSupport.supported ? 192_000 : 128_000;
-    if (!aacSupport.supported) {
-      const fallbackAac = await AudioEncoder.isConfigSupported({
+  const pickSupportedAacBitrate = async (
+    sampleRate: number,
+    numberOfChannels: number,
+  ): Promise<number | null> => {
+    for (const bitrate of [192_000, 128_000]) {
+      const support = await AudioEncoder.isConfigSupported({
         codec: "mp4a.40.2",
         sampleRate,
         numberOfChannels,
-        bitrate: audioBitrate,
+        bitrate,
       });
-      if (!fallbackAac.supported) return null;
+      if (support.supported) return bitrate;
     }
+    return null;
+  };
 
-    const totalSamples = slices.reduce(
-      (sum, s) => sum + Math.round((s.frameCount / fps) * sampleRate),
-      0,
-    );
-    if (totalSamples <= 0) return null;
-
-    const channelData = Array.from(
-      { length: numberOfChannels },
-      () => new Float32Array(totalSamples),
-    );
-    const fadeSamples = Math.min(Math.round(sampleRate * 0.005), 240);
-
-    let writePos = 0;
-    for (const slice of slices) {
-      const segSamples = Math.round((slice.frameCount / fps) * sampleRate);
-      if (slice.kind === "video") {
-        const readStart = Math.max(0, Math.round(slice.startSec * sampleRate));
+  if (includeAudio && sourceFile) {
+    const audioCtx = new AudioContext();
+    try {
+      const buf = await sourceFile.arrayBuffer();
+      const decoded = await audioCtx.decodeAudioData(buf.slice(0));
+      const sampleRate = decoded.sampleRate;
+      const numberOfChannels = Math.min(2, decoded.numberOfChannels);
+      const bitrate = await pickSupportedAacBitrate(sampleRate, numberOfChannels);
+      if (bitrate) {
+        const channels: Float32Array[] = [];
         for (let ch = 0; ch < numberOfChannels; ch++) {
-          const src = decoded.getChannelData(ch);
-          const dst = channelData[ch];
-          const copyLen = Math.min(
-            segSamples,
-            Math.max(0, src.length - readStart),
-          );
-          for (let i = 0; i < copyLen; i++) {
-            let sample = src[readStart + i];
-            if (i < fadeSamples) {
-              sample *= i / fadeSamples;
-            } else if (i > copyLen - fadeSamples) {
-              sample *= (copyLen - i) / fadeSamples;
-            }
-            dst[writePos + i] = sample;
+          channels.push(new Float32Array(decoded.getChannelData(ch)));
+        }
+        return {
+          decoded: { sampleRate, numberOfChannels, channels, bitrate },
+          sampleRate,
+          numberOfChannels,
+          bitrate,
+        };
+      }
+    } catch {
+      // Source clip may have no audio track; fall through to SFX-only if requested
+    } finally {
+      await audioCtx.close().catch(() => {});
+    }
+  }
+
+  if (freezeSfx) {
+    const sampleRate = 48_000;
+    const numberOfChannels = 2;
+    const bitrate = await pickSupportedAacBitrate(sampleRate, numberOfChannels);
+    if (bitrate) {
+      return { decoded: null, sampleRate, numberOfChannels, bitrate };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Splices decoded source audio against the EXACT VFR-recorded timeline segments,
+ * applies smooth 28ms cosine fade-in/out around freezes, and injects optional
+ * procedural Freeze Lock-In SFX at the exact freeze onset sample.
+ */
+function buildSplicedPcmFromSegments(
+  audioSetup: NonNullable<Awaited<ReturnType<typeof decodeSourceAudioTrack>>>,
+  segments: ActualAudioSegment[],
+  freezeSfx: boolean,
+): {
+  sampleRate: number;
+  numberOfChannels: number;
+  bitrate: number;
+  channelData: Float32Array[];
+} | null {
+  const { sampleRate, numberOfChannels, bitrate, decoded } = audioSetup;
+  const totalSamples = segments.reduce(
+    (sum, seg) => sum + Math.max(0, Math.round(seg.outputDurationSec * sampleRate)),
+    0,
+  );
+  if (totalSamples <= 0) return null;
+
+  const channelData = Array.from(
+    { length: numberOfChannels },
+    () => new Float32Array(totalSamples),
+  );
+  const fadeSamples = Math.min(Math.round(sampleRate * 0.028), 1400);
+
+  let writePos = 0;
+  for (const seg of segments) {
+    const segSamples = Math.max(0, Math.round(seg.outputDurationSec * sampleRate));
+    if (segSamples <= 0) continue;
+
+    if (seg.kind === "video" && decoded) {
+      const readStart = Math.max(0, Math.round(seg.sourceStartSec * sampleRate));
+      for (let ch = 0; ch < numberOfChannels; ch++) {
+        const src = decoded.channels[Math.min(ch, decoded.channels.length - 1)];
+        const dst = channelData[ch];
+        const copyLen = Math.min(segSamples, Math.max(0, src.length - readStart));
+        const localFade = Math.min(fadeSamples, Math.floor(copyLen / 2));
+        for (let i = 0; i < copyLen; i++) {
+          let sample = src[readStart + i];
+          if (localFade > 0 && i < localFade) {
+            const w = 0.5 - 0.5 * Math.cos((Math.PI * i) / localFade);
+            sample *= w;
+          } else if (localFade > 0 && i > copyLen - localFade) {
+            const w =
+              0.5 - 0.5 * Math.cos((Math.PI * (copyLen - i)) / localFade);
+            sample *= w;
           }
+          dst[writePos + i] = sample;
         }
       }
-      writePos += segSamples;
+    } else if (seg.kind === "freeze") {
+      // Optional crisp lock-in cue at freeze entry
+      if (freezeSfx) {
+        mixFreezeSfxIntoChannels(
+          channelData,
+          writePos,
+          sampleRate,
+          classifyKeyframeCueKind(seg.keyframe),
+        );
+      }
     }
 
-    return { sampleRate, numberOfChannels, channelData };
-  } catch {
-    return null;
-  } finally {
-    await audioCtx.close().catch(() => {});
+    writePos += segSamples;
   }
+
+  return { sampleRate, numberOfChannels, bitrate, channelData };
 }
 
 async function encodeSplicedAudioToMuxer(
-  splicedAudio: NonNullable<Awaited<ReturnType<typeof decodeAndSpliceAudio>>>,
+  splicedAudio: NonNullable<ReturnType<typeof buildSplicedPcmFromSegments>>,
   muxer: Muxer<ArrayBufferTarget>,
   signal: AbortSignal | undefined,
   onError: (err: Error) => void,
@@ -509,18 +696,11 @@ async function encodeSplicedAudioToMuxer(
     },
   });
 
-  const aacHigh = await AudioEncoder.isConfigSupported({
-    codec: "mp4a.40.2",
-    sampleRate: splicedAudio.sampleRate,
-    numberOfChannels: splicedAudio.numberOfChannels,
-    bitrate: 192_000,
-  });
-
   audioEncoder.configure({
     codec: "mp4a.40.2",
     sampleRate: splicedAudio.sampleRate,
     numberOfChannels: splicedAudio.numberOfChannels,
-    bitrate: aacHigh.supported ? 192_000 : 128_000,
+    bitrate: splicedAudio.bitrate,
   });
 
   const chunkFrames = 1024;
@@ -564,9 +744,10 @@ async function encodeSplicedAudioToMuxer(
 }
 
 /**
- * High-speed sequential hardware 4K pipeline: demuxes via Mediabunny and
- * streams frames sequentially through WebCodecs VideoDecoder -> VideoEncoder
- * with zero per-frame <video> seeking.
+ * High-speed sequential hardware 4K pipeline:
+ * - Honors trimStart / trimEnd (zero wasted decode/encode on trimmed head/tail)
+ * - Hybrid animated freeze encoding (smooth 140ms intro + zero-copy cached hold + 70ms outro)
+ * - Records exact VFR freeze boundaries so audio splices & SFX are 100% locked to video PTS
  */
 async function exportWithSequentialDecoder(
   options: Mp4ExportOptions,
@@ -579,6 +760,11 @@ async function exportWithSequentialDecoder(
     includeAudio,
     showHudOverlay,
     courseName,
+    trimStart,
+    trimEnd,
+    showLiveTimer = false,
+    freezeSfx = true,
+    verticalSafeHud,
     signal,
     onProgress,
   } = options;
@@ -612,6 +798,7 @@ async function exportWithSequentialDecoder(
       throw new Error("SEQUENTIAL_UNAVAILABLE");
     }
 
+    const { startSec, endSec } = resolveTrimBounds(duration, trimStart, trimEnd);
     const rawFps =
       fpsMetrics &&
       Number.isFinite(fpsMetrics.bestGuessFrameRate) &&
@@ -627,31 +814,37 @@ async function exportWithSequentialDecoder(
 
     const sortedKfs = sortKeyframes(keyframes).filter(
       (kf) =>
-        kf.time >= 0 &&
-        kf.time <= duration + 0.05 &&
+        kf.time >= startSec - 0.05 &&
+        kf.time <= endSec + 0.05 &&
         (kf.shapes.length > 0 || kf.note.trim().length > 0),
     );
 
-    const slices = buildTimelineSlices(duration, sortedKfs, freezeFps);
+    const estSlices = buildTimelineSlices(
+      duration,
+      sortedKfs,
+      freezeFps,
+      startSec,
+      endSec,
+    );
     const estTotalFrames = Math.max(
       1,
-      slices.reduce((sum, s) => sum + s.frameCount, 0),
+      estSlices.reduce((sum, s) => sum + s.frameCount, 0),
     );
 
     if (signal?.aborted) {
       throw new DOMException("Export canceled", "AbortError");
     }
 
-    let splicedAudio: Awaited<ReturnType<typeof decodeAndSpliceAudio>> = null;
-    if (includeAudio) {
+    let audioSetup: Awaited<ReturnType<typeof decodeSourceAudioTrack>> = null;
+    if (includeAudio || freezeSfx) {
       onProgress?.({
         phase: "audio",
         percent: 5,
         currentFrame: 0,
         totalFrames: estTotalFrames,
-        detail: "Preparing audio with silent freeze splices...",
+        detail: "Decoding audio stream for VFR-locked splicing...",
       });
-      splicedAudio = await decodeAndSpliceAudio(sourceFile, slices, freezeFps);
+      audioSetup = await decodeSourceAudioTrack(sourceFile, includeAudio, freezeSfx);
     }
 
     if (signal?.aborted) {
@@ -669,12 +862,12 @@ async function exportWithSequentialDecoder(
         height,
         frameRate: freezeFps,
       },
-      ...(splicedAudio
+      ...(audioSetup
         ? {
             audio: {
               codec: "aac",
-              numberOfChannels: splicedAudio.numberOfChannels,
-              sampleRate: splicedAudio.sampleRate,
+              numberOfChannels: audioSetup.numberOfChannels,
+              sampleRate: audioSetup.sampleRate,
             },
           }
         : {}),
@@ -690,17 +883,6 @@ async function exportWithSequentialDecoder(
       },
     });
     videoEncoder.configure(videoConfig);
-
-    if (splicedAudio) {
-      await encodeSplicedAudioToMuxer(
-        splicedAudio,
-        muxer,
-        signal,
-        (err) => {
-          encoderError = err;
-        },
-      );
-    }
 
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -723,18 +905,65 @@ async function exportWithSequentialDecoder(
     let freezeCounter = 0;
     const totalFreezes = sortedKfs.filter((k) => k.freezeDuration > 0.01).length;
     let hasDrawnFrame = false;
+    let lastSampleTs = startSec;
 
-    const emitFreezeFromCurrentCanvas = async (kf: AnnotatorKeyframe) => {
+    // Exact VFR segment log for dead-accurate audio splicing after video pass
+    const actualAudioSegments: ActualAudioSegment[] = [];
+    let currentVideoSegStartSource: number | null = null;
+    let currentVideoSegDurUs = 0;
+
+    const flushActiveVideoAudioSegment = () => {
+      if (currentVideoSegStartSource !== null && currentVideoSegDurUs > 0) {
+        actualAudioSegments.push({
+          kind: "video",
+          sourceStartSec: currentVideoSegStartSource,
+          outputDurationSec: currentVideoSegDurUs / 1_000_000,
+        });
+      }
+      currentVideoSegStartSource = null;
+      currentVideoSegDurUs = 0;
+    };
+
+    const drawOptionalLiveTimer = (sourceTimeSec: number, isFrozen: boolean) => {
+      if (!showLiveTimer) return;
+      const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
+      if (!clock.visible) return;
+      renderLiveRunTimerToCanvas(ctx, width, height, {
+        courseName,
+        elapsedSec: clock.elapsedSec,
+        state: clock.state,
+        verticalSafeHud,
+      });
+    };
+
+    const emitFreezeFromCurrentCanvas = async (
+      kf: AnnotatorKeyframe,
+      sourceTimeSec: number,
+    ) => {
       if (kf.freezeDuration <= 0.01) return;
+      flushActiveVideoAudioSegment();
       freezeCounter++;
+
+      const freezeFrames = Math.max(1, Math.round(kf.freezeDuration * freezeFps));
+      const baseBitmap =
+        typeof createImageBitmap === "function"
+          ? await createImageBitmap(canvas)
+          : null;
+
+      // Pre-render the fully settled hold frame once for zero-copy middle frames
       renderKeyframeOverlay(ctx, kf, width, height, {
         showHudOverlay,
         courseName,
+        allKeyframes: sortedKfs,
         showHandles: false,
+        animProgress: 1,
+        opacity: 1,
+        verticalSafeHud,
+        hideTopCoursePill: showLiveTimer,
       });
+      drawOptionalLiveTimer(sourceTimeSec, true);
 
-      const freezeFrames = Math.max(1, Math.round(kf.freezeDuration * freezeFps));
-      const freezeBitmap =
+      const holdBitmap =
         typeof createImageBitmap === "function"
           ? await createImageBitmap(canvas)
           : null;
@@ -746,8 +975,29 @@ async function exportWithSequentialDecoder(
           }
           if (encoderError) throw encoderError;
 
+          const elapsedSec = i / freezeFps;
+          const anim = computeFreezeAnimState(elapsedSec, kf.freezeDuration);
+          const isAnimating = anim.intro < 0.995 || anim.outro < 0.995;
+
+          let frameSource: CanvasImageSource = holdBitmap ?? canvas;
+          if (isAnimating && baseBitmap) {
+            ctx.drawImage(baseBitmap, 0, 0, width, height);
+            renderKeyframeOverlay(ctx, kf, width, height, {
+              showHudOverlay,
+              courseName,
+              allKeyframes: sortedKfs,
+              showHandles: false,
+              animProgress: anim.intro,
+              opacity: anim.outro,
+              verticalSafeHud,
+              hideTopCoursePill: showLiveTimer,
+            });
+            drawOptionalLiveTimer(sourceTimeSec, true);
+            frameSource = canvas;
+          }
+
           const isKey = i === 0 || outputTimeUs - lastKeyFrameUs >= 2_000_000;
-          const vf = new VideoFrame(freezeBitmap ?? canvas, {
+          const vf = new VideoFrame(frameSource, {
             timestamp: outputTimeUs,
             duration: freezeStepUs,
           });
@@ -765,8 +1015,8 @@ async function exportWithSequentialDecoder(
             onProgress?.({
               phase: "encoding",
               percent: Math.min(
-                96,
-                8 + Math.round((outFrameIndex / estTotalFrames) * 88),
+                92,
+                8 + Math.round((outFrameIndex / estTotalFrames) * 84),
               ),
               currentFrame: outFrameIndex,
               totalFrames: estTotalFrames,
@@ -774,8 +1024,16 @@ async function exportWithSequentialDecoder(
             });
           }
         }
+
+        actualAudioSegments.push({
+          kind: "freeze",
+          sourceStartSec: sourceTimeSec,
+          outputDurationSec: (freezeFrames * freezeStepUs) / 1_000_000,
+          keyframe: kf,
+        });
       } finally {
-        freezeBitmap?.close();
+        baseBitmap?.close();
+        holdBitmap?.close();
       }
     };
 
@@ -792,6 +1050,17 @@ async function exportWithSequentialDecoder(
             sample.duration > 0 && Number.isFinite(sample.duration)
               ? sample.duration
               : 1 / freezeFps;
+
+          // Skip trimmed head
+          if (sampleTs + sampleDurSec < startSec - 0.002) {
+            continue;
+          }
+          // Stop cleanly at trimmed tail
+          if (sampleTs > endSec + 0.002) {
+            break;
+          }
+
+          lastSampleTs = sampleTs;
           const sampleDurUs = Math.max(1000, Math.round(sampleDurSec * 1_000_000));
 
           // Trigger any checkpoint freeze(s) reached by this decoded frame
@@ -802,12 +1071,20 @@ async function exportWithSequentialDecoder(
             const kf = sortedKfs[nextKfIdx++];
             sample.draw(ctx, 0, 0, width, height);
             hasDrawnFrame = true;
-            await emitFreezeFromCurrentCanvas(kf);
+            await emitFreezeFromCurrentCanvas(kf, sampleTs);
           }
 
-          // Encode clean normal playback frame
+          // Encode clean normal playback frame (+ optional live timer)
           sample.draw(ctx, 0, 0, width, height);
+          drawOptionalLiveTimer(sampleTs, false);
           hasDrawnFrame = true;
+
+          if (currentVideoSegStartSource === null) {
+            currentVideoSegStartSource = sampleTs;
+            currentVideoSegDurUs = 0;
+          }
+          currentVideoSegDurUs += sampleDurUs;
+
           const isKey =
             outFrameIndex === 0 || outputTimeUs - lastKeyFrameUs >= 2_000_000;
           const vf = new VideoFrame(canvas, {
@@ -828,8 +1105,8 @@ async function exportWithSequentialDecoder(
             onProgress?.({
               phase: "encoding",
               percent: Math.min(
-                96,
-                8 + Math.round((outFrameIndex / estTotalFrames) * 88),
+                92,
+                8 + Math.round((outFrameIndex / estTotalFrames) * 84),
               ),
               currentFrame: outFrameIndex,
               totalFrames: estTotalFrames,
@@ -841,15 +1118,46 @@ async function exportWithSequentialDecoder(
         }
       }
 
-      // Flush any freeze placed right at the very end of the clip
+      // Flush any freeze placed right at the end of the trim window
       if (hasDrawnFrame) {
         while (nextKfIdx < sortedKfs.length) {
-          await emitFreezeFromCurrentCanvas(sortedKfs[nextKfIdx++]);
+          await emitFreezeFromCurrentCanvas(sortedKfs[nextKfIdx++], lastSampleTs);
         }
       }
+      flushActiveVideoAudioSegment();
 
       if (outFrameIndex === 0) {
         throw new Error("SEQUENTIAL_UNAVAILABLE");
+      }
+
+      await videoEncoder.flush();
+      videoEncoder.close();
+      if (encoderError) throw encoderError;
+
+      // Splice & encode VFR-locked audio track + Freeze SFX
+      let hasMuxedAudio = false;
+      if (audioSetup) {
+        onProgress?.({
+          phase: "audio",
+          percent: 94,
+          currentFrame: outFrameIndex,
+          totalFrames: outFrameIndex,
+          detail: freezeSfx
+            ? "Mixing VFR-locked audio & freeze SFX..."
+            : "Muxing VFR-locked audio...",
+        });
+        const splicedPcm = buildSplicedPcmFromSegments(
+          audioSetup,
+          actualAudioSegments,
+          freezeSfx,
+        );
+        if (splicedPcm) {
+          await encodeSplicedAudioToMuxer(splicedPcm, muxer, signal, (err) => {
+            encoderError = err;
+          });
+          if (encoderError) throw encoderError;
+          hasMuxedAudio = true;
+        }
       }
 
       onProgress?.({
@@ -859,10 +1167,6 @@ async function exportWithSequentialDecoder(
         totalFrames: outFrameIndex,
         detail: `Finalizing ${resLabel} MP4...`,
       });
-
-      await videoEncoder.flush();
-      videoEncoder.close();
-      if (encoderError) throw encoderError;
 
       muxer.finalize();
       const blob = new Blob([target.buffer], { type: "video/mp4" });
@@ -884,7 +1188,7 @@ async function exportWithSequentialDecoder(
         height,
         fps: freezeFps,
         durationSec: outputTimeUs / 1_000_000,
-        hasAudio: Boolean(splicedAudio),
+        hasAudio: hasMuxedAudio,
         renderTimeSec: (performance.now() - startedAtMs) / 1000,
         engine: "hardware-sequential",
         didFallbackTo1080p,
@@ -904,7 +1208,7 @@ async function exportWithSequentialDecoder(
 
 /**
  * Fallback deterministic exporter using HTMLVideoElement seeking.
- * Upgraded with 4K Level 5.2/5.1 encoder probing and ImageBitmap freeze caching.
+ * Supports trim bounds, animated freezes, live run timer, and Freeze SFX.
  */
 async function exportWithSeekFallback(
   options: Mp4ExportOptions,
@@ -919,6 +1223,11 @@ async function exportWithSeekFallback(
     includeAudio,
     showHudOverlay,
     courseName,
+    trimStart,
+    trimEnd,
+    showLiveTimer = false,
+    freezeSfx = true,
+    verticalSafeHud,
     signal,
     onProgress,
   } = options;
@@ -936,24 +1245,28 @@ async function exportWithSeekFallback(
     await resolveAvcEncoderConfig(srcW, srcH, maxDimension, fps);
   const resLabel = formatResolutionTag(width, height);
 
-  const slices = buildTimelineSlices(duration, keyframes, fps);
+  const slices = buildTimelineSlices(duration, keyframes, fps, trimStart, trimEnd);
   const totalFrames = slices.reduce((sum, s) => sum + s.frameCount, 0);
   if (totalFrames <= 0) {
     throw new Error("Video timeline has zero encodable frames.");
   }
 
+  const sortedKfs = sortKeyframes(keyframes).filter(
+    (kf) => kf.shapes.length > 0 || kf.note.trim().length > 0,
+  );
+
   if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
 
-  let splicedAudio: Awaited<ReturnType<typeof decodeAndSpliceAudio>> = null;
-  if (includeAudio && sourceFile) {
+  let audioSetup: Awaited<ReturnType<typeof decodeSourceAudioTrack>> = null;
+  if (includeAudio || freezeSfx) {
     onProgress?.({
       phase: "audio",
       percent: 6,
       currentFrame: 0,
       totalFrames,
-      detail: "Preparing audio with silent freeze splices...",
+      detail: "Preparing audio & freeze SFX...",
     });
-    splicedAudio = await decodeAndSpliceAudio(sourceFile, slices, fps);
+    audioSetup = await decodeSourceAudioTrack(sourceFile, includeAudio, freezeSfx);
   }
 
   if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
@@ -969,12 +1282,12 @@ async function exportWithSeekFallback(
       height,
       frameRate: fps,
     },
-    ...(splicedAudio
+    ...(audioSetup
       ? {
           audio: {
             codec: "aac",
-            numberOfChannels: splicedAudio.numberOfChannels,
-            sampleRate: splicedAudio.sampleRate,
+            numberOfChannels: audioSetup.numberOfChannels,
+            sampleRate: audioSetup.sampleRate,
           },
         }
       : {}),
@@ -991,10 +1304,25 @@ async function exportWithSeekFallback(
   });
   videoEncoder.configure(videoConfig);
 
-  if (splicedAudio) {
-    await encodeSplicedAudioToMuxer(splicedAudio, muxer, signal, (err) => {
-      encoderError = err;
-    });
+  let hasMuxedAudio = false;
+  if (audioSetup) {
+    const audioSegs: ActualAudioSegment[] = slices.map((s) => ({
+      kind: s.kind,
+      sourceStartSec: s.startSec,
+      outputDurationSec: s.frameCount / fps,
+      keyframe: s.keyframe,
+    }));
+    const splicedPcm = buildSplicedPcmFromSegments(
+      audioSetup,
+      audioSegs,
+      freezeSfx,
+    );
+    if (splicedPcm) {
+      await encodeSplicedAudioToMuxer(splicedPcm, muxer, signal, (err) => {
+        encoderError = err;
+      });
+      hasMuxedAudio = true;
+    }
   }
 
   const canvas = document.createElement("canvas");
@@ -1005,6 +1333,18 @@ async function exportWithSeekFallback(
     videoEncoder.close();
     throw new Error("Could not acquire 2D canvas context for export.");
   }
+
+  const drawOptionalLiveTimer = (sourceTimeSec: number, isFrozen: boolean) => {
+    if (!showLiveTimer) return;
+    const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
+    if (!clock.visible) return;
+    renderLiveRunTimerToCanvas(ctx, width, height, {
+      courseName,
+      elapsedSec: clock.elapsedSec,
+      state: clock.state,
+      verticalSafeHud,
+    });
+  };
 
   const frameDurationUs = Math.round(1_000_000 / fps);
   let outFrameIndex = 0;
@@ -1022,13 +1362,25 @@ async function exportWithSeekFallback(
         freezeCounter++;
         await seekVideo(video, slice.startSec);
         ctx.drawImage(video, 0, 0, width, height);
+
+        const baseBitmap =
+          typeof createImageBitmap === "function"
+            ? await createImageBitmap(canvas)
+            : null;
+
         renderKeyframeOverlay(ctx, slice.keyframe, width, height, {
           showHudOverlay,
           courseName,
+          allKeyframes: sortedKfs,
           showHandles: false,
+          animProgress: 1,
+          opacity: 1,
+          verticalSafeHud,
+          hideTopCoursePill: showLiveTimer,
         });
+        drawOptionalLiveTimer(slice.startSec, true);
 
-        const freezeBitmap =
+        const holdBitmap =
           typeof createImageBitmap === "function"
             ? await createImageBitmap(canvas)
             : null;
@@ -1040,7 +1392,30 @@ async function exportWithSeekFallback(
             }
             if (encoderError) throw encoderError;
 
-            const frame = new VideoFrame(freezeBitmap ?? canvas, {
+            const anim = computeFreezeAnimState(
+              i / fps,
+              slice.keyframe.freezeDuration,
+            );
+            const isAnimating = anim.intro < 0.995 || anim.outro < 0.995;
+            let frameSource: CanvasImageSource = holdBitmap ?? canvas;
+
+            if (isAnimating && baseBitmap) {
+              ctx.drawImage(baseBitmap, 0, 0, width, height);
+              renderKeyframeOverlay(ctx, slice.keyframe, width, height, {
+                showHudOverlay,
+                courseName,
+                allKeyframes: sortedKfs,
+                showHandles: false,
+                animProgress: anim.intro,
+                opacity: anim.outro,
+                verticalSafeHud,
+                hideTopCoursePill: showLiveTimer,
+              });
+              drawOptionalLiveTimer(slice.startSec, true);
+              frameSource = canvas;
+            }
+
+            const frame = new VideoFrame(frameSource, {
               timestamp: outFrameIndex * frameDurationUs,
               duration: frameDurationUs,
             });
@@ -1068,7 +1443,8 @@ async function exportWithSeekFallback(
             }
           }
         } finally {
-          freezeBitmap?.close();
+          baseBitmap?.close();
+          holdBitmap?.close();
         }
       } else {
         for (let i = 0; i < slice.frameCount; i++) {
@@ -1080,6 +1456,7 @@ async function exportWithSeekFallback(
           const t = Math.min(slice.endSec, slice.startSec + i / fps);
           await seekVideo(video, t);
           ctx.drawImage(video, 0, 0, width, height);
+          drawOptionalLiveTimer(t, false);
 
           const frame = new VideoFrame(canvas, {
             timestamp: outFrameIndex * frameDurationUs,
@@ -1143,7 +1520,7 @@ async function exportWithSeekFallback(
       height,
       fps,
       durationSec: outFrameIndex / fps,
-      hasAudio: Boolean(splicedAudio),
+      hasAudio: hasMuxedAudio,
       renderTimeSec: (performance.now() - startedAtMs) / 1000,
       engine: "seek-fallback",
       didFallbackTo1080p,
@@ -1199,8 +1576,10 @@ export async function exportRulesMp4(
 export async function exportSingleKeyframePng(options: {
   videoUrl: string;
   keyframe: AnnotatorKeyframe;
+  allKeyframes?: AnnotatorKeyframe[];
   showHudOverlay: boolean;
   courseName: string;
+  verticalSafeHud?: boolean;
 }): Promise<{ blob: Blob; filename: string }> {
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
@@ -1217,7 +1596,9 @@ export async function exportSingleKeyframePng(options: {
     renderKeyframeOverlay(ctx, options.keyframe, w, h, {
       showHudOverlay: options.showHudOverlay,
       courseName: options.courseName,
+      allKeyframes: options.allKeyframes,
       showHandles: false,
+      verticalSafeHud: options.verticalSafeHud,
     });
 
     const blob = await new Promise<Blob>((resolve, reject) => {
@@ -1229,6 +1610,83 @@ export async function exportSingleKeyframePng(options: {
     const coursePart = slugifyFilenamePart(options.courseName, "asr");
     const labelPart = slugifyFilenamePart(options.keyframe.label, "cp");
     return { blob, filename: `${coursePart}_${labelPart}.png` };
+  } finally {
+    video.src = "";
+    video.load();
+  }
+}
+
+/**
+ * Exports a crisp broadcast Cover / Thumbnail PNG for YouTube, Instagram Reels,
+ * or ASR course cards from the START frame (or first keyframe).
+ */
+export async function exportCoverFramePng(options: {
+  videoUrl: string;
+  keyframes: AnnotatorKeyframe[];
+  courseName: string;
+}): Promise<{ blob: Blob; filename: string }> {
+  const sorted = sortKeyframes(options.keyframes).filter(
+    (kf) => kf.shapes.length > 0 || kf.note.trim().length > 0,
+  );
+  if (sorted.length === 0) {
+    throw new Error("Add at least one freeze frame before exporting a cover image.");
+  }
+
+  const targetKf =
+    sorted.find((k) => k.shapes.some((s) => s.type === "start-block")) ||
+    sorted[0];
+  const cpCount = sorted.filter((k) =>
+    k.shapes.some((s) => s.type === "laser"),
+  ).length;
+
+  const video = await loadOffscreenVideo(options.videoUrl);
+  try {
+    await seekVideo(video, targetKf.time);
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable.");
+
+    ctx.drawImage(video, 0, 0, w, h);
+    renderKeyframeOverlay(ctx, targetKf, w, h, {
+      showHudOverlay: false,
+      showHandles: false,
+      dimBackdrop: true,
+    });
+
+    // Bottom contrast gradient scrim for cover title
+    const grad = ctx.createLinearGradient(0, h * 0.52, 0, h);
+    grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+    grad.addColorStop(1, "rgba(0, 0, 0, 0.86)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, h * 0.52, w, h * 0.48);
+
+    const unit = Math.max(0.7, Math.min(w, h) / 720);
+    const pad = Math.round(40 * unit);
+    const title = (options.courseName.trim() || "APEX SPEED RUN").toUpperCase();
+    const subtitle = `OFFICIAL RULES · ${cpCount} CHECKPOINTS · APEX SPEED RUN`;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `800 ${Math.round(52 * unit)}px "Space Grotesk", system-ui, sans-serif`;
+    ctx.textBaseline = "bottom";
+    ctx.textAlign = "left";
+    ctx.fillText(title, pad, h - pad - Math.round(30 * unit), w - pad * 2);
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+    ctx.font = `700 ${Math.round(18 * unit)}px "JetBrains Mono", ui-monospace, monospace`;
+    ctx.fillText(subtitle, pad, h - pad, w - pad * 2);
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("Cover PNG encoding failed."))),
+        "image/png",
+      );
+    });
+    const baseName = slugifyFilenamePart(options.courseName, "asr-course");
+    return { blob, filename: `${baseName}_cover.png` };
   } finally {
     video.src = "";
     video.load();
@@ -1288,13 +1746,13 @@ export async function exportCheckpointGuideSheetPng(options: {
 
     const title = (options.courseName.trim() || "APEX SPEED RUN").toUpperCase();
     sctx.fillStyle = "#ffffff";
-    sctx.font = "900 28px system-ui, -apple-system, sans-serif";
+    sctx.font = '800 28px "Space Grotesk", system-ui, -apple-system, sans-serif';
     sctx.textBaseline = "middle";
     sctx.textAlign = "left";
     sctx.fillText(`${title} — CHECKPOINT GUIDE`, pad, headerH / 2 + 2);
 
     sctx.fillStyle = "rgba(255,255,255,0.55)";
-    sctx.font = "700 14px ui-monospace, SFMono-Regular, monospace";
+    sctx.font = '700 14px "JetBrains Mono", ui-monospace, SFMono-Regular, monospace';
     sctx.textAlign = "right";
     sctx.fillText(
       `${sorted.length} FREEZE FRAMES · APEX SPEED RUN`,
@@ -1316,7 +1774,9 @@ export async function exportCheckpointGuideSheetPng(options: {
       renderKeyframeOverlay(tctx, kf, tileW, tileH, {
         showHudOverlay: options.showHudOverlay,
         courseName: "",
+        allKeyframes: sorted,
         showHandles: false,
+        verticalSafeHud: false,
       });
 
       const col = i % cols;

@@ -12,6 +12,7 @@ interface ASRLqOpportunitiesProps {
   theme: "light" | "dark";
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   onFindUnrunCourses: () => void;
+  onFindBoostCourses?: () => void;
 }
 
 export const ASRLqOpportunities = React.memo(
@@ -23,6 +24,7 @@ export const ASRLqOpportunities = React.memo(
     theme,
     onEntityClick,
     onFindUnrunCourses,
+    onFindBoostCourses,
   }: ASRLqOpportunitiesProps) => {
     const [isOpen, setIsOpen] = useState(false);
     const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
@@ -197,6 +199,21 @@ export const ASRLqOpportunities = React.memo(
                     );
                   })}
                 </div>
+                {onFindBoostCourses && (
+                  <button
+                    type="button"
+                    onClick={onFindBoostCourses}
+                    className={cn(
+                      "mt-1 w-full min-h-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                      isDark
+                        ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
+                        : "bg-blue-50 border-blue-500/25 text-blue-600 hover:bg-blue-100/80",
+                    )}
+                  >
+                    <MapPin size={13} />
+                    <span>VIEW BOOST COURSES ON MAP</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -41,6 +41,7 @@ import {
   resolveClusterClickCamera,
 } from "./views/map/map-utils";
 import type { CourseData } from "../types";
+import type { CourseBoostTarget } from "../lib/asr-data-compute";
 
 export interface ASRMapHandle {
   locateUser: () => void;
@@ -56,6 +57,8 @@ export interface ASRMapProps {
   searchQuery?: string;
   filterKey?: string;
   clearedSet?: Set<string>;
+  hasPinnedPlayer?: boolean;
+  pinnedBoostMap?: Record<string, CourseBoostTarget>;
   isSidebarOpen?: boolean;
   onCourseClick?: (course: CourseData) => void;
   onPinClick?: (course: CourseData) => void;
@@ -77,6 +80,10 @@ interface HoverTooltipState {
   runs: number;
   stackCount: number;
   distanceLabel: string | null;
+  pinnedStatus: {
+    kind: "boost" | "cleared" | "unrun";
+    label: string;
+  } | null;
   x: number;
   y: number;
 }
@@ -143,6 +150,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       searchQuery = "",
       filterKey = "",
       clearedSet,
+      hasPinnedPlayer = false,
+      pinnedBoostMap,
       isSidebarOpen = true,
       onCourseClick,
       onPinClick,
@@ -183,6 +192,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const isSidebarOpenRef = useRef(isSidebarOpen);
     isSidebarOpenRef.current = isSidebarOpen;
+
+    const clearedSetRef = useRef(clearedSet);
+    clearedSetRef.current = clearedSet;
+
+    const hasPinnedPlayerRef = useRef(hasPinnedPlayer);
+    hasPinnedPlayerRef.current = hasPinnedPlayer;
+
+    const pinnedBoostMapRef = useRef(pinnedBoostMap);
+    pinnedBoostMapRef.current = pinnedBoostMap;
 
     const getMapPadding = useCallback((): mapboxgl.PaddingOptions => {
       if (typeof window === "undefined") {
@@ -950,11 +968,27 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         const distLabel = loc
           ? formatDistanceKm(computeDistanceKm(loc, [lat, lng]))
           : null;
+        let pinnedStatus: HoverTooltipState["pinnedStatus"] = null;
+        if (hasPinnedPlayerRef.current) {
+          const courseKey = String(props?.name || "").trim().toUpperCase();
+          const boost = courseKey ? pinnedBoostMapRef.current?.[courseKey] : undefined;
+          if (boost) {
+            pinnedStatus = {
+              kind: "boost",
+              label: `+${boost.lqGainToWr.toFixed(3)} LQ`,
+            };
+          } else if (courseKey && clearedSetRef.current?.has(courseKey)) {
+            pinnedStatus = { kind: "cleared", label: "RUN" };
+          } else {
+            pinnedStatus = { kind: "unrun", label: "UNRUN" };
+          }
+        }
         setHoverTooltip({
           shortName: String(props?.shortName || props?.name || ""),
           runs: Number(props?.runs || 0),
           stackCount: Number(props?.stackCount || 1),
           distanceLabel: distLabel,
+          pinnedStatus,
           x: e.point.x,
           y: e.point.y,
         });
@@ -1193,6 +1227,26 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               {hoverTooltip.stackCount > 1 && (
                 <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded-full bg-blue-600 text-white leading-none">
                   +{hoverTooltip.stackCount - 1}
+                </span>
+              )}
+              {hoverTooltip.pinnedStatus && (
+                <span
+                  className={cn(
+                    "text-[10px] font-mono font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full leading-none tabular-nums",
+                    hoverTooltip.pinnedStatus.kind === "boost"
+                      ? isDark
+                        ? "bg-amber-500/20 text-amber-400"
+                        : "bg-amber-100 text-amber-800"
+                      : hoverTooltip.pinnedStatus.kind === "cleared"
+                        ? isDark
+                          ? "bg-emerald-500/20 text-emerald-400"
+                          : "bg-emerald-100 text-emerald-700"
+                        : isDark
+                          ? "bg-white/10 text-zinc-300"
+                          : "bg-black/10 text-zinc-700",
+                  )}
+                >
+                  {hoverTooltip.pinnedStatus.label}
                 </span>
               )}
               {hoverTooltip.distanceLabel && (

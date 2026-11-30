@@ -81,7 +81,6 @@ const ASRHOF = lazyWithRetry(() => import("./components/views/ASRHOF").then(m =>
 const ASRVideoAnnotator = lazyWithRetry(() => import("./components/views/ASRVideoAnnotator").then(m => ({ default: m.ASRVideoAnnotator })));
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
-import { motion } from "motion/react";
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
@@ -90,6 +89,8 @@ import {
   CONFIG,
   cn,
   createSlug,
+  normalizeName,
+  scrollToTopSmooth,
   trackPageview,
 } from "./lib/asr-utils";
 
@@ -105,7 +106,7 @@ import {
   useAppNavigation,
   useInspectorData,
 } from "./hooks/useDerivedData";
-import { useFetchASRData } from "./hooks/useASRData";
+import { fetchPlayerDetail, useFetchASRData } from "./hooks/useASRData";
 
 function LegacyMapRedirect() {
   const { id } = useParams();
@@ -166,10 +167,20 @@ export default function App() {
 
 function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme: (theme: "light" | "dark") => void }) {
   const isLoading = useDataStore((s) => s.isLoading);
+  const snapshotKind = useDataStore((s) => s.snapshotKind);
+  const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
+
+  // Auto-hydrate pinned athlete's course runs when booting in lean directory mode
+  useEffect(() => {
+    if (snapshotKind !== "directory" || !pinnedPlayerKey) return;
+    const normKey = normalizeName(pinnedPlayerKey);
+    if (!normKey || hydratedPlayers[normKey]) return;
+    void fetchPlayerDetail(normKey);
+  }, [snapshotKind, pinnedPlayerKey, hydratedPlayers]);
 
   const { eventType, setEventType } = useURLState();
   const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } = useAppNavigation();
@@ -278,9 +289,22 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     };
   }, [view]);
 
-  const handleViewChange = useCallback((v: string) => {
-    navigate(`/${v}`);
-  }, [navigate]);
+  const handleViewChange = useCallback(
+    (v: string) => {
+      const targetPath = `/${v}`;
+      const isSameRoot =
+        backgroundLocation.pathname === targetPath &&
+        !backgroundLocation.search &&
+        !inspectorData;
+      if (isSameRoot) {
+        scrollToTopSmooth();
+        return;
+      }
+      navigate(targetPath);
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    },
+    [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData],
+  );
 
   return (
     <div
@@ -365,64 +389,64 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
             <Routes location={backgroundLocation}>
                 <Route path="/" element={<Navigate to="/home" replace />} />
                 <Route path="/rankings" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/players/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/teams/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/gyms/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/regions/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/setters/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/home" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <HomeView />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route path="/courses/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
+                  <div className="flex-1 flex flex-col asr-fade-in">
                     <MapCoursesView theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/hof" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex flex-col">
+                  <div className="flex flex-col asr-fade-in">
                     <ASRHOF
                       theme={theme}
                       onEntityClick={navigateToEntity}
                       medalSort={medalSort}
                       onMedalSort={handleReqSort}
                     />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="/admin/annotator" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col bg-black min-h-0 z-50 relative">
+                  <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
                     <ASRVideoAnnotator theme={theme} />
-                  </motion.div>
+                  </div>
                 } />
                 <Route path="*" element={
                   !isLoading ? (
-                    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-30">
+                    <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-30 asr-fade-in">
                       <div className="w-12 h-12 rounded-2xl border-2 border-dashed border-current mb-4 flex items-center justify-center">
                         <AlertCircle size={24} />
                       </div>
@@ -441,7 +465,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                       >
                         RETURN HOME
                       </button>
-                    </motion.div>
+                    </div>
                   ) : <div />
                 } />
               </Routes>

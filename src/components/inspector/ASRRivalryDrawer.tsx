@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Search,
   X,
@@ -9,12 +9,14 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
+import { fetchPlayerDetail } from "../../hooks/useASRData";
 import {
   cn,
   copyTextWithFallback,
   createSlug,
   getCombinedFlags,
   normalizeForSearch,
+  normalizeName,
 } from "../../lib/asr-utils";
 import type { ASRDataContext, PlayerProfile, PlayerPerformance } from "../../types";
 
@@ -88,6 +90,8 @@ export const ASRCompareDrawer = React.memo(
     const atPerfs = useDataStore((s) => s.atPerfs);
     const setterMet = useDataStore((s) => s.setterMet);
     const cMet = useDataStore((s) => s.cMet);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
 
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
@@ -135,6 +139,18 @@ export const ASRCompareDrawer = React.memo(
         ) || null
       );
     }, [allPlayers, opponentSlug]);
+
+    // Auto-hydrate both athletes' performances when comparing during lean directory-snapshot startup
+    useEffect(() => {
+      if (snapshotKind !== "directory") return;
+      const keysToHydrate = [
+        baseRecord?.pKey ? normalizeName(baseRecord.pKey) : "",
+        opponent?.pKey ? normalizeName(opponent.pKey) : "",
+      ].filter((k) => Boolean(k) && !hydratedPlayers[k]);
+      keysToHydrate.forEach((k) => {
+        void fetchPlayerDetail(k);
+      });
+    }, [snapshotKind, baseRecord?.pKey, opponent?.pKey, hydratedPlayers]);
 
     // Suggest 6 closest-LQ peers (favoring same gender & shared courses) when search is empty
     const candidates = useMemo(() => {

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import { animate } from "motion/react";
 import { Calculator, ChevronDown, ChevronUp } from "lucide-react";
-import { cn, THEME } from "../../lib/asr-utils";
+import { cn, prefersReducedMotion, THEME } from "../../lib/asr-utils";
 import { ASRDataContext } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
@@ -14,21 +13,33 @@ const RollingNumber = React.memo(
     useEffect(() => {
       const node = ref.current;
       if (!node) return;
-      const currentVal =
+      const formatVal = (v: number) =>
+        v.toLocaleString(undefined, {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals,
+        });
+
+      const fromVal =
         parseFloat((node.textContent || "0").replace(/,/g, "")) || 0;
-      const controls = animate(currentVal, value, {
-        duration: 0.15,
-        ease: "easeOut",
-        onUpdate: (v) => {
-          if (node) {
-            node.textContent = v.toLocaleString(undefined, {
-              minimumFractionDigits: decimals,
-              maximumFractionDigits: decimals,
-            });
-          }
-        },
-      });
-      return () => controls.stop();
+      if (prefersReducedMotion() || Math.abs(value - fromVal) < 1e-6) {
+        node.textContent = formatVal(value);
+        return;
+      }
+
+      let rafId = 0;
+      const startTime = performance.now();
+      const durationMs = 150;
+      const step = (now: number) => {
+        const progress = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const current = fromVal + (value - fromVal) * eased;
+        node.textContent = formatVal(progress >= 1 ? value : current);
+        if (progress < 1) {
+          rafId = window.requestAnimationFrame(step);
+        }
+      };
+      rafId = window.requestAnimationFrame(step);
+      return () => window.cancelAnimationFrame(rafId);
     }, [value, decimals]);
 
     return (

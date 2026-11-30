@@ -879,6 +879,8 @@ export const MapCoursesView = React.memo(
                   : ""
               }
               clearedSet={clearedSet}
+              hasPinnedPlayer={Boolean(pinnedPlayerKey)}
+              pinnedBoostMap={pinnedRadar?.boostTargets}
               isSidebarOpen={isSidebarOpen}
               theme={theme}
               onCourseClick={handleItemClick}

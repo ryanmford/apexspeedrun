@@ -844,6 +844,20 @@ export const processLiveFeedData = (
       const meta = athleteMetadata[pKey];
       const perfs = result.allTimePerformances[pKey] || [];
       const totalPts = perfs.reduce((sum, p) => sum + (p.points || 0), 0);
+      const uniqueCities = new Set<string>();
+      const uniqueCountries = new Set<string>();
+      perfs.forEach((run) => {
+        const courseKey = String(run.label || run.name || run.course || "").toUpperCase();
+        const courseMeta = (courseKey && courseSetMap[courseKey]) || undefined;
+        const city = String(run.city || courseMeta?.city || "").trim().toUpperCase();
+        const country = String(run.country || courseMeta?.country || "").trim().toUpperCase();
+        if (city && city !== "UNKNOWN" && city !== "N/A" && city !== "NONE") {
+          uniqueCities.add(city);
+        }
+        if (country && country !== "UNKNOWN" && country !== "N/A" && country !== "NONE") {
+          uniqueCountries.add(country);
+        }
+      });
       return {
         ...meta,
         id: `at-${pKey}`,
@@ -855,6 +869,8 @@ export const processLiveFeedData = (
         pts: totalPts,
         sets: meta.sets || 0,
         allTimeFireCount: perfs.reduce((sum, p) => sum + (p.fireCount || 0), 0),
+        cities: uniqueCities.size,
+        countries: uniqueCountries.size,
       };
     })
     .sort(comparePlayersByTiebreaker);
@@ -926,11 +942,14 @@ export const calculateWofStats = (
           : Math.max(0, (p.runs || 0) - (p.courses || 0));
 
         const denom = p.courses || p.runs || 0;
+        const hasPerfList = performances.length > 0;
         return {
           ...p,
-          allTimeFireCount: calculatedFires,
-          cities: uniqueCities.size,
-          countries: uniqueCountries.size,
+          allTimeFireCount: hasPerfList
+            ? calculatedFires
+            : p.allTimeFireCount || 0,
+          cities: hasPerfList ? uniqueCities.size : p.cities || 0,
+          countries: hasPerfList ? uniqueCountries.size : p.countries || 0,
           reruns,
           winPercentage: denom > 0 ? ((p.wins || 0) / denom) * 100 : 0,
         };

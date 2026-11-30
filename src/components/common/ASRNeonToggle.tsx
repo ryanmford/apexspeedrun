@@ -1,5 +1,4 @@
 import React from "react";
-import { motion } from "motion/react";
 import { cn } from "../../lib/asr-utils";
 
 interface ASRNeonToggleProps {
@@ -56,14 +55,11 @@ export const ASRNeonToggle = ({
  )}
  >
       {isActive && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
+        <div
           className={cn(
-            "absolute inset-0 z-0 rounded-full",
+            "absolute inset-0 z-0 rounded-full asr-fade-in",
             theme === "dark" ? "shadow-[0_4px_12px_rgba(0,0,0,0.4)]" : "shadow-[0_2px_8px_rgba(0,0,0,0.08)]"
           )}
-          transition={{ duration: 0.15 }}
         >
           {/* Ambient Glow */}
           <div className="absolute inset-0 neon-gradient-base animate-border-shift blur-[6px] opacity-40 rounded-full" />
@@ -76,7 +72,7 @@ export const ASRNeonToggle = ({
               theme === "dark" ? "bg-zinc-900" : "bg-white"
             )}
           />
-        </motion.div>
+        </div>
       )}
  <span className={cn(
  "relative z-20 whitespace-nowrap transition-transform duration-300",

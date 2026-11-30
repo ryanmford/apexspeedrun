@@ -32,157 +32,138 @@ interface TickerEntry {
   fires: number;
 }
 
+function mapFeedItemToEntry(item: RecentFeedItem, idx: number): TickerEntry {
+  const fires = Math.max(0, Math.min(3, item.fireCount || 0));
+  const rank = item.rank || 0;
+  const athleteFlag = getCombinedFlags(item.athlete).trim();
+  const courseFlag = formatFlagsWithSpace(item.course?.flag || "").trim();
+  const playerName = String(item.name || "")
+    .trim()
+    .toUpperCase();
+  const courseNameRaw = String(
+    item.courseName || item.course?.name || "UNKNOWN COURSE",
+  )
+    .trim()
+    .toUpperCase();
+  const rawCity = String(item.course?.city || "")
+    .trim()
+    .toUpperCase();
+  const cityName =
+    rawCity === "UNKNOWN" || rawCity === "UNDEFINED" ? "" : rawCity;
+  const courseName = cityName ? `${courseNameRaw}, ${cityName}` : courseNameRaw;
+  const resultVal =
+    item.result ||
+    (typeof item.time === "number" ? item.time.toFixed(2) : "--");
+
+  return {
+    key: `${item.id}-${idx}`,
+    item,
+    timeString: item.timeString || "00:00",
+    courseFlag,
+    courseName,
+    athleteFlag,
+    playerName,
+    rank,
+    resultVal,
+    fires,
+  };
+}
+
 export const ASRLiveTicker = React.memo(
   ({ onEntityClick, theme, className }: ASRLiveTickerProps) => {
     const useDarkSurface = theme === "dark";
     const rawFeed = useDataStore((s) => s.recentFeed);
-    const viewportRef = useRef<HTMLDivElement>(null);
+    const trackRef = useRef<HTMLDivElement>(null);
     const firstSetRef = useRef<HTMLDivElement>(null);
-    const posRef = useRef(0);
-    const lastIntScrollRef = useRef(-1);
-    const loopWidthRef = useRef(0);
-    const isPausedRef = useRef(false);
+    const [isPageHidden, setIsPageHidden] = useState<boolean>(
+      () => typeof document !== "undefined" && document.visibilityState !== "visible",
+    );
     const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
       if (typeof window === "undefined" || !window.matchMedia) return false;
       return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     });
 
-    const entries = useMemo<TickerEntry[]>(() => {
-      if (!rawFeed || rawFeed.length === 0) return [];
+    const { entries, singleEntries } = useMemo<{
+      entries: TickerEntry[];
+      singleEntries: TickerEntry[];
+    }>(() => {
+      if (!rawFeed || rawFeed.length === 0) {
+        return { entries: [], singleEntries: [] };
+      }
 
-      // Extend feed to ensure it's wider than any screen for seamless looping
+      const single = rawFeed.map(mapFeedItemToEntry);
+
+      // Extend feed so one half of the GPU marquee track is always wider than any viewport
       let extendedFeed = [...rawFeed];
       while (extendedFeed.length > 0 && extendedFeed.length < MIN_LOOP_ITEMS) {
         extendedFeed = [...extendedFeed, ...rawFeed];
       }
 
-      return extendedFeed.map((item, idx) => {
-        const fires = Math.max(0, Math.min(3, item.fireCount || 0));
-        const rank = item.rank || 0;
-        const athleteFlag = getCombinedFlags(item.athlete).trim();
-        const courseFlag = formatFlagsWithSpace(
-          item.course?.flag || "",
-        ).trim();
-        const playerName = String(item.name || "")
-          .trim()
-          .toUpperCase();
-        const courseNameRaw = String(
-          item.courseName || item.course?.name || "UNKNOWN COURSE",
-        )
-          .trim()
-          .toUpperCase();
-        const rawCity = String(item.course?.city || "")
-          .trim()
-          .toUpperCase();
-        const cityName =
-          rawCity === "UNKNOWN" || rawCity === "UNDEFINED" ? "" : rawCity;
-        const courseName = cityName
-          ? `${courseNameRaw}, ${cityName}`
-          : courseNameRaw;
-        const resultVal =
-          item.result ||
-          (typeof item.time === "number" ? item.time.toFixed(2) : "--");
-
-        return {
-          key: `${item.id}-${idx}`,
-          item,
-          timeString: item.timeString || "00:00",
-          courseFlag,
-          courseName,
-          athleteFlag,
-          playerName,
-          rank,
-          resultVal,
-          fires,
-        };
-      });
+      return {
+        entries: extendedFeed.map(mapFeedItemToEntry),
+        singleEntries: single,
+      };
     }, [rawFeed]);
 
     useEffect(() => {
-      if (entries.length === 0) return;
+      const reducedMotionQuery =
+        typeof window !== "undefined" && window.matchMedia
+          ? window.matchMedia("(prefers-reduced-motion: reduce)")
+          : null;
+      const handleMotionChange = (e: MediaQueryListEvent) => {
+        setReducedMotion(e.matches);
+      };
+      reducedMotionQuery?.addEventListener?.("change", handleMotionChange);
 
-      const viewport = viewportRef.current;
+      const handleVisibility = () => {
+        setIsPageHidden(document.visibilityState !== "visible");
+      };
+      document.addEventListener("visibilitychange", handleVisibility);
+
+      return () => {
+        reducedMotionQuery?.removeEventListener?.("change", handleMotionChange);
+        document.removeEventListener("visibilitychange", handleVisibility);
+      };
+    }, []);
+
+    useEffect(() => {
+      if (reducedMotion || entries.length === 0) return;
+
+      const track = trackRef.current;
       const firstSet = firstSetRef.current;
-      if (!viewport || !firstSet) return;
+      if (!track || !firstSet) return;
 
-      const measureLoopWidth = () => {
+      const syncDuration = () => {
         const width = firstSet.offsetWidth;
         if (width > 0) {
-          loopWidthRef.current = width;
-          if (posRef.current >= width) {
-            posRef.current = posRef.current % width;
-          }
+          const durationSec = Math.max(12, width / SCROLL_SPEED_PX_PER_SEC);
+          track.style.setProperty(
+            "--asr-marquee-duration",
+            `${durationSec.toFixed(2)}s`,
+          );
         }
       };
 
-      measureLoopWidth();
+      syncDuration();
 
       let resizeObserver: ResizeObserver | null = null;
       if (typeof ResizeObserver !== "undefined") {
-        resizeObserver = new ResizeObserver(measureLoopWidth);
+        resizeObserver = new ResizeObserver(syncDuration);
         resizeObserver.observe(firstSet);
       }
 
       let cancelled = false;
       if (typeof document !== "undefined" && document.fonts?.ready) {
         document.fonts.ready.then(() => {
-          if (!cancelled) measureLoopWidth();
+          if (!cancelled) syncDuration();
         });
       }
 
-      const reducedMotionQuery =
-        typeof window !== "undefined" && window.matchMedia
-          ? window.matchMedia("(prefers-reduced-motion: reduce)")
-          : null;
-      let prefersReducedMotion = Boolean(reducedMotionQuery?.matches);
-      setReducedMotion(prefersReducedMotion);
-      const handleMotionChange = (e: MediaQueryListEvent) => {
-        prefersReducedMotion = e.matches;
-        setReducedMotion(e.matches);
-      };
-      reducedMotionQuery?.addEventListener?.("change", handleMotionChange);
-
-      let rafId = 0;
-      let lastTimestamp = performance.now();
-
-      const tick = (now: number) => {
-        const dt = Math.min(Math.max((now - lastTimestamp) / 1000, 0), 0.05);
-        lastTimestamp = now;
-
-        const isVisible =
-          typeof document === "undefined" ||
-          document.visibilityState === "visible";
-
-        if (
-          isVisible &&
-          !prefersReducedMotion &&
-          !isPausedRef.current &&
-          loopWidthRef.current > 0
-        ) {
-          posRef.current += SCROLL_SPEED_PX_PER_SEC * dt;
-          if (posRef.current >= loopWidthRef.current) {
-            posRef.current -= loopWidthRef.current;
-          }
-
-          const nextScroll = Math.floor(posRef.current);
-          if (nextScroll !== lastIntScrollRef.current) {
-            lastIntScrollRef.current = nextScroll;
-            viewport.scrollLeft = nextScroll;
-          }
-        }
-
-        rafId = window.requestAnimationFrame(tick);
-      };
-
-      rafId = window.requestAnimationFrame(tick);
-
       return () => {
         cancelled = true;
-        window.cancelAnimationFrame(rafId);
         resizeObserver?.disconnect();
-        reducedMotionQuery?.removeEventListener?.("change", handleMotionChange);
       };
-    }, [entries]);
+    }, [entries, reducedMotion]);
 
     if (entries.length === 0) {
       return (
@@ -299,60 +280,40 @@ export const ASRLiveTicker = React.memo(
       <div
         role="region"
         aria-label="Recent verified speed runs"
+        data-paused={isPageHidden ? "true" : "false"}
         className={cn(
-          "relative z-20 w-full h-10 flex items-center select-none border-y transition-colors duration-300",
+          "asr-marquee-region relative z-20 w-full h-10 flex items-center select-none border-y transition-colors duration-300",
           theme === "dark"
             ? "bg-zinc-950 border-white/[0.08]"
             : "bg-zinc-50 border-black/[0.08]",
           className,
         )}
-        onPointerEnter={(e) => {
-          if (e.pointerType === "mouse") {
-            isPausedRef.current = true;
-          }
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType === "mouse") {
-            isPausedRef.current = false;
-          }
-        }}
-        onFocusCapture={() => {
-          isPausedRef.current = true;
-        }}
-        onBlurCapture={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-            isPausedRef.current = false;
-          }
-        }}
       >
-        {/* Viewport-sized edge fade mask (never applied to the wide scrolling track) */}
         <div className="relative z-10 w-full h-full flex items-center overflow-hidden ticker-edge-mask">
-          <div
-            ref={viewportRef}
-            className={cn(
-              "w-full h-full flex items-center",
-              reducedMotion
-                ? "overflow-x-auto no-scrollbar touch-pan-x px-4"
-                : "overflow-hidden touch-pan-y",
-            )}
-          >
-            <div className="flex items-center w-max whitespace-nowrap">
-              <div
-                ref={firstSetRef}
-                className="flex items-center shrink-0 gap-12 sm:gap-20 pr-12 sm:pr-20"
-              >
-                {entries.map((entry) => renderEntry(entry, "a", false))}
+          {reducedMotion ? (
+            <div className="w-full h-full flex items-center overflow-x-auto no-scrollbar touch-pan-x px-4">
+              <div className="flex items-center w-max whitespace-nowrap gap-12 sm:gap-20">
+                {singleEntries.map((entry) => renderEntry(entry, "rm", false))}
               </div>
-              {!reducedMotion && (
+            </div>
+          ) : (
+            <div className="w-full h-full flex items-center overflow-hidden touch-pan-y">
+              <div ref={trackRef} className="asr-marquee-track">
+                <div
+                  ref={firstSetRef}
+                  className="flex items-center shrink-0 gap-12 sm:gap-20 pr-12 sm:pr-20"
+                >
+                  {entries.map((entry) => renderEntry(entry, "a", false))}
+                </div>
                 <div
                   aria-hidden="true"
                   className="flex items-center shrink-0 gap-12 sm:gap-20 pr-12 sm:pr-20"
                 >
                   {entries.map((entry) => renderEntry(entry, "b", true))}
                 </div>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     );

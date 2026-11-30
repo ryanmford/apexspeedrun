@@ -1,7 +1,6 @@
 import React, { useMemo, useContext, useState, useRef } from "react";
 import { cn } from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
-import { motion, AnimatePresence } from "motion/react";
 import { ASREmptyState } from "../common/ASREmptyState";
 
 interface ActivityChartProps {
@@ -285,36 +284,30 @@ export const ASRWeeklyActivityChart = ({
         </div>
       </div>
 
-      <AnimatePresence>
-        {hoverData && (
-          <motion.div
-            initial={{ opacity: 0, y: 5, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.15 }}
-            className={cn(
-              "absolute z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full px-2.5 py-1.5 rounded-md text-xs shadow-xl border",
-              theme === "dark"
-                ? "bg-zinc-800 border-zinc-700 text-zinc-200"
-                : "bg-white border-zinc-200 text-zinc-800",
-            )}
-            style={{
-              left: hoverData.x,
-              top: hoverData.y,
-              minWidth: "max-content",
-            }}
-          >
-            <div className="font-bold flex items-center gap-1.5 leading-none mb-1">
-              <span className={currentColors.text}>
-                {hoverData.count} {hoverData.count === 1 ? unit : unitPlural}
-              </span>
-            </div>
-            <div className={cn("text-[10px] leading-none", "theme-text-muted")}>
-              {hoverData.dateStr}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {hoverData && (
+        <div
+          className={cn(
+            "absolute z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full px-2.5 py-1.5 rounded-md text-xs shadow-xl border asr-fade-in",
+            theme === "dark"
+              ? "bg-zinc-800 border-zinc-700 text-zinc-200"
+              : "bg-white border-zinc-200 text-zinc-800",
+          )}
+          style={{
+            left: hoverData.x,
+            top: hoverData.y,
+            minWidth: "max-content",
+          }}
+        >
+          <div className="font-bold flex items-center gap-1.5 leading-none mb-1">
+            <span className={currentColors.text}>
+              {hoverData.count} {hoverData.count === 1 ? unit : unitPlural}
+            </span>
+          </div>
+          <div className={cn("text-[10px] leading-none", "theme-text-muted")}>
+            {hoverData.dateStr}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

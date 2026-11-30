@@ -367,6 +367,59 @@ video::-webkit-media-controls-start-playback-button {
   animation: asr-sheet-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+@keyframes asr-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.asr-fade-in {
+  animation: asr-fade-in 160ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes asr-pop-ring {
+  from {
+    transform: scale(0);
+    opacity: 1;
+  }
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+
+.asr-pop-ring {
+  animation: asr-pop-ring 500ms ease-out forwards;
+}
+
+/* GPU-Composited Live Ticker Marquee (zero main-thread scrollLeft thrash) */
+@keyframes asr-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.asr-marquee-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  white-space: nowrap;
+  will-change: transform;
+  animation: asr-marquee var(--asr-marquee-duration, 45s) linear infinite;
+}
+
+.asr-marquee-region:hover .asr-marquee-track,
+.asr-marquee-region:focus-within .asr-marquee-track,
+.asr-marquee-region[data-paused="true"] .asr-marquee-track {
+  animation-play-state: paused;
+}
+
 /* GPU-Composited Mobile Nav Dock (zero layout thrash, linear() spring pill) */
 .asr-dock-shell {
   transform-origin: center bottom;
@@ -389,6 +442,9 @@ video::-webkit-media-controls-start-playback-button {
   .asr-backdrop-in,
   .asr-dialog-in,
   .asr-sheet-in,
+  .asr-fade-in,
+  .asr-pop-ring,
+  .asr-marquee-track,
   .asr-location-halo,
   .asr-location-pulse-ring,
   .asr-location-core,

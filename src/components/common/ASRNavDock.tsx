@@ -3,6 +3,7 @@ import { MapPin, Trophy, Plus, Home, Users } from "lucide-react";
 import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
+import { preloadRouteChunk } from "../../lib/route-preload";
 
 interface ASRNavDockProps {
   currentView: string;
@@ -17,12 +18,6 @@ const NAV_ITEMS = [
   { id: "rankings", icon: Users, label: "RANKINGS" },
   { id: "hof", icon: Trophy, label: "HOF" },
 ] as const;
-
-function preloadRouteChunk(itemId: string) {
-  if (itemId === "courses") void import("../views/MapCoursesView");
-  else if (itemId === "rankings") void import("../views/RankingsView");
-  else if (itemId === "hof") void import("../views/ASRHOF");
-}
 
 function resolveNavIndex(view: string): number {
   if (view === "home") return 0;

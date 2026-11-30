@@ -1,6 +1,5 @@
 import React from "react";
 import { MapPin, User, ChevronRight, Timer } from "lucide-react";
-import { motion } from "motion/react";
 import { cn, getCombinedFlags } from "../../../lib/asr-utils";
 import type { CourseData, PlayerProfile } from "../../../types";
 
@@ -39,11 +38,6 @@ interface FeaturedCardSpec {
   hoverText: string;
   metrics: { label: string; value: React.ReactNode }[];
 }
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
-};
 
 export const OfTheDaySection = React.memo(
   ({
@@ -136,10 +130,7 @@ export const OfTheDaySection = React.memo(
     }
 
     return (
-      <motion.div
-        variants={itemVariants}
-        className="flex flex-col gap-3 mt-4 sm:mt-8 mb-4 sm:mb-8 w-full max-w-4xl mx-auto"
-      >
+      <div className="flex flex-col gap-3 mt-4 sm:mt-8 mb-4 sm:mb-8 w-full max-w-4xl mx-auto">
         <div className="flex flex-col gap-4 px-2">
           {cards.map((feat, idx) => {
             const hasVideo = feat.type === "video" && !!feat.videoUrl;
@@ -234,7 +225,7 @@ export const OfTheDaySection = React.memo(
             );
           })}
         </div>
-      </motion.div>
+      </div>
     );
   },
 );

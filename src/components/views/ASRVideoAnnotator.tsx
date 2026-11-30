@@ -17,6 +17,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Undo2,
+  Redo2,
   Plus,
   X,
   Image as ImageIcon,
@@ -38,6 +39,13 @@ import {
   Eraser,
   Hand,
   Zap,
+  Scissors,
+  ArrowLeftRight,
+  ScanSearch,
+  Timer,
+  Sparkles,
+  Pentagon,
+  Brush,
 } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import {
@@ -58,22 +66,36 @@ import {
   TOOL_PRESETS,
   clampPoint,
   clientToNormalizedPoint,
+  computeAutoTrimWindow,
+  computeFreezeAnimState,
+  computeLiveRunClock,
   evaluateRulesQa,
   findCrossedKeyframe,
   findNearbyKeyframe,
+  flipLaserShapeAndNote,
   formatAnnotatorTimer,
+  getDefaultCaptionForTool,
   getKeyframeAccentColor,
   getShapeDisplayName,
+  hitTestArrowCurveMidpoint,
   hitTestKeyframeShapeBody,
   hitTestKeyframeVertex,
+  hitTestPolygonEdgeForInsert,
   inferKeyframeLabel,
+  insertShapeVertex,
   isNearFirstPoint,
   makeId,
+  matchCourseNameFromFilename,
   parseAnnotatorProject,
+  parseExpectedCheckpointCount,
+  renderDraftPolygonMaskToCanvas,
   renderDraftShapeToCanvas,
   renderEraserCursorToCanvas,
   renderKeyframeOverlay,
+  renderLiveRunTimerToCanvas,
+  renderMagnifierLoupeToCanvas,
   renumberCheckpointLabels,
+  resolveTrimBounds,
   slugifyFilenamePart,
   snapPointToAngle,
   sortKeyframes,
@@ -85,10 +107,12 @@ import {
   type Mp4ExportResult,
   type ProbedVideoMeta,
   exportCheckpointGuideSheetPng,
+  exportCoverFramePng,
   exportRulesMp4,
   exportSingleKeyframePng,
   formatResolutionTag,
   isWebCodecsMp4Supported,
+  playFreezeCuePreview,
   probeVideoFile,
   triggerBlobDownload,
 } from "../../lib/annotator-export";
@@ -97,6 +121,13 @@ import { useDataStore } from "../../store/useDataStore";
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
 const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
 type ZoomLevel = (typeof ZOOM_LEVELS)[number];
+const MAX_HISTORY = 35;
+
+interface HistorySnapshot {
+  keyframes: AnnotatorKeyframe[];
+  trimStart: number;
+  trimEnd: number | null;
+}
 
 interface DecimalInputProps {
   value: number;
@@ -178,7 +209,9 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageScrollRef = useRef<HTMLDivElement>(null);
+  const scrubberTrackRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
+  const thumbCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Source video state
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
@@ -195,22 +228,33 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     useState(false);
   const probeRequestIdRef = useRef<number>(0);
 
-  // Playback state
+  // Playback & trim state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<0.5 | 1>(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimEnd, setTrimEnd] = useState<number | null>(null);
   const [fps, setFps] = useState<24 | 30 | 60>(60);
   const [zoom, setZoom] = useState<ZoomLevel>(1);
+  const [scrubberHoverTime, setScrubberHoverTime] = useState<{
+    time: number;
+    pct: number;
+  } | null>(null);
 
   // Project state (v2 keyframe-grouped)
   const [courseName, setCourseName] = useState<string>("");
   const [showHudOverlay, setShowHudOverlay] = useState<boolean>(true);
+  const [autoCaptions, setAutoCaptions] = useState<boolean>(true);
+  const [showLiveTimer, setShowLiveTimer] = useState<boolean>(false);
+  const [freezeSfx, setFreezeSfx] = useState<boolean>(true);
+  const [verticalSafeHud, setVerticalSafeHud] = useState<boolean>(false);
   const [defaultFreezeDuration, setDefaultFreezeDuration] = useState<number>(
     DEFAULT_FREEZE_DURATION,
   );
   const [keyframes, setKeyframes] = useState<AnnotatorKeyframe[]>([]);
+  const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string | null>(
     null,
   );
@@ -224,11 +268,28 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const [activeFreezeLabel, setActiveFreezeLabel] = useState<string | null>(
     null,
   );
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [savedDraftAvailable, setSavedDraftAvailable] =
     useState<AnnotatorProjectV2 | null>(null);
 
-  // Drawing, occlusion eraser, panning & interactive editing state
+  // Global Undo / Redo history stack
+  const [historyPast, setHistoryPast] = useState<HistorySnapshot[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<HistorySnapshot[]>([]);
+  const keyframesRef = useRef<AnnotatorKeyframe[]>(keyframes);
+  const trimStartRef = useRef<number>(trimStart);
+  const trimEndRef = useRef<number | null>(trimEnd);
+  useEffect(() => {
+    keyframesRef.current = keyframes;
+  }, [keyframes]);
+  useEffect(() => {
+    trimStartRef.current = trimStart;
+  }, [trimStart]);
+  useEffect(() => {
+    trimEndRef.current = trimEnd;
+  }, [trimEnd]);
+
+  // Drawing, occlusion eraser (brush + polygon cutout + Alt restore), loupe & editing state
   const [drawingState, setDrawingState] = useState<DrawingState>({
     active: false,
     toolId: "start-block",
@@ -239,15 +300,24 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     targetKeyframeId: null,
   });
   const [fastTwoPointLaser, setFastTwoPointLaser] = useState<boolean>(true);
+  const [fastFourPointQuad, setFastFourPointQuad] = useState<boolean>(false);
+  const [loupeEnabled, setLoupeEnabled] = useState<boolean>(true);
   const [eraserActive, setEraserActive] = useState<boolean>(false);
+  const [eraserMode, setEraserMode] = useState<"brush" | "polygon">("brush");
   const [eraserRadiusScale, setEraserRadiusScale] = useState<number>(4);
+  const [altKeyHeld, setAltKeyHeld] = useState<boolean>(false);
   const [activeEraserStroke, setActiveEraserStroke] =
     useState<AnnotatorMask | null>(null);
+  const [draftMaskPolyPoints, setDraftMaskPolyPoints] = useState<Point2D[]>([]);
   const [panMode, setPanMode] = useState<boolean>(false);
   const [cursorPoint, setCursorPoint] = useState<Point2D | null>(null);
   const [hoveredVertex, setHoveredVertex] = useState<VertexHit | null>(null);
+  const [hoveredArrowMidId, setHoveredArrowMidId] = useState<string | null>(
+    null,
+  );
   const [hoveredShapeId, setHoveredShapeId] = useState<string | null>(null);
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
+
   const draggingVertexRef = useRef<{
     keyframeId: string;
     shapeId: string;
@@ -259,6 +329,12 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     startPt: Point2D;
     origPoints: Point2D[];
   } | null>(null);
+  const dragDrawAnchorRef = useRef<{
+    clientX: number;
+    clientY: number;
+    point: Point2D;
+    hasDragged: boolean;
+  } | null>(null);
   const activeEraserRef = useRef<{
     keyframeId: string;
     stroke: AnnotatorMask;
@@ -269,9 +345,16 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     startScrollLeft: number;
     startScrollTop: number;
   } | null>(null);
+  const draggingMarkerKfIdRef = useRef<string | null>(null);
+  const draggingTrimHandleRef = useRef<"in" | "out" | null>(null);
 
-  // Playback freeze control refs
+  // Playback animated freeze control refs
   const lastFrozenIdRef = useRef<string | null>(null);
+  const activeFreezeRef = useRef<{
+    kf: AnnotatorKeyframe;
+    startedAtMs: number;
+    durationMs: number;
+  } | null>(null);
   const prevPlaybackTimeRef = useRef<number>(0);
   const freezeTimerRef = useRef<number | null>(null);
   const isPlayingRef = useRef<boolean>(isPlaying);
@@ -289,6 +372,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     url: string;
   } | null>(null);
   const [isExportingGuide, setIsExportingGuide] = useState(false);
+  const [isExportingCover, setIsExportingCover] = useState(false);
   const exportAbortRef = useRef<AbortController | null>(null);
 
   const webCodecsSupported = useMemo(() => isWebCodecsMp4Supported(), []);
@@ -308,8 +392,8 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       });
   }, [cMet]);
 
-  const missingRulesCount = useMemo(
-    () => courseOptions.filter((c) => !c.hasRules).length,
+  const missingCourses = useMemo(
+    () => courseOptions.filter((c) => !c.hasRules),
     [courseOptions],
   );
 
@@ -318,9 +402,27 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     return key && cMet ? cMet[key] : undefined;
   }, [courseName, cMet]);
 
+  const expectedCheckpoints = useMemo(
+    () => parseExpectedCheckpointCount(selectedCourseMeta?.checkpoints),
+    [selectedCourseMeta],
+  );
+
+  const resolvedTrim = useMemo(
+    () => resolveTrimBounds(duration, trimStart, trimEnd),
+    [duration, trimStart, trimEnd],
+  );
+  const isTrimmed =
+    duration > 0 &&
+    (resolvedTrim.startSec > 0.05 || resolvedTrim.endSec < duration - 0.05);
+
   const qa = useMemo(
-    () => evaluateRulesQa(keyframes, duration),
-    [keyframes, duration],
+    () =>
+      evaluateRulesQa(keyframes, duration, {
+        expectedCheckpoints,
+        trimStart: resolvedTrim.startSec,
+        trimEnd: trimEnd,
+      }),
+    [keyframes, duration, expectedCheckpoints, resolvedTrim.startSec, trimEnd],
   );
 
   const nearbyKeyframe = useMemo(
@@ -338,6 +440,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
   const sourceWidth = sourceMeta?.width ?? videoDims?.width ?? 0;
   const sourceHeight = sourceMeta?.height ?? videoDims?.height ?? 0;
+  const isPortraitVideo = sourceHeight > sourceWidth && sourceWidth > 0;
   const sourceResTag =
     sourceMeta?.resolutionTag ??
     (sourceWidth > 0 && sourceHeight > 0
@@ -353,6 +456,99 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 2800);
   }, []);
+
+  // Push current state to global undo stack
+  const pushHistory = useCallback(() => {
+    const snap: HistorySnapshot = {
+      keyframes: keyframesRef.current,
+      trimStart: trimStartRef.current,
+      trimEnd: trimEndRef.current,
+    };
+    setHistoryPast((prev) => [...prev.slice(-(MAX_HISTORY - 1)), snap]);
+    setHistoryFuture([]);
+  }, []);
+
+  const handleGlobalUndo = useCallback(() => {
+    setHistoryPast((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      const curr: HistorySnapshot = {
+        keyframes: keyframesRef.current,
+        trimStart: trimStartRef.current,
+        trimEnd: trimEndRef.current,
+      };
+      setHistoryFuture((f) => [curr, ...f.slice(0, MAX_HISTORY - 1)]);
+      setKeyframes(last.keyframes);
+      setTrimStart(last.trimStart);
+      setTrimEnd(last.trimEnd);
+      showToast("Undid last change.");
+      return prev.slice(0, -1);
+    });
+  }, [showToast]);
+
+  const handleGlobalRedo = useCallback(() => {
+    setHistoryFuture((prev) => {
+      if (prev.length === 0) return prev;
+      const [next, ...rest] = prev;
+      const curr: HistorySnapshot = {
+        keyframes: keyframesRef.current,
+        trimStart: trimStartRef.current,
+        trimEnd: trimEndRef.current,
+      };
+      setHistoryPast((p) => [...p.slice(-(MAX_HISTORY - 1)), curr]);
+      setKeyframes(next.keyframes);
+      setTrimStart(next.trimStart);
+      setTrimEnd(next.trimEnd);
+      showToast("Redid change.");
+      return rest;
+    });
+  }, [showToast]);
+
+  // Capture crisp miniature sidebar thumbnail for the active keyframe
+  const captureKeyframeThumbnail = useCallback((kfId: string) => {
+    const srcCanvas = canvasRef.current;
+    if (!srcCanvas || srcCanvas.width === 0 || srcCanvas.height === 0) return;
+    try {
+      if (!thumbCanvasRef.current) {
+        thumbCanvasRef.current = document.createElement("canvas");
+      }
+      const tc = thumbCanvasRef.current;
+      const tw = 128;
+      const th = Math.max(48, Math.round((srcCanvas.height / srcCanvas.width) * tw));
+      if (tc.width !== tw || tc.height !== th) {
+        tc.width = tw;
+        tc.height = th;
+      }
+      const tctx = tc.getContext("2d");
+      if (!tctx) return;
+      tctx.drawImage(srcCanvas, 0, 0, tw, th);
+      const url = tc.toDataURL("image/jpeg", 0.72);
+      setThumbnails((prev) => (prev[kfId] === url ? prev : { ...prev, [kfId]: url }));
+    } catch {
+      // Ignore canvas taint/quota errors
+    }
+  }, []);
+
+  // Track Alt modifier for Restore-mask visual feedback
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => setAltKeyHeld(e.altKey);
+    const onBlur = () => setAltKeyHeld(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  // Auto-reset 2-step Clear All confirm timer
+  useEffect(() => {
+    if (!confirmClearAll) return;
+    const t = window.setTimeout(() => setConfirmClearAll(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [confirmClearAll]);
 
   // Center-preserving zoom change helper
   const changeZoom = useCallback((nextZoom: ZoomLevel) => {
@@ -425,6 +621,12 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           defaultFreezeDuration,
           showHudOverlay,
           keyframes,
+          trimStart,
+          trimEnd,
+          autoCaptions,
+          showLiveTimer,
+          freezeSfx,
+          verticalSafeHud,
           updatedAt: new Date().toISOString(),
         };
         localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
@@ -440,6 +642,12 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     defaultFreezeDuration,
     showHudOverlay,
     keyframes,
+    trimStart,
+    trimEnd,
+    autoCaptions,
+    showLiveTimer,
+    freezeSfx,
+    verticalSafeHud,
   ]);
 
   const clearFreezeTimer = useCallback(() => {
@@ -447,6 +655,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       window.clearTimeout(freezeTimerRef.current);
       freezeTimerRef.current = null;
     }
+    activeFreezeRef.current = null;
     setActiveFreezeLabel(null);
   }, []);
 
@@ -506,14 +715,30 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       setVideoDims(null);
       setVideoFilename(file.name || "video.mp4");
       setDuration(0);
+      setTrimStart(0);
+      setTrimEnd(null);
       setCurrentTime(0);
       setIsPlaying(false);
       setZoom(1);
       setExportMaxDim(3840);
       setMp4Result(null);
       setMp4Error(null);
+      setThumbnails({});
       lastFrozenIdRef.current = null;
       prevPlaybackTimeRef.current = 0;
+
+      // Auto-match course name from filename if field is blank
+      if (!courseName.trim() && courseOptions.length > 0) {
+        const matched = matchCourseNameFromFilename(
+          file.name,
+          courseOptions.map((c) => c.name),
+        );
+        if (matched) {
+          setCourseName(matched);
+          showToast(`Matched course: ${matched}`);
+        }
+      }
+
       if (keyframes.length > 0) {
         setShowNewVideoFramesPrompt(true);
       }
@@ -522,9 +747,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         if (!meta || probeRequestIdRef.current !== reqId) return;
         setSourceMeta(meta);
         setFps(meta.snappedFps);
+        // Auto-enable 9:16 Reels/Shorts Safe HUD whenever a portrait clip is loaded
+        setVerticalSafeHud(meta.height > meta.width);
       });
     },
-    [clearFreezeTimer, keyframes.length],
+    [clearFreezeTimer, keyframes.length, courseName, courseOptions, showToast],
   );
 
   const handleImportJsonFile = useCallback(
@@ -536,11 +763,19 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           showToast("Invalid rules JSON file.");
           return;
         }
+        pushHistory();
         setCourseName(parsed.courseName || courseName);
         setFps(parsed.fps);
         setDefaultFreezeDuration(parsed.defaultFreezeDuration);
         setShowHudOverlay(parsed.showHudOverlay);
         setKeyframes(parsed.keyframes);
+        setTrimStart(parsed.trimStart ?? 0);
+        setTrimEnd(parsed.trimEnd ?? null);
+        if (parsed.autoCaptions !== undefined) setAutoCaptions(parsed.autoCaptions);
+        if (parsed.showLiveTimer !== undefined) setShowLiveTimer(parsed.showLiveTimer);
+        if (parsed.freezeSfx !== undefined) setFreezeSfx(parsed.freezeSfx);
+        if (parsed.verticalSafeHud !== undefined)
+          setVerticalSafeHud(parsed.verticalSafeHud);
         setSelectedKeyframeId(parsed.keyframes[0]?.id ?? null);
         setSavedDraftAvailable(null);
         setShowNewVideoFramesPrompt(false);
@@ -551,16 +786,27 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         showToast("Could not parse JSON file.");
       }
     },
-    [courseName, showToast],
+    [courseName, pushHistory, showToast],
   );
 
   const handleRestoreDraft = () => {
     if (!savedDraftAvailable) return;
+    pushHistory();
     setCourseName(savedDraftAvailable.courseName);
     setFps(savedDraftAvailable.fps);
     setDefaultFreezeDuration(savedDraftAvailable.defaultFreezeDuration);
     setShowHudOverlay(savedDraftAvailable.showHudOverlay);
     setKeyframes(savedDraftAvailable.keyframes);
+    setTrimStart(savedDraftAvailable.trimStart ?? 0);
+    setTrimEnd(savedDraftAvailable.trimEnd ?? null);
+    if (savedDraftAvailable.autoCaptions !== undefined)
+      setAutoCaptions(savedDraftAvailable.autoCaptions);
+    if (savedDraftAvailable.showLiveTimer !== undefined)
+      setShowLiveTimer(savedDraftAvailable.showLiveTimer);
+    if (savedDraftAvailable.freezeSfx !== undefined)
+      setFreezeSfx(savedDraftAvailable.freezeSfx);
+    if (savedDraftAvailable.verticalSafeHud !== undefined)
+      setVerticalSafeHud(savedDraftAvailable.verticalSafeHud);
     setSelectedKeyframeId(savedDraftAvailable.keyframes[0]?.id ?? null);
     setSavedDraftAvailable(null);
     showToast(
@@ -615,7 +861,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     }
   };
 
-  // Pure single-frame canvas draw
+  // Pure single-frame canvas draw (WYSIWYG with animated freezes, live timer & 3x loupe)
   const renderFrame = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
@@ -643,6 +889,17 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
     const time = video.currentTime;
 
+    // Stop cleanly at trimEnd while playing
+    if (!video.paused && !video.seeking && resolvedTrim.endSec > 0 && time >= resolvedTrim.endSec - 0.015) {
+      if (resolvedTrim.endSec < (duration || video.duration) - 0.04) {
+        clearFreezeTimer();
+        video.pause();
+        video.currentTime = resolvedTrim.endSec;
+        setCurrentTime(resolvedTrim.endSec);
+        setIsPlaying(false);
+      }
+    }
+
     if (lastFrozenIdRef.current) {
       const frozenKf = keyframes.find((k) => k.id === lastFrozenIdRef.current);
       if (!frozenKf || Math.abs(time - frozenKf.time) > 0.15) {
@@ -666,13 +923,20 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         }
         setCurrentTime(crossed.time);
         lastFrozenIdRef.current = crossed.id;
+        clearFreezeTimer();
+        activeFreezeRef.current = {
+          kf: crossed,
+          startedAtMs: performance.now(),
+          durationMs: crossed.freezeDuration * 1000,
+        };
         setActiveFreezeLabel(
           `${crossed.label || "CP"} · ${crossed.freezeDuration.toFixed(2)}s`,
         );
-        clearFreezeTimer();
+        playFreezeCuePreview(crossed, freezeSfx, isMuted);
 
         freezeTimerRef.current = window.setTimeout(() => {
           freezeTimerRef.current = null;
+          activeFreezeRef.current = null;
           setActiveFreezeLabel(null);
           if (isPlayingRef.current && videoRef.current) {
             prevPlaybackTimeRef.current = crossed.time + 0.001;
@@ -682,32 +946,88 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       }
     }
 
+    const activeLiveFreeze = activeFreezeRef.current;
     const activeKf =
+      (activeLiveFreeze ? activeLiveFreeze.kf : undefined) ||
       (lastFrozenIdRef.current && video.paused
         ? keyframes.find((k) => k.id === lastFrozenIdRef.current)
         : undefined) ||
       (video.paused ? findNearbyKeyframe(keyframes, time, 0.05) : undefined);
 
     if (activeKf) {
+      let animProgress = 1;
+      let opacity = 1;
+      if (activeLiveFreeze && activeLiveFreeze.kf.id === activeKf.id) {
+        const elapsedSec = (performance.now() - activeLiveFreeze.startedAtMs) / 1000;
+        const anim = computeFreezeAnimState(elapsedSec, activeKf.freezeDuration);
+        animProgress = anim.intro;
+        opacity = anim.outro;
+      }
+
       renderKeyframeOverlay(ctx, activeKf, canvas.width, canvas.height, {
         showHudOverlay,
         courseName,
+        allKeyframes: keyframes,
         showHandles:
           video.paused && !isPlaying && !drawingState.active && !eraserActive,
         selectedShapeId,
         hoveredVertex,
         activeEraserStroke,
+        animProgress,
+        opacity,
+        verticalSafeHud,
+        hideTopCoursePill: showLiveTimer,
       });
     }
 
-    if (eraserActive && cursorPoint && !panMode && !isPlaying) {
-      renderEraserCursorToCanvas(
-        ctx,
-        cursorPoint,
-        eraserRadiusScale,
-        canvas.width,
-        canvas.height,
-      );
+    // Persistent Live Run Timer overlay (during motion and freezes)
+    if (showLiveTimer && keyframes.length > 0) {
+      const clock = computeLiveRunClock(time, keyframes, Boolean(activeKf));
+      if (clock.visible) {
+        renderLiveRunTimerToCanvas(ctx, canvas.width, canvas.height, {
+          courseName,
+          elapsedSec: clock.elapsedSec,
+          state: clock.state,
+          verticalSafeHud,
+        });
+      }
+    }
+
+    // Occlusion eraser live cursors (Brush or Polygon cutout)
+    if (eraserActive && !panMode && !isPlaying) {
+      if (eraserMode === "polygon" && draftMaskPolyPoints.length > 0) {
+        const snapRadiusPx = Math.max(
+          14,
+          Math.min(canvas.width, canvas.height) * 0.025,
+        );
+        const snapClose =
+          cursorPoint !== null &&
+          isNearFirstPoint(
+            cursorPoint,
+            draftMaskPolyPoints,
+            canvas.width,
+            canvas.height,
+            snapRadiusPx,
+          );
+        renderDraftPolygonMaskToCanvas(
+          ctx,
+          draftMaskPolyPoints,
+          cursorPoint,
+          canvas.width,
+          canvas.height,
+          snapClose,
+          altKeyHeld,
+        );
+      } else if (eraserMode === "brush" && cursorPoint) {
+        renderEraserCursorToCanvas(
+          ctx,
+          cursorPoint,
+          eraserRadiusScale,
+          canvas.width,
+          canvas.height,
+          altKeyHeld,
+        );
+      }
     }
 
     if (drawingState.active && drawingState.points.length > 0) {
@@ -739,19 +1059,57 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         snapToClose,
       );
     }
+
+    // Live 3x precision magnifier loupe at FIT zoom while drawing, polygon-masking, or dragging a vertex
+    const shouldShowLoupe =
+      loupeEnabled &&
+      zoom === 1 &&
+      !isPlaying &&
+      !panMode &&
+      cursorPoint !== null &&
+      (drawingState.active ||
+        draggingVertexRef.current !== null ||
+        (eraserActive && eraserMode === "polygon"));
+    if (shouldShowLoupe && cursorPoint) {
+      renderMagnifierLoupeToCanvas(
+        ctx,
+        canvas,
+        cursorPoint,
+        canvas.width,
+        canvas.height,
+        drawingState.active
+          ? drawingState.color
+          : eraserActive
+            ? altKeyHeld
+              ? "#38bdf8"
+              : "#fbbf24"
+            : "#ffffff",
+      );
+    }
   }, [
     keyframes,
     showHudOverlay,
     courseName,
+    showLiveTimer,
+    verticalSafeHud,
+    freezeSfx,
+    isMuted,
     isPlaying,
     drawingState,
     eraserActive,
+    eraserMode,
     eraserRadiusScale,
     activeEraserStroke,
+    draftMaskPolyPoints,
+    altKeyHeld,
     panMode,
     cursorPoint,
     hoveredVertex,
     selectedShapeId,
+    loupeEnabled,
+    zoom,
+    resolvedTrim.endSec,
+    duration,
     clearFreezeTimer,
   ]);
 
@@ -760,6 +1118,9 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     if (!videoSrc) return;
     if (!isPlaying) {
       renderFrame();
+      if (nearbyKeyframe && !drawingState.active && !eraserActive) {
+        captureKeyframeThumbnail(nearbyKeyframe.id);
+      }
       return;
     }
 
@@ -781,7 +1142,15 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         rafRef.current = undefined;
       }
     };
-  }, [renderFrame, videoSrc, isPlaying]);
+  }, [
+    renderFrame,
+    videoSrc,
+    isPlaying,
+    nearbyKeyframe,
+    drawingState.active,
+    eraserActive,
+    captureKeyframeThumbnail,
+  ]);
 
   const seekToTime = useCallback(
     (targetSec: number, pauseFirst = true) => {
@@ -810,7 +1179,9 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       if (keyframes.length === 0) return;
       const sorted = sortKeyframes(keyframes);
       if (dir === -1) {
-        const prev = [...sorted].reverse().find((k) => k.time < currentTime - 0.04);
+        const prev = [...sorted]
+          .reverse()
+          .find((k) => k.time < currentTime - 0.04);
         const target = prev || sorted[sorted.length - 1];
         setSelectedKeyframeId(target.id);
         seekToTime(target.time, true);
@@ -838,11 +1209,18 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       if (eraserActive) {
         setEraserActive(false);
         setActiveEraserStroke(null);
+        setDraftMaskPolyPoints([]);
         activeEraserRef.current = null;
       }
       if (panMode) setPanMode(false);
-      if (duration > 0 && video.currentTime >= duration - 0.04) {
-        video.currentTime = 0;
+      if (
+        resolvedTrim.endSec > 0 &&
+        video.currentTime >= resolvedTrim.endSec - 0.04
+      ) {
+        video.currentTime = resolvedTrim.startSec;
+        lastFrozenIdRef.current = null;
+      } else if (video.currentTime < resolvedTrim.startSec - 0.02) {
+        video.currentTime = resolvedTrim.startSec;
         lastFrozenIdRef.current = null;
       }
       prevPlaybackTimeRef.current = video.currentTime;
@@ -851,11 +1229,49 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     }
   }, [
     isPlaying,
-    duration,
+    resolvedTrim.startSec,
+    resolvedTrim.endSec,
     drawingState.active,
     eraserActive,
     panMode,
     clearFreezeTimer,
+  ]);
+
+  // Context preview: jump 1.0s before active/selected checkpoint and play through the freeze
+  const handlePreviewCheckpointContext = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || !videoSrc) return;
+    const targetKf =
+      keyframes.find((k) => k.id === selectedKeyframeId) || nearbyKeyframe;
+    if (!targetKf) {
+      handlePlayPause();
+      return;
+    }
+    clearFreezeTimer();
+    lastFrozenIdRef.current = null;
+    if (drawingState.active) {
+      setDrawingState((prev) => ({ ...prev, active: false, points: [] }));
+    }
+    if (eraserActive) {
+      setEraserActive(false);
+      setDraftMaskPolyPoints([]);
+    }
+    const leadStart = Math.max(resolvedTrim.startSec, targetKf.time - 1.0);
+    video.currentTime = leadStart;
+    prevPlaybackTimeRef.current = leadStart;
+    setCurrentTime(leadStart);
+    video.play().catch(() => {});
+    setIsPlaying(true);
+  }, [
+    videoSrc,
+    keyframes,
+    selectedKeyframeId,
+    nearbyKeyframe,
+    handlePlayPause,
+    clearFreezeTimer,
+    drawingState.active,
+    eraserActive,
+    resolvedTrim.startSec,
   ]);
 
   const stepFrames = useCallback(
@@ -873,6 +1289,25 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     [fps, duration, seekToTime],
   );
 
+  // Slip an existing keyframe ±N frames and seek straight to it
+  const slipKeyframeFrames = useCallback(
+    (kfId: string, deltaFrames: number) => {
+      const target = keyframesRef.current.find((k) => k.id === kfId);
+      if (!target) return;
+      pushHistory();
+      const nextTime = Number(
+        stepFrameTime(target.time, deltaFrames, fps, duration).toFixed(4),
+      );
+      setKeyframes((prev) =>
+        renumberCheckpointLabels(
+          prev.map((k) => (k.id === kfId ? { ...k, time: nextTime } : k)),
+        ),
+      );
+      seekToTime(nextTime, true);
+    },
+    [fps, duration, pushHistory, seekToTime],
+  );
+
   const startTool = useCallback(
     (toolId: AnnotatorToolId, explicitKeyframeId: string | null = null) => {
       if (!videoRef.current) return;
@@ -888,6 +1323,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       const preset = TOOL_PRESETS[toolId];
       setEraserActive(false);
       setActiveEraserStroke(null);
+      setDraftMaskPolyPoints([]);
       activeEraserRef.current = null;
       setPanMode(false);
       setAddingShapeForKfId(null);
@@ -934,6 +1370,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         points: [],
         targetKeyframeId: null,
       }));
+      setDraftMaskPolyPoints([]);
       setPanMode(false);
       setAddingShapeForKfId(null);
       setEditingShapeColor(null);
@@ -942,28 +1379,59 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     [keyframes, nearbyKeyframe, seekToTime, clearFreezeTimer, showToast],
   );
 
-  const undoLastMask = useCallback((kfId: string) => {
-    setKeyframes((prev) =>
-      prev.map((kf) => {
-        if (kf.id !== kfId || !kf.masks || kf.masks.length === 0) return kf;
-        const nextMasks = kf.masks.slice(0, -1);
-        return {
-          ...kf,
-          masks: nextMasks.length > 0 ? nextMasks : undefined,
-        };
-      }),
-    );
-  }, []);
+  const undoLastMask = useCallback(
+    (kfId: string) => {
+      pushHistory();
+      setKeyframes((prev) =>
+        prev.map((kf) => {
+          if (kf.id !== kfId || !kf.masks || kf.masks.length === 0) return kf;
+          const nextMasks = kf.masks.slice(0, -1);
+          return {
+            ...kf,
+            masks: nextMasks.length > 0 ? nextMasks : undefined,
+          };
+        }),
+      );
+    },
+    [pushHistory],
+  );
 
-  const clearKeyframeMasks = useCallback((kfId: string) => {
-    setKeyframes((prev) =>
-      prev.map((kf) => (kf.id === kfId ? { ...kf, masks: undefined } : kf)),
-    );
-  }, []);
+  const clearKeyframeMasks = useCallback(
+    (kfId: string) => {
+      pushHistory();
+      setKeyframes((prev) =>
+        prev.map((kf) => (kf.id === kfId ? { ...kf, masks: undefined } : kf)),
+      );
+    },
+    [pushHistory],
+  );
+
+  const commitPolygonMask = useCallback(
+    (kfId: string, points: Point2D[], isRestore: boolean) => {
+      if (points.length < 3) return;
+      pushHistory();
+      const mask: AnnotatorMask = {
+        id: makeId("mk"),
+        points,
+        radiusScale: eraserRadiusScale,
+        mode: "polygon",
+        ...(isRestore ? { restore: true } : {}),
+      };
+      setKeyframes((prev) =>
+        prev.map((kf) =>
+          kf.id === kfId ? { ...kf, masks: [...(kf.masks || []), mask] } : kf,
+        ),
+      );
+      setDraftMaskPolyPoints([]);
+      showToast(isRestore ? "Restored masked region." : "Cut out polygon mask.");
+    },
+    [eraserRadiusScale, pushHistory, showToast],
+  );
 
   const commitShapePoints = useCallback(
     (
       points: Point2D[],
+      toolId: AnnotatorToolId,
       shapeType: AnnotatorShapeType,
       color: string,
       strokeScale: number,
@@ -972,6 +1440,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       const preset = SHAPE_PRESETS[shapeType];
       if (points.length < preset.minPoints) return;
 
+      pushHistory();
       const time = videoRef.current ? videoRef.current.currentTime : currentTime;
       const newShape: AnnotatorShape = {
         id: makeId("sh"),
@@ -981,6 +1450,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         strokeScale,
       };
 
+      const defaultNote = autoCaptions ? getDefaultCaptionForTool(toolId) : "";
       let nextSelectedId = "";
 
       setKeyframes((prev) => {
@@ -993,7 +1463,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           nextSelectedId = target.id;
           return prev.map((kf) =>
             kf.id === target.id
-              ? { ...kf, shapes: [...kf.shapes, newShape] }
+              ? {
+                  ...kf,
+                  note: kf.note.trim() ? kf.note : defaultNote,
+                  shapes: [...kf.shapes, newShape],
+                }
               : kf,
           );
         }
@@ -1004,7 +1478,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           time: Number(time.toFixed(4)),
           freezeDuration: defaultFreezeDuration,
           label,
-          note: "",
+          note: defaultNote,
           shapes: [newShape],
         };
         nextSelectedId = newKf.id;
@@ -1021,13 +1495,14 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       setCursorPoint(null);
       if (nextSelectedId) setSelectedKeyframeId(nextSelectedId);
     },
-    [currentTime, defaultFreezeDuration],
+    [currentTime, defaultFreezeDuration, autoCaptions, pushHistory],
   );
 
   const finalizeDraftShape = useCallback(() => {
     if (!drawingState.active) return;
     commitShapePoints(
       drawingState.points,
+      drawingState.toolId,
       drawingState.shapeType,
       drawingState.color,
       drawingState.strokeScale,
@@ -1058,6 +1533,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     if (eraserActive) {
       setEraserActive(false);
       setActiveEraserStroke(null);
+      setDraftMaskPolyPoints([]);
       activeEraserRef.current = null;
     }
     if (panMode) setPanMode(false);
@@ -1065,6 +1541,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
   const deleteShape = useCallback(
     (kfId: string, shapeId: string) => {
+      pushHistory();
       setKeyframes((prev) => {
         const updated = prev
           .map((kf) =>
@@ -1078,10 +1555,91 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       setEditingShapeColor((prev) => (prev?.shapeId === shapeId ? null : prev));
       setSelectedShapeId((prev) => (prev === shapeId ? null : prev));
     },
-    [],
+    [pushHistory],
   );
 
-  // Keyboard shortcuts (Space/J/K/L, Arrows, 1-6 tools, E eraser, V select, M laser mode, Del remove shape, [ ] jump CPs, +/-/0 zoom, Z/Enter/Esc)
+  const handleFlipSelectedLaser = useCallback(() => {
+    if (!nearbyKeyframe) return;
+    const targetShape =
+      (selectedShapeId
+        ? nearbyKeyframe.shapes.find(
+            (s) => s.id === selectedShapeId && s.type === "laser",
+          )
+        : undefined) || nearbyKeyframe.shapes.find((s) => s.type === "laser");
+    if (!targetShape) return;
+    pushHistory();
+    setKeyframes((prev) =>
+      prev.map((kf) =>
+        kf.id === nearbyKeyframe.id
+          ? flipLaserShapeAndNote(kf, targetShape.id)
+          : kf,
+      ),
+    );
+    showToast("Flipped laser side (L ↔ R).");
+  }, [nearbyKeyframe, selectedShapeId, pushHistory, showToast]);
+
+  // Trim actions
+  const handleSetTrimIn = useCallback(() => {
+    if (!duration) return;
+    pushHistory();
+    const t = Number(currentTime.toFixed(3));
+    setTrimStart(t);
+    if (trimEnd !== null && trimEnd <= t + 0.1) {
+      setTrimEnd(duration);
+    }
+    showToast(`Trim In set to ${t.toFixed(2)}s.`);
+  }, [currentTime, duration, trimEnd, pushHistory, showToast]);
+
+  const handleSetTrimOut = useCallback(() => {
+    if (!duration) return;
+    pushHistory();
+    const t = Number(currentTime.toFixed(3));
+    if (t <= trimStart + 0.1) {
+      setTrimStart(0);
+    }
+    setTrimEnd(t);
+    showToast(`Trim Out set to ${t.toFixed(2)}s.`);
+  }, [currentTime, duration, trimStart, pushHistory, showToast]);
+
+  const handleAutoTrim = useCallback(() => {
+    if (!duration || keyframes.length === 0) return;
+    pushHistory();
+    const { trimStart: nextIn, trimEnd: nextOut } = computeAutoTrimWindow(
+      keyframes,
+      duration,
+      1.0,
+    );
+    setTrimStart(nextIn);
+    setTrimEnd(nextOut);
+    showToast(`Auto-trimmed clip to ${nextIn.toFixed(2)}s – ${nextOut.toFixed(2)}s.`);
+  }, [duration, keyframes, pushHistory, showToast]);
+
+  const handleResetTrim = useCallback(() => {
+    pushHistory();
+    setTrimStart(0);
+    setTrimEnd(null);
+    showToast("Reset trim to full clip.");
+  }, [pushHistory, showToast]);
+
+  const handleAdvanceNextMissingCourse = useCallback(() => {
+    if (missingCourses.length === 0) return;
+    const currIdx = missingCourses.findIndex(
+      (c) => c.name.toUpperCase() === courseName.trim().toUpperCase(),
+    );
+    const next = missingCourses[(currIdx + 1) % missingCourses.length];
+    if (keyframes.length > 0) {
+      pushHistory();
+      setKeyframes([]);
+      setSelectedKeyframeId(null);
+      setThumbnails({});
+      setTrimStart(0);
+      setTrimEnd(null);
+    }
+    setCourseName(next.name);
+    showToast(`Queued next missing course: ${next.name}`);
+  }, [missingCourses, courseName, keyframes.length, pushHistory, showToast]);
+
+  // Global keyboard shortcuts
   useEffect(() => {
     if (!videoSrc) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1096,9 +1654,32 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         return;
       }
 
+      // Global Cmd/Ctrl + Z / Shift+Z / Y
+      if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleGlobalRedo();
+        } else {
+          handleGlobalUndo();
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "y" || e.key === "Y")) {
+        e.preventDefault();
+        handleGlobalRedo();
+        return;
+      }
+
       if (e.code === "Space") {
         e.preventDefault();
-        handlePlayPause();
+        if (e.shiftKey) {
+          handlePreviewCheckpointContext();
+        } else {
+          handlePlayPause();
+        }
+      } else if ((e.key === "p" || e.key === "P") && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        handlePreviewCheckpointContext();
       } else if ((e.key === "k" || e.key === "K") && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         handlePlayPause();
@@ -1108,6 +1689,24 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       } else if ((e.key === "l" || e.key === "L") && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         stepFrames(5);
+      } else if ((e.key === "i" || e.key === "I") && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        handleSetTrimIn();
+      } else if ((e.key === "o" || e.key === "O") && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        handleSetTrimOut();
+      } else if ((e.key === "x" || e.key === "X") && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        handleFlipSelectedLaser();
+      } else if ((e.key === "g" || e.key === "G") && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setLoupeEnabled((v) => !v);
+      } else if (e.key === "," && nearbyKeyframe) {
+        e.preventDefault();
+        slipKeyframeFrames(nearbyKeyframe.id, -1);
+      } else if (e.key === "." && nearbyKeyframe) {
+        e.preventDefault();
+        slipKeyframeFrames(nearbyKeyframe.id, 1);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         stepFrames(e.shiftKey ? -10 : -1);
@@ -1116,10 +1715,18 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         stepFrames(e.shiftKey ? 10 : 1);
       } else if (e.key === "[") {
         e.preventDefault();
-        jumpRelativeKeyframe(-1);
+        if (eraserActive && eraserMode === "brush") {
+          setEraserRadiusScale((r) => Math.max(1, r - 1));
+        } else {
+          jumpRelativeKeyframe(-1);
+        }
       } else if (e.key === "]") {
         e.preventDefault();
-        jumpRelativeKeyframe(1);
+        if (eraserActive && eraserMode === "brush") {
+          setEraserRadiusScale((r) => Math.min(14, r + 1));
+        } else {
+          jumpRelativeKeyframe(1);
+        }
       } else if (e.key === "=" || e.key === "+") {
         e.preventDefault();
         stepZoom(1);
@@ -1133,19 +1740,28 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         e.preventDefault();
         if (eraserActive) {
           setEraserActive(false);
+          setDraftMaskPolyPoints([]);
         } else {
           startEraser();
         }
       } else if ((e.key === "v" || e.key === "V") && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         exitActiveMode();
-      } else if (
-        (e.key === "m" || e.key === "M") &&
-        drawingState.active &&
-        drawingState.shapeType === "laser"
-      ) {
-        e.preventDefault();
-        setFastTwoPointLaser((v) => !v);
+      } else if ((e.key === "m" || e.key === "M") && !e.metaKey && !e.ctrlKey) {
+        if (drawingState.active && drawingState.shapeType === "laser") {
+          e.preventDefault();
+          setFastTwoPointLaser((v) => !v);
+        } else if (
+          drawingState.active &&
+          SHAPE_PRESETS[drawingState.shapeType].isPolygon
+        ) {
+          e.preventDefault();
+          setFastFourPointQuad((v) => !v);
+        } else if (eraserActive) {
+          e.preventDefault();
+          setDraftMaskPolyPoints([]);
+          setEraserMode((m) => (m === "brush" ? "polygon" : "brush"));
+        }
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         !drawingState.active &&
@@ -1160,15 +1776,28 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         if (drawingState.active && drawingState.points.length > 0) {
           e.preventDefault();
           undoLastPoint();
+        } else if (eraserActive && draftMaskPolyPoints.length > 0) {
+          e.preventDefault();
+          setDraftMaskPolyPoints((pts) => pts.slice(0, -1));
         } else if (eraserActive && nearbyKeyframe?.masks?.length) {
           e.preventDefault();
           undoLastMask(nearbyKeyframe.id);
         }
-      } else if (e.key === "Enter" && drawingState.active) {
-        const minPts = SHAPE_PRESETS[drawingState.shapeType].minPoints;
-        if (drawingState.points.length >= minPts) {
+      } else if (e.key === "Enter") {
+        if (drawingState.active) {
+          const minPts = SHAPE_PRESETS[drawingState.shapeType].minPoints;
+          if (drawingState.points.length >= minPts) {
+            e.preventDefault();
+            finalizeDraftShape();
+          }
+        } else if (
+          eraserActive &&
+          eraserMode === "polygon" &&
+          nearbyKeyframe &&
+          draftMaskPolyPoints.length >= 3
+        ) {
           e.preventDefault();
-          finalizeDraftShape();
+          commitPolygonMask(nearbyKeyframe.id, draftMaskPolyPoints, e.altKey);
         }
       } else if (e.key === "Escape") {
         if (drawingState.active || eraserActive || panMode) {
@@ -1192,7 +1821,14 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     videoSrc,
+    handleGlobalUndo,
+    handleGlobalRedo,
     handlePlayPause,
+    handlePreviewCheckpointContext,
+    handleSetTrimIn,
+    handleSetTrimOut,
+    handleFlipSelectedLaser,
+    slipKeyframeFrames,
     stepFrames,
     jumpRelativeKeyframe,
     stepZoom,
@@ -1201,6 +1837,9 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     drawingState.points.length,
     drawingState.shapeType,
     eraserActive,
+    eraserMode,
+    draftMaskPolyPoints,
+    commitPolygonMask,
     panMode,
     nearbyKeyframe,
     selectedCanvasShape,
@@ -1222,7 +1861,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     }
   }, [zoom, panMode]);
 
-  // Pointer helpers for drawing, occlusion erasing, vertex & whole-shape dragging, and zoomed panning
+  // Pointer helpers for drawing, occlusion erasing, vertex/curve/whole-shape dragging, and zoomed panning
   const getNormalizedPointer = (
     e:
       | React.PointerEvent<HTMLCanvasElement>
@@ -1268,9 +1907,15 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     pt: Point2D,
     shiftKey: boolean,
     canvas: HTMLCanvasElement,
+    anchorOverride?: Point2D,
   ): Point2D => {
-    if (!shiftKey || drawingState.points.length === 0) return pt;
-    const anchor = drawingState.points[drawingState.points.length - 1];
+    if (!shiftKey) return pt;
+    const anchor =
+      anchorOverride ||
+      (drawingState.points.length > 0
+        ? drawingState.points[drawingState.points.length - 1]
+        : null);
+    if (!anchor) return pt;
     return snapPointToAngle(anchor, pt, canvas.width, canvas.height);
   };
 
@@ -1279,8 +1924,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     const video = videoRef.current;
     if (!canvas || !video || !videoSrc) return;
 
-    // Mode 0: Hand-pan while zoomed (Pan toggle, Alt+Drag, or Middle Mouse)
-    if (zoom > 1 && (panMode || e.altKey || e.button === 1)) {
+    // Mode 0: Hand-pan while zoomed (Pan toggle, Alt+Drag when not erasing, or Middle Mouse)
+    if (
+      zoom > 1 &&
+      (panMode || (!eraserActive && e.altKey) || e.button === 1)
+    ) {
       const scroller = stageScrollRef.current;
       if (scroller) {
         e.preventDefault();
@@ -1300,7 +1948,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     const rawPt = getNormalizedPointer(e);
     if (!rawPt) return;
 
-    // Mode A: Non-destructive Occlusion Eraser (paints mask so shapes go behind body parts)
+    // Mode A: Non-destructive Occlusion Eraser (Brush OR Polygon Cutout; Alt restores)
     if (eraserActive) {
       if (!nearbyKeyframe) {
         showToast("Jump to a freeze frame first to paint an occlusion mask.");
@@ -1311,11 +1959,35 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         video.pause();
         setIsPlaying(false);
       }
+
+      if (eraserMode === "polygon") {
+        const snapRadiusPx = Math.max(
+          14,
+          Math.min(canvas.width, canvas.height) * 0.025,
+        );
+        if (
+          isNearFirstPoint(
+            rawPt,
+            draftMaskPolyPoints,
+            canvas.width,
+            canvas.height,
+            snapRadiusPx,
+          )
+        ) {
+          commitPolygonMask(nearbyKeyframe.id, draftMaskPolyPoints, e.altKey);
+          return;
+        }
+        setDraftMaskPolyPoints((prev) => [...prev, rawPt]);
+        return;
+      }
+
       e.currentTarget.setPointerCapture(e.pointerId);
       const stroke: AnnotatorMask = {
         id: makeId("mk"),
         points: [rawPt],
         radiusScale: eraserRadiusScale,
+        mode: "brush",
+        ...(e.altKey ? { restore: true } : {}),
       };
       activeEraserRef.current = {
         keyframeId: nearbyKeyframe.id,
@@ -1325,7 +1997,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       return;
     }
 
-    // Mode B: Active shape drawing
+    // Mode B: Active shape drawing (supports Click-Click AND Press-Drag-Release for 2-pt lasers/arrows)
     if (drawingState.active) {
       if (!video.paused) {
         clearFreezeTimer();
@@ -1353,6 +2025,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       ) {
         commitShapePoints(
           drawingState.points,
+          drawingState.toolId,
           drawingState.shapeType,
           drawingState.color,
           drawingState.strokeScale,
@@ -1361,18 +2034,40 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         return;
       }
 
+      const isTwoPointTool =
+        drawingState.shapeType === "arrow" ||
+        (fastTwoPointLaser && drawingState.shapeType === "laser");
+
+      // Start press-drag-release tracking on 1st point of 2-point tools
+      if (isTwoPointTool && drawingState.points.length === 0) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragDrawAnchorRef.current = {
+          clientX: e.clientX,
+          clientY: e.clientY,
+          point: pt,
+          hasDragged: false,
+        };
+        setDrawingState((prev) => ({ ...prev, points: [pt] }));
+        setCursorPoint(pt);
+        return;
+      }
+
       const nextPoints = [...drawingState.points, pt];
       const autoFinishFastLaser =
         fastTwoPointLaser &&
         drawingState.shapeType === "laser" &&
         nextPoints.length >= 2;
+      const autoFinishQuad =
+        fastFourPointQuad && preset.isPolygon && nextPoints.length >= 4;
 
       if (
         (preset.maxPoints && nextPoints.length >= preset.maxPoints) ||
-        autoFinishFastLaser
+        autoFinishFastLaser ||
+        autoFinishQuad
       ) {
         commitShapePoints(
           nextPoints,
+          drawingState.toolId,
           drawingState.shapeType,
           drawingState.color,
           drawingState.strokeScale,
@@ -1385,12 +2080,14 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       return;
     }
 
-    // Mode C: Drag existing vertices OR whole shapes on the visible paused keyframe
+    // Mode C: Drag existing vertices, bend straight arrow midpoint, OR drag whole shapes
     if (video.paused && nearbyKeyframe) {
       const hitRadiusPx = Math.max(
         16,
         Math.min(canvas.width, canvas.height) * 0.028,
       );
+
+      // C1. Existing vertex handle
       const hit = hitTestKeyframeVertex(
         rawPt,
         nearbyKeyframe,
@@ -1399,6 +2096,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         hitRadiusPx,
       );
       if (hit) {
+        pushHistory();
         e.currentTarget.setPointerCapture(e.pointerId);
         draggingVertexRef.current = {
           keyframeId: nearbyKeyframe.id,
@@ -1411,6 +2109,45 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         return;
       }
 
+      // C2. Virtual midpoint diamond on 2-pt straight arrow -> upgrades to 3-pt curved Bezier arrow
+      const arrowMid = hitTestArrowCurveMidpoint(
+        rawPt,
+        nearbyKeyframe,
+        canvas.width,
+        canvas.height,
+        hitRadiusPx,
+      );
+      if (arrowMid) {
+        pushHistory();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setKeyframes((prev) =>
+          prev.map((kf) =>
+            kf.id !== nearbyKeyframe.id
+              ? kf
+              : {
+                  ...kf,
+                  shapes: kf.shapes.map((sh) =>
+                    sh.id === arrowMid.shapeId && sh.points.length === 2
+                      ? {
+                          ...sh,
+                          points: [sh.points[0], arrowMid.midpoint, sh.points[1]],
+                        }
+                      : sh,
+                  ),
+                },
+          ),
+        );
+        draggingVertexRef.current = {
+          keyframeId: nearbyKeyframe.id,
+          shapeId: arrowMid.shapeId,
+          pointIndex: 1,
+        };
+        setSelectedKeyframeId(nearbyKeyframe.id);
+        setSelectedShapeId(arrowMid.shapeId);
+        return;
+      }
+
+      // C3. Whole-shape body drag
       const bodyHitId = hitTestKeyframeShapeBody(
         rawPt,
         nearbyKeyframe,
@@ -1421,6 +2158,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       if (bodyHitId) {
         const shape = nearbyKeyframe.shapes.find((s) => s.id === bodyHitId);
         if (shape) {
+          pushHistory();
           e.currentTarget.setPointerCapture(e.pointerId);
           draggingShapeRef.current = {
             keyframeId: nearbyKeyframe.id,
@@ -1454,6 +2192,19 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
     const rawPt = getNormalizedPointer(e);
 
+    // Press-drag-release live preview for 2-pt laser/arrow
+    if (dragDrawAnchorRef.current && drawingState.active) {
+      const clamped = getClampedPointer(e, canvas);
+      const anchor = dragDrawAnchorRef.current;
+      if (
+        Math.hypot(e.clientX - anchor.clientX, e.clientY - anchor.clientY) > 12
+      ) {
+        anchor.hasDragged = true;
+      }
+      setCursorPoint(maybeSnapPoint(clamped, e.shiftKey, canvas, anchor.point));
+      return;
+    }
+
     // Active occlusion eraser painting
     if (activeEraserRef.current) {
       const clamped = getClampedPointer(e, canvas);
@@ -1478,6 +2229,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     // Active single-vertex drag (Shift snaps 45° relative to adjacent vertex)
     if (draggingVertexRef.current) {
       const clamped = getClampedPointer(e, canvas);
+      setCursorPoint(clamped);
       const drag = draggingVertexRef.current;
       setKeyframes((prev) =>
         prev.map((kf) =>
@@ -1511,7 +2263,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       return;
     }
 
-    // Active whole-shape drag (preserves exact geometry when hitting frame edges)
+    // Active whole-shape drag
     if (draggingShapeRef.current) {
       const clamped = getClampedPointer(e, canvas);
       const drag = draggingShapeRef.current;
@@ -1575,19 +2327,33 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       );
       setHoveredVertex(hit);
       if (hit) {
+        setHoveredArrowMidId(null);
         setHoveredShapeId(null);
       } else {
-        const bodyId = hitTestKeyframeShapeBody(
+        const midHit = hitTestArrowCurveMidpoint(
           rawPt,
           nearbyKeyframe,
           canvas.width,
           canvas.height,
-          hitRadiusPx * 0.85,
+          hitRadiusPx,
         );
-        setHoveredShapeId(bodyId);
+        setHoveredArrowMidId(midHit?.shapeId ?? null);
+        if (midHit) {
+          setHoveredShapeId(null);
+        } else {
+          const bodyId = hitTestKeyframeShapeBody(
+            rawPt,
+            nearbyKeyframe,
+            canvas.width,
+            canvas.height,
+            hitRadiusPx * 0.85,
+          );
+          setHoveredShapeId(bodyId);
+        }
       }
     } else {
       if (hoveredVertex) setHoveredVertex(null);
+      if (hoveredArrowMidId) setHoveredArrowMidId(null);
       if (hoveredShapeId) setHoveredShapeId(null);
     }
   };
@@ -1597,7 +2363,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
-        // Ignore if not captured
+        // Ignore
       }
     };
 
@@ -1607,11 +2373,37 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       return;
     }
 
+    // Complete Press-Drag-Release on 2-pt laser or arrow
+    if (dragDrawAnchorRef.current) {
+      releaseCapture();
+      const anchor = dragDrawAnchorRef.current;
+      dragDrawAnchorRef.current = null;
+      const canvas = canvasRef.current;
+      if (anchor.hasDragged && canvas && drawingState.active) {
+        const endPt = maybeSnapPoint(
+          getClampedPointer(e, canvas),
+          e.shiftKey,
+          canvas,
+          anchor.point,
+        );
+        commitShapePoints(
+          [anchor.point, endPt],
+          drawingState.toolId,
+          drawingState.shapeType,
+          drawingState.color,
+          drawingState.strokeScale,
+          drawingState.targetKeyframeId,
+        );
+      }
+      return;
+    }
+
     if (activeEraserRef.current) {
       releaseCapture();
       const finished = activeEraserRef.current;
       activeEraserRef.current = null;
       setActiveEraserStroke(null);
+      pushHistory();
       setKeyframes((prev) =>
         prev.map((kf) =>
           kf.id === finished.keyframeId
@@ -1625,6 +2417,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     if (draggingVertexRef.current) {
       releaseCapture();
       draggingVertexRef.current = null;
+      setCursorPoint(null);
     }
 
     if (draggingShapeRef.current) {
@@ -1633,6 +2426,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     }
   };
 
+  // Right-click vertex to remove corner (or flatten a curved arrow back to straight)
   const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     const video = videoRef.current;
@@ -1660,10 +2454,38 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     const targetShape = nearbyKeyframe.shapes.find((s) => s.id === hit.shapeId);
     if (!targetShape) return;
 
+    // Right-clicking control point (index 1) of a 3-point curved arrow straightens it
+    if (
+      targetShape.type === "arrow" &&
+      targetShape.points.length === 3 &&
+      hit.pointIndex === 1
+    ) {
+      e.preventDefault();
+      pushHistory();
+      setKeyframes((prev) =>
+        prev.map((kf) =>
+          kf.id !== nearbyKeyframe.id
+            ? kf
+            : {
+                ...kf,
+                shapes: kf.shapes.map((sh) =>
+                  sh.id === hit.shapeId
+                    ? { ...sh, points: [sh.points[0], sh.points[2]] }
+                    : sh,
+                ),
+              },
+        ),
+      );
+      setHoveredVertex(null);
+      showToast("Straightened arrow.");
+      return;
+    }
+
     const minPts = SHAPE_PRESETS[targetShape.type].minPoints;
     if (targetShape.points.length <= minPts) return;
 
     e.preventDefault();
+    pushHistory();
     setKeyframes((prev) =>
       prev.map((kf) =>
         kf.id !== nearbyKeyframe.id
@@ -1685,12 +2507,59 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     showToast("Removed corner vertex.");
   };
 
-  const handleCanvasDoubleClick = () => {
-    if (!drawingState.active) return;
-    const minPts = SHAPE_PRESETS[drawingState.shapeType].minPoints;
-    if (drawingState.points.length >= minPts) {
-      finalizeDraftShape();
+  // Double-click finishes draft shape/mask OR inserts a new corner vertex on an existing polygon/laser edge
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (drawingState.active) {
+      const minPts = SHAPE_PRESETS[drawingState.shapeType].minPoints;
+      if (drawingState.points.length >= minPts) {
+        finalizeDraftShape();
+      }
+      return;
     }
+
+    if (
+      eraserActive &&
+      eraserMode === "polygon" &&
+      nearbyKeyframe &&
+      draftMaskPolyPoints.length >= 3
+    ) {
+      commitPolygonMask(nearbyKeyframe.id, draftMaskPolyPoints, e.altKey);
+      return;
+    }
+
+    const canvas = canvasRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video || !video.paused || !nearbyKeyframe) return;
+
+    const rawPt = getNormalizedPointer(e);
+    if (!rawPt) return;
+
+    const edgeHit = hitTestPolygonEdgeForInsert(
+      rawPt,
+      nearbyKeyframe,
+      canvas.width,
+      canvas.height,
+      Math.max(14, Math.min(canvas.width, canvas.height) * 0.022),
+    );
+    if (!edgeHit) return;
+
+    pushHistory();
+    setKeyframes((prev) =>
+      prev.map((kf) =>
+        kf.id !== nearbyKeyframe.id
+          ? kf
+          : {
+              ...kf,
+              shapes: kf.shapes.map((sh) =>
+                sh.id === edgeHit.shapeId
+                  ? insertShapeVertex(sh, edgeHit.insertIndex, edgeHit.point)
+                  : sh,
+              ),
+            },
+      ),
+    );
+    setSelectedShapeId(edgeHit.shapeId);
+    showToast("Inserted new corner vertex.");
   };
 
   const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -1698,8 +2567,66 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       stepZoom(e.deltaY < 0 ? 1 : -1);
+    } else if (eraserActive && eraserMode === "brush") {
+      e.preventDefault();
+      setEraserRadiusScale((r) =>
+        Math.max(1, Math.min(14, r + (e.deltaY < 0 ? 1 : -1))),
+      );
     }
   };
+
+  // Scrubber track pointer helpers (hover tooltip + draggable trim handles + draggable CP markers)
+  const clientXToTimelineSec = useCallback(
+    (clientX: number): { time: number; pct: number } | null => {
+      const track = scrubberTrackRef.current;
+      if (!track || duration <= 0) return null;
+      const rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return null;
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      return { time: Number((pct * duration).toFixed(4)), pct: pct * 100 };
+    },
+    [duration],
+  );
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (draggingMarkerKfIdRef.current) {
+        const res = clientXToTimelineSec(e.clientX);
+        if (!res) return;
+        const kfId = draggingMarkerKfIdRef.current;
+        setKeyframes((prev) =>
+          renumberCheckpointLabels(
+            prev.map((k) => (k.id === kfId ? { ...k, time: res.time } : k)),
+          ),
+        );
+        seekToTime(res.time, true);
+      } else if (draggingTrimHandleRef.current) {
+        const res = clientXToTimelineSec(e.clientX);
+        if (!res) return;
+        if (draggingTrimHandleRef.current === "in") {
+          const maxIn = Math.max(0, resolvedTrim.endSec - 0.15);
+          const nextIn = Math.min(maxIn, res.time);
+          setTrimStart(nextIn);
+          seekToTime(nextIn, true);
+        } else {
+          const minOut = Math.min(duration, resolvedTrim.startSec + 0.15);
+          const nextOut = Math.max(minOut, res.time);
+          setTrimEnd(nextOut);
+          seekToTime(nextOut, true);
+        }
+      }
+    };
+    const onUp = () => {
+      draggingMarkerKfIdRef.current = null;
+      draggingTrimHandleRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [clientXToTimelineSec, seekToTime, resolvedTrim.startSec, resolvedTrim.endSec, duration]);
 
   // Export handlers
   const buildCurrentProject = (): AnnotatorProjectV2 => ({
@@ -1710,6 +2637,12 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     defaultFreezeDuration,
     showHudOverlay,
     keyframes: sortKeyframes(keyframes),
+    trimStart: resolvedTrim.startSec,
+    trimEnd: trimEnd,
+    autoCaptions,
+    showLiveTimer,
+    freezeSfx,
+    verticalSafeHud,
     updatedAt: new Date().toISOString(),
   });
 
@@ -1755,6 +2688,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         includeAudio: exportIncludeAudio,
         showHudOverlay,
         courseName,
+        trimStart: resolvedTrim.startSec,
+        trimEnd,
+        showLiveTimer,
+        freezeSfx,
+        verticalSafeHud,
         signal: controller.signal,
         onProgress: (p) => setMp4Progress(p),
       });
@@ -1801,14 +2739,34 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     }
   };
 
+  const handleExportCoverPng = async () => {
+    if (!videoSrc || keyframes.length === 0) return;
+    setIsExportingCover(true);
+    try {
+      const { blob, filename } = await exportCoverFramePng({
+        videoUrl: videoSrc,
+        keyframes,
+        courseName,
+      });
+      triggerBlobDownload(blob, filename);
+      showToast("Exported course cover PNG.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Cover export failed.");
+    } finally {
+      setIsExportingCover(false);
+    }
+  };
+
   const handleExportSingleStill = async (kf: AnnotatorKeyframe) => {
     if (!videoSrc) return;
     try {
       const { blob, filename } = await exportSingleKeyframePng({
         videoUrl: videoSrc,
         keyframe: kf,
+        allKeyframes: keyframes,
         showHudOverlay,
         courseName,
+        verticalSafeHud,
       });
       triggerBlobDownload(blob, filename);
       showToast(`Saved ${kf.label || "checkpoint"} still.`);
@@ -1834,6 +2792,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     shapeId: string,
     patch: Partial<AnnotatorShape>,
   ) => {
+    pushHistory();
     setKeyframes((prev) =>
       prev.map((kf) =>
         kf.id !== kfId
@@ -1849,6 +2808,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   };
 
   const deleteKeyframe = (kfId: string) => {
+    pushHistory();
     setKeyframes((prev) =>
       renumberCheckpointLabels(prev.filter((k) => k.id !== kfId)),
     );
@@ -1857,12 +2817,15 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   };
 
   const applyDefaultFreezeToAll = (val: number) => {
+    pushHistory();
     setDefaultFreezeDuration(val);
     setKeyframes((prev) => prev.map((kf) => ({ ...kf, freezeDuration: val })));
     showToast(`Set all freeze frames to ${val.toFixed(2)}s.`);
   };
 
   const activeToolPreset = TOOL_PRESETS[drawingState.toolId];
+  const isPolygonDrawing =
+    drawingState.active && SHAPE_PRESETS[drawingState.shapeType].isPolygon;
 
   const surfaceCls = isDark
     ? "bg-zinc-950 text-zinc-100"
@@ -1871,6 +2834,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     ? "bg-zinc-950 border-zinc-800"
     : "bg-white border-zinc-200";
   const subtleTextCls = isDark ? "text-zinc-400" : "text-zinc-500";
+
+  const trimInPct =
+    duration > 0 ? Math.max(0, Math.min(100, (resolvedTrim.startSec / duration) * 100)) : 0;
+  const trimOutPct =
+    duration > 0 ? Math.max(0, Math.min(100, (resolvedTrim.endSec / duration) * 100)) : 100;
 
   return (
     <div
@@ -1892,14 +2860,14 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
               Rules Video Studio
             </h1>
             <p className={cn("text-xs mt-1 truncate", subtleTextCls)}>
-              Admin checkpoint editor
-              {missingRulesCount > 0
-                ? ` · ${missingRulesCount} courses missing rules`
+              Checkpoint editor
+              {missingCourses.length > 0
+                ? ` · ${missingCourses.length} courses missing rules`
                 : ""}
             </p>
           </div>
 
-          <div className="flex items-center gap-2 min-w-[200px] max-w-[320px] flex-1">
+          <div className="flex items-center gap-2 min-w-[200px] max-w-[360px] flex-1">
             <input
               type="text"
               list="asr-admin-course-list"
@@ -1922,15 +2890,20 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 </option>
               ))}
             </datalist>
-            {selectedCourseMeta?.checkpoints && (
-              <span
+            {missingCourses.length > 0 && (
+              <button
+                type="button"
+                onClick={handleAdvanceNextMissingCourse}
+                title="Queue next course missing a rules video"
                 className={cn(
-                  "hidden xl:inline text-xs font-mono tabular-nums whitespace-nowrap",
-                  subtleTextCls,
+                  "hidden sm:inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer",
+                  isDark
+                    ? "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600"
+                    : "border-zinc-300 bg-zinc-50 text-zinc-700 hover:text-zinc-950 hover:border-zinc-500",
                 )}
               >
-                {selectedCourseMeta.checkpoints} CPs
-              </span>
+                <span>Next Missing</span>
+              </button>
             )}
           </div>
         </div>
@@ -1943,6 +2916,38 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             className="hidden"
             onChange={handleJsonInputChange}
           />
+
+          {/* Global Undo / Redo */}
+          <div
+            className={cn(
+              "hidden sm:flex items-center rounded-lg border overflow-hidden",
+              isDark ? "border-zinc-800 bg-zinc-900" : "border-zinc-300 bg-zinc-50",
+            )}
+          >
+            <button
+              type="button"
+              disabled={historyPast.length === 0}
+              onClick={handleGlobalUndo}
+              title="Undo (Cmd/Ctrl+Z)"
+              aria-label="Undo"
+              className="px-2.5 min-h-[38px] hover:bg-current/10 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center"
+            >
+              <Undo2 size={14} />
+            </button>
+            <button
+              type="button"
+              disabled={historyFuture.length === 0}
+              onClick={handleGlobalRedo}
+              title="Redo (Cmd/Ctrl+Shift+Z)"
+              aria-label="Redo"
+              className={cn(
+                "px-2.5 min-h-[38px] hover:bg-current/10 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center border-l",
+                isDark ? "border-zinc-800" : "border-zinc-200",
+              )}
+            >
+              <Redo2 size={14} />
+            </button>
+          </div>
 
           <label
             className={cn(
@@ -2029,9 +3034,12 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             <button
               type="button"
               onClick={() => {
+                pushHistory();
                 setKeyframes([]);
                 setSelectedKeyframeId(null);
-                setCourseName("");
+                setThumbnails({});
+                setTrimStart(0);
+                setTrimEnd(null);
                 setShowNewVideoFramesPrompt(false);
                 handleDismissDraft();
               }}
@@ -2052,9 +3060,8 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
       {/* Main Split Workspace */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 lg:overflow-hidden">
-        {/* Left: Fit-to-Screen Video Stage + Transport */}
+        {/* Left: Fit-to-Screen Video Stage + Docked Bar + Transport */}
         <div className="flex-[3] flex flex-col min-h-0 min-w-0 bg-black relative lg:border-r border-zinc-800 overflow-hidden">
-          {/* Fit-to-screen Stage Viewport (exact height bound so 4K horizontal OR vertical clips fit 100% at 1x) */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -2078,9 +3085,9 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     Drop a raw course run video here, or click to browse
                   </p>
                   <p className="text-xs text-zinc-400">
-                    Fits full screen automatically (16:9 or 9:16). Zoom in up to
-                    4x anytime while drawing. Drop a .asr.json file to resume an
-                    existing project.
+                    Fits full screen automatically (16:9 or 9:16). Auto-matches
+                    course names, trims dead air, animates freeze graphics, and
+                    exports native 4K MP4.
                   </p>
                 </div>
                 <input
@@ -2127,6 +3134,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                   );
                 } else {
                   setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                  setVerticalSafeHud(v.videoHeight > v.videoWidth);
                   renderFrame();
                 }
               }}
@@ -2177,6 +3185,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     onPointerLeave={() => {
                       setCursorPoint(null);
                       setHoveredVertex(null);
+                      setHoveredArrowMidId(null);
                       setHoveredShapeId(null);
                     }}
                     onDoubleClick={handleCanvasDoubleClick}
@@ -2187,7 +3196,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                         ? "cursor-grab active:cursor-grabbing"
                         : drawingState.active || eraserActive
                           ? "cursor-crosshair"
-                          : hoveredVertex
+                          : hoveredVertex || hoveredArrowMidId
                             ? "cursor-grab active:cursor-grabbing"
                             : hoveredShapeId
                               ? "cursor-move"
@@ -2198,7 +3207,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
               </div>
             )}
 
-            {/* Non-blocking playback freeze pill (pointer-events-none so it never blocks drawing) */}
+            {/* Non-blocking playback freeze readout */}
             {videoSrc && activeFreezeLabel && (
               <div className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1.5 rounded-md bg-zinc-950/90 border border-emerald-500/40 text-emerald-300 text-xs font-mono font-bold tabular-nums">
                 FREEZE · {activeFreezeLabel}
@@ -2227,7 +3236,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     {activeToolPreset.shortLabel} ({drawingState.points.length})
                   </span>
 
-                  {/* Live Color Switcher (docked off-canvas) */}
+                  {/* Live Color Switcher */}
                   <div className="flex items-center gap-1 px-2 border-x border-zinc-800">
                     {COLOR_SWATCHES.slice(0, 6).map((sw) => (
                       <button
@@ -2269,7 +3278,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     <button
                       type="button"
                       onClick={() => setFastTwoPointLaser((v) => !v)}
-                      title="2-Pt Fast auto-finishes straight lasers on the 2nd click (Key M)"
+                      title="2-Pt Fast auto-finishes straight lasers on drag or 2nd click (Key M)"
                       className={cn(
                         "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
                         fastTwoPointLaser
@@ -2279,6 +3288,24 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     >
                       <Zap size={12} />
                       <span>{fastTwoPointLaser ? "2-Pt Fast" : "Multi-Pt"}</span>
+                    </button>
+                  )}
+
+                  {/* 4-Pt Auto Quad Toggle for Start/Stop/No-Go Blocks */}
+                  {isPolygonDrawing && (
+                    <button
+                      type="button"
+                      onClick={() => setFastFourPointQuad((v) => !v)}
+                      title="4-Pt Auto closes rectangular blocks automatically on the 4th corner click (Key M)"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
+                        fastFourPointQuad
+                          ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200"
+                          : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500",
+                      )}
+                    >
+                      <Zap size={12} />
+                      <span>{fastFourPointQuad ? "4-Pt Auto" : "Free Poly"}</span>
                     </button>
                   )}
 
@@ -2314,36 +3341,103 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 </div>
               ) : eraserActive ? (
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 whitespace-nowrap">
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap",
+                      altKeyHeld ? "text-sky-300" : "text-amber-300",
+                    )}
+                  >
                     <Eraser size={13} />
-                    Mask Behind Body
+                    {altKeyHeld ? "Restore (Alt)" : "Mask Behind Body"}
                   </span>
 
-                  {/* Brush Size Presets */}
-                  <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
-                    {ERASER_BRUSH_PRESETS.map((b) => (
-                      <button
-                        key={b.label}
-                        type="button"
-                        onClick={() => setEraserRadiusScale(b.scale)}
-                        className={cn(
-                          "px-2.5 min-h-[32px] transition-colors cursor-pointer",
-                          eraserRadiusScale === b.scale
-                            ? "bg-white text-zinc-950 font-bold"
-                            : "text-zinc-400 hover:text-white",
-                        )}
-                      >
-                        {b.label}
-                      </button>
-                    ))}
+                  {/* Brush vs Polygon Cutout Switch */}
+                  <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEraserMode("brush");
+                        setDraftMaskPolyPoints([]);
+                      }}
+                      title="Freehand brush mask (Key M to switch)"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 min-h-[32px] cursor-pointer",
+                        eraserMode === "brush"
+                          ? "bg-white text-zinc-950 font-bold"
+                          : "text-zinc-400 hover:text-white",
+                      )}
+                    >
+                      <Brush size={12} /> Brush
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEraserMode("polygon")}
+                      title="Sharp polygon mask cutout for walls, pillars, or limbs (Key M to switch)"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 min-h-[32px] cursor-pointer",
+                        eraserMode === "polygon"
+                          ? "bg-white text-zinc-950 font-bold"
+                          : "text-zinc-400 hover:text-white",
+                      )}
+                    >
+                      <Pentagon size={12} /> Poly
+                    </button>
                   </div>
+
+                  {/* Brush Size Presets (when Brush active) */}
+                  {eraserMode === "brush" ? (
+                    <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
+                      {ERASER_BRUSH_PRESETS.map((b) => (
+                        <button
+                          key={b.label}
+                          type="button"
+                          onClick={() => setEraserRadiusScale(b.scale)}
+                          className={cn(
+                            "px-2.5 min-h-[32px] transition-colors cursor-pointer",
+                            eraserRadiusScale === b.scale
+                              ? "bg-white text-zinc-950 font-bold"
+                              : "text-zinc-400 hover:text-white",
+                          )}
+                        >
+                          {b.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={draftMaskPolyPoints.length < 3 || !nearbyKeyframe}
+                      onClick={() =>
+                        nearbyKeyframe &&
+                        commitPolygonMask(
+                          nearbyKeyframe.id,
+                          draftMaskPolyPoints,
+                          altKeyHeld,
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md bg-amber-400 text-zinc-950 disabled:opacity-35 text-xs font-bold cursor-pointer"
+                    >
+                      <Check size={12} /> Cut ({draftMaskPolyPoints.length})
+                    </button>
+                  )}
 
                   <button
                     type="button"
-                    disabled={!nearbyKeyframe?.masks?.length}
-                    onClick={() =>
-                      nearbyKeyframe && undoLastMask(nearbyKeyframe.id)
+                    disabled={
+                      eraserMode === "polygon" && draftMaskPolyPoints.length > 0
+                        ? false
+                        : !nearbyKeyframe?.masks?.length
                     }
+                    onClick={() => {
+                      if (
+                        eraserMode === "polygon" &&
+                        draftMaskPolyPoints.length > 0
+                      ) {
+                        setDraftMaskPolyPoints((pts) => pts.slice(0, -1));
+                      } else if (nearbyKeyframe) {
+                        undoLastMask(nearbyKeyframe.id);
+                      }
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 text-xs font-semibold cursor-pointer"
                   >
                     <Undo2 size={12} /> Undo
@@ -2360,7 +3454,10 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEraserActive(false)}
+                    onClick={() => {
+                      setEraserActive(false);
+                      setDraftMaskPolyPoints([]);
+                    }}
                     className="inline-flex items-center gap-1 px-3 min-h-[32px] rounded-md bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold cursor-pointer"
                   >
                     <Check size={12} /> Done
@@ -2412,6 +3509,18 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                       className="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer text-base"
                     />
                   </div>
+
+                  {/* Quick Flip L <-> R for Lasers */}
+                  {selectedCanvasShape.type === "laser" && (
+                    <button
+                      type="button"
+                      onClick={handleFlipSelectedLaser}
+                      title="Flip Yellow (Left) ↔ Red (Right) & caption (Key X)"
+                      className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <ArrowLeftRight size={12} /> Flip L/R
+                    </button>
+                  )}
 
                   {/* Stroke Width Stepper */}
                   <div className="flex items-center gap-1 text-xs font-mono">
@@ -2487,30 +3596,43 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                       <strong className="text-zinc-200">
                         {nearbyKeyframe.label}
                       </strong>{" "}
-                      · Click shape to recolor or drag ·{" "}
-                      <span className="text-zinc-300 font-mono">E</span> mask
-                      behind body ·{" "}
-                      <span className="text-zinc-300 font-mono">Del</span>{" "}
-                      remove
+                      · Dbl-click edge to add corner ·{" "}
+                      <span className="text-zinc-300 font-mono">X</span> flip L/R
+                      · <span className="text-zinc-300 font-mono">,/.</span> slip
+                      1F · <span className="text-zinc-300 font-mono">P</span>{" "}
+                      preview
                     </span>
                   ) : (
                     <span>
-                      <span className="text-zinc-300 font-mono">1–6</span> draw
-                      · <span className="text-zinc-300 font-mono">J/K/L</span>{" "}
+                      <span className="text-zinc-300 font-mono">1–6</span> draw ·{" "}
+                      <span className="text-zinc-300 font-mono">I/O</span> trim ·{" "}
+                      <span className="text-zinc-300 font-mono">J/K/L</span>{" "}
                       scrub ·{" "}
-                      <span className="text-zinc-300 font-mono">Shift</span>{" "}
-                      snap straight ·{" "}
-                      <span className="text-zinc-300 font-mono">
-                        Ctrl+Scroll
-                      </span>{" "}
-                      zoom
+                      <span className="text-zinc-300 font-mono">Shift</span> snap
+                      45°
                     </span>
                   )}
                 </div>
               )}
 
-              {/* Right Docked Pan + Zoom Controls (always accessible, never over video) */}
+              {/* Right Docked Loupe + Pan + Zoom Controls */}
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                {zoom === 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setLoupeEnabled((v) => !v)}
+                    title="3× precision corner loupe while drawing or dragging corners (Key G)"
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
+                      loupeEnabled
+                        ? "border-sky-400/45 bg-sky-400/15 text-sky-200"
+                        : "border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600",
+                    )}
+                  >
+                    <ScanSearch size={13} />
+                    <span className="hidden sm:inline">Loupe</span>
+                  </button>
+                )}
                 {zoom > 1 && (
                   <button
                     type="button"
@@ -2561,10 +3683,9 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             </div>
           )}
 
-          {/* Transport Bar */}
+          {/* Transport Bar with Trim Range & Draggable Checkpoint Markers */}
           {videoSrc && (
             <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2.5 shrink-0 flex flex-col gap-2.5 text-white">
-              {/* Scrubber with Checkpoint Markers */}
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -2581,24 +3702,92 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
                 <div className="flex-1 flex flex-col gap-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-zinc-300">
-                    <span className="inline-flex items-center gap-2">
+                    <span className="inline-flex items-center gap-2 min-w-0 truncate">
                       <span>
                         {formatAnnotatorTimer(currentTime)}s · F
                         {Math.round(currentTime * fps)}
                       </span>
                       {sourceWidth > 0 && (
-                        <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300">
-                          {sourceResTag} · {fps}fps
+                        <span className="hidden sm:inline text-zinc-400">
+                          · {sourceResTag} · {fps}fps
+                        </span>
+                      )}
+                      {isTrimmed && (
+                        <span className="hidden md:inline text-emerald-400">
+                          · Trim {resolvedTrim.startSec.toFixed(2)}–
+                          {resolvedTrim.endSec.toFixed(2)}s
                         </span>
                       )}
                     </span>
-                    <span className="text-zinc-400">
+                    <span className="text-zinc-400 shrink-0">
                       Src {formatAnnotatorTimer(duration)}s · Out{" "}
                       {formatAnnotatorTimer(qa.outputDurationSec)}s
                     </span>
                   </div>
 
-                  <div className="relative flex items-center h-6">
+                  {/* Interactive Timeline Track */}
+                  <div
+                    ref={scrubberTrackRef}
+                    onPointerMove={(e) => {
+                      const res = clientXToTimelineSec(e.clientX);
+                      setScrubberHoverTime(res);
+                    }}
+                    onPointerLeave={() => setScrubberHoverTime(null)}
+                    className="relative flex items-center h-7 select-none"
+                  >
+                    {/* Hover timecode tooltip */}
+                    {scrubberHoverTime && (
+                      <div
+                        style={{ left: `${scrubberHoverTime.pct}%` }}
+                        className="pointer-events-none absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-mono tabular-nums text-zinc-200 whitespace-nowrap z-30"
+                      >
+                        {formatAnnotatorTimer(scrubberHoverTime.time)}s · F
+                        {Math.round(scrubberHoverTime.time * fps)}
+                      </div>
+                    )}
+
+                    {/* Active Trim Window Highlight */}
+                    {duration > 0 && isTrimmed && (
+                      <div
+                        style={{
+                          left: `${trimInPct}%`,
+                          width: `${Math.max(0, trimOutPct - trimInPct)}%`,
+                        }}
+                        className="pointer-events-none absolute bottom-1.5 h-1.5 bg-emerald-500/50 rounded-full z-[1]"
+                      />
+                    )}
+
+                    {/* Draggable Trim In & Out Brackets */}
+                    {duration > 0 && isTrimmed && (
+                      <>
+                        <button
+                          type="button"
+                          title={`Trim In (${resolvedTrim.startSec.toFixed(2)}s) — drag to adjust`}
+                          aria-label="Drag trim start"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            pushHistory();
+                            draggingTrimHandleRef.current = "in";
+                          }}
+                          style={{ left: `${trimInPct}%` }}
+                          className="absolute bottom-0.5 -translate-x-1/2 w-2 h-4 rounded-sm bg-emerald-400 border border-black z-20 cursor-ew-resize"
+                        />
+                        <button
+                          type="button"
+                          title={`Trim Out (${resolvedTrim.endSec.toFixed(2)}s) — drag to adjust`}
+                          aria-label="Drag trim end"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            pushHistory();
+                            draggingTrimHandleRef.current = "out";
+                          }}
+                          style={{ left: `${trimOutPct}%` }}
+                          className="absolute bottom-0.5 -translate-x-1/2 w-2 h-4 rounded-sm bg-emerald-400 border border-black z-20 cursor-ew-resize"
+                        />
+                      </>
+                    )}
+
+                    {/* Draggable Checkpoint Markers */}
                     {duration > 0 &&
                       keyframes.map((kf) => {
                         const pct = Math.max(
@@ -2611,17 +3800,20 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                           <button
                             key={kf.id}
                             type="button"
-                            title={`Jump to ${kf.label} (${kf.time.toFixed(2)}s)`}
-                            onClick={() => {
+                            title={`${kf.label} (${kf.time.toFixed(2)}s) — click to jump, drag to re-time`}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              pushHistory();
                               setSelectedKeyframeId(kf.id);
                               seekToTime(kf.time, true);
+                              draggingMarkerKfIdRef.current = kf.id;
                             }}
                             style={{
                               left: `${pct}%`,
                               backgroundColor: accent,
                             }}
                             className={cn(
-                              "absolute top-0 -translate-x-1/2 w-2.5 h-2.5 rounded-sm z-10 border border-black transition-transform hover:scale-125 cursor-pointer",
+                              "absolute top-0 -translate-x-1/2 w-2.5 h-2.5 rounded-sm z-20 border border-black transition-transform hover:scale-125 cursor-ew-resize",
                               isSel && "ring-2 ring-white scale-125",
                             )}
                           />
@@ -2638,13 +3830,13 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                       onChange={(e) =>
                         seekToTime(parseFloat(e.target.value), true)
                       }
-                      className="w-full mt-2 h-1.5 cursor-pointer appearance-none bg-zinc-700 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full"
+                      className="w-full mt-2.5 h-1.5 cursor-pointer appearance-none bg-zinc-700 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Frame Step, Prev/Next CP Jump, Speed, Mute & FPS Controls */}
+              {/* Frame Step, Trim, Prev/Next CP Jump, Context Preview, Speed, Mute & FPS */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1">
                   <button
@@ -2680,6 +3872,57 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     10F <ChevronsRight size={13} />
                   </button>
 
+                  {/* In / Out / Auto-Trim Controls */}
+                  <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={handleSetTrimIn}
+                      title="Set clip start In point at playhead (Key I)"
+                      className={cn(
+                        "px-2 min-h-[34px] rounded-md border text-xs font-mono cursor-pointer whitespace-nowrap",
+                        resolvedTrim.startSec > 0.05
+                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300 font-bold"
+                          : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
+                      )}
+                    >
+                      In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSetTrimOut}
+                      title="Set clip end Out point at playhead (Key O)"
+                      className={cn(
+                        "px-2 min-h-[34px] rounded-md border text-xs font-mono cursor-pointer whitespace-nowrap",
+                        duration > 0 && resolvedTrim.endSec < duration - 0.05
+                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300 font-bold"
+                          : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
+                      )}
+                    >
+                      Out
+                    </button>
+                    {keyframes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleAutoTrim}
+                        title="Auto-trim clip to 1.00s before first checkpoint and 1.00s after last checkpoint"
+                        className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-emerald-500/50 hover:text-emerald-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Scissors size={12} />
+                        <span className="hidden xl:inline">Auto-Trim</span>
+                      </button>
+                    )}
+                    {isTrimmed && (
+                      <button
+                        type="button"
+                        onClick={handleResetTrim}
+                        title="Reset clip trim to full duration"
+                        className="px-1.5 min-h-[34px] rounded-md border border-zinc-800 text-zinc-400 hover:text-white text-xs cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+
                   {keyframes.length > 0 && (
                     <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-zinc-800">
                       <button
@@ -2701,6 +3944,15 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                       >
                         <span className="hidden sm:inline">Next</span>
                         <SkipForward size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handlePreviewCheckpointContext}
+                        title="Play from 1.00s before selected checkpoint (Key P or Shift+Space)"
+                        className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Play size={11} />
+                        <span className="hidden xl:inline">Check</span>
                       </button>
                     </div>
                   )}
@@ -2824,11 +4076,20 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             {/* Non-destructive Occlusion Eraser Trigger */}
             <button
               type="button"
-              disabled={!videoSrc || !nearbyKeyframe || nearbyKeyframe.shapes.length === 0}
-              onClick={() =>
-                eraserActive ? setEraserActive(false) : startEraser()
+              disabled={
+                !videoSrc ||
+                !nearbyKeyframe ||
+                nearbyKeyframe.shapes.length === 0
               }
-              title="Brush over an athlete's leg, arm, or torso so lines appear behind them (Key E)"
+              onClick={() => {
+                if (eraserActive) {
+                  setEraserActive(false);
+                  setDraftMaskPolyPoints([]);
+                } else {
+                  startEraser();
+                }
+              }}
+              title="Mask behind an athlete's body with Brush or Polygon cutout. Hold Alt to restore. (Key E)"
               className={cn(
                 "w-full px-3 min-h-[38px] rounded-lg border text-xs font-semibold transition-colors flex items-center justify-between gap-2 disabled:opacity-40 cursor-pointer",
                 eraserActive
@@ -2842,8 +4103,8 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 <Eraser size={14} />
                 <span>
                   {eraserActive
-                    ? "Erasing Behind Body (Click Done or Esc)"
-                    : "Erase Behind Body"}
+                    ? "Masking Behind Body (Click Done or Esc)"
+                    : "Mask Behind Body (Brush / Poly)"}
                 </span>
               </span>
               <span className="text-[11px] font-mono opacity-60">E</span>
@@ -2855,50 +4116,31 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
               </p>
             ) : eraserActive ? (
               <p className={cn("text-xs leading-snug", subtleTextCls)}>
-                Paint over any body part that passes in front of a laser or
-                block. Non-destructive — shapes stay editable and recolorable
-                underneath.
+                Brush or switch to Poly cutout (M) for sharp wall/limb edges.
+                Scroll wheel resizes brush. Hold Alt to restore erased pixels.
               </p>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-                <label className="flex items-center gap-2 text-xs">
-                  <span className={subtleTextCls}>Stroke</span>
-                  <input
-                    type="range"
-                    min={2}
-                    max={8}
-                    value={drawingState.strokeScale}
-                    onChange={(e) =>
-                      setDrawingState((prev) => ({
-                        ...prev,
-                        strokeScale: parseInt(e.target.value, 10),
-                      }))
-                    }
-                    className="w-16 accent-emerald-500 text-base"
-                  />
-                  <span className="font-mono tabular-nums w-3">
-                    {drawingState.strokeScale}
-                  </span>
-                </label>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowHudOverlay((v) => !v)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-md border text-xs font-medium cursor-pointer",
-                      showHudOverlay
-                        ? isDark
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
-                        : isDark
-                          ? "border-zinc-800 text-zinc-400"
-                          : "border-zinc-200 text-zinc-500",
-                    )}
-                  >
-                    {showHudOverlay ? <Eye size={13} /> : <EyeOff size={13} />}
-                    <span>HUD</span>
-                  </button>
+              <div className="flex flex-col gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs">
+                    <span className={subtleTextCls}>Stroke</span>
+                    <input
+                      type="range"
+                      min={2}
+                      max={8}
+                      value={drawingState.strokeScale}
+                      onChange={(e) =>
+                        setDrawingState((prev) => ({
+                          ...prev,
+                          strokeScale: parseInt(e.target.value, 10),
+                        }))
+                      }
+                      className="w-16 accent-emerald-500 text-base"
+                    />
+                    <span className="font-mono tabular-nums w-3">
+                      {drawingState.strokeScale}
+                    </span>
+                  </label>
 
                   <select
                     aria-label="Default freeze duration"
@@ -2922,11 +4164,91 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     <option value={1.5}>1.50s</option>
                   </select>
                 </div>
+
+                {/* Compact Studio Overlay & Automation Toggles */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowHudOverlay((v) => !v)}
+                    title="Show checkpoint HUD banner & progress rail"
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
+                      showHudOverlay
+                        ? isDark
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
+                        : isDark
+                          ? "border-zinc-800 text-zinc-400"
+                          : "border-zinc-200 text-zinc-500",
+                    )}
+                  >
+                    {showHudOverlay ? <Eye size={12} /> : <EyeOff size={12} />}
+                    <span>HUD</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowLiveTimer((v) => !v)}
+                    title="Burn in live running split clock from START to STOP"
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
+                      showLiveTimer
+                        ? isDark
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
+                        : isDark
+                          ? "border-zinc-800 text-zinc-400"
+                          : "border-zinc-200 text-zinc-500",
+                    )}
+                  >
+                    <Timer size={12} />
+                    <span>Clock</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAutoCaptions((v) => !v)}
+                    title="Auto-fill PASS LEFT / PASS RIGHT / INITIAL TOUCH / STOP CLOCK from tool choice"
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
+                      autoCaptions
+                        ? isDark
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
+                        : isDark
+                          ? "border-zinc-800 text-zinc-400"
+                          : "border-zinc-200 text-zinc-500",
+                    )}
+                  >
+                    <Sparkles size={12} />
+                    <span>Auto-Caption</span>
+                  </button>
+
+                  {isPortraitVideo && (
+                    <button
+                      type="button"
+                      onClick={() => setVerticalSafeHud((v) => !v)}
+                      title="Lift HUD into 9:16 Reels / TikTok / Shorts safe zone"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
+                        verticalSafeHud
+                          ? isDark
+                            ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
+                            : "border-sky-600/30 bg-sky-50 text-sky-800"
+                          : isDark
+                            ? "border-zinc-800 text-zinc-400"
+                            : "border-zinc-200 text-zinc-500",
+                      )}
+                    >
+                      <span>9:16 Safe</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
 
-          {/* Freeze Frames List */}
+          {/* Freeze Frames List with Visual Thumbnails */}
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
             <div
               className={cn(
@@ -2941,17 +4263,28 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!confirmClearAll) {
+                      setConfirmClearAll(true);
+                      return;
+                    }
+                    pushHistory();
                     setKeyframes([]);
                     setSelectedKeyframeId(null);
                     setEditingShapeColor(null);
+                    setThumbnails({});
+                    setConfirmClearAll(false);
                     handleDismissDraft();
+                    showToast("Cleared all freeze frames (Cmd+Z to undo).");
                   }}
                   className={cn(
-                    "inline-flex items-center gap-1 text-xs hover:text-red-400 cursor-pointer",
-                    subtleTextCls,
+                    "inline-flex items-center gap-1 text-xs cursor-pointer font-medium",
+                    confirmClearAll
+                      ? "text-red-400 font-bold"
+                      : cn(subtleTextCls, "hover:text-red-400"),
                   )}
                 >
-                  <RotateCcw size={12} /> Clear All
+                  <RotateCcw size={12} />{" "}
+                  {confirmClearAll ? "Confirm Clear?" : "Clear All"}
                 </button>
               )}
             </div>
@@ -2962,9 +4295,8 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                   <p className="text-xs font-semibold">No freeze frames yet</p>
                   <p className="text-xs leading-relaxed">
                     Yellow laser = pass on your left. Red laser = pass on your
-                    right. Press 1–6 to draw (lasers auto-finish in 2 clicks),
-                    drag corners or whole shapes to adjust, and press E to paint
-                    a mask so lines tuck behind a runner&apos;s body.
+                    right. Press 1–6 to draw (drag or 2-click lasers), press I/O
+                    to trim head/tail, and press E to mask behind the athlete.
                   </p>
                 </div>
               ) : (
@@ -2973,6 +4305,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                   const isSelected = selectedKeyframeId === kf.id;
                   const isAtPlayhead = Math.abs(currentTime - kf.time) <= 0.05;
                   const isExpanded = isSelected || isAtPlayhead;
+                  const thumbUrl = thumbnails[kf.id];
                   const activeColorShape =
                     editingShapeColor?.keyframeId === kf.id
                       ? kf.shapes.find(
@@ -2994,16 +4327,24 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                           seekToTime(kf.time, true);
                         }}
                         className={cn(
-                          "px-3.5 py-2.5 flex items-center gap-2 transition-colors cursor-pointer",
+                          "px-3.5 py-2 flex items-center gap-2.5 transition-colors cursor-pointer",
                           isDark
                             ? "hover:bg-zinc-900/50"
                             : "hover:bg-zinc-50",
                         )}
                       >
-                        <span
-                          className="w-2.5 h-2.5 rounded-sm shrink-0"
-                          style={{ backgroundColor: accent }}
-                        />
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt={kf.label}
+                            className="w-11 h-7 rounded object-cover border border-white/10 shrink-0 bg-black"
+                          />
+                        ) : (
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm shrink-0"
+                            style={{ backgroundColor: accent }}
+                          />
+                        )}
                         <span className="text-xs font-bold uppercase tracking-wide shrink-0">
                           {kf.label}
                         </span>
@@ -3029,7 +4370,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                             subtleTextCls,
                           )}
                         >
-                          {kf.time.toFixed(2)}s · {kf.freezeDuration.toFixed(2)}s
+                          {kf.time.toFixed(2)}s
                         </span>
                         <button
                           type="button"
@@ -3055,18 +4396,24 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                         seekToTime(kf.time, true);
                       }}
                       className={cn(
-                        "p-3.5 flex flex-col gap-2.5 transition-colors cursor-pointer border-l-2",
-                        isDark
-                          ? "bg-zinc-900/90 border-l-white"
-                          : "bg-zinc-100/90 border-l-zinc-900",
+                        "p-3.5 flex flex-col gap-2.5 transition-colors cursor-pointer",
+                        isDark ? "bg-zinc-900/90" : "bg-zinc-100/90",
                       )}
                     >
-                      {/* Row 1: Badge + Label + Quick Actions */}
+                      {/* Row 1: Thumb + Badge + Label + Quick Actions */}
                       <div className="flex items-center gap-2">
-                        <span
-                          className="w-3 h-3 rounded-sm shrink-0"
-                          style={{ backgroundColor: accent }}
-                        />
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt={kf.label}
+                            className="w-12 h-8 rounded object-cover border border-white/15 shrink-0 bg-black"
+                          />
+                        ) : (
+                          <span
+                            className="w-3 h-3 rounded-sm shrink-0"
+                            style={{ backgroundColor: accent }}
+                          />
+                        )}
                         <input
                           type="text"
                           value={kf.label}
@@ -3121,7 +4468,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                         </button>
                       </div>
 
-                      {/* Row 2: Rule Caption Input + Quick-Fill Chips when selected */}
+                      {/* Row 2: Rule Caption Input + Quick-Fill Chips */}
                       <div
                         className="flex flex-col gap-1.5"
                         onClick={(e) => e.stopPropagation()}
@@ -3142,34 +4489,33 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                               : "bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-600",
                           )}
                         />
-                        {(isSelected || isAtPlayhead) && (
-                          <div className="flex flex-wrap gap-1">
-                            {QUICK_RULE_CAPTIONS.map((cap) => (
-                              <button
-                                key={cap}
-                                type="button"
-                                onClick={() =>
-                                  updateKeyframe(kf.id, {
-                                    note: kf.note === cap ? "" : cap,
-                                  })
-                                }
-                                className={cn(
-                                  "px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer",
-                                  kf.note.toUpperCase() === cap
-                                    ? "bg-white text-zinc-950 border-white font-bold"
-                                    : isDark
-                                      ? "border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600"
-                                      : "border-zinc-300 text-zinc-600 hover:text-zinc-900",
-                                )}
-                              >
-                                {cap}
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap gap-1">
+                          {QUICK_RULE_CAPTIONS.map((cap) => (
+                            <button
+                              key={cap}
+                              type="button"
+                              onClick={() => {
+                                pushHistory();
+                                updateKeyframe(kf.id, {
+                                  note: kf.note === cap ? "" : cap,
+                                });
+                              }}
+                              className={cn(
+                                "px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer",
+                                kf.note.toUpperCase() === cap
+                                  ? "bg-white text-zinc-950 border-white font-bold"
+                                  : isDark
+                                    ? "border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600"
+                                    : "border-zinc-300 text-zinc-600 hover:text-zinc-900",
+                              )}
+                            >
+                              {cap}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
-                      {/* Row 3: Timing & Freeze Duration */}
+                      {/* Row 3: Timing (±1F Slip & Playhead) + Freeze Duration */}
                       <div
                         className="grid grid-cols-2 gap-2"
                         onClick={(e) => e.stopPropagation()}
@@ -3177,20 +4523,39 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                         <div className="flex flex-col gap-1">
                           <div className="flex items-center justify-between text-xs">
                             <span className={subtleTextCls}>Frame (s)</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateKeyframe(
-                                  kf.id,
-                                  { time: Number(currentTime.toFixed(4)) },
-                                  true,
-                                )
-                              }
-                              title="Move this freeze frame to current playhead"
-                              className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:underline cursor-pointer"
-                            >
-                              <Crosshair size={11} /> Use Playhead
-                            </button>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => slipKeyframeFrames(kf.id, -1)}
+                                title="Slip freeze frame earlier by 1 frame (,)"
+                                className="px-1.5 py-0.5 rounded border border-zinc-700 hover:border-zinc-500 text-[11px] font-mono cursor-pointer"
+                              >
+                                -1F
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => slipKeyframeFrames(kf.id, 1)}
+                                title="Slip freeze frame later by 1 frame (.)"
+                                className="px-1.5 py-0.5 rounded border border-zinc-700 hover:border-zinc-500 text-[11px] font-mono cursor-pointer"
+                              >
+                                +1F
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  pushHistory();
+                                  updateKeyframe(
+                                    kf.id,
+                                    { time: Number(currentTime.toFixed(4)) },
+                                    true,
+                                  );
+                                }}
+                                title="Move freeze frame to current playhead"
+                                className="inline-flex items-center text-blue-400 hover:text-blue-300 cursor-pointer p-0.5"
+                              >
+                                <Crosshair size={12} />
+                              </button>
+                            </div>
                           </div>
                           <ASRDecimalInput
                             ariaLabel="Keyframe time in seconds"
@@ -3231,7 +4596,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                         </div>
                       </div>
 
-                      {/* Row 4: Shapes attached to this freeze frame (click color to recolor anytime!) */}
+                      {/* Row 4: Shapes attached to this freeze frame */}
                       <div
                         className="flex flex-col gap-2 pt-0.5"
                         onClick={(e) => e.stopPropagation()}
@@ -3274,10 +4639,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                                     style={{ backgroundColor: sh.color }}
                                   />
                                   <span>{getShapeDisplayName(sh)}</span>
-                                  <Palette
-                                    size={11}
-                                    className="opacity-50"
-                                  />
+                                  <Palette size={11} className="opacity-50" />
                                 </button>
                                 <button
                                   type="button"
@@ -3307,9 +4669,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                                 title="Continue masking on this frame"
                               >
                                 <Eraser size={11} />
-                                <span>
-                                  Mask ({kf.masks?.length})
-                                </span>
+                                <span>Mask ({kf.masks?.length})</span>
                               </button>
                               <button
                                 type="button"
@@ -3350,14 +4710,14 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                                   ? "border-zinc-700 text-zinc-400 hover:text-amber-300 hover:border-amber-500/40"
                                   : "border-zinc-300 text-zinc-600 hover:text-amber-800 hover:border-amber-400",
                               )}
-                              title="Erase parts of lines so they appear behind the athlete (Key E)"
+                              title="Mask behind athlete with Brush or Polygon cutout (Key E)"
                             >
                               <Eraser size={11} /> Mask
                             </button>
                           )}
                         </div>
 
-                        {/* Inline Recolor + Stroke Bar for Selected Shape */}
+                        {/* Inline Recolor + Stroke Bar */}
                         {activeColorShape && (
                           <div
                             className={cn(
@@ -3482,7 +4842,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             </div>
           </div>
 
-          {/* Pre-Flight QA Strip */}
+          {/* Pre-Flight QA Strip (with Expected CP Cross-Check & Trim Guard) */}
           <div
             className={cn(
               "px-4 py-3 border-t shrink-0 flex flex-wrap items-center justify-between gap-2 text-xs",
@@ -3500,15 +4860,30 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 {qa.hasStartBlock ? "✓" : "○"} Start
               </span>
               <span
-                className={
-                  qa.hasStopBlock ? "text-emerald-500" : subtleTextCls
-                }
+                className={qa.hasStopBlock ? "text-emerald-500" : subtleTextCls}
               >
                 {qa.hasStopBlock ? "✓" : "○"} Stop
               </span>
-              <span className={cn("font-mono tabular-nums", subtleTextCls)}>
-                {qa.checkpointCount} CP
+              <span
+                className={cn(
+                  "font-mono tabular-nums",
+                  qa.checkpointMismatch ? "text-amber-500 font-bold" : subtleTextCls,
+                )}
+                title={
+                  qa.expectedCheckpoints
+                    ? `Course database lists ${qa.expectedCheckpoints} checkpoints`
+                    : undefined
+                }
+              >
+                {qa.expectedCheckpoints
+                  ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP`
+                  : `${qa.checkpointCount} CP`}
               </span>
+              {qa.outsideTrimCount > 0 && (
+                <span className="text-amber-500">
+                  {qa.outsideTrimCount} outside trim
+                </span>
+              )}
               {qa.shortFreezes.length > 0 && (
                 <span className="text-amber-500">
                   {qa.shortFreezes.length} freeze &lt;0.30s
@@ -3516,7 +4891,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
               )}
             </div>
             <span className={cn("font-mono tabular-nums", subtleTextCls)}>
-              Total {qa.outputDurationSec.toFixed(2)}s
+              Out {qa.outputDurationSec.toFixed(2)}s
             </span>
           </div>
         </div>
@@ -3549,9 +4924,10 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 <h2 className="text-base font-black tracking-tight">
                   Export {exportTargetTag} Rules Video
                 </h2>
-                <p className={cn("text-xs mt-0.5", subtleTextCls)}>
+                <p className={cn("text-xs mt-0.5 font-mono tabular-nums", subtleTextCls)}>
                   {courseName.trim() || videoFilename} · {keyframes.length}{" "}
                   freezes · {qa.outputDurationSec.toFixed(2)}s
+                  {isTrimmed ? " (trimmed)" : ""}
                 </p>
               </div>
               <button
@@ -3572,66 +4948,96 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 </div>
               )}
 
-              {/* Compact Quality + Audio Row */}
-              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                {isSourceAbove1080p ? (
-                  <div
-                    className={cn(
-                      "flex rounded-md border overflow-hidden",
-                      isDark ? "border-zinc-800" : "border-zinc-300",
-                    )}
-                  >
-                    <button
-                      type="button"
-                      disabled={Boolean(mp4Progress)}
-                      onClick={() => setExportMaxDim(3840)}
+              {/* Quality Selector + Broadcast Toggles */}
+              <div className="flex flex-col gap-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {isSourceAbove1080p ? (
+                    <div
                       className={cn(
-                        "px-3 py-1.5 font-mono cursor-pointer",
-                        exportMaxDim === 3840
-                          ? "bg-emerald-600 text-white font-bold"
-                          : subtleTextCls,
+                        "flex rounded-md border overflow-hidden",
+                        isDark ? "border-zinc-800" : "border-zinc-300",
                       )}
                     >
+                      <button
+                        type="button"
+                        disabled={Boolean(mp4Progress)}
+                        onClick={() => setExportMaxDim(3840)}
+                        className={cn(
+                          "px-3 py-1.5 font-mono cursor-pointer",
+                          exportMaxDim === 3840
+                            ? "bg-emerald-600 text-white font-bold"
+                            : subtleTextCls,
+                        )}
+                      >
+                        Native {sourceResTag}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(mp4Progress)}
+                        onClick={() => setExportMaxDim(1920)}
+                        className={cn(
+                          "px-3 py-1.5 font-mono cursor-pointer",
+                          exportMaxDim === 1920
+                            ? "bg-emerald-600 text-white font-bold"
+                            : subtleTextCls,
+                        )}
+                      >
+                        1080p
+                      </button>
+                    </div>
+                  ) : (
+                    <span className={cn("font-mono tabular-nums", subtleTextCls)}>
                       Native {sourceResTag}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(mp4Progress)}
-                      onClick={() => setExportMaxDim(1920)}
-                      className={cn(
-                        "px-3 py-1.5 font-mono cursor-pointer",
-                        exportMaxDim === 1920
-                          ? "bg-emerald-600 text-white font-bold"
-                          : subtleTextCls,
-                      )}
-                    >
-                      1080p
-                    </button>
-                  </div>
-                ) : (
-                  <span
-                    className={cn(
-                      "px-2.5 py-1.5 rounded-md border font-mono tabular-nums",
-                      isDark
-                        ? "border-zinc-800 bg-zinc-900 text-zinc-200"
-                        : "border-zinc-200 bg-zinc-50 text-zinc-800",
-                    )}
-                  >
-                    Native {sourceResTag}
-                    {sourceWidth > 0 ? ` (${sourceWidth}×${sourceHeight})` : ""}
-                  </span>
-                )}
+                      {sourceWidth > 0 ? ` (${sourceWidth}×${sourceHeight})` : ""}
+                    </span>
+                  )}
 
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={Boolean(mp4Progress)}
-                    checked={exportIncludeAudio}
-                    onChange={(e) => setExportIncludeAudio(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-600"
-                  />
-                  <span>Keep audio (muted on freezes)</span>
-                </label>
+                  {isPortraitVideo && (
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={Boolean(mp4Progress)}
+                        checked={verticalSafeHud}
+                        onChange={(e) => setVerticalSafeHud(e.target.checked)}
+                        className="w-4 h-4 accent-emerald-600"
+                      />
+                      <span>9:16 Reels Safe HUD</span>
+                    </label>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(mp4Progress)}
+                      checked={exportIncludeAudio}
+                      onChange={(e) => setExportIncludeAudio(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    <span>Keep clip audio</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(mp4Progress)}
+                      checked={freezeSfx}
+                      onChange={(e) => setFreezeSfx(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    <span>Freeze lock SFX</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(mp4Progress)}
+                      checked={showLiveTimer}
+                      onChange={(e) => setShowLiveTimer(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    <span>Live run clock</span>
+                  </label>
+                </div>
               </div>
 
               {/* Primary 1-Click Render & Download Button or Live Progress */}
@@ -3719,7 +5125,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 </div>
               )}
 
-              {/* Collapsed-by-default Secondary Utilities (Guide PNG & Draft Backup) */}
+              {/* Collapsed-by-default Secondary Utilities (Cover PNG, Guide PNG & Draft Backup) */}
               <div
                 className={cn(
                   "pt-2 border-t",
@@ -3734,7 +5140,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                     subtleTextCls,
                   )}
                 >
-                  <span>More options (Guide PNG, Draft backup)</span>
+                  <span>More options (Cover PNG, Guide Sheet, Draft backup)</span>
                   <ChevronDown
                     size={14}
                     className={cn(
@@ -3746,6 +5152,23 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
                 {showMoreExportOptions && (
                   <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={isExportingCover}
+                      onClick={() => void handleExportCoverPng()}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer",
+                        isDark
+                          ? "border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200"
+                          : "border-zinc-300 bg-zinc-50 hover:border-zinc-500 text-zinc-800",
+                      )}
+                    >
+                      <ImageIcon size={13} />
+                      <span>
+                        {isExportingCover ? "Generating..." : "Cover PNG"}
+                      </span>
+                    </button>
+
                     <button
                       type="button"
                       disabled={isExportingGuide}
@@ -3793,8 +5216,6 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                   </div>
                 )}
               </div>
-
-
             </div>
           </div>
         </div>

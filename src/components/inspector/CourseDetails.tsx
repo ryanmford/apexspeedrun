@@ -36,8 +36,6 @@ import { ASRStatCard } from "../common/ASRStatCard";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRTimeSimulator } from "./ASRTimeSimulator";
 
-import { motion } from "motion/react";
-
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 
@@ -624,18 +622,9 @@ export const CourseDetails = React.memo(
 
                 <div className="grid grid-cols-2 gap-2.5 overflow-visible">
                   {stats.map((s, i) => (
-                    <motion.div
-                      key={i}
-                      initial={{ opacity: 0, scale: 0.9, y: 10 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      transition={{
-                        delay: i * 0.05,
-                        duration: 0.3
-                      }}
-                      className="flex"
-                    >
+                    <div key={i} className="flex asr-fade-in">
                       <ASRStatCard label={s.label} value={s.value} />
-                    </motion.div>
+                    </div>
                   ))}
                 </div>
 

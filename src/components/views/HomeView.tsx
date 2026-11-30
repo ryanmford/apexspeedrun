@@ -1,5 +1,4 @@
 import React, { useMemo, useContext, useCallback } from "react";
-import { motion } from "motion/react";
 import { useNavigate } from "react-router-dom";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
@@ -25,14 +24,6 @@ import {
   RecentActivitySection,
   type RecentSetItem,
 } from "./home/RecentActivitySection";
-
-const containerVariants = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.1 },
-  },
-};
 
 const seededRandomIndex = (str: string, max: number): number => {
   let hash = 0;
@@ -406,12 +397,7 @@ export const HomeView = React.memo(() => {
   );
 
   return (
-    <motion.div
-      initial="hidden"
-      animate="show"
-      variants={containerVariants}
-      className="flex-1 flex flex-col w-full max-w-7xl mx-auto px-4 pt-0 pb-24 gap-2 sm:gap-4"
-    >
+    <div className="flex-1 flex flex-col w-full max-w-7xl mx-auto px-4 pt-0 pb-24 gap-2 sm:gap-4">
       {/* Full-bleed Hero + Broadcast Lower-Third Live Ticker Seam */}
       <div className="flex flex-col w-[100vw] ml-[calc(50%-50vw)] mr-[calc(50%-50vw)]">
         <HomeHero
@@ -472,6 +458,6 @@ export const HomeView = React.memo(() => {
         onPlayVideo={setPlayingVideoUrl}
         onNavigateEntity={navigateToEntity}
       />
-    </motion.div>
+    </div>
   );
 });

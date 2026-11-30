@@ -5,7 +5,6 @@ import React, {
   useRef,
   useDeferredValue,
 } from "react";
-import { motion, AnimatePresence, LayoutGroup } from "motion/react";
 import { Trophy, ArrowRight, X } from "lucide-react";
 import { cn, normalizeForSearch } from "../../lib/asr-utils";
 import { PlayerProfile, ASRDataContext } from "../../types";
@@ -361,54 +360,50 @@ export const ASRWhatIfSlider = ({
                 placeholder="search players..."
               />
 
-              <AnimatePresence>
-                {isSearching && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 5 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 5 }}
-                    className={cn(
-                      "absolute top-full left-0 right-0 mt-2 max-h-48 overflow-y-auto overscroll-none rounded-xl border shadow-xl flex flex-col p-1",
-                      theme === "dark"
-                        ? "bg-zinc-900 border-zinc-800"
-                        : "bg-white border-zinc-200",
-                    )}
-                  >
-                    {filteredAthletes.length > 0 ? (
-                      filteredAthletes.map((athlete) => (
-                        <button
-                          key={athlete.pKey}
-                          onClick={() => {
-                            setSelectedAthlete(athlete);
-                            setIsSearching(false);
-                            setSearchQuery("");
-                            const existingT = (dataContext.lbAT_Courses?.[
-                              gender
-                            ]?.[cName || ""] || {})[athlete.pKey] as
-                              number | undefined;
-                            if (typeof existingT === "number") {
-                              setRawTargetTime(existingT);
-                            }
-                          }}
-                          className="flex items-center justify-between px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-left"
-                        >
-                          <span className="text-sm font-bold truncate">
-                            {athlete.name}
-                          </span>
-                          <span className="text-xs font-mono opacity-60 font-bold">
-                            {athlete.runs || 0} run
-                            {(athlete.runs || 0) === 1 ? "" : "s"}
-                          </span>
-                        </button>
-                      ))
-                    ) : (
-                      <div className="p-3 text-xs opacity-50 text-center font-medium">
-                        No athletes found.
-                      </div>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {isSearching && (
+                <div
+                  className={cn(
+                    "absolute top-full left-0 right-0 mt-2 max-h-48 overflow-y-auto overscroll-none rounded-xl border shadow-xl flex flex-col p-1 asr-fade-in",
+                    theme === "dark"
+                      ? "bg-zinc-900 border-zinc-800"
+                      : "bg-white border-zinc-200",
+                  )}
+                >
+                  {filteredAthletes.length > 0 ? (
+                    filteredAthletes.map((athlete) => (
+                      <button
+                        key={athlete.pKey}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAthlete(athlete);
+                          setIsSearching(false);
+                          setSearchQuery("");
+                          const existingT = (dataContext.lbAT_Courses?.[
+                            gender
+                          ]?.[cName || ""] || {})[athlete.pKey] as
+                            number | undefined;
+                          if (typeof existingT === "number") {
+                            setRawTargetTime(existingT);
+                          }
+                        }}
+                        className="flex items-center justify-between px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-left"
+                      >
+                        <span className="text-sm font-bold truncate">
+                          {athlete.name}
+                        </span>
+                        <span className="text-xs font-mono opacity-60 font-bold">
+                          {athlete.runs || 0} run
+                          {(athlete.runs || 0) === 1 ? "" : "s"}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="p-3 text-xs opacity-50 text-center font-medium">
+                      No athletes found.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -424,18 +419,11 @@ export const ASRWhatIfSlider = ({
               <RollingNumber value={targetTime} decimals={2} />s
             </div>
             <div className="h-3 relative mt-0.5 pointer-events-none">
-              <AnimatePresence>
-                {existingTime && targetTime < existingTime && (
-                  <motion.span
-                    initial={{ opacity: 0, y: -5 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -5 }}
-                    className="text-[9px] font-bold text-blue-500 uppercase tracking-widest absolute top-0 left-0 whitespace-nowrap"
-                  >
-                    -{(existingTime - targetTime).toFixed(2)}s PR!
-                  </motion.span>
-                )}
-              </AnimatePresence>
+              {existingTime && targetTime < existingTime && (
+                <span className="text-[9px] font-bold text-blue-500 uppercase tracking-widest absolute top-0 left-0 whitespace-nowrap asr-fade-in">
+                  -{(existingTime - targetTime).toFixed(2)}s PR!
+                </span>
+              )}
             </div>
           </div>
 
@@ -473,33 +461,29 @@ export const ASRWhatIfSlider = ({
 
         {liveLadderWindow.length > 0 && (
           <div className="flex flex-col gap-1 w-full bg-black/5 dark:bg-white/5 rounded-xl p-1.5 relative overflow-hidden">
-            <LayoutGroup>
-              {liveLadderWindow.map((r) => (
-                <motion.div
-                  layout
-                  key={r.pKey}
-                  initial={false}
-                  className={cn(
-                    "flex items-center justify-between px-2.5 py-1 rounded-[0.5rem] text-xs transition-colors",
-                    r.isMe
-                      ? targetTime <= courseRecord
-                        ? "bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 font-bold"
-                        : existingTime && targetTime < existingTime
-                          ? "bg-blue-500/20 text-blue-700 dark:text-blue-400 font-bold"
-                          : "bg-black/10 dark:bg-white/10 font-bold"
-                      : "opacity-60",
-                  )}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs w-5">#{r.rank}</span>
-                    <span className="truncate max-w-[120px]">{r.name}</span>
-                  </div>
-                  <span className="font-mono tabular-nums">
-                    {r.time.toFixed(2)}s
-                  </span>
-                </motion.div>
-              ))}
-            </LayoutGroup>
+            {liveLadderWindow.map((r) => (
+              <div
+                key={r.pKey}
+                className={cn(
+                  "flex items-center justify-between px-2.5 py-1 rounded-[0.5rem] text-xs transition-colors",
+                  r.isMe
+                    ? targetTime <= courseRecord
+                      ? "bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 font-bold"
+                      : existingTime && targetTime < existingTime
+                        ? "bg-blue-500/20 text-blue-700 dark:text-blue-400 font-bold"
+                        : "bg-black/10 dark:bg-white/10 font-bold"
+                    : "opacity-60",
+                )}
+              >
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-xs w-5">#{r.rank}</span>
+                  <span className="truncate max-w-[120px]">{r.name}</span>
+                </div>
+                <span className="font-mono tabular-nums">
+                  {r.time.toFixed(2)}s
+                </span>
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -572,18 +556,12 @@ export const ASRWhatIfSlider = ({
             style={{ WebkitAppearance: "none" }}
           />
 
-          <motion.div
-            animate={{
+          <div
+            style={{
               left: `${Math.min(100, Math.max(0, ((targetTime - minTime) / (maxTime - minTime)) * 100))}%`,
             }}
-            transition={{
-              type: "spring",
-              stiffness: 500,
-              damping: 30,
-              mass: 0.5,
-            }}
             className={cn(
-              "absolute top-1/2 mt-[-16px] ml-[-3px] w-[6px] h-8 rounded-full shadow-lg pointer-events-none z-20",
+              "absolute top-1/2 mt-[-16px] ml-[-3px] w-[6px] h-8 rounded-full shadow-lg pointer-events-none z-20 transition-[left,transform,background-color] duration-75 ease-out",
               targetTime <= courseRecord
                 ? "bg-yellow-500 scale-110"
                 : existingTime && targetTime < existingTime
@@ -591,27 +569,13 @@ export const ASRWhatIfSlider = ({
                   : "bg-white dark:bg-red-500",
             )}
           >
-            <AnimatePresence>
-              {popEffect === "cr" && (
-                <motion.div
-                  initial={{ scale: 0, opacity: 1 }}
-                  animate={{ scale: 4, opacity: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.5, ease: "easeOut" }}
-                  className="absolute inset-[-4px] bg-yellow-400 rounded-full"
-                />
-              )}
-              {popEffect === "pr" && (
-                <motion.div
-                  initial={{ scale: 0, opacity: 1 }}
-                  animate={{ scale: 4, opacity: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.5, ease: "easeOut" }}
-                  className="absolute inset-[-4px] bg-blue-400 rounded-full"
-                />
-              )}
-            </AnimatePresence>
-          </motion.div>
+            {popEffect === "cr" && (
+              <div className="absolute inset-[-4px] bg-yellow-400 rounded-full asr-pop-ring" />
+            )}
+            {popEffect === "pr" && (
+              <div className="absolute inset-[-4px] bg-blue-400 rounded-full asr-pop-ring" />
+            )}
+          </div>
         </div>
 
         <div className="flex justify-between text-[11px] font-black uppercase text-zinc-400 mt-2">
@@ -621,11 +585,9 @@ export const ASRWhatIfSlider = ({
       </div>
 
       {selectedAthlete && globalImpact && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
+        <div
           className={cn(
-            "flex flex-col gap-2 p-3 rounded-xl border relative overflow-hidden",
+            "flex flex-col gap-2 p-3 rounded-xl border relative overflow-hidden asr-fade-in",
             theme === "dark"
               ? "bg-blue-500/10 border-blue-500/20"
               : "bg-blue-50 border-blue-200",
@@ -698,69 +660,62 @@ export const ASRWhatIfSlider = ({
             </div>
           </div>
 
-          <AnimatePresence>
-            {globalImpact.beatsCR && globalImpact.pointsDestroyed > 0.1 && (
-              <motion.div
-                initial={{ opacity: 0, height: 0, margin: 0 }}
-                animate={{ opacity: 1, height: "auto", marginTop: 12 }}
-                exit={{ opacity: 0, height: 0, margin: 0 }}
-                className="overflow-hidden"
+          {globalImpact.beatsCR && globalImpact.pointsDestroyed > 0.1 && (
+            <div className="overflow-hidden mt-3 asr-fade-in">
+              <div
+                className={cn(
+                  "p-2.5 rounded-lg flex flex-col gap-1 relative overflow-hidden",
+                  theme === "dark"
+                    ? "bg-red-500/10 border border-red-500/20"
+                    : "bg-red-50 border border-red-200",
+                )}
               >
-                <div
-                  className={cn(
-                    "p-2.5 rounded-lg flex flex-col gap-1 relative overflow-hidden",
-                    theme === "dark"
-                      ? "bg-red-500/10 border border-red-500/20"
-                      : "bg-red-50 border border-red-200",
-                  )}
-                >
-                  <div className="absolute -right-2 -bottom-4 text-red-500/10 dark:text-red-500/20 pointer-events-none">
-                    <Trophy size={64} className="rotate-12" />
+                <div className="absolute -right-2 -bottom-4 text-red-500/10 dark:text-red-500/20 pointer-events-none">
+                  <Trophy size={64} className="rotate-12" />
+                </div>
+                <div className="text-[10px] font-black uppercase text-red-500 tracking-wider flex items-center gap-1.5 z-10">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                  Collateral Damage
+                </div>
+                <div className="flex justify-between items-end z-10">
+                  <div className="flex flex-col">
+                    <span
+                      className={cn(
+                        "text-[10px] font-bold uppercase opacity-60",
+                        theme === "dark" ? "text-red-100" : "text-red-900",
+                      )}
+                    >
+                      Points Destroyed
+                    </span>
+                    <span className="text-xl font-black text-red-500 tabular-nums">
+                      -
+                      <RollingNumber
+                        value={globalImpact.pointsDestroyed}
+                        decimals={2}
+                      />{" "}
+                      pts
+                    </span>
                   </div>
-                  <div className="text-[10px] font-black uppercase text-red-500 tracking-wider flex items-center gap-1.5 z-10">
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                    Collateral Damage
-                  </div>
-                  <div className="flex justify-between items-end z-10">
-                    <div className="flex flex-col">
+                  {globalImpact.athletesDemoted > 0 && (
+                    <div className="flex flex-col text-right">
                       <span
                         className={cn(
                           "text-[10px] font-bold uppercase opacity-60",
                           theme === "dark" ? "text-red-100" : "text-red-900",
                         )}
                       >
-                        Points Destroyed
+                        Players Demoted
                       </span>
-                      <span className="text-xl font-black text-red-500 tabular-nums">
-                        -
-                        <RollingNumber
-                          value={globalImpact.pointsDestroyed}
-                          decimals={2}
-                        />{" "}
-                        pts
+                      <span className="text-lg font-black text-red-500 tabular-nums">
+                        {globalImpact.athletesDemoted}
                       </span>
                     </div>
-                    {globalImpact.athletesDemoted > 0 && (
-                      <div className="flex flex-col text-right">
-                        <span
-                          className={cn(
-                            "text-[10px] font-bold uppercase opacity-60",
-                            theme === "dark" ? "text-red-100" : "text-red-900",
-                          )}
-                        >
-                          Players Demoted
-                        </span>
-                        <span className="text-lg font-black text-red-500 tabular-nums">
-                          {globalImpact.athletesDemoted}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

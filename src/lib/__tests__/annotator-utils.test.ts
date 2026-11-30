@@ -5,19 +5,30 @@ import {
   TOOL_PRESETS,
   buildNodeRenderScriptV2,
   clientToNormalizedPoint,
+  computeAutoTrimWindow,
+  computeFreezeAnimState,
+  computeLiveRunClock,
   computeOutputDuration,
   evaluateRulesQa,
   findActiveFreeze,
   findCrossedKeyframe,
   findNearbyKeyframe,
+  flipLaserShapeAndNote,
   formatAnnotatorTimer,
+  getDefaultCaptionForTool,
   getShapeDisplayName,
+  hitTestArrowCurveMidpoint,
   hitTestKeyframeShapeBody,
   hitTestKeyframeVertex,
+  hitTestPolygonEdgeForInsert,
   inferKeyframeLabel,
+  insertShapeVertex,
   isNearFirstPoint,
+  matchCourseNameFromFilename,
   parseAnnotatorProject,
+  parseExpectedCheckpointCount,
   renumberCheckpointLabels,
+  resolveTrimBounds,
   snapPointToAngle,
   stepFrameTime,
 } from "../annotator-utils";
@@ -409,5 +420,192 @@ describe("annotator-utils", () => {
     expect(formatResolutionTag(3840, 2160)).toBe("4K");
     expect(formatResolutionTag(2160, 3840)).toBe("4K");
     expect(formatResolutionTag(1920, 1080)).toBe("1080p");
+  });
+
+  it("assigns smart default captions per tool and flips Yellow/Red laser color + PASS LEFT/RIGHT note together", () => {
+    expect(getDefaultCaptionForTool("start-block")).toBe("INITIAL TOUCH");
+    expect(getDefaultCaptionForTool("laser-yellow")).toBe("PASS LEFT");
+    expect(getDefaultCaptionForTool("laser-red")).toBe("PASS RIGHT");
+    expect(getDefaultCaptionForTool("no-go")).toBe("NO STEP");
+    expect(getDefaultCaptionForTool("stop-block")).toBe("STOP CLOCK");
+    expect(getDefaultCaptionForTool("arrow")).toBe("");
+
+    const flippedToRed = flipLaserShapeAndNote(sampleKeyframes[1], "sh_2");
+    expect(flippedToRed.shapes[0].color).toBe("#ef4444");
+    expect(flippedToRed.note).toBe("PASS RIGHT");
+
+    const flippedBack = flipLaserShapeAndNote(flippedToRed, "sh_2");
+    expect(flippedBack.shapes[0].color).toBe("#facc15");
+    expect(flippedBack.note).toBe("PASS LEFT");
+
+    // Non-laser shape should remain unchanged
+    const untouched = flipLaserShapeAndNote(sampleKeyframes[1], "sh_3");
+    expect(untouched).toEqual(sampleKeyframes[1]);
+  });
+
+  it("auto-matches course names from messy athlete clip filenames", () => {
+    const courses = ["Iron Works", "Harbourfront", "Tivoli Gardens", "Navfac", "C4C"];
+    expect(matchCourseNameFromFilename("leon-iron-works.mp4", courses)).toBe("Iron Works");
+    expect(matchCourseNameFromFilename("joey_harbourfront1_4k.MOV", courses)).toBe("Harbourfront");
+    expect(matchCourseNameFromFilename("taylor-navfac.mp4", courses)).toBe("Navfac");
+    expect(matchCourseNameFromFilename("Tivoli_Gardens.mp4", courses)).toBe("Tivoli Gardens");
+    expect(matchCourseNameFromFilename("IMG_4821.MOV", courses)).toBeNull();
+  });
+
+  it("computes auto-trim windows, resolves trim bounds, and flags expected checkpoint mismatches & out-of-trim markers in QA", () => {
+    const auto = computeAutoTrimWindow(sampleKeyframes, 12.0, 1.0);
+    expect(auto.trimStart).toBeCloseTo(0.0, 3);
+    expect(auto.trimEnd).toBeCloseTo(9.2, 3);
+
+    expect(resolveTrimBounds(10, 2, 8)).toEqual({ startSec: 2, endSec: 8 });
+    expect(resolveTrimBounds(10, -5, 99)).toEqual({ startSec: 0, endSec: 10 });
+    expect(parseExpectedCheckpointCount("4 CPs")).toBe(4);
+    expect(parseExpectedCheckpointCount(3)).toBe(3);
+    expect(parseExpectedCheckpointCount("0")).toBeNull();
+
+    // Trimming 2.0..9.0 excludes kf_start (1.0s), leaving 7.0s clip + 2 freezes (1.32s) = 8.32s
+    expect(computeOutputDuration(10, sampleKeyframes, 2.0, 9.0)).toBeCloseTo(8.32, 2);
+
+    const qa = evaluateRulesQa(sampleKeyframes, 10, {
+      expectedCheckpoints: 3,
+      trimStart: 2.0,
+      trimEnd: 9.0,
+    });
+    expect(qa.checkpointCount).toBe(1);
+    expect(qa.expectedCheckpoints).toBe(3);
+    expect(qa.checkpointMismatch).toBe(true);
+    expect(qa.outsideTrimCount).toBe(1);
+    expect(qa.outputDurationSec).toBeCloseTo(8.32, 2);
+  });
+
+  it("tracks Live Running Split Clock transitions across pre, running, frozen, and finished states", () => {
+    expect(computeLiveRunClock(0.5, sampleKeyframes, false)).toEqual({
+      visible: true,
+      elapsedSec: 0,
+      state: "pre",
+    });
+    const midRun = computeLiveRunClock(4.5, sampleKeyframes, false);
+    expect(midRun.state).toBe("running");
+    expect(midRun.elapsedSec).toBeCloseTo(3.5, 3);
+
+    const frozen = computeLiveRunClock(4.5, sampleKeyframes, true);
+    expect(frozen.state).toBe("frozen");
+    expect(frozen.elapsedSec).toBeCloseTo(3.5, 3);
+
+    const finished = computeLiveRunClock(9.5, sampleKeyframes, false);
+    expect(finished.state).toBe("finished");
+    expect(finished.elapsedSec).toBeCloseTo(7.2, 3);
+  });
+
+  it("computes eased intro/outro freeze animation states with steady middle hold", () => {
+    const start = computeFreezeAnimState(0, 0.66);
+    expect(start.intro).toBe(0);
+    expect(start.combined).toBe(0);
+
+    const mid = computeFreezeAnimState(0.33, 0.66);
+    expect(mid.intro).toBe(1);
+    expect(mid.outro).toBe(1);
+    expect(mid.combined).toBe(1);
+
+    const nearEnd = computeFreezeAnimState(0.64, 0.66);
+    expect(nearEnd.intro).toBe(1);
+    expect(nearEnd.outro).toBeLessThan(1);
+    expect(nearEnd.outro).toBeGreaterThan(0);
+  });
+
+  it("hit-tests curved arrow midpoints, curved Bezier bodies, and polygon edge vertex insertion", () => {
+    // Straight arrow sh_3 goes (0.3, 0.5) -> (0.5, 0.5), midpoint (0.4, 0.5)
+    const midHit = hitTestArrowCurveMidpoint(
+      { x: 0.402, y: 0.502 },
+      sampleKeyframes[1],
+      1000,
+      1000,
+      16,
+    );
+    expect(midHit?.shapeId).toBe("sh_3");
+    expect(midHit?.midpoint.x).toBeCloseTo(0.4, 4);
+
+    // Curved 3-pt arrow body hit-test near the apex of the arc
+    const curvedKf: AnnotatorKeyframe = {
+      ...sampleKeyframes[1],
+      shapes: [
+        {
+          id: "sh_curve",
+          type: "arrow",
+          points: [
+            { x: 0.2, y: 0.5 },
+            { x: 0.5, y: 0.2 },
+            { x: 0.8, y: 0.5 },
+          ],
+          color: "#ffffff",
+          strokeScale: 4,
+        },
+      ],
+    };
+    // At t=0.5, Q(0.5) = (0.5, 0.35)
+    expect(
+      hitTestKeyframeShapeBody({ x: 0.5, y: 0.35 }, curvedKf, 1000, 1000, 14),
+    ).toBe("sh_curve");
+
+    // Polygon edge insert on top edge of sh_1: (0.1,0.2) -> (0.3,0.2)
+    const edgeHit = hitTestPolygonEdgeForInsert(
+      { x: 0.2, y: 0.203 },
+      sampleKeyframes[0],
+      1000,
+      1000,
+      14,
+    );
+    expect(edgeHit?.shapeId).toBe("sh_1");
+    expect(edgeHit?.insertIndex).toBe(1);
+    const inserted = insertShapeVertex(
+      sampleKeyframes[0].shapes[0],
+      edgeHit!.insertIndex,
+      edgeHit!.point,
+    );
+    expect(inserted.points).toHaveLength(5);
+    expect(inserted.points[1].x).toBeCloseTo(0.2, 2);
+  });
+
+  it("round-trips trim bounds, broadcast preferences, and polygon/restore masks in v2 projects", () => {
+    const raw = {
+      version: 2,
+      courseName: "Iron Works",
+      sourceFilename: "leon-iron-works.mp4",
+      fps: 60,
+      defaultFreezeDuration: 0.66,
+      showHudOverlay: true,
+      showLiveTimer: true,
+      freezeSfx: false,
+      verticalSafeHud: true,
+      trimStart: 1.25,
+      trimEnd: 8.75,
+      keyframes: [
+        {
+          ...sampleKeyframes[1],
+          masks: [
+            {
+              id: "mk_poly",
+              mode: "polygon",
+              restore: true,
+              radiusScale: 5,
+              points: [
+                { x: 0.3, y: 0.3 },
+                { x: 0.4, y: 0.3 },
+                { x: 0.4, y: 0.5 },
+              ],
+            },
+          ],
+        },
+      ],
+      updatedAt: "2026-11-30T01:00:00.000Z",
+    };
+    const parsed = parseAnnotatorProject(raw);
+    expect(parsed?.trimStart).toBe(1.25);
+    expect(parsed?.trimEnd).toBe(8.75);
+    expect(parsed?.showLiveTimer).toBe(true);
+    expect(parsed?.freezeSfx).toBe(false);
+    expect(parsed?.verticalSafeHud).toBe(true);
+    expect(parsed?.keyframes[0].masks?.[0].mode).toBe("polygon");
+    expect(parsed?.keyframes[0].masks?.[0].restore).toBe(true);
   });
 });

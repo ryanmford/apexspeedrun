@@ -7,7 +7,6 @@ import {
   Timer,
   Waypoints,
 } from "lucide-react";
-import { motion } from "motion/react";
 import { fixCountryEntity, getCombinedFlags } from "../../../lib/asr-utils";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
 import type { CourseData, RecentFeedItem } from "../../../types";
@@ -30,11 +29,6 @@ interface RecentActivitySectionProps {
   onNavigateEntity: (type: string, data: Record<string, unknown>) => void;
 }
 
-const itemVariants = {
-  hidden: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
-};
-
 export const RecentActivitySection = React.memo(
   ({
     isLoading,
@@ -52,10 +46,7 @@ export const RecentActivitySection = React.memo(
     return (
       <>
         {/* Unified Sets Section */}
-        <motion.div
-          variants={itemVariants}
-          className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2"
-        >
+        <div className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2">
           <div className="flex flex-col bg-zinc-100/95 dark:bg-zinc-900/90 border border-black/5 dark:border-white/5 rounded-[2rem] p-4 sm:p-8 relative overflow-hidden">
             <div className="flex items-center gap-3 mb-6 px-2 sm:px-0">
               <div className="p-2 bg-emerald-500/10 rounded-xl">
@@ -295,13 +286,10 @@ export const RecentActivitySection = React.memo(
               </div>
             )}
           </div>
-        </motion.div>
+        </div>
 
         {/* Unified Runs Section */}
-        <motion.div
-          variants={itemVariants}
-          className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2"
-        >
+        <div className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2">
           <div className="flex flex-col bg-zinc-100/95 dark:bg-zinc-900/90 border border-black/5 dark:border-white/5 rounded-[2rem] p-4 sm:p-8 relative overflow-hidden">
             <div className="flex items-center gap-3 mb-6 px-2 sm:px-0">
               <div className="p-2 bg-pink-500/10 rounded-xl">
@@ -558,7 +546,7 @@ export const RecentActivitySection = React.memo(
               </div>
             )}
           </div>
-        </motion.div>
+        </div>
       </>
     );
   },

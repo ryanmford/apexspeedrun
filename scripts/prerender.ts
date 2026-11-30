@@ -98,6 +98,10 @@ async function run() {
   console.log("[prerender] Starting static prerender & snapshot generation...");
 
   const fontData = await getOgFontData(ROOT);
+  await fs.rm(path.join(DIST_DIR, "assets", "aistudio"), {
+    recursive: true,
+    force: true,
+  });
   const baseHtmlPath = path.join(DIST_DIR, "index.html");
   const baseHtml = await fs.readFile(baseHtmlPath, "utf8");
 
