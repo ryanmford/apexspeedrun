@@ -8,6 +8,11 @@ Keep entries concise (4–6 lines). Do **not** log Speed-Run-only timing, LQ, or
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SPEED-019] 2026-11-30 — Seamless Top Header Fit & 1px Hero Gradient Seam Fix
+* **Files:** `src/components/common/ASRHeader.tsx`, `src/App.tsx`, `src/components/common/PWAInstallButton.tsx`
+* **Change:** Eliminated the 1px dark horizontal line beneath `ASRHeader` over the Home hero caused by CSS `linear-gradient` repeating into a `1px` `border-b border-transparent` box (`border-b-0 bg-no-repeat bg-clip-padding` when `isOverDarkHero`); snapped header top padding from fractional `0.65rem`/`0.85rem` (`10.4px`/`13.6px`) to exact integer `0.625rem`/`0.75rem` (`10px`/`12px`) to eliminate subpixel seams on sticky routes; switched Home's header wrapper from `sticky` + hardcoded `-mt-[calc(66px+var(--safe-top))]` to `fixed top-0 inset-x-0` with clean `pt-0` on `<main>`; and matched compact `PWAInstallButton` sizing (`w-11 h-11 sm:w-10 sm:h-10`) to adjacent header buttons.
+* **Applies To:** `apexskillrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
 ### [SPEED-018] 2026-11-30 — Home Live-Ticker Above-the-Fold Clip Fix & Hero Stat/CTA Alignment
 * **Files:** `src/App.tsx`, `src/components/common/ASRLiveTicker.tsx`, `src/components/views/home/HomeHero.tsx`
 * **Change:** Removed unintended `sm:pt-4` top padding leaking onto `<main>` for `view === "home"` and matched the desktop negative header offset (`sm:-mt-[calc(71px+var(--safe-top))]`) so the `40px` `ASRLiveTicker` sits 100% above the `100dvh` desktop fold with balanced top/bottom padding (`leading-none` on ticker entries) instead of clipping the bottom 15px; reordered the hero live stats bar to `COUNTRIES · CITIES · COURSES` and tightened the dual hero CTA labels to `EXPLORE MAP` and `LEADERBOARDS` (using the Rankings nav `Users` icon instead of the HOF `Trophy` icon).

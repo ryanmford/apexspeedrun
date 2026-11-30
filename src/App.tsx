@@ -352,7 +352,12 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         Skip to content
       </a>
 
-      <div className="w-full flex flex-col pointer-events-auto sticky top-0 z-[70]">
+      <div
+        className={cn(
+          "w-full flex flex-col pointer-events-auto z-[70]",
+          view === "home" ? "fixed top-0 inset-x-0" : "sticky top-0",
+        )}
+      >
         <OfflineIndicator theme={theme} />
         <ASRHeader
           theme={theme as "light" | "dark"}
@@ -376,7 +381,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           view === "courses" || view === "admin"
             ? "max-w-none pt-0"
             : view === "home"
-              ? "max-w-7xl pt-0 -mt-[calc(66px+var(--safe-top))] sm:-mt-[calc(71px+var(--safe-top))]"
+              ? "max-w-7xl pt-0"
               : "max-w-7xl pt-0 sm:pt-4",
         )}
       >
