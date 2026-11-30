@@ -1,5 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
+import zlib from "zlib";
+import { promisify } from "util";
 import { fileURLToPath } from "url";
 import {
   normalizeName,
@@ -7,6 +9,7 @@ import {
   CONFIG,
   getCombinedFlags,
   formatOgLocation,
+  fixCountryEntity,
 } from "../src/lib/asr-utils.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
 import {
@@ -32,7 +35,16 @@ import {
   MAPBOX_OG_WIDTH,
   MAPBOX_OG_HEIGHT,
 } from "../src/lib/asr-og.ts";
-import type { ComputedASRState, CourseData, PlayerProfile } from "../src/types.ts";
+import type {
+  ComputedASRState,
+  CourseData,
+  PlayerProfile,
+  SetterProfile,
+  TeamProfile,
+} from "../src/types.ts";
+
+const gzipAsync = promisify(zlib.gzip);
+const brotliAsync = promisify(zlib.brotliCompress);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -59,7 +71,6 @@ async function fetchWithRetry(url: string, retries = 2): Promise<string> {
 async function fetchSheets(): Promise<ComputedASRState> {
   const getUrl = (gid: string) =>
     `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}`;
-
   console.log("[prerender] Fetching Google Sheets data...");
   const [mensCsv, womensCsv, liveCsv, setsCsv] = await Promise.all([
     fetchWithRetry(getUrl(GIDS.MENS)),
@@ -67,7 +78,6 @@ async function fetchSheets(): Promise<ComputedASRState> {
     fetchWithRetry(getUrl(GIDS.LIVE)),
     fetchWithRetry(getUrl(GIDS.SETS)),
   ]);
-
   return computeAllState({
     rM: mensCsv,
     rF: womensCsv,
@@ -93,6 +103,28 @@ async function runWithConcurrency<T>(
   await Promise.all(runners);
 }
 
+async function writeWithSidecars(filePath: string, content: string): Promise<void> {
+  const buf = Buffer.from(content, "utf8");
+  const [gz, br] = await Promise.all([
+    gzipAsync(buf, { level: 6 }),
+    brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }),
+  ]);
+  await Promise.all([
+    fs.writeFile(filePath, buf),
+    fs.writeFile(`${filePath}.gz`, gz),
+    fs.writeFile(`${filePath}.br`, br),
+  ]);
+}
+
+async function writeStaticPage(
+  routeSegments: string[],
+  html: string,
+): Promise<void> {
+  const targetDir = path.join(DIST_DIR, ...routeSegments);
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.writeFile(path.join(targetDir, "index.html"), html, "utf8");
+}
+
 async function run() {
   const startTime = Date.now();
   console.log("[prerender] Starting static prerender & snapshot generation...");
@@ -106,7 +138,6 @@ async function run() {
   const baseHtml = await fs.readFile(baseHtmlPath, "utf8");
 
   const data = await fetchSheets();
-
   const ogDir = path.join(DIST_DIR, "og");
   const playersDataDir = path.join(DIST_DIR, "data", "players");
   const coursesDataDir = path.join(DIST_DIR, "data", "courses");
@@ -116,44 +147,104 @@ async function run() {
     fs.mkdir(coursesDataDir, { recursive: true }),
   ]);
 
-  // 1. Write static precomputed snapshots (.nojekyll + compact snapshot + lean directory snapshot)
+  // 1. Write static precomputed snapshots (.nojekyll + compact snapshot + lean directory snapshot + .br/.gz sidecars)
   const compactSnapshot = dehydrateSnapshot(data);
   const directorySnapshot = serializeDirectorySnapshot(data);
   await Promise.all([
     fs.writeFile(path.join(DIST_DIR, ".nojekyll"), "", "utf8"),
-    fs.writeFile(path.join(DIST_DIR, "snapshot.json"), JSON.stringify(compactSnapshot), "utf8"),
-    fs.writeFile(
+    writeWithSidecars(path.join(DIST_DIR, "snapshot.json"), JSON.stringify(compactSnapshot)),
+    writeWithSidecars(
       path.join(DIST_DIR, "snapshot-directory.json"),
       JSON.stringify(directorySnapshot),
-      "utf8",
     ),
   ]);
 
-  // 2. Inject WebApplication JSON-LD into root index.html & 404.html
-  const webAppJsonLd = buildWebAppJsonLd(BASE_URL, data.kpiStats ?? null);
-  const rootHtml = injectMetaTags(baseHtml, {
-    title: "APEX SPEED RUN",
-    description: "FINDING THE FASTEST HUMANS IRL 🌎 🌍 🌏",
-    canonicalUrl: `${BASE_URL}/`,
-    ogImageUrl: `${BASE_URL}/apexspeedrun.png`,
-    ogImageWidth: MAPBOX_OG_WIDTH,
-    ogImageHeight: MAPBOX_OG_HEIGHT,
-    jsonLd: webAppJsonLd,
-  });
+  const kpi = data.kpiStats;
+  const totalPlayers = Number(kpi?.players ?? data.data?.length ?? 0);
+  const totalCourses = Number(kpi?.courses ?? data.masterCourseList?.length ?? 0);
+  const totalRuns = Number(kpi?.runs ?? 0);
+  const totalCountries = Number(kpi?.countries ?? 0);
+  const globalStats = [
+    { value: String(totalCourses), label: "COURSES" },
+    { value: String(totalPlayers), label: "PLAYERS" },
+    { value: String(totalRuns), label: "RUNS" },
+    { value: String(totalCountries), label: "COUNTRIES" },
+  ];
+
+  // 2. Generate true 1200x630 Satori OG cards & static HTML for root + top-level routes + 404.html
+  const webAppJsonLd = buildWebAppJsonLd(BASE_URL, kpi ?? null);
+  const topLevelRoutes = [
+    {
+      segments: [] as string[],
+      ogFile: "home.png",
+      ogTitle: "APEX SPEED RUN",
+      title: "APEX SPEED RUN",
+      description: `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`,
+      canonicalUrl: `${BASE_URL}/`,
+    },
+    {
+      segments: ["rankings"],
+      ogFile: "rankings.png",
+      ogTitle: "GLOBAL RANKINGS",
+      title: "GLOBAL RANKINGS — APEX SPEED RUN",
+      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+    },
+    {
+      segments: ["courses"],
+      ogFile: "courses.png",
+      ogTitle: "COURSE MAP & DIRECTORY",
+      title: "COURSES & MAP — APEX SPEED RUN",
+      description: `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and world records.`,
+      canonicalUrl: `${BASE_URL}/courses`,
+    },
+    {
+      segments: ["hof"],
+      ogFile: "hof.png",
+      ogTitle: "HALL OF FAME",
+      title: "HALL OF FAME — APEX SPEED RUN",
+      description: `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`,
+      canonicalUrl: `${BASE_URL}/hof`,
+    },
+  ];
+
+  await Promise.all(
+    topLevelRoutes.map(async (route) => {
+      const pngBuffer = await generateOgPngBuffer({
+        title: route.ogTitle,
+        desc: route.description,
+        fontData,
+        stats: globalStats,
+      });
+      await fs.writeFile(path.join(ogDir, route.ogFile), pngBuffer);
+      const html = injectMetaTags(baseHtml, {
+        title: route.title,
+        description: route.description,
+        canonicalUrl: route.canonicalUrl,
+        ogImageUrl: `${BASE_URL}/og/${route.ogFile}`,
+        ogImageWidth: MAPBOX_OG_WIDTH,
+        ogImageHeight: MAPBOX_OG_HEIGHT,
+        jsonLd: webAppJsonLd,
+      });
+      if (route.segments.length === 0) {
+        await fs.writeFile(baseHtmlPath, html, "utf8");
+      } else {
+        await writeStaticPage(route.segments, html);
+      }
+    }),
+  );
+
   const notFoundHtml = injectMetaTags(baseHtml, {
     title: "PAGE NOT FOUND — APEX SPEED RUN",
     description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
     canonicalUrl: `${BASE_URL}/404.html`,
-    ogImageUrl: `${BASE_URL}/apexspeedrun.png`,
+    ogImageUrl: `${BASE_URL}/og/home.png`,
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
     noIndex: true,
     jsonLd: webAppJsonLd,
   });
-  await Promise.all([
-    fs.writeFile(baseHtmlPath, rootHtml, "utf8"),
-    fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf8"),
-  ]);
+  await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf8");
 
   const allCourses = Object.keys(data.cMet || {});
   const ogBackdropCacheDir = path.join(ROOT, ".cache", "og-backdrops");
@@ -188,6 +279,13 @@ async function run() {
     `[prerender] Mapbox OG backdrops: ${backdropDiskHits} disk hits, ${backdropNetworkFetches} fetched, ${prunedBackdrops} pruned${backdropAuthBlocked > 0 ? `, ${backdropAuthBlocked} skipped (auth-blocked)` : ""}.`,
   );
 
+  const sitemapUrls: string[] = [
+    `${BASE_URL}/`,
+    `${BASE_URL}/rankings`,
+    `${BASE_URL}/courses`,
+    `${BASE_URL}/hof`,
+  ];
+
   // 3. Pre-render Players (HTML + OG PNG + Per-Player Static JSON)
   const players = [...(data.openData || []), ...(data.season26Data || []), ...(data.data || [])];
   const uniquePlayers = new Map<string, PlayerProfile>();
@@ -196,25 +294,18 @@ async function run() {
   });
 
   const playerEntries = Array.from(uniquePlayers.entries());
-  const sitemapUrls: string[] = [
-    `${BASE_URL}/`,
-    `${BASE_URL}/home`,
-    `${BASE_URL}/rankings`,
-    `${BASE_URL}/courses`,
-    `${BASE_URL}/hof`,
-  ];
-
+  const writtenPlayerSlugs = new Set<string>();
   console.log(`[prerender] Pre-rendering ${playerEntries.length} players...`);
-  let writtenPlayerDetails = 0;
 
+  let writtenPlayerDetails = 0;
   await runWithConcurrency(playerEntries, 12, async ([slug, player]) => {
     if (!slug) return;
     const flags = getCombinedFlags(player).trim();
     const titlePrefix = flags ? `${flags} ` : "";
     const title = `${titlePrefix}${player.name.toUpperCase()}`;
+
     const rating = player.rating ? player.rating.toFixed(2) : "0.00";
     const rank = player.allTimeRank || player.openRank || "UR";
-
     const coursesCount = player.courses || 0;
     const runsCount = player.runs || 0;
     const winsCount = player.wins || 0;
@@ -226,7 +317,6 @@ async function run() {
 
     const ogFileName = `player-${slug}.png`;
     const ogFilePath = path.join(ogDir, ogFileName);
-
     const stats = [
       { value: rating, label: "LQ" },
       { value: rank === "UR" ? "UR" : `#${rank}`, label: "RANK" },
@@ -272,6 +362,7 @@ async function run() {
         "utf8",
       );
       writtenPlayerDetails++;
+      writtenPlayerSlugs.add(slug);
     }
 
     const ogImageUrl = `${BASE_URL}/og/${ogFileName}`;
@@ -297,15 +388,12 @@ async function run() {
       }),
     });
 
-    const playerDir = path.join(DIST_DIR, "players", slug);
-    await fs.mkdir(playerDir, { recursive: true });
-    await fs.writeFile(path.join(playerDir, "index.html"), pageHtml, "utf8");
+    await writeStaticPage(["players", slug], pageHtml);
   });
 
   // 4. Pre-render Courses (HTML + OG PNG + Per-Course Static JSON)
   console.log(`[prerender] Pre-rendering ${allCourses.length} courses...`);
   let writtenCourseDetails = 0;
-
   await runWithConcurrency(allCourses, 12, async (courseStr) => {
     const slug = createSlug(courseStr);
     if (!slug) return;
@@ -316,7 +404,6 @@ async function run() {
 
     let mBest = Infinity;
     let fBest = Infinity;
-
     if (data.lbAT) {
       const mData = data.lbAT.M?.[courseStr] || {};
       const fData = data.lbAT.F?.[courseStr] || {};
@@ -331,7 +418,6 @@ async function run() {
 
     const ogFileName = `course-${slug}.png`;
     const ogFilePath = path.join(ogDir, ogFileName);
-
     const stats = [
       { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: "MEN'S WR" },
       { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: "WOMEN'S WR" },
@@ -340,6 +426,7 @@ async function run() {
     const mapImageDataUri = await getMapBackground(courseInfo.parsedCoords || null, {
       cacheDir: ogBackdropCacheDir,
     });
+
     const pngBuffer = await generateOgPngBuffer({
       title,
       desc,
@@ -387,12 +474,176 @@ async function run() {
       }),
     });
 
-    const courseDir = path.join(DIST_DIR, "courses", slug);
-    await fs.mkdir(courseDir, { recursive: true });
-    await fs.writeFile(path.join(courseDir, "index.html"), pageHtml, "utf8");
+    await writeStaticPage(["courses", slug], pageHtml);
   });
 
-  // 5. Write sitemap.xml & robots.txt
+  // 5. Pre-render Setters (HTML + OG PNG + Setter-only Player JSON)
+  const uniqueSetters = new Map<string, SetterProfile>();
+  for (const s of data.settersWithImpact || []) {
+    const slug = createSlug(s.name || "");
+    if (slug && !uniqueSetters.has(slug)) {
+      uniqueSetters.set(slug, s);
+    }
+  }
+  const setterEntries = Array.from(uniqueSetters.entries());
+  console.log(`[prerender] Pre-rendering ${setterEntries.length} setters...`);
+  await runWithConcurrency(setterEntries, 12, async ([slug, setter]) => {
+    const flags = getCombinedFlags(setter).trim();
+    const title = `${flags ? `${flags} ` : ""}${setter.name.toUpperCase()} — SETTER`;
+    const impact = Math.round(Number(setter.impact || 0));
+    const sets = Math.round(Number(setter.sets || 0));
+    const leads = Math.round(Number(setter.leads || 0));
+    const desc = `IMPACT: ${impact} | SETS: ${sets} | LEADS: ${leads} | APEX SPEED RUN`;
+
+    const ogFileName = `setter-${slug}.png`;
+    const pngBuffer = await generateOgPngBuffer({
+      title,
+      desc,
+      fontData,
+      type: "player",
+      stats: [
+        { value: String(impact), label: "IMPACT" },
+        { value: String(sets), label: "SETS" },
+      ],
+    });
+    await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
+
+    if (!writtenPlayerSlugs.has(slug)) {
+      const detail = buildPlayerDetailPayload(data, slug);
+      if (detail) {
+        await fs.writeFile(
+          path.join(playersDataDir, `${slug}.json`),
+          JSON.stringify(detail),
+          "utf8",
+        );
+        writtenPlayerDetails++;
+        writtenPlayerSlugs.add(slug);
+      }
+    }
+
+    const pageUrl = `${BASE_URL}/setters/${slug}`;
+    sitemapUrls.push(pageUrl);
+    const pageHtml = injectMetaTags(baseHtml, {
+      title,
+      description: desc,
+      canonicalUrl: pageUrl,
+      ogImageUrl: `${BASE_URL}/og/${ogFileName}`,
+      ogType: "profile",
+      ogImageWidth: MAPBOX_OG_WIDTH,
+      ogImageHeight: MAPBOX_OG_HEIGHT,
+      jsonLd: buildPersonJsonLd(BASE_URL, {
+        name: setter.name,
+        slug,
+        role: "setter",
+        countryName: setter.countryName,
+        homeGym: setter.homeGym,
+        igHandle: setter.igHandle,
+        description: desc,
+      }),
+    });
+    await writeStaticPage(["setters", slug], pageHtml);
+  });
+
+  // 6. Pre-render Gyms & Teams
+  const teamJobs: Array<{ cat: "gyms" | "teams"; slug: string; entity: TeamProfile; rank: number }> = [];
+  for (const cat of ["gyms", "teams"] as const) {
+    const list = data.teamsAggregated?.[cat]?.allTime || [];
+    const seen = new Set<string>();
+    list.forEach((entity, idx) => {
+      const slug = createSlug(entity.name || "");
+      if (!slug || seen.has(slug)) return;
+      seen.add(slug);
+      teamJobs.push({ cat, slug, entity, rank: idx + 1 });
+    });
+  }
+  console.log(`[prerender] Pre-rendering ${teamJobs.length} gyms & teams...`);
+  await runWithConcurrency(teamJobs, 12, async ({ cat, slug, entity, rank }) => {
+    const label = cat === "gyms" ? "GYM" : "TEAM";
+    const pts = Number(entity.pts || 0).toFixed(2);
+    const playersCount = Math.round(Number(entity.playersCount || entity.players?.length || 0));
+    const runsCount = Math.round(Number(entity.runsCount || 0));
+    const title = `${entity.name.toUpperCase()} — ${label}`;
+    const desc = `${label} | SCORE: ${pts} | MEMBERS: ${playersCount} | RUNS: ${runsCount}`;
+
+    const ogFileName = `${cat}-${slug}.png`;
+    const pngBuffer = await generateOgPngBuffer({
+      title,
+      desc,
+      fontData,
+      stats: [
+        { value: pts, label: "SCORE" },
+        { value: `#${rank}`, label: "RANK" },
+      ],
+    });
+    await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
+
+    const pageUrl = `${BASE_URL}/${cat}/${slug}`;
+    sitemapUrls.push(pageUrl);
+    const pageHtml = injectMetaTags(baseHtml, {
+      title,
+      description: desc,
+      canonicalUrl: pageUrl,
+      ogImageUrl: `${BASE_URL}/og/${ogFileName}`,
+      ogType: "website",
+      ogImageWidth: MAPBOX_OG_WIDTH,
+      ogImageHeight: MAPBOX_OG_HEIGHT,
+      jsonLd: webAppJsonLd,
+    });
+    await writeStaticPage([cat, slug], pageHtml);
+  });
+
+  // 7. Pre-render Regions (unique countries)
+  const regionMap = new Map<string, { name: string; courses: number; runs: number; flag: string }>();
+  for (const c of data.masterCourseList || []) {
+    const rawCountry = String(c.country || "").trim();
+    if (!rawCountry || rawCountry.toUpperCase() === "UNKNOWN") continue;
+    const fixed = fixCountryEntity(rawCountry, c.flag || "");
+    const name = (fixed.name || rawCountry).trim();
+    const slug = createSlug(name);
+    if (!slug) continue;
+    const existing = regionMap.get(slug) || {
+      name,
+      courses: 0,
+      runs: 0,
+      flag: fixed.flag && fixed.flag !== "🏳️" ? fixed.flag : "",
+    };
+    existing.courses += 1;
+    existing.runs += Number(c.totalAllTimeRuns || c.totalRuns || 0);
+    regionMap.set(slug, existing);
+  }
+  const regionEntries = Array.from(regionMap.entries());
+  console.log(`[prerender] Pre-rendering ${regionEntries.length} regions...`);
+  await runWithConcurrency(regionEntries, 12, async ([slug, reg]) => {
+    const title = `${reg.flag ? `${reg.flag} ` : ""}${reg.name.toUpperCase()} — APEX SPEED RUN`;
+    const desc = `COURSES: ${reg.courses} | RUNS: ${Math.round(reg.runs)} | APEX SPEED RUN`;
+    const ogFileName = `region-${slug}.png`;
+    const pngBuffer = await generateOgPngBuffer({
+      title,
+      desc,
+      fontData,
+      stats: [
+        { value: String(reg.courses), label: "COURSES" },
+        { value: String(Math.round(reg.runs)), label: "RUNS" },
+      ],
+    });
+    await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
+
+    const pageUrl = `${BASE_URL}/regions/${slug}`;
+    sitemapUrls.push(pageUrl);
+    const pageHtml = injectMetaTags(baseHtml, {
+      title,
+      description: desc,
+      canonicalUrl: pageUrl,
+      ogImageUrl: `${BASE_URL}/og/${ogFileName}`,
+      ogType: "website",
+      ogImageWidth: MAPBOX_OG_WIDTH,
+      ogImageHeight: MAPBOX_OG_HEIGHT,
+      jsonLd: webAppJsonLd,
+    });
+    await writeStaticPage(["regions", slug], pageHtml);
+  });
+
+  // 8. Write sitemap.xml & robots.txt
   const lastmod = new Date().toISOString().split("T")[0];
   const uniqueUrls = Array.from(new Set(sitemapUrls));
   const sitemapXml = buildSitemapXml(uniqueUrls, lastmod);
@@ -403,7 +654,7 @@ async function run() {
   ]);
 
   console.log(
-    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), snapshot.json, snapshot-directory.json, robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
+    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, 4 top-level routes, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
   );
 }
 

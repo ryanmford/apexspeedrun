@@ -236,7 +236,7 @@ export const ASRDataTable = React.memo(
    if (scrollElementRef?.current) {
      setIsElementReady(true);
    }
- }, [scrollElementRef?.current]);
+ }, [scrollElementRef]);
 
  const elementVirtualizer = useVirtualizer({
    count: scrollElementRef && isElementReady ? (data?.length || 0) : 0,

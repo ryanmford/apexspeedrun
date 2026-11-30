@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs/promises";
 import crypto from "crypto";
 import zlib from "zlib";
+import { promisify } from "util";
 import {
   getPageMeta,
   getSnapshotBundle,
@@ -23,6 +24,9 @@ import {
   MAPBOX_OG_WIDTH,
   MAPBOX_OG_HEIGHT,
 } from "./src/lib/asr-og.ts";
+
+const gzipAsync = promisify(zlib.gzip);
+const brotliAsync = promisify(zlib.brotliCompress);
 
 const ogCache = new OgImageCache(500, 24 * 1024 * 1024);
 const SPREADSHEET_ID =
@@ -114,7 +118,47 @@ function etagMatches(req: express.Request, etag: string): boolean {
   });
 }
 
-function sendCompressedPayload(
+interface CompressedEntityEntry {
+  raw: string;
+  gzip: Buffer;
+  brotli: Buffer;
+}
+
+const ENTITY_LRU_MAX = 200;
+let entityCacheSnapTag = "";
+const entityCompressedCache = new Map<string, CompressedEntityEntry>();
+
+async function getOrCompressEntity(
+  snapTag: string,
+  key: string,
+  buildRaw: () => string,
+): Promise<CompressedEntityEntry> {
+  if (entityCacheSnapTag !== snapTag) {
+    entityCompressedCache.clear();
+    entityCacheSnapTag = snapTag;
+  }
+  const existing = entityCompressedCache.get(key);
+  if (existing) {
+    entityCompressedCache.delete(key);
+    entityCompressedCache.set(key, existing);
+    return existing;
+  }
+  const raw = buildRaw();
+  const buf = Buffer.from(raw, "utf8");
+  const [gzip, brotli] = await Promise.all([
+    gzipAsync(buf, { level: 6 }),
+    brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }),
+  ]);
+  const entry: CompressedEntityEntry = { raw, gzip, brotli };
+  if (entityCompressedCache.size >= ENTITY_LRU_MAX) {
+    const oldestKey = entityCompressedCache.keys().next().value;
+    if (oldestKey) entityCompressedCache.delete(oldestKey);
+  }
+  entityCompressedCache.set(key, entry);
+  return entry;
+}
+
+async function sendCompressedPayload(
   req: express.Request,
   res: express.Response,
   opts: {
@@ -122,41 +166,45 @@ function sendCompressedPayload(
     gzip?: Buffer;
     brotli?: Buffer;
     contentType: string;
-    etag: string;
+    etag?: string;
     cacheControl: string;
+    statusCode?: number;
   },
 ) {
-  res.setHeader("ETag", opts.etag);
+  if (opts.etag) {
+    res.setHeader("ETag", opts.etag);
+  }
   res.setHeader("Cache-Control", opts.cacheControl);
   res.setHeader("Vary", "Accept-Encoding");
 
-  if (etagMatches(req, opts.etag)) {
+  if (opts.etag && etagMatches(req, opts.etag)) {
     return res.status(304).end();
   }
 
+  const status = opts.statusCode ?? 200;
   res.setHeader("Content-Type", opts.contentType);
   const acceptEncoding = String(req.headers["accept-encoding"] || "");
   if (acceptEncoding.includes("br")) {
     const compressed =
       opts.brotli ||
-      zlib.brotliCompressSync(
+      (await brotliAsync(
         typeof opts.raw === "string" ? Buffer.from(opts.raw, "utf8") : opts.raw,
         { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
-      );
+      ));
     res.setHeader("Content-Encoding", "br");
-    return res.status(200).send(compressed);
+    return res.status(status).send(compressed);
   }
   if (acceptEncoding.includes("gzip")) {
     const compressed =
       opts.gzip ||
-      zlib.gzipSync(
+      (await gzipAsync(
         typeof opts.raw === "string" ? Buffer.from(opts.raw, "utf8") : opts.raw,
         { level: 6 },
-      );
+      ));
     res.setHeader("Content-Encoding", "gzip");
-    return res.status(200).send(compressed);
+    return res.status(status).send(compressed);
   }
-  return res.status(200).send(opts.raw);
+  return res.status(status).send(opts.raw);
 }
 
 function extractInlineScriptHashes(html: string): string[] {
@@ -318,7 +366,7 @@ async function startServer() {
       if (!sitemap) {
         return res.status(503).send("Sitemap temporarily unavailable");
       }
-      return sendCompressedPayload(req, res, {
+      return await sendCompressedPayload(req, res, {
         raw: sitemap.xml,
         contentType: "application/xml; charset=utf-8",
         etag: sitemap.etag,
@@ -339,7 +387,7 @@ async function startServer() {
       }
 
       const isDirectory = req.query.mode === "directory";
-      return sendCompressedPayload(req, res, {
+      return await sendCompressedPayload(req, res, {
         raw: isDirectory ? bundle.directoryJson : bundle.json,
         gzip: isDirectory ? bundle.directoryGzipBuffer : bundle.gzipBuffer,
         brotli: isDirectory ? bundle.directoryBrotliBuffer : bundle.brotliBuffer,
@@ -353,7 +401,7 @@ async function startServer() {
     }
   });
 
-  // Per-entity player detail endpoint with ETag & compression
+  // Per-entity player detail endpoint with ETag & async LRU compression
   app.get("/api/players/:slug", async (req, res) => {
     const slug = String(req.params.slug || "").trim();
     if (!SAFE_SLUG_PATTERN.test(slug)) {
@@ -367,12 +415,23 @@ async function startServer() {
       if (!detail) {
         return res.status(404).json({ error: "Player not found" });
       }
-      const rawJson = JSON.stringify(detail);
       const snapTag = (health.etag || "v1").replace(/"/g, "");
-      return sendCompressedPayload(req, res, {
-        raw: rawJson,
+      const etag = `W/"p-${slug}-${snapTag}"`;
+      if (etagMatches(req, etag)) {
+        res.setHeader("ETag", etag);
+        res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        res.setHeader("Vary", "Accept-Encoding");
+        return res.status(304).end();
+      }
+      const cached = await getOrCompressEntity(snapTag, `p:${slug}`, () =>
+        JSON.stringify(detail),
+      );
+      return await sendCompressedPayload(req, res, {
+        raw: cached.raw,
+        gzip: cached.gzip,
+        brotli: cached.brotli,
         contentType: "application/json; charset=utf-8",
-        etag: `W/"p-${slug}-${snapTag}"`,
+        etag,
         cacheControl: "public, max-age=300, stale-while-revalidate=600",
       });
     } catch (error) {
@@ -381,7 +440,7 @@ async function startServer() {
     }
   });
 
-  // Per-entity course detail endpoint with ETag & compression
+  // Per-entity course detail endpoint with ETag & async LRU compression
   app.get("/api/courses/:slug", async (req, res) => {
     const slug = String(req.params.slug || "").trim();
     if (!SAFE_SLUG_PATTERN.test(slug)) {
@@ -395,12 +454,23 @@ async function startServer() {
       if (!detail) {
         return res.status(404).json({ error: "Course not found" });
       }
-      const rawJson = JSON.stringify(detail);
       const snapTag = (health.etag || "v1").replace(/"/g, "");
-      return sendCompressedPayload(req, res, {
-        raw: rawJson,
+      const etag = `W/"c-${slug}-${snapTag}"`;
+      if (etagMatches(req, etag)) {
+        res.setHeader("ETag", etag);
+        res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        res.setHeader("Vary", "Accept-Encoding");
+        return res.status(304).end();
+      }
+      const cached = await getOrCompressEntity(snapTag, `c:${slug}`, () =>
+        JSON.stringify(detail),
+      );
+      return await sendCompressedPayload(req, res, {
+        raw: cached.raw,
+        gzip: cached.gzip,
+        brotli: cached.brotli,
         contentType: "application/json; charset=utf-8",
-        etag: `W/"c-${slug}-${snapTag}"`,
+        etag,
         cacheControl: "public, max-age=300, stale-while-revalidate=600",
       });
     } catch (error) {
@@ -594,10 +664,12 @@ async function startServer() {
           noIndex: Boolean(meta.notFound),
           jsonLd: meta.jsonLd || null,
         });
-        return res
-          .status(meta.notFound ? 404 : 200)
-          .set({ "Content-Type": "text/html", "Cache-Control": "no-cache" })
-          .end(template);
+        return await sendCompressedPayload(req, res, {
+          raw: template,
+          contentType: "text/html; charset=utf-8",
+          cacheControl: "no-cache",
+          statusCode: meta.notFound ? 404 : 200,
+        });
       } catch (e) {
         return next(e);
       }

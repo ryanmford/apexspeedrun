@@ -36,91 +36,101 @@ interface ChampionsProps {
  theme: "light" | "dark";
 }
 
+function computeCourseChampions(
+  runs: CourseChampionRun[],
+  genderFilter: string,
+): ChampionEntry[] {
+  const valid = runs
+    .filter((r) => {
+      const timeVal =
+        typeof r.num === "number"
+          ? r.num
+          : typeof r.time === "number"
+            ? r.time
+            : 0;
+      return timeVal > 0 && r.gender === genderFilter;
+    })
+    .map((r) => {
+      const timeVal =
+        typeof r.num === "number"
+          ? r.num
+          : typeof r.time === "number"
+            ? r.time
+            : 0;
+      const validDate = r.date ? new Date(r.date) : null;
+      const isDateValid = validDate && !isNaN(validDate.getTime());
+      return {
+        ...r,
+        timeVal,
+        dateMs: isDateValid ? validDate.getTime() : 0,
+        dateStr: isDateValid ? formatYYYYMMDD(validDate) : "Unknown Date",
+      };
+    })
+    .sort((a, b) => a.dateMs - b.dateMs);
+
+  if (valid.length === 0) return [];
+
+  let currentWR = Infinity;
+  const wrs: ChampionEntry[] = [];
+
+  for (const run of valid) {
+    if (run.timeVal < currentWR) {
+      currentWR = run.timeVal;
+      const dateStr = run.dateStr;
+      if (wrs.length > 0 && wrs[wrs.length - 1].date === dateStr) {
+        wrs[wrs.length - 1] = {
+          time: run.timeVal,
+          date: dateStr,
+          dateMs: run.dateMs,
+          pKey: run.pKey,
+          athlete: run.athlete || run.pKey || "Unknown",
+          country: run.country,
+          flag: run.flag,
+          videoUrl: run.videoUrl || run.demoVideo,
+          isInterim: run.isInterim,
+          daysHeld: 0,
+        };
+      } else {
+        wrs.push({
+          time: run.timeVal,
+          date: dateStr,
+          dateMs: run.dateMs,
+          pKey: run.pKey,
+          athlete: run.athlete || run.pKey || "Unknown",
+          country: run.country,
+          flag: run.flag,
+          videoUrl: run.videoUrl || run.demoVideo,
+          isInterim: run.isInterim,
+          daysHeld: 0,
+        });
+      }
+    }
+  }
+
+  for (let i = 0; i < wrs.length; i++) {
+    const currentDataMs = wrs[i].dateMs;
+    let nextDateMs = Date.now();
+    if (i < wrs.length - 1) {
+      nextDateMs = wrs[i + 1].dateMs;
+    }
+
+    if (currentDataMs === 0 || nextDateMs === 0) {
+      wrs[i].daysHeld = 0;
+    } else {
+      const diffMs = nextDateMs - currentDataMs;
+      wrs[i].daysHeld = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+    }
+  }
+
+  return wrs.reverse();
+}
+
 export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
  const { navigateToEntity } = useAppNavigation();
  const setPlayingVideoUrl = useAppStore(s => s.setPlayingVideoUrl);
 
- const getChampions = (genderFilter: string) => {
- const valid = runs
- .filter((r) => {
- const timeVal = typeof r.num === "number" ? r.num : (typeof r.time === "number" ? r.time : 0);
- // Accept only runs strictly under this gender
- return timeVal > 0 && r.gender === genderFilter;
- })
- .map((r) => {
- const timeVal = typeof r.num === "number" ? r.num : (typeof r.time === "number" ? r.time : 0);
- const validDate = r.date ? new Date(r.date) : null;
- const isDateValid = validDate && !isNaN(validDate.getTime());
- return {
- ...r,
- timeVal,
- dateMs: isDateValid ? validDate.getTime() : 0,
- dateStr: isDateValid ? formatYYYYMMDD(validDate) : "Unknown Date"
- };
- })
- .sort((a, b) => a.dateMs - b.dateMs);
-
- if (valid.length === 0) return [];
-
- let currentWR = Infinity;
- const wrs: ChampionEntry[] = [];
-
- for (const run of valid) {
- if (run.timeVal < currentWR) {
- currentWR = run.timeVal;
- const dateStr = run.dateStr;
- // If there's already a WR from the exact same date, replace it with this faster one
- if (wrs.length > 0 && wrs[wrs.length - 1].date === dateStr) {
- wrs[wrs.length - 1] = {
- time: run.timeVal,
- date: dateStr,
- dateMs: run.dateMs,
- pKey: run.pKey,
- athlete: run.athlete || run.pKey || "Unknown",
- country: run.country,
- flag: run.flag,
- videoUrl: run.videoUrl || run.demoVideo,
- isInterim: run.isInterim,
- daysHeld: 0,
- };
- } else {
- wrs.push({
- time: run.timeVal,
- date: dateStr,
- dateMs: run.dateMs,
- pKey: run.pKey,
- athlete: run.athlete || run.pKey || "Unknown",
- country: run.country,
- flag: run.flag,
- videoUrl: run.videoUrl || run.demoVideo,
- isInterim: run.isInterim,
- daysHeld: 0,
- });
- }
- }
- }
-
- for (let i = 0; i < wrs.length; i++) {
- const currentDataMs = wrs[i].dateMs;
- let nextDateMs = Date.now();
- if (i < wrs.length - 1) {
- nextDateMs = wrs[i + 1].dateMs;
- }
- 
- if (currentDataMs === 0 || nextDateMs === 0) {
- wrs[i].daysHeld = 0;
- } else {
- const diffMs = nextDateMs - currentDataMs;
- wrs[i].daysHeld = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
- }
- }
-
- // Return reverse chronological: newest WR first
- return wrs.reverse();
- };
-
- const mensChamps = useMemo(() => getChampions("M"), [runs]);
- const womensChamps = useMemo(() => getChampions("F"), [runs]);
+ const mensChamps = useMemo(() => computeCourseChampions(runs, "M"), [runs]);
+ const womensChamps = useMemo(() => computeCourseChampions(runs, "F"), [runs]);
 
  if (mensChamps.length === 0 && womensChamps.length === 0) {
  return (

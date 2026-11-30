@@ -84,18 +84,20 @@ export interface CourseGeoProperties {
   runs: number;
   pinColor: string;
   cleared: boolean;
+  isBoost: boolean;
   stackCount: number;
   isStackTop: boolean;
 }
 
 export function buildCoursesGeoJson(
   courses: (CourseData & { isDivider?: boolean })[],
-  options?: { clearedSet?: Set<string> },
+  options?: { clearedSet?: Set<string>; boostMap?: Record<string, unknown> },
 ): {
   geojson: FeatureCollection<Point, CourseGeoProperties>;
   stacksByCoordKey: Map<string, CourseData[]>;
 } {
   const clearedSet = options?.clearedSet;
+  const boostMap = options?.boostMap;
   const stacksByCoordKey = new Map<string, CourseData[]>();
   const validCourses: Array<{
     course: CourseData;
@@ -143,6 +145,9 @@ export function buildCoursesGeoJson(
     const allCleared =
       Boolean(clearedSet && clearedSet.size > 0) &&
       stack.every((item) => clearedSet!.has((item.name || "").toUpperCase()));
+    const hasBoost =
+      Boolean(boostMap) &&
+      stack.some((item) => Boolean(boostMap![(item.name || "").toUpperCase()]));
 
     features.push({
       type: "Feature",
@@ -158,6 +163,7 @@ export function buildCoursesGeoJson(
         runs,
         pinColor,
         cleared: allCleared,
+        isBoost: hasBoost,
         stackCount: stack.length,
         isStackTop: true,
       },

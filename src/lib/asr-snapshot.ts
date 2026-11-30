@@ -8,6 +8,7 @@ import type {
   SetterProfile,
   TeamProfile,
   TeamsAggregated,
+  WeeklyActivityPoint,
 } from "../types";
 import {
   isPlaceholderPlayer,
@@ -287,6 +288,112 @@ export interface CompactSnapshotWire
 }
 
 /**
+ * Extracts compact daily run counts over the last 55 weeks so the Home 52-week
+ * activity heatmap paints immediately during lean directory-snapshot startup.
+ */
+export function extractWeeklyRunActivity(
+  state: Pick<ComputedASRState, "courseRunsHistory" | "weeklyRunActivity">,
+): WeeklyActivityPoint[] {
+  if (
+    Array.isArray(state.weeklyRunActivity) &&
+    state.weeklyRunActivity.length > 0
+  ) {
+    return state.weeklyRunActivity;
+  }
+  const history = state.courseRunsHistory;
+  if (!history) return [];
+
+  const countsByDay = new Map<string, number>();
+  const cutoffMs = Date.now() - 390 * 24 * 60 * 60 * 1000;
+
+  for (const runs of Object.values(history)) {
+    if (!Array.isArray(runs)) continue;
+    for (const r of runs) {
+      if (!r?.date) continue;
+      const raw = String(r.date).trim();
+      if (!raw) continue;
+      const d = new Date(raw.includes("T") ? raw : `${raw}T12:00:00Z`);
+      const ts = d.getTime();
+      if (Number.isNaN(ts) || ts < cutoffMs) continue;
+      const dayKey = d.toISOString().slice(0, 10);
+      countsByDay.set(dayKey, (countsByDay.get(dayKey) || 0) + 1);
+    }
+  }
+
+  return Array.from(countsByDay.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, count]) => ({ date, count }));
+}
+
+/**
+ * Rejects degraded upstream refreshes where core entity counts are empty
+ * or drop by >50% compared to the previous healthy snapshot.
+ */
+export function isDegradedSnapshotUpdate(
+  prev: Partial<ComputedASRState> | null | undefined,
+  next: Partial<ComputedASRState> | null | undefined,
+): { degraded: boolean; reason?: string } {
+  if (!next) {
+    return { degraded: true, reason: "Next snapshot is empty" };
+  }
+  const nextPlayers = Array.isArray(next.data) ? next.data.length : 0;
+  const nextCourses = Array.isArray(next.masterCourseList)
+    ? next.masterCourseList.length
+    : 0;
+  const nextRuns = Number(next.kpiStats?.runs || 0);
+  const nextSetters = Array.isArray(next.settersWithImpact)
+    ? next.settersWithImpact.length
+    : 0;
+
+  if (nextPlayers === 0 || nextCourses === 0) {
+    return {
+      degraded: true,
+      reason: `Incomplete core datasets (players=${nextPlayers}, courses=${nextCourses})`,
+    };
+  }
+
+  if (!prev) {
+    return { degraded: false };
+  }
+
+  const prevPlayers = Array.isArray(prev.data) ? prev.data.length : 0;
+  const prevCourses = Array.isArray(prev.masterCourseList)
+    ? prev.masterCourseList.length
+    : 0;
+  const prevRuns = Number(prev.kpiStats?.runs || 0);
+  const prevSetters = Array.isArray(prev.settersWithImpact)
+    ? prev.settersWithImpact.length
+    : 0;
+
+  if (prevPlayers >= 10 && nextPlayers < Math.floor(prevPlayers * 0.5)) {
+    return {
+      degraded: true,
+      reason: `Player count dropped sharply (${prevPlayers} -> ${nextPlayers})`,
+    };
+  }
+  if (prevCourses >= 10 && nextCourses < Math.floor(prevCourses * 0.5)) {
+    return {
+      degraded: true,
+      reason: `Course count dropped sharply (${prevCourses} -> ${nextCourses})`,
+    };
+  }
+  if (prevRuns >= 20 && nextRuns < Math.floor(prevRuns * 0.5)) {
+    return {
+      degraded: true,
+      reason: `Run count dropped sharply (${prevRuns} -> ${nextRuns})`,
+    };
+  }
+  if (prevSetters >= 10 && nextSetters < Math.floor(prevSetters * 0.5)) {
+    return {
+      degraded: true,
+      reason: `Setter count dropped sharply (${prevSetters} -> ${nextSetters})`,
+    };
+  }
+
+  return { degraded: false };
+}
+
+/**
  * Strips 100%-redundant derived arrays/maps and embedded recentFeed objects before
  * serializing `/api/snapshot` or saving to IndexedDB.
  */
@@ -346,9 +453,12 @@ export function dehydrateSnapshot(state: ComputedASRState): CompactSnapshotWire 
     };
   });
 
+  const weeklyRunActivity = extractWeeklyRunActivity(state);
+
   return {
     ...core,
     __compact: 1,
+    weeklyRunActivity,
     recentFeed: compactFeed,
   };
 }
@@ -407,6 +517,7 @@ export function hydrateSnapshot(
 
   return {
     ...core,
+    weeklyRunActivity: extractWeeklyRunActivity(core),
     recentFeed,
     setterMet,
     settersList,
@@ -443,6 +554,7 @@ export interface DirectorySnapshotWire {
   settersWithImpact: SetterProfile[];
   teamsAggregated: TeamsAggregated;
   searchLocations: ComputedASRState["searchLocations"];
+  weeklyRunActivity: WeeklyActivityPoint[];
   recentFeed: CompactFeedItem[];
 }
 
@@ -469,6 +581,7 @@ export function serializeDirectorySnapshot(
       teams: { open: [], allTime: [], season26: [] },
     },
     searchLocations: compact.searchLocations || [],
+    weeklyRunActivity: extractWeeklyRunActivity(state),
     recentFeed: (compact.recentFeed || []).slice(0, 60),
   };
 }
@@ -495,13 +608,35 @@ export function buildPlayerDetailPayload(
     ...(state.season26Data || []),
     ...(state.openData || []),
   ];
+  const matchedSetter =
+    (state.settersWithImpact || []).find(
+      (s) => normalizeName(s.name) === target || s.pKey === target,
+    ) || null;
   const player =
     state.atMet?.[target] ||
-    pool.find((p) => normalizeName(p.name) === target || p.pKey === target);
+    pool.find((p) => normalizeName(p.name) === target || p.pKey === target) ||
+    (matchedSetter
+      ? ({
+          pKey: matchedSetter.pKey || normalizeName(matchedSetter.name),
+          name: matchedSetter.name,
+          gender: "M",
+          rating: 0,
+          runs: 0,
+          sets: matchedSetter.sets,
+          countryName: matchedSetter.countryName,
+          homeGym: matchedSetter.homeGym,
+          townFlag: matchedSetter.townFlag,
+          gymFlag: matchedSetter.gymFlag,
+          region: matchedSetter.region,
+          location: matchedSetter.location,
+          igHandle: matchedSetter.igHandle,
+        } satisfies PlayerProfile)
+      : null);
   if (!player) return null;
 
   const pKey = player.pKey || normalizeName(player.name);
   const setter =
+    matchedSetter ||
     (state.settersWithImpact || []).find(
       (s) => normalizeName(s.name) === pKey,
     ) || null;
@@ -646,6 +781,7 @@ export function hydrateDirectorySnapshot(
     season26RawBest: {},
     recentFeed,
     courseRunsHistory: {},
+    weeklyRunActivity: raw.weeklyRunActivity || [],
     masterCourseList,
     searchLocations: raw.searchLocations || [],
     kpiStats: raw.kpiStats ?? null,

@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, MapPin, Trophy } from "lucide-react";
+import { ChevronDown, MapPin, Users } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import { preloadRouteChunk } from "../../../lib/route-preload";
 import { useDataStore } from "../../../store/useDataStore";
@@ -204,7 +204,7 @@ export const HomeHero = React.memo(
 
     const subtitleText =
       kpiStats && kpiStats.courses > 0
-        ? `${kpiStats.courses.toLocaleString()} COURSES · ${kpiStats.runs.toLocaleString()} RUNS · ${kpiStats.countries.toLocaleString()} COUNTRIES`
+        ? `${kpiStats.countries.toLocaleString()} COUNTRIES · ${kpiStats.cities.toLocaleString()} CITIES · ${kpiStats.courses.toLocaleString()} COURSES`
         : "YOU VS. THE COURSE. VERIFIED ON VIDEO.";
 
     return (
@@ -268,7 +268,7 @@ export const HomeHero = React.memo(
               className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_12px_32px_rgba(37,99,235,0.45)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
               <MapPin size={16} strokeWidth={2.5} />
-              <span>Explore Course Map</span>
+              <span>Explore Map</span>
             </button>
 
             <button
@@ -279,8 +279,8 @@ export const HomeHero = React.memo(
               onClick={() => navigate("/rankings")}
               className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/55 hover:bg-black/75 border border-white/25 hover:border-white/40 text-white backdrop-blur-md text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
-              <Trophy size={16} strokeWidth={2.5} />
-              <span>Global Rankings</span>
+              <Users size={16} strokeWidth={2.5} />
+              <span>Leaderboards</span>
             </button>
           </div>
 

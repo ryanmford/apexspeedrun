@@ -11,6 +11,8 @@ import {
   splitNameList,
   getNormalizedNameList,
   formatOgLocation,
+  computeActivityStreaks,
+  buildAuditPostTemplate,
 } from "../asr-utils";
 import { processSetListData, processRankingData, calculateWofStats } from "../asr-data";
 import {
@@ -685,6 +687,59 @@ describe("Stats audit regressions (coins, setter levels, medals, course run coun
     const sim = computeSimulatedGlobalImpact(athleteB, 10, "COURSE 1", lb, pool, 10, origRanks);
     expect(sim.newRank).toBe(2);
     expect(sim.athletesDemoted).toBe(0);
+  });
+});
+
+describe("Activity consistency streaks & audit post templates", () => {
+  it("computes 30d volume, current-year volume, 1-month grace current streak, and best streak", () => {
+    const now = new Date("2026-06-15T12:00:00Z");
+    const summary = computeActivityStreaks(
+      [
+        { date: "2025-09-10" },
+        { date: "2025-10-05" },
+        { date: "2025-11-12" },
+        { date: "2025-12-20" },
+        { date: "2026-03-04" },
+        { date: "2026-04-18" },
+        { date: "2026-05-22", count: 3 },
+      ],
+      now,
+    );
+
+    expect(summary.runs30d).toBe(3);
+    expect(summary.runsYear).toBe(5);
+    expect(summary.activeMonths).toBe(7);
+    expect(summary.currentMonthStreak).toBe(3);
+    expect(summary.bestMonthStreak).toBe(4);
+  });
+
+  it("resets currentMonthStreak to 0 when inactive beyond the 1-month grace window", () => {
+    const now = new Date("2026-06-15T12:00:00Z");
+    const summary = computeActivityStreaks(
+      [{ date: "2026-03-10" }, { date: "2026-04-02" }],
+      now,
+    );
+    expect(summary.currentMonthStreak).toBe(0);
+    expect(summary.bestMonthStreak).toBe(2);
+  });
+
+  it("formats contextual Skool audit templates with 2-decimal precision", () => {
+    const template = buildAuditPostTemplate({
+      athleteName: "Joey Adrian",
+      courseName: "TIVOLI",
+      location: "Denver, CO, USA",
+      runTimeSec: 14.2,
+      filename: "tivoli_raw.mp4",
+      fps: 60,
+      checkpointCount: 5,
+    });
+
+    expect(template).toContain("Athlete: Joey Adrian");
+    expect(template).toContain("Course: TIVOLI");
+    expect(template).toContain("Location: Denver, CO, USA");
+    expect(template).toContain("Time: 14.20s");
+    expect(template).toContain("Clip: tivoli_raw.mp4 | 60fps | 5 CPs marked");
+    expect(template).toContain("Video Link:");
   });
 });
 

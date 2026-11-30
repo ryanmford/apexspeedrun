@@ -186,12 +186,13 @@ export const PlayerDetails = React.memo(
           theme,
         })
       : buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, { theme });
+    const apwEntityKind =
+      uiTab === "sets" || (coursesSet.length > 0 && allRuns.length === 0)
+        ? "setter"
+        : "player";
     const apwProfileUrl = playerSlug
       ? buildSisterAppUrl(CONFIG.LINKS.APW, {
-          path: buildApwEntityPath(
-            coursesSet.length > 0 && allRuns.length === 0 ? "setter" : "player",
-            playerSlug,
-          ),
+          path: buildApwEntityPath(apwEntityKind, playerSlug),
           theme,
         })
       : buildSisterAppUrl(CONFIG.LINKS.APW, { theme });
@@ -373,9 +374,41 @@ export const PlayerDetails = React.memo(
             </span>
           }
           subtitle={
-            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-1 w-full min-w-0">
-              <MapPin size={12} className="shrink-0" />
-              <span className="truncate">{formatLocation(meta || player)}</span>
+            <div className="flex flex-col gap-2 mt-1 w-full min-w-0">
+              <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest w-full min-w-0">
+                <MapPin size={12} className="shrink-0" />
+                <span className="truncate">{formatLocation(meta || player)}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <a
+                  href={apwProfileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    theme === "dark"
+                      ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800 hover:border-white/30"
+                      : "bg-zinc-100 border-black/15 text-zinc-900 hover:bg-zinc-200 hover:border-black/30",
+                  )}
+                >
+                  <span>APW PASSPORT</span>
+                  <ExternalLink size={10} className="opacity-70" />
+                </a>
+                <a
+                  href={skillRunProfileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    theme === "dark"
+                      ? "bg-purple-500/12 border-purple-500/35 text-purple-400 hover:bg-purple-500/20"
+                      : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
+                  )}
+                >
+                  <span>SKILL RUN</span>
+                  <ExternalLink size={10} className="opacity-80" />
+                </a>
+              </div>
             </div>
           }
         />
@@ -833,19 +866,19 @@ export const PlayerDetails = React.memo(
                     className={cn(
                       "flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] rounded-[1.25rem] border transition-colors",
                       theme === "dark"
-                        ? "bg-zinc-950/60 border-white/10 hover:border-amber-500/40 hover:bg-white/5"
-                        : "bg-zinc-50 border-black/10 hover:border-amber-500/40 hover:bg-white",
+                        ? "bg-zinc-950/60 border-white/10 hover:border-purple-500/45 hover:bg-purple-500/[0.06]"
+                        : "bg-zinc-50 border-black/10 hover:border-purple-500/45 hover:bg-purple-50/40",
                     )}
                   >
                     <div className="flex flex-col min-w-0">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-amber-500">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-purple-500">
                         APEX SKILL RUN
                       </span>
                       <span className="text-xs font-bold opacity-75 truncate mt-0.5">
                         View Skill Profile
                       </span>
                     </div>
-                    <ExternalLink size={15} className="opacity-50 shrink-0" />
+                    <ExternalLink size={15} className="text-purple-500/70 shrink-0" />
                   </a>
                   <a
                     href={apwProfileUrl}
@@ -854,19 +887,24 @@ export const PlayerDetails = React.memo(
                     className={cn(
                       "flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] rounded-[1.25rem] border transition-colors",
                       theme === "dark"
-                        ? "bg-zinc-950/60 border-white/10 hover:border-emerald-500/40 hover:bg-white/5"
-                        : "bg-zinc-50 border-black/10 hover:border-emerald-500/40 hover:bg-white",
+                        ? "bg-zinc-950/60 border-white/15 hover:border-white/35 hover:bg-white/[0.06]"
+                        : "bg-zinc-50 border-black/15 hover:border-black/35 hover:bg-zinc-100",
                     )}
                   >
                     <div className="flex flex-col min-w-0">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-emerald-500">
+                      <span
+                        className={cn(
+                          "text-[10px] font-black uppercase tracking-widest",
+                          theme === "dark" ? "text-zinc-200" : "text-zinc-900",
+                        )}
+                      >
                         APEX PARKOUR WORLD
                       </span>
                       <span className="text-xs font-bold opacity-75 truncate mt-0.5">
                         View Unified Profile
                       </span>
                     </div>
-                    <ExternalLink size={15} className="opacity-50 shrink-0" />
+                    <ExternalLink size={15} className="opacity-60 shrink-0" />
                   </a>
                 </div>
               </div>

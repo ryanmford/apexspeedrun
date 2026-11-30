@@ -1343,3 +1343,129 @@ export const sanitizeExternalUrl = (
   const parsed = parseSafeHttpUrl(raw);
   return parsed ? parsed.href : null;
 };
+
+export const scrollIntoViewSmooth = (
+  el: Element | null | undefined,
+  block: ScrollLogicalPosition = "start",
+): void => {
+  if (!el || typeof el.scrollIntoView !== "function") return;
+  el.scrollIntoView({ behavior: getSafeScrollBehavior(), block });
+};
+
+/**
+ * Computes rolling 30d/current-year activity and consecutive monthly streaks
+ * (with a 1-month grace window for the current in-progress month).
+ */
+export const computeActivityStreaks = (
+  runs: ReadonlyArray<{ date?: string | null; count?: number }>,
+  nowDate: Date = new Date(),
+): {
+  runs30d: number;
+  runsYear: number;
+  activeMonths: number;
+  currentMonthStreak: number;
+  bestMonthStreak: number;
+} => {
+  if (!Array.isArray(runs) || runs.length === 0) {
+    return {
+      runs30d: 0,
+      runsYear: 0,
+      activeMonths: 0,
+      currentMonthStreak: 0,
+      bestMonthStreak: 0,
+    };
+  }
+
+  const nowMs = nowDate.getTime();
+  const cutoff30d = nowMs - 30 * 24 * 60 * 60 * 1000;
+  const currentYear = nowDate.getUTCFullYear();
+  const currentMonthIdx = currentYear * 12 + nowDate.getUTCMonth();
+
+  let runs30d = 0;
+  let runsYear = 0;
+  const monthIndices = new Set<number>();
+
+  for (const item of runs) {
+    if (!item?.date) continue;
+    const weight =
+      typeof item.count === "number" && item.count > 0 ? item.count : 1;
+    const raw = String(item.date).trim();
+    if (!raw) continue;
+    const parsed = new Date(raw.includes("T") ? raw : `${raw}T12:00:00Z`);
+    const ts = parsed.getTime();
+    if (Number.isNaN(ts)) continue;
+    if (ts >= cutoff30d && ts <= nowMs + 24 * 60 * 60 * 1000) {
+      runs30d += weight;
+    }
+    const y = parsed.getUTCFullYear();
+    if (y === currentYear) {
+      runsYear += weight;
+    }
+    monthIndices.add(y * 12 + parsed.getUTCMonth());
+  }
+
+  const sortedMonths = Array.from(monthIndices).sort((a, b) => a - b);
+  let bestMonthStreak = 0;
+  let running = 0;
+  for (let i = 0; i < sortedMonths.length; i++) {
+    if (i === 0 || sortedMonths[i] === sortedMonths[i - 1] + 1) {
+      running += 1;
+    } else {
+      running = 1;
+    }
+    if (running > bestMonthStreak) bestMonthStreak = running;
+  }
+
+  let currentMonthStreak = 0;
+  let cursor = monthIndices.has(currentMonthIdx)
+    ? currentMonthIdx
+    : monthIndices.has(currentMonthIdx - 1)
+      ? currentMonthIdx - 1
+      : -1;
+  while (cursor >= 0 && monthIndices.has(cursor)) {
+    currentMonthStreak += 1;
+    cursor -= 1;
+  }
+
+  return {
+    runs30d,
+    runsYear,
+    activeMonths: monthIndices.size,
+    currentMonthStreak,
+    bestMonthStreak,
+  };
+};
+
+export const buildAuditPostTemplate = (opts: {
+  athleteName?: string;
+  courseName?: string;
+  location?: string;
+  runTimeSec?: number;
+  filename?: string;
+  fps?: number;
+  checkpointCount?: number;
+}): string => {
+  const lines: string[] = [
+    `Athlete: ${opts.athleteName?.trim() || "[Your Name]"}`,
+    `Course: ${opts.courseName?.trim() || "[Course Name]"}`,
+  ];
+  if (opts.location?.trim()) {
+    lines.push(`Location: ${opts.location.trim()}`);
+  }
+  lines.push(
+    `Time: ${typeof opts.runTimeSec === "number" && Number.isFinite(opts.runTimeSec) ? `${opts.runTimeSec.toFixed(2)}s` : "[0.00s]"}`,
+  );
+  if (opts.filename?.trim()) {
+    const metaParts = [
+      `Clip: ${opts.filename.trim()}`,
+      typeof opts.fps === "number" && opts.fps > 0 ? `${opts.fps}fps` : null,
+      typeof opts.checkpointCount === "number" && opts.checkpointCount > 0
+        ? `${opts.checkpointCount} CPs marked`
+        : null,
+    ].filter(Boolean);
+    lines.push(metaParts.join(" | "));
+  }
+  lines.push("Video Link: [Paste Google Drive / Raw Video URL]");
+  return lines.join("\n");
+};
+

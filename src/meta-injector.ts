@@ -1,11 +1,13 @@
 import crypto from "crypto";
 import zlib from "zlib";
+import { promisify } from "util";
 import {
   normalizeName,
   createSlug,
   CONFIG,
   getCombinedFlags,
   formatOgLocation,
+  fixCountryEntity,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import {
@@ -13,6 +15,7 @@ import {
   serializeDirectorySnapshot,
   buildPlayerDetailPayload,
   buildCourseDetailPayload,
+  isDegradedSnapshotUpdate,
   type PlayerDetailPayload,
   type CourseDetailPayload,
 } from "./lib/asr-snapshot.ts";
@@ -24,6 +27,9 @@ import {
   normalizeOrigin,
 } from "./lib/asr-seo.ts";
 import type { ComputedASRState, CourseData, PlayerProfile } from "./types.ts";
+
+const gzipAsync = promisify(zlib.gzip);
+const brotliAsync = promisify(zlib.brotliCompress);
 
 export interface MetaData {
   title: string;
@@ -77,21 +83,25 @@ function safeDecodeSegment(segment: string): string | null {
   }
 }
 
-function buildSnapshotBundle(state: ComputedASRState): SnapshotBundle {
+async function buildSnapshotBundle(state: ComputedASRState): Promise<SnapshotBundle> {
   const json = JSON.stringify(dehydrateSnapshot(state));
   const rawBuf = Buffer.from(json, "utf8");
-  const gzipBuffer = zlib.gzipSync(rawBuf, { level: 6 });
-  const brotliBuffer = zlib.brotliCompressSync(rawBuf, {
-    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-  });
-  const hash = crypto.createHash("sha1").update(json).digest("hex").slice(0, 16);
-
   const directoryJson = JSON.stringify(serializeDirectorySnapshot(state));
   const dirBuf = Buffer.from(directoryJson, "utf8");
-  const directoryGzipBuffer = zlib.gzipSync(dirBuf, { level: 6 });
-  const directoryBrotliBuffer = zlib.brotliCompressSync(dirBuf, {
-    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-  });
+
+  const [gzipBuffer, brotliBuffer, directoryGzipBuffer, directoryBrotliBuffer] =
+    await Promise.all([
+      gzipAsync(rawBuf, { level: 6 }),
+      brotliAsync(rawBuf, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+      }),
+      gzipAsync(dirBuf, { level: 6 }),
+      brotliAsync(dirBuf, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+      }),
+    ]);
+
+  const hash = crypto.createHash("sha1").update(json).digest("hex").slice(0, 16);
   const dirHash = crypto
     .createHash("sha1")
     .update(directoryJson)
@@ -157,8 +167,15 @@ async function fetchSheets(): Promise<ComputedASRState> {
     hasPartialError,
   }) as unknown as ComputedASRState;
 
+  const guard = isDegradedSnapshotUpdate(cachedData, parsedState);
+  if (guard.degraded && cachedData) {
+    console.warn("[meta-injector] Rejected degraded server snapshot refresh:", guard.reason);
+    lastFetchTime = Date.now() - CACHE_TTL_MS + 60_000;
+    return cachedData;
+  }
+
   cachedData = parsedState;
-  cachedBundle = buildSnapshotBundle(parsedState);
+  cachedBundle = await buildSnapshotBundle(parsedState);
   lastFetchTime = Date.now();
   return cachedData;
 }
@@ -211,7 +228,7 @@ export async function getSnapshotBundle(): Promise<SnapshotBundle | null> {
   const data = await ensureCachedData();
   if (!data) return null;
   if (!cachedBundle || cachedBundle.state !== data) {
-    cachedBundle = buildSnapshotBundle(data);
+    cachedBundle = await buildSnapshotBundle(data);
   }
   return cachedBundle;
 }
@@ -228,7 +245,6 @@ export async function getDynamicSitemap(
 
   const urls: string[] = [
     `${base}/`,
-    `${base}/home`,
     `${base}/rankings`,
     `${base}/courses`,
     `${base}/hof`,
@@ -250,6 +266,35 @@ export async function getDynamicSitemap(
   for (const courseStr of Object.keys(bundle.state.cMet || {})) {
     const slug = createSlug(courseStr);
     if (slug) urls.push(`${base}/courses/${slug}`);
+  }
+
+  const seenSetters = new Set<string>();
+  for (const setter of bundle.state.settersWithImpact || []) {
+    const slug = createSlug(setter.name || "");
+    if (!slug || seenSetters.has(slug)) continue;
+    seenSetters.add(slug);
+    urls.push(`${base}/setters/${slug}`);
+  }
+
+  for (const cat of ["gyms", "teams"] as const) {
+    const seen = new Set<string>();
+    for (const entity of bundle.state.teamsAggregated?.[cat]?.allTime || []) {
+      const slug = createSlug(entity.name || "");
+      if (!slug || seen.has(slug)) continue;
+      seen.add(slug);
+      urls.push(`${base}/${cat}/${slug}`);
+    }
+  }
+
+  const seenRegions = new Set<string>();
+  for (const course of bundle.state.masterCourseList || []) {
+    const rawCountry = String(course.country || "").trim();
+    if (!rawCountry || rawCountry.toUpperCase() === "UNKNOWN") continue;
+    const fixed = fixCountryEntity(rawCountry, course.flag || "");
+    const slug = createSlug((fixed.name || rawCountry).trim());
+    if (!slug || seenRegions.has(slug)) continue;
+    seenRegions.add(slug);
+    urls.push(`${base}/regions/${slug}`);
   }
 
   const lastmod = new Date(bundle.lastUpdated).toISOString().split("T")[0];

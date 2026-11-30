@@ -274,6 +274,19 @@ export type GenderedPlayerMap = {
   F: Record<string, PlayerProfile>;
 };
 
+export interface WeeklyActivityPoint {
+  date: string;
+  count?: number;
+}
+
+export interface ActivityStreakSummary {
+  runs30d: number;
+  runsYear: number;
+  activeMonths: number;
+  currentMonthStreak: number;
+  bestMonthStreak: number;
+}
+
 export interface ComputedASRState {
   lbAT?: GenderedCourseBoards;
   lbOpen?: GenderedCourseBoards;
@@ -290,6 +303,7 @@ export interface ComputedASRState {
   season26RawBest?: Record<string, Record<string, RawBestRun>>;
   recentFeed?: RecentFeedItem[];
   courseRunsHistory?: Record<string, CourseRunEntry[]>;
+  weeklyRunActivity?: WeeklyActivityPoint[];
   setterMet?: Record<string, SetterProfile>;
   masterCourseList?: CourseData[];
   searchLocations?: SearchLocationItem[];

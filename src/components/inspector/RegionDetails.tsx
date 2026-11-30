@@ -50,21 +50,20 @@ export const RegionDetails = React.memo(
     const location = useLocation();
     const navigate = useNavigate();
     const urlTab = searchParams.get("tab");
-    const validTabs = ["players", "courses"];
     const initialTabSafe =
-      urlTab && validTabs.includes(urlTab) ? urlTab : "players";
+      urlTab === "players" || urlTab === "courses" ? urlTab : "players";
 
     const [uiTab, setUiTab] = useState(initialTabSafe);
     const [contentTab, setContentTab] = useState(initialTabSafe);
 
     useEffect(() => {
-      if (urlTab && validTabs.includes(urlTab) && urlTab !== uiTab) {
+      if ((urlTab === "players" || urlTab === "courses") && urlTab !== uiTab) {
         setUiTab(urlTab);
         startTransition(() => {
           setContentTab(urlTab);
         });
       }
-    }, [urlTab]);
+    }, [urlTab, uiTab]);
 
     const handleTabChange = (nextTab: string) => {
       setUiTab(nextTab);

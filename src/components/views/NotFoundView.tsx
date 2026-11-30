@@ -1,0 +1,126 @@
+import React, { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { AlertCircle, ArrowLeft, Map as MapIcon, Trophy } from "lucide-react";
+import { cn } from "../../lib/asr-utils";
+
+interface NotFoundViewProps {
+  requestedPath: string;
+  theme: "light" | "dark";
+}
+
+export const NotFoundView: React.FC<NotFoundViewProps> = ({
+  requestedPath,
+  theme,
+}) => {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = "Page Not Found | APEX SPEED RUN";
+
+    let robotsMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="robots"]',
+    );
+    const createdMeta = !robotsMeta;
+    const prevRobots = robotsMeta?.getAttribute("content") ?? null;
+
+    if (!robotsMeta) {
+      robotsMeta = document.createElement("meta");
+      robotsMeta.name = "robots";
+      document.head.appendChild(robotsMeta);
+    }
+    robotsMeta.setAttribute("content", "noindex, follow");
+
+    return () => {
+      document.title = prevTitle;
+      if (robotsMeta) {
+        if (createdMeta) {
+          robotsMeta.remove();
+        } else if (prevRobots !== null) {
+          robotsMeta.setAttribute("content", prevRobots);
+        } else {
+          robotsMeta.removeAttribute("content");
+        }
+      }
+    };
+  }, []);
+
+  const displayLabel = requestedPath.replace(/^\/+/, "").toUpperCase() || "UNKNOWN";
+
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center px-6 py-16 text-center asr-fade-in">
+      <div
+        className={cn(
+          "w-full max-w-md rounded-3xl border p-8 sm:p-10 flex flex-col items-center",
+          theme === "dark"
+            ? "bg-zinc-950/90 border-white/10 text-zinc-100"
+            : "bg-white border-black/10 text-zinc-900 shadow-sm",
+        )}
+      >
+        <div
+          className={cn(
+            "w-14 h-14 rounded-2xl border flex items-center justify-center mb-5",
+            theme === "dark"
+              ? "bg-blue-500/10 border-blue-500/30 text-blue-400"
+              : "bg-blue-50 border-blue-500/30 text-blue-600",
+          )}
+        >
+          <AlertCircle size={26} />
+        </div>
+        <span className="font-mono text-[11px] font-black uppercase tracking-[0.25em] text-blue-500 mb-2">
+          404 · OFF COURSE
+        </span>
+        <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tight">
+          Page Not Found
+        </h1>
+        <p
+          className={cn(
+            "mt-3 text-xs font-medium leading-relaxed max-w-xs break-words",
+            theme === "dark" ? "text-zinc-400" : "text-zinc-600",
+          )}
+        >
+          No route matches{" "}
+          <span className="font-mono font-bold text-current">/{displayLabel}</span>.
+          Jump back to the live rankings or global course map.
+        </p>
+
+        <div className="mt-7 flex flex-col sm:flex-row w-full gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate("/home")}
+            className="flex-1 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <ArrowLeft size={14} />
+            <span>Return Home</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/rankings")}
+            className={cn(
+              "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              theme === "dark"
+                ? "border-white/15 text-zinc-200 hover:bg-white/10"
+                : "border-black/15 text-zinc-800 hover:bg-black/5",
+            )}
+          >
+            <Trophy size={14} />
+            <span>Rankings</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/courses")}
+            className={cn(
+              "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              theme === "dark"
+                ? "border-white/15 text-zinc-200 hover:bg-white/10"
+                : "border-black/15 text-zinc-800 hover:bg-black/5",
+            )}
+          >
+            <MapIcon size={14} />
+            <span>Map</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

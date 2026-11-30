@@ -1,10 +1,10 @@
 import React, { useMemo, useContext, useState, useRef } from "react";
-import { cn } from "../../lib/asr-utils";
+import { cn, computeActivityStreaks } from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { ASREmptyState } from "../common/ASREmptyState";
 
 interface ActivityChartProps {
-  runs: { date?: string | null }[];
+  runs: { date?: string | null; count?: number }[];
   type?: "run" | "set" | "course";
   themeColor?: "blue" | "emerald" | "pink";
   isLoading?: boolean;
@@ -85,8 +85,10 @@ export const ASRWeeklyActivityChart = ({
         const diffWeeks = Math.round(diffDays / 7);
 
         if (diffWeeks >= 0 && diffWeeks < finalTotalWeeks) {
-          weekCounts[(finalTotalWeeks - 1) - diffWeeks].count++;
-          runCount++;
+          const weight =
+            typeof r.count === "number" && r.count > 0 ? r.count : 1;
+          weekCounts[(finalTotalWeeks - 1) - diffWeeks].count += weight;
+          runCount += weight;
         }
       }
     });
@@ -104,6 +106,9 @@ export const ASRWeeklyActivityChart = ({
 
     return { weeks: weekCounts, totalRuns: runCount, t1: t1Val, t2: t2Val, t3: t3Val };
   }, [runs]);
+
+  const streaks = useMemo(() => computeActivityStreaks(runs), [runs]);
+  const currentYearLabel = new Date().getUTCFullYear();
 
   const unitMap = {
     run: "run",
@@ -283,6 +288,48 @@ export const ASRWeeklyActivityChart = ({
           })}
         </div>
       </div>
+
+      {streaks.activeMonths > 0 && (
+        <div
+          className={cn(
+            "grid grid-cols-4 gap-1.5 pt-2 mt-0.5 border-t text-center",
+            theme === "dark" ? "border-white/[0.06]" : "border-black/[0.06]",
+          )}
+        >
+          <div className="flex flex-col">
+            <span className="text-[9px] font-black uppercase tracking-widest opacity-45">
+              30D
+            </span>
+            <span className="font-mono text-xs font-black tabular-nums">
+              {streaks.runs30d}
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[9px] font-black uppercase tracking-widest opacity-45">
+              {currentYearLabel}
+            </span>
+            <span className="font-mono text-xs font-black tabular-nums">
+              {streaks.runsYear}
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[9px] font-black uppercase tracking-widest opacity-45">
+              STREAK
+            </span>
+            <span className={cn("font-mono text-xs font-black tabular-nums", streaks.currentMonthStreak > 0 && currentColors.text)}>
+              {streaks.currentMonthStreak}m
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[9px] font-black uppercase tracking-widest opacity-45">
+              BEST
+            </span>
+            <span className="font-mono text-xs font-black tabular-nums">
+              {streaks.bestMonthStreak}m
+            </span>
+          </div>
+        </div>
+      )}
 
       {hoverData && (
         <div

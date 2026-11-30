@@ -1,42 +1,60 @@
-import { useContext, useState } from "react";
-import { UploadCloud, Eye, Network, ExternalLink, Copy, Check } from "lucide-react";
+import { useContext, useMemo, useState } from "react";
+import { UploadCloud, Eye, Network, ExternalLink, Copy, Check, MapPin } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
+import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
-import { copyTextWithFallback } from "../../lib/asr-utils";
+import { copyTextWithFallback, buildAuditPostTemplate } from "../../lib/asr-utils";
 import { ASRModalShell } from "./ASRModalShell";
 
 export function ASRSubmitModal() {
   const isOpen = useAppStore((s) => s.isSubmitModalOpen);
   const setIsOpen = useAppStore((s) => s.setIsSubmitModalOpen);
   const submitDraft = useAppStore((s) => s.submitDraft);
+  const submitContext = useAppStore((s) => s.submitContext);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const atMet = useDataStore((s) => s.atMet);
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
-  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [copiedTemplate, setCopiedTemplate] = useState(false);
 
   const bodyTextCls = theme === "dark" ? "text-zinc-400" : "text-zinc-600";
 
-  const auditSummaryText = submitDraft
-    ? [
-        submitDraft.courseName ? `Course: ${submitDraft.courseName}` : null,
-        typeof submitDraft.runTimeSec === "number"
-          ? `Timed Run: ${submitDraft.runTimeSec.toFixed(2)}s`
-          : null,
-        submitDraft.filename ? `Clip: ${submitDraft.filename}` : null,
-        typeof submitDraft.fps === "number" ? `FPS: ${submitDraft.fps}` : null,
-        typeof submitDraft.checkpointCount === "number" &&
-        submitDraft.checkpointCount > 0
-          ? `Checkpoints Marked: ${submitDraft.checkpointCount}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" | ")
-    : "";
+  const pinnedAthleteName = useMemo(() => {
+    if (!pinnedPlayerKey) return undefined;
+    return atMet?.[pinnedPlayerKey]?.name || pinnedPlayerKey;
+  }, [pinnedPlayerKey, atMet]);
 
-  const handleCopySummary = async () => {
-    if (!auditSummaryText) return;
-    const ok = await copyTextWithFallback(auditSummaryText);
+  const resolvedCourseName =
+    submitDraft?.courseName?.trim() || submitContext?.courseName?.trim() || undefined;
+  const resolvedLocation =
+    submitDraft?.location?.trim() || submitContext?.location?.trim() || undefined;
+
+  const auditTemplateText = useMemo(
+    () =>
+      buildAuditPostTemplate({
+        athleteName: pinnedAthleteName,
+        courseName: resolvedCourseName,
+        location: resolvedLocation,
+        runTimeSec: submitDraft?.runTimeSec,
+        filename: submitDraft?.filename,
+        fps: submitDraft?.fps,
+        checkpointCount: submitDraft?.checkpointCount,
+      }),
+    [
+      pinnedAthleteName,
+      resolvedCourseName,
+      resolvedLocation,
+      submitDraft?.runTimeSec,
+      submitDraft?.filename,
+      submitDraft?.fps,
+      submitDraft?.checkpointCount,
+    ],
+  );
+
+  const handleCopyTemplate = async () => {
+    const ok = await copyTextWithFallback(auditTemplateText);
     if (ok) {
-      setCopiedSummary(true);
-      setTimeout(() => setCopiedSummary(false), 2000);
+      setCopiedTemplate(true);
+      setTimeout(() => setCopiedTemplate(false), 2000);
     }
   };
 
@@ -44,47 +62,83 @@ export function ASRSubmitModal() {
     <ASRModalShell
       isOpen={isOpen}
       onClose={() => setIsOpen(false)}
-      title="Verify Your Run"
+      title={resolvedCourseName ? `Verify Run — ${resolvedCourseName}` : "Verify Your Run"}
       subtitle="You against the clock. Raw video audited in public."
       theme={theme}
       maxWidthClass="max-w-md"
     >
       <div className="p-4 sm:p-5 space-y-4">
-        {submitDraft && auditSummaryText && (
+        {resolvedCourseName && (
           <div
-            className={`rounded-xl border p-3.5 space-y-2.5 ${
+            className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 ${
               theme === "dark"
-                ? "bg-emerald-500/10 border-emerald-500/25"
-                : "bg-emerald-50 border-emerald-200"
+                ? "bg-blue-500/10 border-blue-500/25"
+                : "bg-blue-50 border-blue-200"
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-500">
-                ANNOTATOR AUDIT SUMMARY
-              </span>
-              {typeof submitDraft.runTimeSec === "number" && (
-                <span className="font-mono text-xs font-black tabular-nums">
-                  {submitDraft.runTimeSec.toFixed(2)}s
-                </span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-black uppercase tracking-widest text-blue-500">
+                TARGET COURSE
+              </div>
+              <div className="font-display text-sm font-black uppercase tracking-tight truncate">
+                {resolvedCourseName}
+              </div>
+              {resolvedLocation && (
+                <div className="mt-0.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider opacity-65 truncate">
+                  <MapPin size={11} className="shrink-0" />
+                  <span className="truncate">{resolvedLocation}</span>
+                </div>
               )}
             </div>
-            <p className="font-mono text-[11px] leading-relaxed break-words opacity-85">
-              {auditSummaryText}
-            </p>
-            <button
-              type="button"
-              onClick={handleCopySummary}
-              className={`w-full flex items-center justify-center gap-2 min-h-[38px] rounded-lg border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer ${
-                theme === "dark"
-                  ? "bg-zinc-900 border-white/15 text-white hover:bg-zinc-800"
-                  : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100"
-              }`}
-            >
-              {copiedSummary ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-              <span>{copiedSummary ? "SUMMARY COPIED" : "COPY AUDIT SUMMARY"}</span>
-            </button>
+            {typeof submitDraft?.runTimeSec === "number" && (
+              <span className="shrink-0 font-mono text-sm font-black tabular-nums text-emerald-500">
+                {submitDraft.runTimeSec.toFixed(2)}s
+              </span>
+            )}
           </div>
         )}
+
+        <div
+          className={`rounded-xl border p-3.5 space-y-2.5 ${
+            submitDraft
+              ? theme === "dark"
+                ? "bg-emerald-500/10 border-emerald-500/25"
+                : "bg-emerald-50 border-emerald-200"
+              : theme === "dark"
+                ? "bg-zinc-900/80 border-white/10"
+                : "bg-zinc-50 border-black/10"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`text-[10px] font-black uppercase tracking-widest ${
+                submitDraft ? "text-emerald-500" : "text-blue-500"
+              }`}
+            >
+              {submitDraft ? "ANNOTATOR AUDIT TEMPLATE" : "SKOOL AUDIT POST TEMPLATE"}
+            </span>
+            {typeof submitDraft?.runTimeSec === "number" && !resolvedCourseName && (
+              <span className="font-mono text-xs font-black tabular-nums text-emerald-500">
+                {submitDraft.runTimeSec.toFixed(2)}s
+              </span>
+            )}
+          </div>
+          <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words opacity-85 m-0">
+            {auditTemplateText}
+          </pre>
+          <button
+            type="button"
+            onClick={handleCopyTemplate}
+            className={`w-full flex items-center justify-center gap-2 min-h-[44px] rounded-lg border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              theme === "dark"
+                ? "bg-zinc-950 border-white/15 text-white hover:bg-zinc-800"
+                : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100"
+            }`}
+          >
+            {copiedTemplate ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+            <span>{copiedTemplate ? "TEMPLATE COPIED" : "COPY AUDIT TEMPLATE"}</span>
+          </button>
+        </div>
         <div className="space-y-3.5">
           {/* Step 1 */}
           <div className="flex gap-3 items-start">

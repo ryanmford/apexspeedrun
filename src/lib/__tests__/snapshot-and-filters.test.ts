@@ -8,6 +8,8 @@ import {
   filterCoursesByLocationAndSetter,
   buildPlayerDetailPayload,
   buildCourseDetailPayload,
+  extractWeeklyRunActivity,
+  isDegradedSnapshotUpdate,
 } from "../asr-snapshot";
 import type { ComputedASRState, CourseData, PlayerProfile } from "../../types";
 
@@ -257,5 +259,89 @@ describe("Snapshot dehydration, hydration & per-entity payloads", () => {
         setter: "Joey Adrian",
       }),
     ).toEqual([]);
+  });
+
+  it("extracts weeklyRunActivity daily buckets and preserves them across directory snapshots", () => {
+    const state = makeFixtureState();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    state.courseRunsHistory.TIVOLI = [
+      {
+        ...state.courseRunsHistory.TIVOLI[0],
+        date: todayIso,
+      },
+      {
+        pKey: "taylormathis",
+        athlete: "Taylor Mathis",
+        gender: "F",
+        course: "TIVOLI",
+        num: 16.54,
+        time: 16.54,
+        videoUrl: "",
+        date: todayIso,
+      },
+    ];
+
+    const buckets = extractWeeklyRunActivity(state);
+    expect(buckets).toEqual([{ date: todayIso, count: 2 }]);
+
+    const dir = serializeDirectorySnapshot(state);
+    expect(dir.weeklyRunActivity).toEqual([{ date: todayIso, count: 2 }]);
+
+    const hydrated = hydrateDirectorySnapshot(dir);
+    expect(hydrated.weeklyRunActivity).toEqual([{ date: todayIso, count: 2 }]);
+  });
+
+  it("resolves setter-only profiles in buildPlayerDetailPayload", () => {
+    const state = makeFixtureState();
+    state.settersWithImpact.push({
+      name: "Ghost Setter",
+      leads: 3,
+      assists: 1,
+      sets: 4,
+      impact: 55,
+      region: "🇸🇪",
+    });
+
+    const payload = buildPlayerDetailPayload(state, "ghost-setter");
+    expect(payload).not.toBeNull();
+    expect(payload?.player.name).toBe("Ghost Setter");
+    expect(payload?.setter?.impact).toBe(55);
+    expect(payload?.atPerfs).toEqual([]);
+  });
+
+  it("guards against empty or >50% degraded snapshot updates", () => {
+    const healthy = {
+      data: Array.from({ length: 100 }, (_, i) => ({
+        pKey: `p${i}`,
+        name: `Player ${i}`,
+      })) as PlayerProfile[],
+      masterCourseList: Array.from({ length: 40 }, (_, i) => ({
+        name: `COURSE ${i}`,
+      })) as CourseData[],
+    };
+
+    expect(
+      isDegradedSnapshotUpdate(healthy, { data: [], masterCourseList: [] })
+        .degraded,
+    ).toBe(true);
+    expect(
+      isDegradedSnapshotUpdate(healthy, {
+        data: healthy.data.slice(0, 30),
+        masterCourseList: healthy.masterCourseList,
+      }).degraded,
+    ).toBe(true);
+    expect(
+      isDegradedSnapshotUpdate(healthy, {
+        data: healthy.data,
+        masterCourseList: healthy.masterCourseList.slice(0, 10),
+      }).degraded,
+    ).toBe(true);
+    expect(
+      isDegradedSnapshotUpdate(healthy, {
+        data: healthy.data.slice(0, 95),
+        masterCourseList: healthy.masterCourseList.slice(0, 38),
+      }).degraded,
+    ).toBe(false);
+    expect(isDegradedSnapshotUpdate(null, healthy).degraded).toBe(false);
   });
 });

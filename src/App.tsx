@@ -11,7 +11,6 @@ import React, {
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
 import {
-  AlertCircle,
   ArrowLeftRight,
   Pin,
 } from "lucide-react";
@@ -21,6 +20,7 @@ import { ASRNavDock } from "./components/common/ASRNavDock";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
 import { OfflineIndicator } from "./components/common/OfflineIndicator";
+import { NotFoundView } from "./components/views/NotFoundView";
 
 const CHUNK_RELOAD_KEY = "asr_chunk_reload_ts";
 
@@ -373,10 +373,11 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
-          (view === "courses" || view === "admin") ? "max-w-none pt-0" : "max-w-7xl pt-0 sm:pt-4",
-          view === "home"
-            ? "pt-0 -mt-[calc(66px+var(--safe-top))] sm:-mt-[calc(72px+var(--safe-top))]"
-            : ""
+          view === "courses" || view === "admin"
+            ? "max-w-none pt-0"
+            : view === "home"
+              ? "max-w-7xl pt-0 -mt-[calc(66px+var(--safe-top))] sm:-mt-[calc(71px+var(--safe-top))]"
+              : "max-w-7xl pt-0 sm:pt-4",
         )}
       >
         <div className="flex-1 flex flex-col">
@@ -444,30 +445,19 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                     <ASRVideoAnnotator theme={theme} />
                   </div>
                 } />
-                <Route path="*" element={
-                  !isLoading ? (
-                    <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-30 asr-fade-in">
-                      <div className="w-12 h-12 rounded-2xl border-2 border-dashed border-current mb-4 flex items-center justify-center">
-                        <AlertCircle size={24} />
-                      </div>
-                      <h2 className="text-sm font-black uppercase tracking-[0.2em] mb-2">
-                        PAGE NOT FOUND
-                      </h2>
-                      <p className="text-[10px] font-medium tracking-widest max-w-[200px]">
-                        THE REQUESTED VIEW "{view.toUpperCase()}" IS NOT AVAILABLE.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigate("/home", { replace: false });
-                        }}
-                        className="mt-6 px-6 py-2.5 min-h-[44px] rounded-full border border-current text-[10px] font-black uppercase tracking-widest hover:bg-current/5 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-95"
-                      >
-                        RETURN HOME
-                      </button>
-                    </div>
-                  ) : <div />
-                } />
+                <Route
+                  path="*"
+                  element={
+                    !isLoading ? (
+                      <NotFoundView
+                        requestedPath={backgroundLocation.pathname}
+                        theme={theme}
+                      />
+                    ) : (
+                      <div />
+                    )
+                  }
+                />
               </Routes>
           </React.Suspense>
           </RouteErrorBoundary>

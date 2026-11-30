@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Search,
   X,
@@ -7,7 +8,9 @@ import {
   ArrowLeftRight,
   Target,
   ChevronRight,
+  Map as MapIcon,
 } from "lucide-react";
+import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
 import {
@@ -85,6 +88,10 @@ export const ASRCompareDrawer = React.memo(
     dataContext,
     theme,
   }: ASRCompareDrawerProps) => {
+    const navigate = useNavigate();
+    const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
+    const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfs = useDataStore((s) => s.atPerfs);
@@ -96,6 +103,27 @@ export const ASRCompareDrawer = React.memo(
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
     const [copiedLink, setCopiedLink] = useState(false);
+
+    const resolveCourseCoords = (courseName: string): [number, number] | null => {
+      const meta = cMet?.[courseName.toUpperCase()];
+      if (!meta) return null;
+      if (Array.isArray(meta.parsedCoords) && meta.parsedCoords.length === 2) {
+        return [Number(meta.parsedCoords[0]), Number(meta.parsedCoords[1])];
+      }
+      const m = String(meta.coordinates || "").match(
+        /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/,
+      );
+      return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
+    };
+
+    const handleOpenCourseOnMap = (courseName: string) => {
+      const coords = resolveCourseCoords(courseName);
+      if (!coords) return;
+      setMapFilterMode("all");
+      setActiveCourseId(courseName);
+      setPendingMapFocus({ coords, zoom: 14.5 });
+      navigate("/courses");
+    };
 
     const allPlayers = useMemo(() => {
       const seen = new Set<string>();
@@ -157,6 +185,15 @@ export const ASRCompareDrawer = React.memo(
       const pool = allPlayers.filter(
         (p) => p.pKey !== baseRecord.pKey && p.name !== baseRecord.name,
       );
+      const countShared = (p: PlayerProfile) => {
+        const oppCourses = buildPlayerCourseMap(atPerfs?.[p.pKey]);
+        let sharedCount = 0;
+        baseCourseMap.forEach((_, courseKey) => {
+          if (oppCourses.has(courseKey)) sharedCount += 1;
+        });
+        return sharedCount;
+      };
+
       const q = normalizeForSearch(searchQuery);
       if (q.length >= 1) {
         return pool
@@ -166,7 +203,8 @@ export const ASRCompareDrawer = React.memo(
             ).includes(q),
           )
           .sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
-          .slice(0, 10);
+          .slice(0, 10)
+          .map((player) => ({ player, sharedCount: countShared(player) }));
       }
 
       const baseRating = Number(baseRecord.rating || 0);
@@ -175,11 +213,7 @@ export const ASRCompareDrawer = React.memo(
       return [...pool]
         .filter((p) => (p.courses || 0) >= 3)
         .map((p) => {
-          const oppCourses = buildPlayerCourseMap(atPerfs?.[p.pKey]);
-          let sharedCount = 0;
-          baseCourseMap.forEach((_, courseKey) => {
-            if (oppCourses.has(courseKey)) sharedCount += 1;
-          });
+          const sharedCount = countShared(p);
           const lqDiff = Math.abs(Number(p.rating || 0) - baseRating);
           const sameGenderBonus = baseGen && p.gender === baseGen ? 0 : 12;
           const sharedBonus = sharedCount > 0 ? -Math.min(sharedCount, 5) * 1.5 : 4;
@@ -187,7 +221,7 @@ export const ASRCompareDrawer = React.memo(
         })
         .sort((a, b) => a.score - b.score)
         .slice(0, 6)
-        .map((entry) => entry.player);
+        .map(({ player, sharedCount }) => ({ player, sharedCount }));
     }, [allPlayers, baseRecord, searchQuery, atPerfs, baseCourseMap]);
 
     const comparison = useMemo(() => {
@@ -448,7 +482,7 @@ export const ASRCompareDrawer = React.memo(
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-60 overflow-y-auto overscroll-contain">
-              {candidates.map((cand) => {
+              {candidates.map(({ player: cand, sharedCount }) => {
                 const flag = getCombinedFlags(cand).trim();
                 return (
                   <button
@@ -471,9 +505,23 @@ export const ASRCompareDrawer = React.memo(
                         {cand.name}
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] font-black tabular-nums text-blue-500 shrink-0">
-                      {Number(cand.rating || 0).toFixed(2)}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {sharedCount > 0 && (
+                        <span
+                          className={cn(
+                            "px-1.5 py-0.5 rounded-md font-mono text-[9px] font-black uppercase tracking-wider",
+                            theme === "dark"
+                              ? "bg-blue-500/15 text-blue-400"
+                              : "bg-blue-50 text-blue-700",
+                          )}
+                        >
+                          {sharedCount} shared
+                        </span>
+                      )}
+                      <span className="font-mono text-[11px] font-black tabular-nums text-blue-500">
+                        {Number(cand.rating || 0).toFixed(2)}
+                      </span>
+                    </div>
                   </button>
                 );
               })}
@@ -712,73 +760,96 @@ export const ASRCompareDrawer = React.memo(
                 {matrixTab === "shared" ? (
                   comparison.shared.length > 0 ? (
                     <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
-                      {comparison.shared.map((row) => (
-                        <button
-                          key={row.name}
-                          type="button"
-                          onClick={() => openCourseInspector(row.name)}
-                          className={cn(
-                            "w-full min-h-[44px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
-                            theme === "dark"
-                              ? "hover:bg-white/6"
-                              : "hover:bg-black/5",
-                          )}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
+                      {comparison.shared.map((row) => {
+                        const hasCoords = Boolean(resolveCourseCoords(row.name));
+                        return (
+                          <div
+                            key={row.name}
+                            className="flex items-center gap-1"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openCourseInspector(row.name)}
                               className={cn(
-                                "w-2 h-2 rounded-full shrink-0",
-                                row.winner === "A"
-                                  ? "bg-blue-500"
-                                  : row.winner === "B"
-                                    ? "bg-emerald-500"
-                                    : "bg-zinc-400",
+                                "flex-1 min-w-0 min-h-[44px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                                theme === "dark"
+                                  ? "hover:bg-white/6"
+                                  : "hover:bg-black/5",
                               )}
-                            />
-                            <span className="text-xs font-bold uppercase truncate">
-                              {row.name}
-                            </span>
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={cn(
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    row.winner === "A"
+                                      ? "bg-blue-500"
+                                      : row.winner === "B"
+                                        ? "bg-emerald-500"
+                                        : "bg-zinc-400",
+                                  )}
+                                />
+                                <span className="text-xs font-bold uppercase truncate">
+                                  {row.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                                <span
+                                  className={cn(
+                                    "font-black",
+                                    row.winner === "A"
+                                      ? "text-blue-500"
+                                      : "opacity-65",
+                                  )}
+                                >
+                                  {row.timeA.toFixed(2)}s
+                                </span>
+                                <span className="opacity-30">/</span>
+                                <span
+                                  className={cn(
+                                    "font-black",
+                                    row.winner === "B"
+                                      ? "text-emerald-500"
+                                      : "opacity-65",
+                                  )}
+                                >
+                                  {row.timeB.toFixed(2)}s
+                                </span>
+                                <span
+                                  className={cn(
+                                    "text-[10px] font-black px-1.5 py-0.5 rounded-md",
+                                    row.winner === "A"
+                                      ? "bg-blue-500/15 text-blue-500"
+                                      : row.winner === "B"
+                                        ? "bg-emerald-500/15 text-emerald-500"
+                                        : "bg-current/10 opacity-60",
+                                  )}
+                                >
+                                  {row.delta === 0
+                                    ? "0.00s"
+                                    : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)}s`}
+                                </span>
+                                <ChevronRight size={13} className="opacity-35" />
+                              </div>
+                            </button>
+                            {hasCoords && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCourseOnMap(row.name)}
+                                aria-label={`Show ${row.name} on map`}
+                                title="View on Map"
+                                className={cn(
+                                  "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                  theme === "dark"
+                                    ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
+                                    : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
+                                )}
+                              >
+                                <MapIcon size={14} />
+                              </button>
+                            )}
                           </div>
-                          <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
-                            <span
-                              className={cn(
-                                "font-black",
-                                row.winner === "A"
-                                  ? "text-blue-500"
-                                  : "opacity-65",
-                              )}
-                            >
-                              {row.timeA.toFixed(2)}s
-                            </span>
-                            <span className="opacity-30">/</span>
-                            <span
-                              className={cn(
-                                "font-black",
-                                row.winner === "B"
-                                  ? "text-emerald-500"
-                                  : "opacity-65",
-                              )}
-                            >
-                              {row.timeB.toFixed(2)}s
-                            </span>
-                            <span
-                              className={cn(
-                                "text-[10px] font-black px-1.5 py-0.5 rounded-md",
-                                row.winner === "A"
-                                  ? "bg-blue-500/15 text-blue-500"
-                                  : row.winner === "B"
-                                    ? "bg-emerald-500/15 text-emerald-500"
-                                    : "bg-current/10 opacity-60",
-                              )}
-                            >
-                              {row.delta === 0
-                                ? "0.00s"
-                                : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)}s`}
-                            </span>
-                            <ChevronRight size={13} className="opacity-35" />
-                          </div>
-                        </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="text-center text-xs opacity-50 py-4">
@@ -797,40 +868,63 @@ export const ASRCompareDrawer = React.memo(
                         : "bg-emerald-500";
                     return rows.length > 0 ? (
                       <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
-                        {rows.map((row) => (
-                          <button
-                            key={row.name}
-                            type="button"
-                            onClick={() => openCourseInspector(row.name)}
-                            className={cn(
-                              "w-full min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
-                              theme === "dark"
-                                ? "hover:bg-white/6"
-                                : "hover:bg-black/5",
-                            )}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
+                        {rows.map((row) => {
+                          const hasCoords = Boolean(resolveCourseCoords(row.name));
+                          return (
+                            <div
+                              key={row.name}
+                              className="flex items-center gap-1"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openCourseInspector(row.name)}
                                 className={cn(
-                                  "w-2 h-2 rounded-full shrink-0",
-                                  dotColor,
+                                  "flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                                  theme === "dark"
+                                    ? "hover:bg-white/6"
+                                    : "hover:bg-black/5",
                                 )}
-                              />
-                              <span className="text-xs font-bold uppercase truncate">
-                                {row.name}
-                              </span>
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={cn(
+                                      "w-2 h-2 rounded-full shrink-0",
+                                      dotColor,
+                                    )}
+                                  />
+                                  <span className="text-xs font-bold uppercase truncate">
+                                    {row.name}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                                  <span className="font-black opacity-80">
+                                    {row.time.toFixed(2)}s
+                                  </span>
+                                  <span className="text-[10px] opacity-55">
+                                    {row.lq.toFixed(2)} LQ
+                                  </span>
+                                  <ChevronRight size={13} className="opacity-35" />
+                                </div>
+                              </button>
+                              {hasCoords && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCourseOnMap(row.name)}
+                                  aria-label={`Show ${row.name} on map`}
+                                  title="View on Map"
+                                  className={cn(
+                                    "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                    theme === "dark"
+                                      ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
+                                      : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
+                                  )}
+                                >
+                                  <MapIcon size={14} />
+                                </button>
+                              )}
                             </div>
-                            <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
-                              <span className="font-black opacity-80">
-                                {row.time.toFixed(2)}s
-                              </span>
-                              <span className="text-[10px] opacity-55">
-                                {row.lq.toFixed(2)} LQ
-                              </span>
-                              <ChevronRight size={13} className="opacity-35" />
-                            </div>
-                          </button>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="text-center text-xs opacity-50 py-4">

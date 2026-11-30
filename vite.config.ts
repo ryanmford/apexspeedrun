@@ -40,6 +40,8 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
           globIgnores: [
             '**/assets/aistudio/**',
+            '**/posters/**',
+            '**/*.mp4',
             '**/og/**',
             '**/data/**',
             '**/map-vendor-*.js',
@@ -72,7 +74,7 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /^https:\/\/(?:api\.mapbox\.com|[a-c]\.basemaps\.cartocdn\.com|[a-c]\.tile\.openstreetmap\.org|server\.arcgisonline\.com)\/.*/i,
+              urlPattern: /^https:\/\/api\.mapbox\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'asr-map-tiles-cache',

@@ -17,8 +17,8 @@ export interface RecentSetItem extends CourseData {
 
 interface RecentActivitySectionProps {
   isLoading: boolean;
-  allSetsWithDates: { date: string }[];
-  allRunsWithDates: { date: string }[];
+  allSetsWithDates: { date: string; count?: number }[];
+  allRunsWithDates: { date: string; count?: number }[];
   recentSets: RecentSetItem[];
   recentFeed: RecentFeedItem[];
   homeVisibleSets: number;

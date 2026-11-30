@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { useSearchParams, useLocation } from "react-router-dom";
+import React, { useCallback, useMemo, useState } from "react";
+import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
   Zap,
   Compass,
@@ -9,9 +9,14 @@ import {
   Dna,
   Calendar,
   MapPin,
+  Map as MapIcon,
   Play,
   ArrowDown,
   Check,
+  Copy,
+  UploadCloud,
+  Pin,
+  TrendingUp,
   ArrowUpRight,
   Flag,
   Coins,
@@ -24,8 +29,11 @@ import {
   getCombinedFlags,
   sanitizeExternalUrl,
   scrollToTopSmooth,
+  copyTextWithFallback,
 } from "../../lib/asr-utils";
+import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import { useAppStore } from "../../store/useAppStore";
+import { useDataStore } from "../../store/useDataStore";
 import { ProfileHeader, ASRPatronPill, SectionTitle, InspectorTabContainer } from "./InspectorComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import { ASRPromotionBanner } from "../common/ASRPromotionBanner";
@@ -56,11 +64,20 @@ export const CourseDetails = React.memo(
     const {
       cMet = {},
       atMet = {},
+      atPerfs = {},
       pRaw = {},
       courseRunsHistory = {},
     } = dataContext || {};
-    const setPlayingVideoUrl = useAppStore(s => s.setPlayingVideoUrl);
-    const userLocation = useAppStore(s => s.userLocation);
+    const storeLbAT = useDataStore((s) => s.lbAT);
+    const navigate = useNavigate();
+    const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
+    const userLocation = useAppStore((s) => s.userLocation);
+    const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
+    const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
+    const [copiedGps, setCopiedGps] = useState(false);
     const cName = (course?.name || "").toUpperCase();
     const meta: Partial<CourseData> = cMet[cName] || course || {};
 
@@ -192,55 +209,72 @@ export const CourseDetails = React.memo(
 
     const [isSortOpen, setIsSortOpen] = useState(false);
 
-    const recordsM = contentMode === "all-time" 
-      ? (dataContext.courseRecords_M_AT?.[cName] || [])
-      : (dataContext.courseRecords_M_2026?.[cName] || []);
+    const recordsM = useMemo(
+      () =>
+        contentMode === "all-time"
+          ? dataContext.courseRecords_M_AT?.[cName] || []
+          : dataContext.courseRecords_M_2026?.[cName] || [],
+      [contentMode, dataContext.courseRecords_M_AT, dataContext.courseRecords_M_2026, cName],
+    );
 
-    const recordsF = contentMode === "all-time" 
-      ? (dataContext.courseRecords_F_AT?.[cName] || [])
-      : (dataContext.courseRecords_F_2026?.[cName] || []);
+    const recordsF = useMemo(
+      () =>
+        contentMode === "all-time"
+          ? dataContext.courseRecords_F_AT?.[cName] || []
+          : dataContext.courseRecords_F_2026?.[cName] || [],
+      [contentMode, dataContext.courseRecords_F_AT, dataContext.courseRecords_F_2026, cName],
+    );
 
-    const sortRecords = (records: typeof recordsM) => {
-      const sorted = [...records];
-      sorted.sort((a, b) => {
-        if (a.isInterim && !b.isInterim) return -1;
-        if (!a.isInterim && b.isInterim) return 1;
+    const sortRecords = useCallback(
+      (records: typeof recordsM) => {
+        const sorted = [...records];
+        sorted.sort((a, b) => {
+          if (a.isInterim && !b.isInterim) return -1;
+          if (!a.isInterim && b.isInterim) return 1;
 
-        const aDate = new Date(a.date || 0).getTime();
-        const bDate = new Date(b.date || 0).getTime();
-        const aName = String(a.pKey || a.name || "").toUpperCase();
-        const bName = String(b.pKey || b.name || "").toUpperCase();
-        const aTime = Number(a.time ?? Infinity);
-        const bTime = Number(b.time ?? Infinity);
-        const aPts = Number(a.pts ?? 0);
-        const bPts = Number(b.pts ?? 0);
+          const aDate = new Date(a.date || 0).getTime();
+          const bDate = new Date(b.date || 0).getTime();
+          const aName = String(a.pKey || a.name || "").toUpperCase();
+          const bName = String(b.pKey || b.name || "").toUpperCase();
+          const aTime = Number(a.time ?? Infinity);
+          const bTime = Number(b.time ?? Infinity);
+          const aPts = Number(a.pts ?? 0);
+          const bPts = Number(b.pts ?? 0);
 
-        if (sortCategory === "date") {
-          const primary = aDate - bDate;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          return aTime - bTime;
-        } else if (sortCategory === "player") {
-          const primary = aName.localeCompare(bName);
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          return aTime - bTime;
-        } else if (sortCategory === "time") {
-          const primary = aTime - bTime;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          return aDate - bDate;
-        } else {
-          const primary = aPts - bPts;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          return aTime - bTime;
-        }
-      });
-      return sorted;
-    };
+          if (sortCategory === "date") {
+            const primary = aDate - bDate;
+            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+            return aTime - bTime;
+          } else if (sortCategory === "player") {
+            const primary = aName.localeCompare(bName);
+            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+            return aTime - bTime;
+          } else if (sortCategory === "time") {
+            const primary = aTime - bTime;
+            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+            return aDate - bDate;
+          } else {
+            const primary = aPts - bPts;
+            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+            return aTime - bTime;
+          }
+        });
+        return sorted;
+      },
+      [sortCategory, sortDirection],
+    );
 
-    const sortedRecordsM = useMemo(() => sortRecords(recordsM), [recordsM, sortCategory, sortDirection]);
-    const sortedRecordsF = useMemo(() => sortRecords(recordsF), [recordsF, sortCategory, sortDirection]);
+    const sortedRecordsM = useMemo(() => sortRecords(recordsM), [recordsM, sortRecords]);
+    const sortedRecordsF = useMemo(() => sortRecords(recordsF), [recordsF, sortRecords]);
 
-    const atRecordsM = dataContext.courseRecords_M_AT?.[cName] || [];
-    const atRecordsF = dataContext.courseRecords_F_AT?.[cName] || [];
+    const atRecordsM = useMemo(
+      () => dataContext.courseRecords_M_AT?.[cName] || [],
+      [dataContext.courseRecords_M_AT, cName],
+    );
+    const atRecordsF = useMemo(
+      () => dataContext.courseRecords_F_AT?.[cName] || [],
+      [dataContext.courseRecords_F_AT, cName],
+    );
 
     const stats = [
       {
@@ -355,6 +389,70 @@ export const CourseDetails = React.memo(
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
       : null;
     const rulesUrl = meta.demoVideo;
+    const locationLabel = formatLocation(meta);
+
+    const pinnedCourseStatus = useMemo(() => {
+      if (!pinnedPlayerKey) return null;
+      const player = atMet[pinnedPlayerKey];
+      if (!player) return null;
+      const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
+      const genderRecords = (gender === "F" ? atRecordsF : atRecordsM).filter(
+        (r) => !r.isInterim,
+      );
+      const match = genderRecords.find((r) => r.pKey === pinnedPlayerKey);
+      const radar = computePinnedAthleteCourseRadar({
+        player,
+        performances: atPerfs?.[pinnedPlayerKey] || [],
+        courseLeaderboards: storeLbAT?.[gender],
+        mode: "all-time",
+      });
+      const boostTarget = radar.boostTargets[cName];
+
+      if (match) {
+        return {
+          athleteName: player.name,
+          cleared: true as const,
+          rank: Number(match.rank || 0),
+          time: Number(match.time || 0),
+          pts: Number(match.pts || 0),
+          boostTarget,
+        };
+      }
+      return {
+        athleteName: player.name,
+        cleared: false as const,
+        remainingToQualify: radar.remainingToQualify,
+        crTime:
+          genderRecords.length > 0
+            ? Math.min(...genderRecords.map((r) => r.time).filter((t) => t > 0))
+            : null,
+      };
+    }, [pinnedPlayerKey, atMet, atPerfs, storeLbAT, atRecordsM, atRecordsF, cName]);
+
+    const handleCopyGps = async () => {
+      if (!destinationParam) return;
+      const ok = await copyTextWithFallback(destinationParam);
+      if (ok) {
+        setCopiedGps(true);
+        setTimeout(() => setCopiedGps(false), 2000);
+      }
+    };
+
+    const handleViewOnMap = () => {
+      setMapFilterMode("all");
+      setActiveCourseId(meta.name || course.name || cName);
+      if (resolvedCoords) {
+        setPendingMapFocus({ coords: resolvedCoords, zoom: 14.5 });
+      }
+      navigate("/courses");
+    };
+
+    const handleOpenSubmit = () => {
+      openSubmitModal({
+        courseName: meta.name || course.name || cName,
+        location: locationLabel || undefined,
+      });
+    };
 
     return (
       <div
@@ -375,7 +473,7 @@ export const CourseDetails = React.memo(
           subtitle={
             <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-1 w-full min-w-0">
               <MapPin size={12} className="shrink-0" />
-              <span className="truncate">{formatLocation(meta)}</span>
+              <span className="truncate">{locationLabel}</span>
               {distanceFromUserKm !== null && (
                 <span className="shrink-0 ml-1 px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 font-mono text-[10px] tabular-nums">
                   {distanceFromUserKm.toFixed(2)} KM
@@ -385,43 +483,161 @@ export const CourseDetails = React.memo(
           }
         />
 
-        <div className="flex w-full gap-2 px-4 py-3 pt-4 border-b border-white/[0.05]">
-          <ASRStandardButton
-            href={directionsUrl || undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="premium"
-            color="blue"
-            theme={theme}
-            disabled={!directionsUrl}
-            className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
-            onClick={(e: React.MouseEvent) =>
-              !directionsUrl && e.preventDefault()
-            }
-          >
-            <MapPin size={16} strokeWidth={2.5} />
-            <span>MAP</span>
-          </ASRStandardButton>
-          <ASRStandardButton
-            href={rulesUrl || undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="premium"
-            color="red"
-            theme={theme}
-            disabled={!rulesUrl}
-            className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
-            onClick={(e: React.MouseEvent) => {
-              e.preventDefault();
-              if (rulesUrl) {
-                setPlayingVideoUrl(rulesUrl);
+        <div className="flex flex-col gap-2 px-4 py-3 pt-4 border-b border-white/[0.05]">
+          <div className="flex w-full gap-2">
+            <ASRStandardButton
+              href={directionsUrl || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="premium"
+              color="blue"
+              theme={theme}
+              disabled={!directionsUrl}
+              className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
+              onClick={(e: React.MouseEvent) =>
+                !directionsUrl && e.preventDefault()
               }
-            }}
-          >
-            <Play size={16} strokeWidth={2.5} />
-            <span>RULES</span>
-          </ASRStandardButton>
+            >
+              <MapPin size={16} strokeWidth={2.5} />
+              <span>DIRECTIONS</span>
+            </ASRStandardButton>
+            <ASRStandardButton
+              href={rulesUrl || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="premium"
+              color="red"
+              theme={theme}
+              disabled={!rulesUrl}
+              className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
+              onClick={(e: React.MouseEvent) => {
+                e.preventDefault();
+                if (rulesUrl) {
+                  setPlayingVideoUrl(rulesUrl);
+                }
+              }}
+            >
+              <Play size={16} strokeWidth={2.5} />
+              <span>RULES</span>
+            </ASRStandardButton>
+            {destinationParam && (
+              <button
+                type="button"
+                onClick={handleCopyGps}
+                aria-label="Copy course GPS coordinates"
+                title={`Copy GPS (${destinationParam})`}
+                className={cn(
+                  "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                    : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+                )}
+              >
+                {copiedGps ? (
+                  <Check size={14} className="text-emerald-500" />
+                ) : (
+                  <Copy size={14} />
+                )}
+                <span>{copiedGps ? "COPIED" : "GPS"}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex w-full gap-2">
+            {resolvedCoords && (
+              <button
+                type="button"
+                onClick={handleViewOnMap}
+                className={cn(
+                  "flex-1 min-h-[42px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.08]"
+                    : "bg-black/[0.03] border-black/10 text-zinc-800 hover:bg-black/[0.06]",
+                )}
+              >
+                <MapIcon size={14} />
+                <span>VIEW ON MAP</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleOpenSubmit}
+              className={cn(
+                "flex-1 min-h-[42px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                theme === "dark"
+                  ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
+                  : "bg-blue-50 border-blue-500/30 text-blue-700 hover:bg-blue-100",
+              )}
+            >
+              <UploadCloud size={14} />
+              <span>SUBMIT RUN</span>
+            </button>
+          </div>
         </div>
+
+        {pinnedCourseStatus && (
+          <div className="w-full px-4 py-3 border-b border-white/[0.05]">
+            <div
+              className={cn(
+                "rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2",
+                pinnedCourseStatus.cleared
+                  ? pinnedCourseStatus.boostTarget
+                    ? theme === "dark"
+                      ? "bg-blue-500/10 border-blue-500/30"
+                      : "bg-blue-50 border-blue-200"
+                    : theme === "dark"
+                      ? "bg-emerald-500/10 border-emerald-500/25"
+                      : "bg-emerald-50 border-emerald-200"
+                  : theme === "dark"
+                    ? "bg-zinc-900/70 border-white/10"
+                    : "bg-zinc-50 border-black/10",
+              )}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
+                  <TrendingUp size={14} className="text-blue-500 shrink-0" />
+                ) : (
+                  <Pin
+                    size={13}
+                    className={cn(
+                      "shrink-0",
+                      pinnedCourseStatus.cleared
+                        ? "text-emerald-500 fill-emerald-500"
+                        : "text-blue-500 fill-blue-500",
+                    )}
+                  />
+                )}
+                <div className="text-[11px] font-black uppercase tracking-wider truncate">
+                  {pinnedCourseStatus.cleared ? (
+                    <>
+                      <span>{pinnedCourseStatus.athleteName}</span>
+                      <span className="mx-1.5 opacity-40">·</span>
+                      <span className="font-mono tabular-nums text-emerald-500">
+                        #{pinnedCourseStatus.rank} · {pinnedCourseStatus.time.toFixed(2)}s ·{" "}
+                        {pinnedCourseStatus.pts.toFixed(2)} LQ
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{pinnedCourseStatus.athleteName}</span>
+                      <span className="mx-1.5 opacity-40">·</span>
+                      <span className="text-blue-500">UNRUN COURSE</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
+                <span className="font-mono text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 tabular-nums shrink-0">
+                  UP TO +{pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ
+                </span>
+              ) : !pinnedCourseStatus.cleared && pinnedCourseStatus.crTime ? (
+                <span className="font-mono text-[10px] font-black uppercase tracking-widest opacity-65 tabular-nums shrink-0">
+                  TARGET CR {pinnedCourseStatus.crTime.toFixed(2)}s
+                </span>
+              ) : null}
+            </div>
+          </div>
+        )}
 
         <div className="w-full px-4 py-3 border-b border-white/[0.05]">
           <ASRPatronPill course={meta} theme={theme} isBanner={false} />

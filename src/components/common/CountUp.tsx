@@ -13,6 +13,7 @@ export const CountUp = React.memo(
     const [hasTriggered, setHasTriggered] = useState(false);
 
     useEffect(() => {
+      const node = nodeRef.current;
       const observer = new IntersectionObserver(
         (entries) => {
           if (entries[0].isIntersecting) {
@@ -22,13 +23,13 @@ export const CountUp = React.memo(
         { threshold: 0.1 },
       );
 
-      if (nodeRef.current) {
-        observer.observe(nodeRef.current);
+      if (node) {
+        observer.observe(node);
       }
 
       return () => {
-        if (nodeRef.current) {
-          observer.unobserve(nodeRef.current);
+        if (node) {
+          observer.unobserve(node);
         }
       };
     }, []);
@@ -79,7 +80,7 @@ export const CountUp = React.memo(
 
       animationFrame = window.requestAnimationFrame(step);
       return () => window.cancelAnimationFrame(animationFrame);
-    }, [end, duration, hasTriggered]);
+    }, [end, duration, decimals, hasTriggered]);
 
     return (
       <span

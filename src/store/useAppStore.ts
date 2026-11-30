@@ -9,11 +9,22 @@ export interface RecentSearchItem {
 
 export interface SubmitDraft {
   courseName?: string;
+  location?: string;
   runTimeSec?: number;
   filename?: string;
   fps?: number;
   checkpointCount?: number;
   notes?: string;
+}
+
+export interface SubmitContext {
+  courseName?: string;
+  location?: string;
+}
+
+export interface PendingMapFocus {
+  coords: [number, number];
+  zoom?: number;
 }
 
 export interface AppState {
@@ -32,10 +43,14 @@ export interface AppState {
   setIsSubmitModalOpen: (val: boolean) => void;
   submitDraft: SubmitDraft | null;
   setSubmitDraft: (draft: SubmitDraft | null) => void;
+  submitContext: SubmitContext | null;
+  openSubmitModal: (context?: SubmitContext | null) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (val: boolean) => void;
   activeCourseId: string | null;
   setActiveCourseId: (id: string | null) => void;
+  pendingMapFocus: PendingMapFocus | null;
+  setPendingMapFocus: (focus: PendingMapFocus | null) => void;
 
   // Global UI Toggles & States
   isNavCompact: boolean;
@@ -167,13 +182,22 @@ export const useAppStore = create<AppState>((set) => ({
     set((prev) => ({
       isSubmitModalOpen,
       submitDraft: isSubmitModalOpen ? prev.submitDraft : null,
+      submitContext: isSubmitModalOpen ? prev.submitContext : null,
     })),
   submitDraft: null,
   setSubmitDraft: (submitDraft) => set({ submitDraft }),
+  submitContext: null,
+  openSubmitModal: (context = null) =>
+    set({
+      isSubmitModalOpen: true,
+      submitContext: context,
+    }),
   isSearchOpen: false,
   setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
   activeCourseId: null,
   setActiveCourseId: (activeCourseId) => set({ activeCourseId }),
+  pendingMapFocus: null,
+  setPendingMapFocus: (pendingMapFocus) => set({ pendingMapFocus }),
 
   isNavCompact: false,
   setIsNavCompact: (isNavCompact) => set({ isNavCompact }),

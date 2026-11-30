@@ -62,15 +62,21 @@ export const HomeView = React.memo(() => {
   const atMet = useDataStore((s) => s.atMet);
   const dnMap = useDataStore((s) => s.dnMap);
   const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
+  const weeklyRunActivity = useDataStore((s) => s.weeklyRunActivity);
 
   const allRunsWithDates = useMemo(() => {
-    if (!courseRunsHistory) return [];
-    return Object.values(courseRunsHistory).flatMap((runs) =>
-      runs
-        .filter((r): r is typeof r & { date: string } => Boolean(r.date))
-        .map((r) => ({ date: r.date })),
-    );
-  }, [courseRunsHistory]);
+    if (courseRunsHistory && Object.keys(courseRunsHistory).length > 0) {
+      return Object.values(courseRunsHistory).flatMap((runs) =>
+        runs
+          .filter((r): r is typeof r & { date: string } => Boolean(r.date))
+          .map((r) => ({ date: r.date })),
+      );
+    }
+    if (Array.isArray(weeklyRunActivity) && weeklyRunActivity.length > 0) {
+      return weeklyRunActivity;
+    }
+    return [];
+  }, [courseRunsHistory, weeklyRunActivity]);
 
   const allSetsWithDates = useMemo(() => {
     if (!masterCourseList) return [];

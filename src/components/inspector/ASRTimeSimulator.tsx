@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Calculator, ChevronDown, ChevronUp } from "lucide-react";
 import { cn, prefersReducedMotion, THEME } from "../../lib/asr-utils";
-import { ASRDataContext } from "../../types";
+import { ASRDataContext, type PlayerProfile } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { ASRWhatIfSlider } from "./ASRWhatIfSlider";
@@ -73,6 +73,8 @@ interface ASRTimeSimulatorProps {
   cName?: string;
 }
 
+const EMPTY_PLAYERS: PlayerProfile[] = [];
+
 export const ASRTimeSimulator = ({
   theme,
   courseRecordM,
@@ -85,8 +87,10 @@ export const ASRTimeSimulator = ({
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<"slider" | "goal">("slider");
   const [targetPts, setTargetPts] = useState<number>(90);
-  const playerList_M_AT = useDataStore((s) => s.playerList_M_AT) || [];
-  const playerList_F_AT = useDataStore((s) => s.playerList_F_AT) || [];
+  const rawPlayerListM = useDataStore((s) => s.playerList_M_AT);
+  const rawPlayerListF = useDataStore((s) => s.playerList_F_AT);
+  const playerList_M_AT = rawPlayerListM ?? EMPTY_PLAYERS;
+  const playerList_F_AT = rawPlayerListF ?? EMPTY_PLAYERS;
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
 
   const [simGender, setSimGender] = useState<"M" | "F">(() => {

@@ -6,6 +6,8 @@ import {
   hydrateDirectorySnapshot,
   isDirectorySnapshotWire,
   dehydrateSnapshot,
+  extractWeeklyRunActivity,
+  isDegradedSnapshotUpdate,
   type CompactSnapshotWire,
   type DirectorySnapshotWire,
   type PlayerDetailPayload,
@@ -685,14 +687,39 @@ export const useFetchASRData = () => {
           }) as unknown as Partial<ASRDataState>;
         }
 
-        setData({ ...resultingData, snapshotKind: "full", isLoading: false });
+        const prevState = useDataStore.getState();
+        const prevSnapshot =
+          prevState.snapshotKind !== "none"
+            ? (prevState as unknown as Partial<ComputedASRState>)
+            : null;
+        const guard = isDegradedSnapshotUpdate(
+          prevSnapshot,
+          resultingData as unknown as Partial<ComputedASRState>,
+        );
+        if (guard.degraded && prevSnapshot) {
+          console.warn("Rejected degraded live sheet update:", guard.reason);
+          setFetchStatus({ isLoading: false, isSyncing: false });
+          return;
+        }
+
+        const weeklyRunActivity = extractWeeklyRunActivity(
+          resultingData as unknown as ComputedASRState,
+        );
+
+        setData({
+          ...resultingData,
+          weeklyRunActivity,
+          snapshotKind: "full",
+          isLoading: false,
+        });
         setFetchStatus({ isSyncing: false });
         lastSyncAtRef.current = Date.now();
 
         try {
-          const compact = dehydrateSnapshot(
-            resultingData as unknown as ComputedASRState,
-          );
+          const compact = dehydrateSnapshot({
+            ...(resultingData as unknown as ComputedASRState),
+            weeklyRunActivity,
+          });
           await localforage.setItem(CONFIG.SNAPSHOT_KEY, compact);
         } catch (storageError) {
           console.warn("Could not write cache to localforage.", storageError);

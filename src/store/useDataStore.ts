@@ -15,6 +15,7 @@ import type {
   SetterProfile,
   TeamProfile,
   TeamsAggregated,
+  WeeklyActivityPoint,
 } from "../types";
 import type {
   CourseDetailPayload,
@@ -41,6 +42,7 @@ export interface ASRDataState {
   season26RawBest: Record<string, Record<string, RawBestRun>>;
   recentFeed: RecentFeedItem[];
   courseRunsHistory: Record<string, CourseRunEntry[]>;
+  weeklyRunActivity: WeeklyActivityPoint[];
 
   // Computed Data
   masterCourseList: CourseData[];
@@ -125,6 +127,7 @@ export const useDataStore = create<ASRDataState>((set) => ({
   season26RawBest: {},
   recentFeed: [],
   courseRunsHistory: {},
+  weeklyRunActivity: [],
 
   masterCourseList: [],
   searchLocations: [],

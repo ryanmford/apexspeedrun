@@ -99,6 +99,7 @@ const LAYER_CLUSTERS = "asr-clusters";
 const LAYER_CLUSTER_COUNT = "asr-cluster-count";
 const LAYER_PIN_HALO = "asr-unclustered-halo";
 const LAYER_PIN_CLEARED_RING = "asr-unclustered-cleared-ring";
+const LAYER_PIN_BOOST_RING = "asr-unclustered-boost-ring";
 const LAYER_PIN_DOT = "asr-unclustered-point";
 const LAYER_STACK_COUNT = "asr-stack-count";
 const LAYER_SELECTED_RING = "asr-selected-ring";
@@ -171,6 +172,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const isDark = theme === "dark";
 
     const activeCourseId = useAppStore((s) => s.activeCourseId);
+    const pendingMapFocus = useAppStore((s) => s.pendingMapFocus);
+    const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
     const mapReady = useAppStore((s) => s.isMapReady);
     const setMapReady = useAppStore((s) => s.setIsMapReady);
     const setMapViewport = useAppStore((s) => s.setMapViewport);
@@ -224,8 +227,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     }, []);
 
     const { geojson: coursesGeoJson, stacksByCoordKey } = useMemo(
-      () => buildCoursesGeoJson(courses, { clearedSet }),
-      [courses, clearedSet],
+      () =>
+        buildCoursesGeoJson(courses, {
+          clearedSet,
+          boostMap: pinnedBoostMap,
+        }),
+      [courses, clearedSet, pinnedBoostMap],
     );
 
     const selectedCourse = useMemo(() => {
@@ -537,12 +544,32 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             "all",
             ["!", ["has", "point_count"]],
             ["==", ["get", "cleared"], true],
+            ["!=", ["get", "isBoost"], true],
           ],
           paint: {
             "circle-radius": 12.5,
             "circle-color": "rgba(16, 185, 129, 0.22)",
             "circle-stroke-color": "#10b981",
             "circle-stroke-width": 2,
+          },
+        });
+      }
+
+      if (!map.getLayer(LAYER_PIN_BOOST_RING)) {
+        map.addLayer({
+          id: LAYER_PIN_BOOST_RING,
+          type: "circle",
+          source: SOURCE_COURSES,
+          filter: [
+            "all",
+            ["!", ["has", "point_count"]],
+            ["==", ["get", "isBoost"], true],
+          ],
+          paint: {
+            "circle-radius": 14,
+            "circle-color": "rgba(56, 189, 248, 0.26)",
+            "circle-stroke-color": "#38bdf8",
+            "circle-stroke-width": 2.4,
           },
         });
       }
@@ -1054,6 +1081,24 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         source.setData(selectedGeoJson);
       }
     }, [selectedGeoJson, mapReady]);
+
+    // Consume pendingMapFocus deep-link requests (e.g. from CourseDetails or Compare Drawer)
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !mapReady || !pendingMapFocus) return;
+      const [lat, lng] = pendingMapFocus.coords;
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        programmaticCameraRef.current = true;
+        map.flyTo({
+          center: [lng, lat],
+          zoom: pendingMapFocus.zoom ?? SINGLE_PIN_ZOOM,
+          padding: getMapPadding(),
+          duration: 750,
+          essential: true,
+        });
+      }
+      setPendingMapFocus(null);
+    }, [pendingMapFocus, mapReady, getMapPadding, setPendingMapFocus]);
 
     // Sync user GPS accuracy polygon
     useEffect(() => {

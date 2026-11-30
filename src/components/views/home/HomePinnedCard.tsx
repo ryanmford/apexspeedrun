@@ -1,19 +1,35 @@
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Pin, X, ArrowUpRight, ArrowLeftRight, Map as MapIcon } from "lucide-react";
+import {
+  Pin,
+  X,
+  ArrowUpRight,
+  ArrowLeftRight,
+  Map as MapIcon,
+  TrendingUp,
+  Flame,
+} from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
-import { cn, createSlug, getCombinedFlags } from "../../../lib/asr-utils";
+import {
+  cn,
+  createSlug,
+  getCombinedFlags,
+  computeActivityStreaks,
+} from "../../../lib/asr-utils";
+import { computePinnedAthleteCourseRadar } from "../../../lib/asr-data-compute";
 import type { PlayerProfile } from "../../../types";
 
 export const HomePinnedCard = React.memo(
   ({ theme }: { theme: "light" | "dark" }) => {
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
+    const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const lbAT = useDataStore((s) => s.lbAT);
     const navigate = useNavigate();
     const { navigateToEntity } = useAppNavigation();
 
@@ -40,30 +56,53 @@ export const HomePinnedCard = React.memo(
       const winPct =
         uniqueCourses > 0 ? (wins / uniqueCourses) * 100 : 0;
 
+      const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
+      const radar = computePinnedAthleteCourseRadar({
+        player,
+        performances: perfs,
+        courseLeaderboards: lbAT?.[gender],
+        mode: "all-time",
+      });
+      const streaks = computeActivityStreaks(perfs);
+
       return {
         player,
         uniqueCourses,
         wins,
         winPct,
         remainingToQualify,
+        radar,
+        streaks,
       };
-    }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs]);
+    }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, lbAT]);
 
     if (!pinnedData) return null;
 
-    const { player, uniqueCourses, wins, winPct, remainingToQualify } =
-      pinnedData;
+    const {
+      player,
+      uniqueCourses,
+      wins,
+      winPct,
+      remainingToQualify,
+      radar,
+      streaks,
+    } = pinnedData;
     const flag = getCombinedFlags(player).trim();
     const rankDisplay =
       player.currentRank && player.currentRank !== "UR"
         ? `#${player.currentRank}`
         : "UR";
+    const boostCount = radar.sortedBoostTargets.length;
+    const topBoost = radar.sortedBoostTargets[0] || null;
+    const targetMapMode: "boost" | "unrun" =
+      boostCount > 0 ? "boost" : "unrun";
 
     const handleOpenCompare = () => {
       navigate(`/players/${createSlug(player.name)}?compare=open`);
     };
 
     const handleOpenMap = () => {
+      setMapFilterMode(targetMapMode);
       navigate("/courses");
     };
 
@@ -82,9 +121,25 @@ export const HomePinnedCard = React.memo(
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
-                <Pin size={12} className="fill-blue-500 shrink-0" />
-                <span>Pinned Athlete</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+                  <Pin size={12} className="fill-blue-500 shrink-0" />
+                  <span>Pinned Athlete</span>
+                </div>
+                {streaks.currentMonthStreak > 0 && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10px] font-black uppercase tracking-wider border",
+                      theme === "dark"
+                        ? "bg-amber-500/12 border-amber-500/30 text-amber-400"
+                        : "bg-amber-50 border-amber-500/30 text-amber-700",
+                    )}
+                    title={`Best monthly streak: ${streaks.bestMonthStreak} mo · ${streaks.runs30d} runs in last 30d`}
+                  >
+                    <Flame size={10} className="shrink-0" />
+                    <span>{streaks.currentMonthStreak} MO STREAK</span>
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -172,6 +227,20 @@ export const HomePinnedCard = React.memo(
                   {remainingToQualify === 1 ? "course" : "courses"} to qualify
                   for an official global rank.
                 </>
+              ) : topBoost ? (
+                <>
+                  <strong className="font-mono text-blue-500">
+                    {boostCount}
+                  </strong>{" "}
+                  LQ boost {boostCount === 1 ? "target" : "targets"} ready — top
+                  gain:{" "}
+                  <strong className="uppercase">{topBoost.courseName}</strong>{" "}
+                  (
+                  <span className="font-mono tabular-nums text-blue-500">
+                    +{topBoost.lqGainToWr.toFixed(2)} LQ
+                  </span>
+                  ).
+                </>
               ) : (
                 <>
                   WR rate:{" "}
@@ -192,8 +261,16 @@ export const HomePinnedCard = React.memo(
                 onClick={handleOpenMap}
                 className="min-h-[40px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                <MapIcon size={14} />
-                <span>Course Map</span>
+                {targetMapMode === "boost" ? (
+                  <TrendingUp size={14} />
+                ) : (
+                  <MapIcon size={14} />
+                )}
+                <span>
+                  {targetMapMode === "boost"
+                    ? `LQ Boost Map (${boostCount})`
+                    : "Unrun Map"}
+                </span>
               </button>
               <button
                 type="button"

@@ -190,7 +190,7 @@ export const ASRLiveTicker = React.memo(
     ) => (
       <div
         key={`${copyPrefix}-${entry.key}`}
-        className="flex items-center font-black tracking-[0.02em] text-[11px] sm:text-[12px] group transition-colors select-none italic"
+        className="flex items-center leading-none font-black tracking-[0.02em] text-[11px] sm:text-[12px] group transition-colors select-none italic"
       >
         <span
           className={cn(

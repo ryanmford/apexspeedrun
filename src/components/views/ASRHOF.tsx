@@ -9,6 +9,7 @@ import {
  formatFlagsWithSpace,
  getCombinedFlags,
  getSafeScrollBehavior,
+ computeActivityStreaks,
  THEME,
 } from "../../lib/asr-utils";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
@@ -133,6 +134,8 @@ export const ASRHOF = React.memo(
  const { settersWithImpact } = useSettersDerived();
 
  const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
+ const [activeWindow, setActiveWindow] = useState<"30d" | "year">("year");
+ const [streakMode, setStreakMode] = useState<"best" | "current">("best");
 
  const stats = useMemo(() => {
  if (!data || data.length === 0) return null;
@@ -147,6 +150,83 @@ export const ASRHOF = React.memo(
  courseRunsHistory,
  );
  }, [data, lbAT, atMet, atPerfs, medalSort, settersWithImpact, cMet, courseRunsHistory]);
+
+ const activityBoards = useMemo(() => {
+   const runsByPlayer = new Map<string, Array<{ date: string }>>();
+   const historyEntries = Object.values(courseRunsHistory || {});
+   if (historyEntries.length > 0) {
+     for (const entries of historyEntries) {
+       for (const entry of entries) {
+         if (!entry?.pKey || !entry?.date) continue;
+         let arr = runsByPlayer.get(entry.pKey);
+         if (!arr) {
+           arr = [];
+           runsByPlayer.set(entry.pKey, arr);
+         }
+         arr.push({ date: entry.date });
+       }
+     }
+   } else {
+     for (const [pKey, perfs] of Object.entries(atPerfs || {})) {
+       if (!Array.isArray(perfs)) continue;
+       const dated = perfs
+         .filter((r) => Boolean(r?.date))
+         .map((r) => ({ date: String(r.date) }));
+       if (dated.length > 0) runsByPlayer.set(pKey, dated);
+     }
+   }
+
+   const now = new Date();
+   const rows: Array<{
+     player: PlayerProfile;
+     runs30d: number;
+     runsYear: number;
+     currentMonthStreak: number;
+     bestMonthStreak: number;
+     activeMonths: number;
+   }> = [];
+
+   for (const [pKey, runs] of runsByPlayer.entries()) {
+     const player = atMet?.[pKey];
+     if (!player) continue;
+     const summary = computeActivityStreaks(runs, now);
+     rows.push({
+       player,
+       ...summary,
+     });
+   }
+
+   const by30d = [...rows]
+     .filter((r) => r.runs30d > 0)
+     .sort((a, b) => b.runs30d - a.runs30d || b.runsYear - a.runsYear);
+   const byYear = [...rows]
+     .filter((r) => r.runsYear > 0)
+     .sort((a, b) => b.runsYear - a.runsYear || b.runs30d - a.runs30d);
+   const byBestStreak = [...rows]
+     .filter((r) => r.bestMonthStreak >= 2)
+     .sort(
+       (a, b) =>
+         b.bestMonthStreak - a.bestMonthStreak ||
+         b.currentMonthStreak - a.currentMonthStreak ||
+         b.activeMonths - a.activeMonths,
+     );
+   const byCurrentStreak = [...rows]
+     .filter((r) => r.currentMonthStreak >= 1)
+     .sort(
+       (a, b) =>
+         b.currentMonthStreak - a.currentMonthStreak ||
+         b.bestMonthStreak - a.bestMonthStreak ||
+         b.runs30d - a.runs30d,
+     );
+
+   return {
+     yearLabel: now.getUTCFullYear(),
+     by30d,
+     byYear,
+     byBestStreak,
+     byCurrentStreak,
+   };
+ }, [courseRunsHistory, atPerfs, atMet]);
 
  const hasError = useDataStore((s) => s.hasError);
 
@@ -184,6 +264,8 @@ export const ASRHOF = React.memo(
 
  const tocItems = [
    ...sections.map((sec) => ({ l: sec.l, id: `hof-${sec.k}` })),
+   { l: "MOST ACTIVE", id: "hof-active" },
+   { l: "MOST CONSISTENT", id: "hof-streaks" },
    { l: "WORLDWIDE MEDAL COUNT", id: "hof-medals" },
  ];
 
@@ -419,6 +501,271 @@ export const ASRHOF = React.memo(
  </div>
  </div>
  ))}
+
+ {/* MOST ACTIVE (30D / CURRENT YEAR) */}
+ <div id="hof-active" className="scroll-mt-[calc(var(--safe-top)+5.5rem)] sm:scroll-mt-28 flex flex-col gap-1.5 sm:gap-5">
+   <div className="flex items-end justify-between gap-2 pt-2 sm:pt-6 pb-0.5 sm:pb-2">
+     <ASRSectionHeading
+       title="MOST ACTIVE"
+       subtitle={
+         activeWindow === "30d"
+           ? "VERIFIED RUNS IN THE LAST 30 DAYS"
+           : `VERIFIED RUNS LOGGED IN ${activityBoards.yearLabel}`
+       }
+       theme={theme}
+       className="p-0"
+     />
+     <div
+       className={cn(
+         "inline-flex rounded-xl border p-0.5 shrink-0",
+         theme === "dark" ? "bg-zinc-900 border-white/10" : "bg-zinc-100 border-black/10",
+       )}
+     >
+       {(["30d", "year"] as const).map((mode) => (
+         <button
+           key={mode}
+           type="button"
+           onClick={() => setActiveWindow(mode)}
+           className={cn(
+             "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors",
+             activeWindow === mode
+               ? "bg-blue-600 text-white"
+               : theme === "dark"
+                 ? "text-zinc-400 hover:text-white"
+                 : "text-zinc-600 hover:text-black",
+           )}
+         >
+           {mode === "30d" ? "30D" : activityBoards.yearLabel}
+         </button>
+       ))}
+     </div>
+   </div>
+   <div
+     className={cn(
+       "rounded-2xl sm:rounded-[2.5rem] overflow-hidden transition-all duration-300 shadow-xl",
+       THEME.BENTO_CARD(theme),
+     )}
+   >
+     <div className="flex flex-col divide-y divide-zinc-800/10">
+       {(() => {
+         const items =
+           activeWindow === "30d" ? activityBoards.by30d : activityBoards.byYear;
+         const limit = visibleCounts.active || 10;
+         if (items.length === 0) {
+           return (
+             <div className="py-10 text-center text-xs font-bold uppercase tracking-widest opacity-50">
+               No runs logged in this window yet.
+             </div>
+           );
+         }
+         let currentRank = 1;
+         let prevVal: number | null = null;
+         const ranked = items.slice(0, limit).map((row, idx) => {
+           const val = activeWindow === "30d" ? row.runs30d : row.runsYear;
+           if (val !== prevVal) {
+             currentRank = idx + 1;
+             prevVal = val;
+           }
+           return { row, val, rank: currentRank };
+         });
+         return (
+           <>
+             {ranked.map(({ row, val, rank }) => {
+               const flags = getCombinedFlags(row.player);
+               return (
+                 <button
+                   key={row.player.pKey}
+                   type="button"
+                   onClick={() =>
+                     onEntityClick(
+                       "player",
+                       row.player as unknown as Record<string, unknown>,
+                       { initialMode: "all-time" },
+                     )
+                   }
+                   className={cn(
+                     "flex items-center justify-between py-1.5 xs:py-2 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none",
+                     theme === "dark" ? "hover:bg-blue-500/10" : "hover:bg-blue-500/5",
+                     rank === 1 && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]"),
+                   )}
+                 >
+                   <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 z-10 relative flex-1 pr-2 sm:pr-4">
+                     <ASRRankBadge rank={rank} />
+                     <span
+                       className={cn(
+                         "text-[12.5px] xs:text-[13.5px] sm:text-[18px] lg:text-[22px] font-black uppercase truncate pr-1 sm:pr-2 leading-none transition-colors group-hover:text-blue-500",
+                         theme === "dark" ? "text-zinc-100" : "text-zinc-900",
+                       )}
+                     >
+                       {flags} {row.player.name}
+                     </span>
+                   </div>
+                   <span
+                     className={cn(
+                       "text-[13px] xs:text-[14px] sm:text-[24px] lg:text-[28px] font-mono font-black tracking-tight whitespace-nowrap tabular-nums text-right group-hover:text-blue-500",
+                       theme === "dark" ? "text-white" : "text-zinc-900",
+                       rank <= 3 ? "scale-105 sm:scale-110" : "",
+                     )}
+                   >
+                     {val}
+                   </span>
+                 </button>
+               );
+             })}
+             {items.length > limit && (
+               <div className="flex justify-center p-2.5 sm:p-4">
+                 <button
+                   type="button"
+                   className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                   onClick={() =>
+                     setVisibleCounts((prev) => ({ ...prev, active: limit + 10 }))
+                   }
+                 >
+                   <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-y-0.5 transition-transform" />
+                   Load More
+                 </button>
+               </div>
+             )}
+           </>
+         );
+       })()}
+     </div>
+   </div>
+ </div>
+
+ {/* MOST CONSISTENT (MONTHLY STREAKS) */}
+ <div id="hof-streaks" className="scroll-mt-[calc(var(--safe-top)+5.5rem)] sm:scroll-mt-28 flex flex-col gap-1.5 sm:gap-5">
+   <div className="flex items-end justify-between gap-2 pt-2 sm:pt-6 pb-0.5 sm:pb-2">
+     <ASRSectionHeading
+       title="MOST CONSISTENT"
+       subtitle={
+         streakMode === "best"
+           ? "LONGEST CONSECUTIVE ACTIVE MONTHS"
+           : "ACTIVE CONSECUTIVE MONTH STREAK"
+       }
+       theme={theme}
+       className="p-0"
+     />
+     <div
+       className={cn(
+         "inline-flex rounded-xl border p-0.5 shrink-0",
+         theme === "dark" ? "bg-zinc-900 border-white/10" : "bg-zinc-100 border-black/10",
+       )}
+     >
+       {(["best", "current"] as const).map((mode) => (
+         <button
+           key={mode}
+           type="button"
+           onClick={() => setStreakMode(mode)}
+           className={cn(
+             "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors",
+             streakMode === mode
+               ? "bg-blue-600 text-white"
+               : theme === "dark"
+                 ? "text-zinc-400 hover:text-white"
+                 : "text-zinc-600 hover:text-black",
+           )}
+         >
+           {mode === "best" ? "ALL-TIME" : "ACTIVE"}
+         </button>
+       ))}
+     </div>
+   </div>
+   <div
+     className={cn(
+       "rounded-2xl sm:rounded-[2.5rem] overflow-hidden transition-all duration-300 shadow-xl",
+       THEME.BENTO_CARD(theme),
+     )}
+   >
+     <div className="flex flex-col divide-y divide-zinc-800/10">
+       {(() => {
+         const items =
+           streakMode === "best"
+             ? activityBoards.byBestStreak
+             : activityBoards.byCurrentStreak;
+         const limit = visibleCounts.streaks || 10;
+         if (items.length === 0) {
+           return (
+             <div className="py-10 text-center text-xs font-bold uppercase tracking-widest opacity-50">
+               No streaks recorded yet.
+             </div>
+           );
+         }
+         let currentRank = 1;
+         let prevVal: number | null = null;
+         const ranked = items.slice(0, limit).map((row, idx) => {
+           const val =
+             streakMode === "best" ? row.bestMonthStreak : row.currentMonthStreak;
+           if (val !== prevVal) {
+             currentRank = idx + 1;
+             prevVal = val;
+           }
+           return { row, val, rank: currentRank };
+         });
+         return (
+           <>
+             {ranked.map(({ row, val, rank }) => {
+               const flags = getCombinedFlags(row.player);
+               return (
+                 <button
+                   key={row.player.pKey}
+                   type="button"
+                   onClick={() =>
+                     onEntityClick(
+                       "player",
+                       row.player as unknown as Record<string, unknown>,
+                       { initialMode: "all-time" },
+                     )
+                   }
+                   className={cn(
+                     "flex items-center justify-between py-1.5 xs:py-2 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none",
+                     theme === "dark" ? "hover:bg-blue-500/10" : "hover:bg-blue-500/5",
+                     rank === 1 && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]"),
+                   )}
+                 >
+                   <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 z-10 relative flex-1 pr-2 sm:pr-4">
+                     <ASRRankBadge rank={rank} />
+                     <span
+                       className={cn(
+                         "text-[12.5px] xs:text-[13.5px] sm:text-[18px] lg:text-[22px] font-black uppercase truncate pr-1 sm:pr-2 leading-none transition-colors group-hover:text-blue-500",
+                         theme === "dark" ? "text-zinc-100" : "text-zinc-900",
+                       )}
+                     >
+                       {flags} {row.player.name}
+                     </span>
+                   </div>
+                   <span
+                     className={cn(
+                       "text-[13px] xs:text-[14px] sm:text-[24px] lg:text-[28px] font-mono font-black tracking-tight whitespace-nowrap tabular-nums text-right group-hover:text-blue-500",
+                       theme === "dark" ? "text-white" : "text-zinc-900",
+                       rank <= 3 ? "scale-105 sm:scale-110" : "",
+                     )}
+                   >
+                     {val}m
+                   </span>
+                 </button>
+               );
+             })}
+             {items.length > limit && (
+               <div className="flex justify-center p-2.5 sm:p-4">
+                 <button
+                   type="button"
+                   className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                   onClick={() =>
+                     setVisibleCounts((prev) => ({ ...prev, streaks: limit + 10 }))
+                   }
+                 >
+                   <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-y-0.5 transition-transform" />
+                   Load More
+                 </button>
+               </div>
+             )}
+           </>
+         );
+       })()}
+     </div>
+   </div>
+ </div>
  </div>
 
  {/* Medal Table */}

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   normalizeName,
   getNormalizedNameList,
@@ -257,10 +257,16 @@ export const useTeamDetailsData = (
   const targetUpper = (team?.name || "").toUpperCase();
   const targetNorm = normalizeName(team?.name || "");
 
-  const matchesTeamName = (candidate?: string) => {
-    if (!candidate) return false;
-    return candidate.toUpperCase() === targetUpper || (targetNorm !== "" && normalizeName(candidate) === targetNorm);
-  };
+  const matchesTeamName = useCallback(
+    (candidate?: string) => {
+      if (!candidate) return false;
+      return (
+        candidate.toUpperCase() === targetUpper ||
+        (targetNorm !== "" && normalizeName(candidate) === targetNorm)
+      );
+    },
+    [targetUpper, targetNorm],
+  );
 
   const categoryOrder: (keyof TeamsAggregated)[] =
     team?.category === "teams"
@@ -334,7 +340,7 @@ export const useTeamDetailsData = (
       })
       .map((p: PlayerProfile) => ({ ...p, contribution: p.pts || 0 }))
       .sort((a, b) => (b.contribution || 0) - (a.contribution || 0));
-  }, [dataContext.data, atMet, openData, dataContext.season26Data, mode, targetUpper, targetNorm, matchedInContext, matchedCategory]);
+  }, [dataContext.data, atMet, openData, dataContext.season26Data, mode, targetUpper, targetNorm, matchedInContext, matchedCategory, matchesTeamName]);
 
   const setters = useMemo(() => {
     return settersWithImpact
@@ -354,7 +360,7 @@ export const useTeamDetailsData = (
         return gymMatch || teamsMatch;
       })
       .sort((a: SetterProfile, b: SetterProfile) => (b.impact || 0) - (a.impact || 0));
-  }, [settersWithImpact, targetUpper, targetNorm, matchedCategory]);
+  }, [settersWithImpact, targetUpper, targetNorm, matchedCategory, matchesTeamName]);
 
   const playerStats = useMemo(
     () => ({

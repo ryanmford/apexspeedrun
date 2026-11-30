@@ -18,9 +18,17 @@ if (typeof window !== "undefined") {
   }
 }
 
-// Register Service Worker for PWA only in production to avoid stale dev interception
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  registerSW({ immediate: true });
+// Register Service Worker for PWA in production; unregister stale SWs in dev
+if ('serviceWorker' in navigator) {
+  if (import.meta.env.PROD) {
+    registerSW({ immediate: true });
+  } else {
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      for (const registration of registrations) {
+        registration.unregister();
+      }
+    });
+  }
 }
 
 // Recover automatically from Vite preload errors (stale chunks or transient network blips)

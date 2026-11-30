@@ -193,23 +193,26 @@ export const MapCoursesView = React.memo(
       });
     }, [pinnedPlayerKey, atMet, atPerfs, lbAT]);
 
-    const setSearch = (val: string) => {
-      startTransition(() => {
-        setSearchParams(
-          (prev) => {
-            if (val) {
-              prev.set(searchKey, val);
-              prev.delete("q");
-            } else {
-              prev.delete(searchKey);
-              prev.delete("q");
-            }
-            return prev;
-          },
-          { replace: true, state: location.state },
-        );
-      });
-    };
+    const setSearch = React.useCallback(
+      (val: string) => {
+        startTransition(() => {
+          setSearchParams(
+            (prev) => {
+              if (val) {
+                prev.set(searchKey, val);
+                prev.delete("q");
+              } else {
+                prev.delete(searchKey);
+                prev.delete("q");
+              }
+              return prev;
+            },
+            { replace: true, state: location.state },
+          );
+        });
+      },
+      [setSearchParams, searchKey, location.state],
+    );
 
     const refreshTrigger = useDataStore((s) => s.refreshTrigger);
     const prevRefreshTrigger = useRef(refreshTrigger);
@@ -235,7 +238,7 @@ export const MapCoursesView = React.memo(
           scrollToTopSmooth(scrollContainerRefMobile.current);
         }
       }
-    }, [refreshTrigger, setActiveCourseId, setIsNavCompact]);
+    }, [refreshTrigger, setSearch, setActiveCourseId, setIsNavCompact]);
 
     const debouncedSearch = useDebounce(search, 300);
 
@@ -446,7 +449,7 @@ export const MapCoursesView = React.memo(
       ) {
         mapRef.current.frameCourseAndUser(nearestOverallCourse.parsedCoords);
       }
-    }, [nearestOverallCourse, debouncedSearch, setActiveCourseId]);
+    }, [nearestOverallCourse, debouncedSearch, setSearch, setActiveCourseId]);
 
     const handleItemClick = React.useCallback(
       (c: CourseData) => {
