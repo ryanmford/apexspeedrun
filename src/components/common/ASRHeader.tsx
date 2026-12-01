@@ -201,10 +201,10 @@ export const ASRHeader = React.memo(
       >
         {/* Primary Top Row */}
         <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
-          {/* Left Zone: Brand + Compact Apex Apps Switcher */}
+          {/* Left Zone: Brand + Subtle Apex Apps Switcher */}
           <div
             ref={switcherRef}
-            className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0"
+            className="relative flex items-center gap-0.5 sm:gap-1 min-w-0 shrink-0"
           >
             <button
               type="button"
@@ -226,165 +226,202 @@ export const ASRHeader = React.memo(
               </span>
             </button>
 
-            <div className="relative">
-              <button
-                ref={triggerRef}
-                type="button"
-                onClick={() => setIsNetworkOpen((v) => !v)}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown" && !isNetworkOpen) {
-                    e.preventDefault();
-                    focusFirstOnOpenRef.current = true;
-                    setIsNetworkOpen(true);
-                  }
-                }}
-                aria-expanded={isNetworkOpen}
-                aria-haspopup="menu"
-                aria-label="Switch Apex app"
-                className={cn(
-                  "min-h-[44px] min-w-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
-                  isOverDarkHero
-                    ? "border-white/20 bg-black/35 text-zinc-100 hover:text-white hover:bg-black/55 hover:border-white/35"
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={() => setIsNetworkOpen((v) => !v)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && !isNetworkOpen) {
+                  e.preventDefault();
+                  focusFirstOnOpenRef.current = true;
+                  setIsNetworkOpen(true);
+                }
+              }}
+              aria-expanded={isNetworkOpen}
+              aria-haspopup="menu"
+              aria-label="Switch Apex app"
+              className={cn(
+                "min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
+                isNetworkOpen
+                  ? useDarkSurface
+                    ? "bg-white/10 text-white"
+                    : "bg-zinc-100 text-zinc-950"
+                  : isOverDarkHero
+                    ? "text-white/70 hover:text-white hover:bg-white/10"
                     : theme === "dark"
-                      ? "border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-white/20"
-                      : "border-black/10 bg-black/[0.04] text-zinc-700 hover:text-zinc-950 hover:border-black/25",
+                      ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                      : "text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100",
+              )}
+            >
+              <ChevronDown
+                className={cn(
+                  "w-4 h-4 transition-transform duration-150 shrink-0",
+                  isNetworkOpen && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </button>
+
+            {isNetworkOpen && (
+              <div
+                ref={menuRef}
+                role="menu"
+                aria-label="Apex Apps"
+                className={cn(
+                  "absolute left-0 top-full mt-2 w-64 rounded-2xl border p-1.5 shadow-2xl z-[120] asr-dialog-in",
+                  theme === "dark"
+                    ? "bg-zinc-950/98 border-white/12 text-zinc-100"
+                    : "bg-white border-zinc-200 text-zinc-900",
                 )}
               >
-                <span className="hidden sm:inline">Apps</span>
-                <ChevronDown
-                  size={14}
-                  className={cn(
-                    "transition-transform duration-200 shrink-0",
-                    isNetworkOpen && "rotate-180",
-                  )}
-                />
-              </button>
-
-              {isNetworkOpen && (
                 <div
-                  ref={menuRef}
-                  role="menu"
-                  aria-label="Apex Apps"
                   className={cn(
-                    "absolute left-0 top-[calc(100%+8px)] w-60 rounded-2xl border p-1.5 shadow-2xl z-[120] asr-dialog-in",
-                    theme === "dark"
-                      ? "bg-zinc-950/98 border-white/12 text-zinc-100"
-                      : "bg-white border-black/10 text-zinc-900",
+                    "px-2.5 pt-1 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em]",
+                    theme === "dark" ? "text-zinc-400" : "text-zinc-500",
                   )}
                 >
-                  <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-zinc-500">
-                    Apex Apps
-                  </div>
+                  APEX APPS
+                </div>
 
-                  {/* Current App: APEX SPEED RUN */}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-current="page"
-                    onClick={() => {
-                      setIsNetworkOpen(false);
-                      triggerRef.current?.focus();
-                    }}
-                    className={cn(
-                      "w-full text-left flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "bg-blue-500/12 border-blue-500/30"
-                        : "bg-blue-50 border-blue-500/25",
-                    )}
-                  >
-                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                      <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                {/* Current App: APEX SPEED RUN */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-current="page"
+                  onClick={() => {
+                    setIsNetworkOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                  className={cn(
+                    "w-full text-left flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                    theme === "dark"
+                      ? "bg-blue-500/12 border-blue-500/30"
+                      : "bg-blue-50 border-blue-500/25",
+                  )}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-1 h-4 rounded-full bg-blue-500 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
                       APEX SPEED RUN
                     </span>
-                    <Check size={14} className="text-blue-500 shrink-0" />
-                  </button>
+                  </span>
+                  <Check
+                    className="w-4 h-4 text-blue-500 shrink-0"
+                    aria-hidden="true"
+                  />
+                </button>
 
-                  {/* Sister App: APEX SKILL RUN */}
-                  <a
-                    role="menuitem"
-                    href={skillRunHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setIsNetworkOpen(false)}
-                    className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "hover:bg-white/5 focus-visible:bg-white/5"
-                        : "hover:bg-black/5 focus-visible:bg-black/5",
-                    )}
-                  >
-                    <span className="flex flex-col min-w-0">
-                      <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
+                {/* Sister App: APEX SKILL RUN */}
+                <a
+                  role="menuitem"
+                  href={skillRunHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setIsNetworkOpen(false)}
+                  className={cn(
+                    "mt-0.5 flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    theme === "dark"
+                      ? "hover:bg-white/[0.06] focus-visible:bg-white/[0.06]"
+                      : "hover:bg-zinc-100/80 focus-visible:bg-zinc-100/80",
+                  )}
+                >
+                  <span className="flex flex-col min-w-0">
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-1 h-4 rounded-full bg-purple-500 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
                         APEX SKILL RUN
                       </span>
-                      {skillRunPath && activeEntityName && (
-                        <span className="pl-4 text-[10px] font-semibold opacity-55 truncate">
-                          Opens {activeEntityName}
-                        </span>
-                      )}
                     </span>
-                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
-                  </a>
-
-                  {/* Sister App: APEX PARKOUR WORLD */}
-                  <a
-                    role="menuitem"
-                    href={apwHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setIsNetworkOpen(false)}
-                    className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "hover:bg-white/5 focus-visible:bg-white/5"
-                        : "hover:bg-black/5 focus-visible:bg-black/5",
-                    )}
-                  >
-                    <span className="flex flex-col min-w-0">
-                      <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
-                        APEX PARKOUR WORLD
+                    {skillRunPath && activeEntityName && (
+                      <span className="pl-3.5 text-[10px] font-semibold opacity-55 truncate">
+                        Opens {activeEntityName}
                       </span>
-                      {apwPath && activeEntityName && (
-                        <span className="pl-4 text-[10px] font-semibold opacity-55 truncate">
-                          Opens {activeEntityName}
-                        </span>
-                      )}
-                    </span>
-                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
-                  </a>
-
-                  {/* Parent Hub: APEX MOVEMENT */}
-                  <a
-                    role="menuitem"
-                    href={hqHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setIsNetworkOpen(false)}
-                    className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "hover:bg-white/5 focus-visible:bg-white/5"
-                        : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
-                  >
-                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                  </span>
+                  <ArrowUpRight
+                    className="w-3.5 h-3.5 text-zinc-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                </a>
+
+                {/* Sister App: APEX PARKOUR WORLD */}
+                <a
+                  role="menuitem"
+                  href={apwHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setIsNetworkOpen(false)}
+                  className={cn(
+                    "mt-0.5 flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    theme === "dark"
+                      ? "hover:bg-white/[0.06] focus-visible:bg-white/[0.06]"
+                      : "hover:bg-zinc-100/80 focus-visible:bg-zinc-100/80",
+                  )}
+                >
+                  <span className="flex flex-col min-w-0">
+                    <span className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={cn(
-                          "w-2 h-2 rounded-full shrink-0 ring-1",
-                          theme === "dark"
-                            ? "bg-white ring-white/30"
-                            : "bg-zinc-950 ring-black/20",
+                          "w-1 h-4 rounded-full shrink-0",
+                          theme === "dark" ? "bg-white" : "bg-zinc-950",
                         )}
+                        aria-hidden="true"
                       />
+                      <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
+                        APEX PARKOUR WORLD
+                      </span>
+                    </span>
+                    {apwPath && activeEntityName && (
+                      <span className="pl-3.5 text-[10px] font-semibold opacity-55 truncate">
+                        Opens {activeEntityName}
+                      </span>
+                    )}
+                  </span>
+                  <ArrowUpRight
+                    className="w-3.5 h-3.5 text-zinc-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                </a>
+
+                {/* Parent Hub: APEX MOVEMENT */}
+                <a
+                  role="menuitem"
+                  href={hqHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setIsNetworkOpen(false)}
+                  className={cn(
+                    "mt-0.5 flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    theme === "dark"
+                      ? "hover:bg-white/[0.06] focus-visible:bg-white/[0.06]"
+                      : "hover:bg-zinc-100/80 focus-visible:bg-zinc-100/80",
+                  )}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        "w-1 h-4 rounded-full shrink-0",
+                        theme === "dark" ? "bg-zinc-500" : "bg-zinc-400",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
                       APEX MOVEMENT
                     </span>
-                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
-                  </a>
-                </div>
-              )}
-            </div>
+                  </span>
+                  <ArrowUpRight
+                    className="w-3.5 h-3.5 text-zinc-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                </a>
+              </div>
+            )}
           </div>
 
           {/* Center Zone: Desktop Navigation */}
