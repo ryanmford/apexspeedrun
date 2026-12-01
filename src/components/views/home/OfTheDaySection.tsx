@@ -1,10 +1,12 @@
 import React from "react";
-import { MapPin, User, ChevronRight, Timer } from "lucide-react";
-import { cn, getCombinedFlags } from "../../../lib/asr-utils";
+import { MapPin, User, ChevronRight, Timer, Play } from "lucide-react";
+import { cn, getCombinedFlags, normalizeName } from "../../../lib/asr-utils";
+import { fetchPlayerDetail } from "../../../hooks/useASRData";
 import type { CourseData, PlayerProfile } from "../../../types";
 
 export interface DailyRecordFeature {
   athleteName: string;
+  athlete?: PlayerProfile;
   time: string;
   pts: string;
   videoUrl: string;
@@ -24,6 +26,13 @@ interface OfTheDaySectionProps {
   onNavigateEntity: (type: string, data: Record<string, unknown>) => void;
 }
 
+interface FeaturedMetric {
+  label: string;
+  value: React.ReactNode;
+  onClick?: () => void;
+  ariaLabel?: string;
+}
+
 interface FeaturedCardSpec {
   type: "video" | "player" | "course";
   fallbackType?: string;
@@ -36,7 +45,12 @@ interface FeaturedCardSpec {
   bg: string;
   hoverBg: string;
   hoverText: string;
-  metrics: { label: string; value: React.ReactNode }[];
+  prefetchPlayerKey?: string;
+  titleAction?: {
+    onClick: () => void;
+    ariaLabel: string;
+  };
+  metrics: FeaturedMetric[];
 }
 
 export const OfTheDaySection = React.memo(
@@ -52,14 +66,15 @@ export const OfTheDaySection = React.memo(
     const cards: FeaturedCardSpec[] = [];
 
     if (dailyRecord) {
+      const courseEntity = {
+        name: dailyRecord.course.name,
+        ...dailyRecord.course,
+      } as unknown as Record<string, unknown>;
       cards.push({
         type: "video",
         fallbackType: "course",
         videoUrl: dailyRecord.videoUrl,
-        entityData: {
-          name: dailyRecord.course.name,
-          ...dailyRecord.course,
-        },
+        entityData: courseEntity,
         displayName: dailyRecord.athleteName,
         label: "Run of the Day",
         icon: <Timer className="w-4 h-4" />,
@@ -67,8 +82,26 @@ export const OfTheDaySection = React.memo(
         bg: "bg-pink-500/10",
         hoverBg: "group-hover:bg-pink-500",
         hoverText: "group-hover:text-pink-500 dark:group-hover:text-pink-400",
+        prefetchPlayerKey: dailyRecord.athlete
+          ? normalizeName(dailyRecord.athlete.pKey || dailyRecord.athlete.name)
+          : undefined,
+        titleAction: dailyRecord.athlete
+          ? {
+              onClick: () =>
+                onNavigateEntity(
+                  "player",
+                  dailyRecord.athlete as unknown as Record<string, unknown>,
+                ),
+              ariaLabel: `View athlete profile for ${dailyRecord.athlete.name}`,
+            }
+          : undefined,
         metrics: [
-          { label: "Course", value: dailyRecord.courseName },
+          {
+            label: "Course",
+            value: dailyRecord.courseName,
+            onClick: () => onNavigateEntity("course", courseEntity),
+            ariaLabel: `Inspect course ${dailyRecord.course.name}`,
+          },
           { label: "Time", value: dailyRecord.time },
           { label: "POINTS", value: dailyRecord.pts },
         ],
@@ -87,6 +120,7 @@ export const OfTheDaySection = React.memo(
         bg: "bg-blue-500/10",
         hoverBg: "group-hover:bg-blue-500",
         hoverText: "group-hover:text-blue-500 dark:group-hover:text-blue-400",
+        prefetchPlayerKey: normalizeName(topPlayer.pKey || topPlayer.name),
         metrics: [
           { label: "Rank", value: topPlayer._gRank },
           { label: "LQ", value: Number(topPlayer.rating || 0).toFixed(2) },
@@ -141,23 +175,33 @@ export const OfTheDaySection = React.memo(
                 onNavigateEntity(feat.fallbackType || feat.type, feat.entityData);
               }
             };
+            const handlePrefetch = () => {
+              if (feat.prefetchPlayerKey) {
+                void fetchPlayerDetail(feat.prefetchPlayerKey);
+              }
+            };
 
             return (
               <div
                 key={idx}
-                role="button"
-                tabIndex={0}
                 style={{ containerType: "inline-size" }}
-                onClick={handleActivate}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    handleActivate();
-                  }
-                }}
-                className="relative text-left w-full flex flex-col items-start justify-between rounded-[2rem] p-6 sm:p-8 cursor-pointer group overflow-hidden transition-all hover:-translate-y-1 active:-translate-y-1 active:scale-[0.98] focus:outline-none appearance-none border border-transparent min-h-[160px] bg-black/5 dark:bg-white/5"
+                onPointerEnter={handlePrefetch}
+                className="relative text-left w-full flex flex-col items-start justify-between rounded-[2rem] p-6 sm:p-8 group overflow-hidden transition-all hover:-translate-y-1 active:scale-[0.99] border border-transparent min-h-[160px] bg-black/5 dark:bg-white/5 focus-within:ring-2 focus-within:ring-blue-500"
               >
-                <div className="w-full relative z-30 flex flex-col gap-2">
+                {/* Stretched primary card action (never wraps nested buttons) */}
+                <button
+                  type="button"
+                  onClick={handleActivate}
+                  onFocus={handlePrefetch}
+                  aria-label={
+                    hasVideo
+                      ? `Watch ${feat.label}: ${feat.displayName}`
+                      : `Open ${feat.label}: ${feat.displayName}`
+                  }
+                  className="absolute inset-0 z-10 rounded-[2rem] cursor-pointer outline-none"
+                />
+
+                <div className="w-full relative flex flex-col gap-2 pointer-events-none">
                   <div
                     className={cn(
                       "text-[10px] sm:text-xs md:text-[11px] font-bold tracking-widest uppercase flex items-center gap-1.5",
@@ -166,20 +210,38 @@ export const OfTheDaySection = React.memo(
                   >
                     {feat.icon} {feat.label}
                   </div>
-                  <div
-                    style={{
-                      fontSize: `clamp(1rem, ${80 / (Math.max(10, feat.displayName.length || 10) * 0.6)}cqi, 3rem)`,
-                    }}
-                    className={cn(
-                      "font-black transition-colors uppercase leading-[1.1] text-wrap break-words w-full pr-12 pb-1 text-zinc-900 dark:text-white",
-                      feat.hoverText,
-                    )}
-                  >
-                    {feat.displayName}
-                  </div>
+                  {feat.titleAction ? (
+                    <button
+                      type="button"
+                      onClick={feat.titleAction.onClick}
+                      onFocus={handlePrefetch}
+                      aria-label={feat.titleAction.ariaLabel}
+                      style={{
+                        fontSize: `clamp(1rem, ${80 / (Math.max(10, feat.displayName.length || 10) * 0.6)}cqi, 3rem)`,
+                      }}
+                      className={cn(
+                        "relative z-20 pointer-events-auto text-left font-black transition-colors uppercase leading-[1.1] text-wrap break-words w-fit max-w-full pr-12 pb-1 text-zinc-900 dark:text-white hover:underline decoration-pink-500/60 underline-offset-4 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        feat.hoverText,
+                      )}
+                    >
+                      {feat.displayName}
+                    </button>
+                  ) : (
+                    <div
+                      style={{
+                        fontSize: `clamp(1rem, ${80 / (Math.max(10, feat.displayName.length || 10) * 0.6)}cqi, 3rem)`,
+                      }}
+                      className={cn(
+                        "font-black transition-colors uppercase leading-[1.1] text-wrap break-words w-full pr-12 pb-1 text-zinc-900 dark:text-white",
+                        feat.hoverText,
+                      )}
+                    >
+                      {feat.displayName}
+                    </div>
+                  )}
                 </div>
 
-                <div className="w-full relative z-30 flex items-end justify-between mt-6 sm:mt-8">
+                <div className="w-full relative flex items-end justify-between mt-6 sm:mt-8 pointer-events-none">
                   <div className="flex items-center flex-wrap gap-4 sm:gap-6 shrink-0">
                     {feat.metrics.map((m, i) => {
                       const valStr =
@@ -187,29 +249,47 @@ export const OfTheDaySection = React.memo(
                           ? String(m.value)
                           : "";
                       const len = valStr.length || 5;
+                      const valueSizeCls =
+                        len > 15
+                          ? "text-xs sm:text-sm md:text-base leading-tight"
+                          : len > 10
+                            ? "text-sm sm:text-base md:text-lg leading-tight"
+                            : "text-base sm:text-lg md:text-xl";
+
                       return (
                         <div key={i} className="flex flex-col min-w-0 flex-shrink">
                           <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest break-words w-full text-zinc-500">
                             {m.label}
                           </span>
-                          <span
-                            className={cn(
-                              "font-black flex flex-wrap items-center mt-0.5 leading-none break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white tabular-nums",
-                              len > 15
-                                ? "text-xs sm:text-sm md:text-base leading-tight"
-                                : len > 10
-                                  ? "text-sm sm:text-base md:text-lg leading-tight"
-                                  : "text-base sm:text-lg md:text-xl",
-                            )}
-                          >
-                            {m.value}
-                          </span>
+                          {m.onClick ? (
+                            <button
+                              type="button"
+                              onClick={m.onClick}
+                              aria-label={m.ariaLabel || `Open ${valStr}`}
+                              className={cn(
+                                "relative z-20 pointer-events-auto text-left font-black flex flex-wrap items-center mt-0.5 leading-none break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-pink-500 dark:hover:text-pink-400 underline decoration-current/30 hover:decoration-pink-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                valueSizeCls,
+                              )}
+                            >
+                              {m.value}
+                            </button>
+                          ) : (
+                            <span
+                              className={cn(
+                                "font-black flex flex-wrap items-center mt-0.5 leading-none break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white tabular-nums",
+                                valueSizeCls,
+                              )}
+                            >
+                              {m.value}
+                            </span>
+                          )}
                         </div>
                       );
                     })}
                   </div>
 
                   <div
+                    aria-hidden="true"
                     className={cn(
                       "w-10 h-10 sm:w-12 sm:h-12 rounded-full flex flex-shrink-0 items-center justify-center transition-all transform group-hover:scale-110 shadow-lg shadow-black/5 shrink-0 self-end ml-4",
                       feat.bg,
@@ -218,7 +298,11 @@ export const OfTheDaySection = React.memo(
                       "group-hover:text-white",
                     )}
                   >
-                    <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
+                    {hasVideo ? (
+                      <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current ml-0.5" />
+                    ) : (
+                      <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
+                    )}
                   </div>
                 </div>
               </div>

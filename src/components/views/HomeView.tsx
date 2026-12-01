@@ -258,6 +258,7 @@ export const HomeView = React.memo(() => {
 
       rOfDay = {
         athleteName: pFlagStr ? `${pFlagStr} ${athleteName}` : athleteName,
+        athlete: pObj,
         time: bestRun[1].toFixed(2),
         pts: pts.toFixed(2),
         videoUrl: bestRun[2] || "",
@@ -387,6 +388,10 @@ export const HomeView = React.memo(() => {
     navigate("/gyms?eventType=all-time&mode=gyms");
   }, [setTeamCategory, navigate]);
   const handleNavigateHof = useCallback(() => navigate("/hof"), [navigate]);
+  const handleNavigateRegions = useCallback(
+    () => navigate("/regions?eventType=all-time&mode=regions"),
+    [navigate],
+  );
   const handleShowMoreSets = useCallback(
     () =>
       setHomeVisibleSets(
@@ -449,6 +454,7 @@ export const HomeView = React.memo(() => {
         onNavigateCourses={handleNavigateCourses}
         onNavigateTeams={handleNavigateTeams}
         onNavigateHof={handleNavigateHof}
+        onNavigateRegions={handleNavigateRegions}
       />
 
       <RecentActivitySection

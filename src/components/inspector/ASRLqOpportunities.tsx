@@ -1,7 +1,15 @@
 import React, { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, MapPin, TrendingUp, Target } from "lucide-react";
-import { cn, THEME } from "../../lib/asr-utils";
+import {
+  ChevronDown,
+  ChevronUp,
+  MapPin,
+  TrendingUp,
+  Target,
+  UploadCloud,
+} from "lucide-react";
+import { cn, formatLocation, THEME } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
+import { useAppStore } from "../../store/useAppStore";
 import { ASRDataContext, PlayerPerformance, PlayerProfile } from "../../types";
 
 interface ASRLqOpportunitiesProps {
@@ -27,6 +35,7 @@ export const ASRLqOpportunities = React.memo(
     onFindBoostCourses,
   }: ASRLqOpportunitiesProps) => {
     const [isOpen, setIsOpen] = useState(false);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
 
     const radar = useMemo(() => {
@@ -161,41 +170,73 @@ export const ASRLqOpportunities = React.memo(
                     const courseMeta =
                       dataContext.cMet?.[target.courseKey] ||
                       ({ name: target.courseName } as Record<string, unknown>);
+                    const courseLocation =
+                      formatLocation(
+                        courseMeta as {
+                          city?: string;
+                          country?: string;
+                          continent?: string;
+                        },
+                      ) || undefined;
                     return (
-                      <button
+                      <div
                         key={target.courseKey}
-                        type="button"
-                        onClick={() =>
-                          onEntityClick(
-                            "course",
-                            courseMeta as Record<string, unknown>,
-                          )
-                        }
-                        className={cn(
-                          "w-full text-left rounded-xl border px-3 py-2.5 min-h-[48px] flex items-center justify-between gap-3 transition-colors cursor-pointer",
-                          isDark
-                            ? "bg-zinc-950/60 border-white/10 hover:border-blue-500/40 hover:bg-white/5"
-                            : "bg-zinc-50 border-black/10 hover:border-blue-500/40 hover:bg-white",
-                        )}
+                        className="flex items-center gap-1.5"
                       >
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-xs font-black uppercase tracking-tight truncate">
-                            {target.courseName}
-                          </span>
-                          <span className="text-[10px] font-mono font-bold opacity-60 tabular-nums mt-0.5">
-                            PR {target.currentTime.toFixed(2)}s · CR{" "}
-                            {target.crTime.toFixed(2)}s · {target.currentPts.toFixed(2)} pts
-                          </span>
-                        </div>
-                        <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
-                          <span className="text-xs font-black text-blue-500">
-                            +{target.lqGainToWr.toFixed(3)} LQ
-                          </span>
-                          <span className="text-[10px] font-bold opacity-60">
-                            -{target.timeToShaveForWr.toFixed(2)}s to WR
-                          </span>
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onEntityClick(
+                              "course",
+                              courseMeta as Record<string, unknown>,
+                            )
+                          }
+                          className={cn(
+                            "flex-1 min-w-0 text-left rounded-xl border px-3 py-2.5 min-h-[48px] flex items-center justify-between gap-3 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            isDark
+                              ? "bg-zinc-950/60 border-white/10 hover:border-blue-500/40 hover:bg-white/5"
+                              : "bg-zinc-50 border-black/10 hover:border-blue-500/40 hover:bg-white",
+                          )}
+                        >
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-black uppercase tracking-tight truncate">
+                              {target.courseName}
+                            </span>
+                            <span className="text-[10px] font-mono font-bold opacity-60 tabular-nums mt-0.5">
+                              PR {target.currentTime.toFixed(2)}s · CR{" "}
+                              {target.crTime.toFixed(2)}s ·{" "}
+                              {target.currentPts.toFixed(2)} pts
+                            </span>
+                          </div>
+                          <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
+                            <span className="text-xs font-black text-blue-500">
+                              +{target.lqGainToWr.toFixed(3)} LQ
+                            </span>
+                            <span className="text-[10px] font-bold opacity-60">
+                              -{target.timeToShaveForWr.toFixed(2)}s to WR
+                            </span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openSubmitModal({
+                              courseName: target.courseName,
+                              location: courseLocation,
+                            })
+                          }
+                          aria-label={`Submit improved run for ${target.courseName}`}
+                          title="Submit Run"
+                          className={cn(
+                            "min-w-[44px] min-h-[48px] rounded-xl border flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                            isDark
+                              ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
+                              : "bg-blue-50 border-blue-500/25 text-blue-600 hover:bg-blue-100",
+                          )}
+                        >
+                          <UploadCloud size={16} />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

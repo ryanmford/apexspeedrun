@@ -65,8 +65,9 @@ describe("geo-utils & cross-app url helpers", () => {
 
   it("routes APW entity deep links to /players/:slug or /setters/:slug (never /athletes/)", () => {
     expect(buildApwEntityPath("player", "ryan-ford")).toBe("/players/ryan-ford");
+    expect(buildApwEntityPath("player", "/ryan-ford/")).toBe("/players/ryan-ford");
     expect(buildApwEntityPath("setter", "ryan-ford")).toBe("/setters/ryan-ford");
-    expect(buildApwEntityPath(null, "/ryan-ford/")).toBe("/players/ryan-ford");
+    expect(buildApwEntityPath(null, "/ryan-ford/")).toBeUndefined();
     expect(buildApwEntityPath("player", "")).toBeUndefined();
     expect(buildApwEntityPath("player", null)).toBeUndefined();
   });

@@ -73,6 +73,8 @@ let cachedData: ComputedASRState | null = null;
 let cachedBundle: SnapshotBundle | null = null;
 let lastFetchTime = 0;
 let inflightFetch: Promise<ComputedASRState> | null = null;
+let degradedFallbacks = 0;
+let lastDegradedReason: string | null = null;
 const sitemapCache = new Map<string, { xml: string; etag: string }>();
 
 function safeDecodeSegment(segment: string): string | null {
@@ -154,6 +156,8 @@ async function fetchSheets(): Promise<ComputedASRState> {
   const hasPartialError = !hasTotalError && (!mensCsv || !womensCsv || !liveCsv || !setsCsv);
 
   if (hasTotalError && cachedData) {
+    degradedFallbacks++;
+    lastDegradedReason = "All upstream Google Sheets CSV fetches failed";
     lastFetchTime = Date.now() - CACHE_TTL_MS + 60_000;
     return cachedData;
   }
@@ -169,6 +173,8 @@ async function fetchSheets(): Promise<ComputedASRState> {
 
   const guard = isDegradedSnapshotUpdate(cachedData, parsedState);
   if (guard.degraded && cachedData) {
+    degradedFallbacks++;
+    lastDegradedReason = guard.reason || "Degraded snapshot update rejected";
     console.warn("[meta-injector] Rejected degraded server snapshot refresh:", guard.reason);
     lastFetchTime = Date.now() - CACHE_TTL_MS + 60_000;
     return cachedData;
@@ -218,6 +224,8 @@ export function getSnapshotHealth() {
     courses: cachedBundle?.state.masterCourseList?.length ?? 0,
     etag: cachedBundle?.etag ?? null,
     directoryEtag: cachedBundle?.directoryEtag ?? null,
+    degradedFallbacks,
+    lastDegradedReason,
     lastUpdated: cachedBundle
       ? new Date(cachedBundle.lastUpdated).toISOString()
       : null,

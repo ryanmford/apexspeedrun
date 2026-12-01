@@ -1,8 +1,10 @@
 import React, { useRef } from "react";
-import { X, ChevronRight, MapPin, Timer } from "lucide-react";
+import { X, ChevronRight, MapPin, Timer, CheckCircle2, TrendingUp } from "lucide-react";
 import type { CourseData } from "../../../types";
+import type { CourseBoostTarget } from "../../../lib/asr-data-compute";
 import { cn, formatLocation, getCombinedFlags } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../../hooks/useSwipeSheet";
 
 export type StackedCourseItem = CourseData & { distanceKm?: number };
 
@@ -11,14 +13,38 @@ interface StackedSpotPickerProps {
   onSelect: (course: StackedCourseItem) => void;
   onClose: () => void;
   theme: "light" | "dark";
+  clearedSet?: Set<string>;
+  hasPinnedPlayer?: boolean;
+  pinnedBoostMap?: Record<string, CourseBoostTarget>;
 }
 
 export const StackedSpotPicker = React.memo(
-  ({ courses, onSelect, onClose, theme }: StackedSpotPickerProps) => {
+  ({
+    courses,
+    onSelect,
+    onClose,
+    theme,
+    clearedSet,
+    hasPinnedPlayer = false,
+    pinnedBoostMap,
+  }: StackedSpotPickerProps) => {
     const isOpen = courses.length > 0;
     const containerRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const backdropRef = useRef<HTMLDivElement>(null);
 
     useModalBehavior(isOpen, onClose, containerRef);
+
+    const swipeHandlers = useSwipeSheet({
+      panelRef: containerRef,
+      scrollRef,
+      backdropRef,
+      enabled: isOpen,
+      maxWidthPx: 640,
+      dismissDistancePx: 85,
+      dismissVelocityPxPerMs: 0.45,
+      onDismiss: onClose,
+    });
 
     if (!isOpen) return null;
 
@@ -33,6 +59,7 @@ export const StackedSpotPicker = React.memo(
         aria-label="Co-located courses at this spot"
       >
         <div
+          ref={backdropRef}
           className="absolute inset-0 bg-black/55 backdrop-blur-xs asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
@@ -41,6 +68,7 @@ export const StackedSpotPicker = React.memo(
         <div
           ref={containerRef}
           tabIndex={-1}
+          {...swipeHandlers}
           className={cn(
             "relative w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[75dvh] outline-none asr-sheet-in pb-[env(safe-area-inset-bottom)]",
             theme === "dark"
@@ -48,42 +76,58 @@ export const StackedSpotPicker = React.memo(
               : "bg-white text-zinc-900 border-black/10",
           )}
         >
-          {/* Header */}
-          <div
-            className={cn(
-              "flex items-center justify-between gap-3 px-5 py-4 border-b shrink-0",
-              theme === "dark" ? "border-white/10" : "border-black/8",
-            )}
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
-                <MapPin size={12} className="shrink-0" />
-                <span>{courses.length} Courses At This Spot</span>
-              </div>
-              <div className="text-xs font-bold opacity-65 truncate mt-0.5">
-                {spotLocation}
-              </div>
+          {/* Swipe Handle + Header */}
+          <div data-swipe-handle="true" className="shrink-0 touch-none">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-0.5" aria-hidden="true">
+              <div
+                className={cn(
+                  "w-10 h-1.5 rounded-full",
+                  theme === "dark" ? "bg-white/20" : "bg-black/15",
+                )}
+              />
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close spot picker"
+            <div
               className={cn(
-                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                theme === "dark"
-                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                  : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+                "flex items-center justify-between gap-3 px-5 py-3.5 border-b shrink-0",
+                theme === "dark" ? "border-white/10" : "border-black/8",
               )}
             >
-              <X size={18} strokeWidth={2.5} />
-            </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+                  <MapPin size={12} className="shrink-0" />
+                  <span>{courses.length} Courses At This Spot</span>
+                </div>
+                <div className="text-xs font-bold opacity-65 truncate mt-0.5">
+                  {spotLocation}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close spot picker"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+                )}
+              >
+                <X size={18} strokeWidth={2.5} />
+              </button>
+            </div>
           </div>
 
           {/* Course Rows */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1.5">
+          <div
+            ref={scrollRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1.5"
+          >
             {courses.map((c) => {
               const runs = Number(c.totalAllTimeRuns || c.totalRuns || 0);
               const flag = getCombinedFlags(c).trim();
+              const upperName = (c.name || "").toUpperCase();
+              const isCleared = Boolean(hasPinnedPlayer && clearedSet?.has(upperName));
+              const boostTarget = hasPinnedPlayer ? pinnedBoostMap?.[upperName] : undefined;
               const mRec =
                 typeof c.allTimeMRecord === "number" && c.allTimeMRecord > 0
                   ? c.allTimeMRecord
@@ -106,14 +150,19 @@ export const StackedSpotPicker = React.memo(
                     onSelect(c);
                   }}
                   className={cn(
-                    "w-full min-h-[56px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "w-full min-h-[56px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark"
                       ? "bg-white/[0.03] border-white/8 hover:bg-white/[0.07]"
                       : "bg-zinc-50 border-black/6 hover:bg-zinc-100",
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl flex flex-col items-center justify-center bg-blue-600 text-white shrink-0 shadow-xs">
+                    <div
+                      className={cn(
+                        "w-10 h-10 rounded-xl flex flex-col items-center justify-center text-white shrink-0 shadow-xs",
+                        isCleared ? "bg-emerald-600" : "bg-blue-600",
+                      )}
+                    >
                       <span className="font-mono text-xs font-black leading-none tabular-nums">
                         {runs}
                       </span>
@@ -122,11 +171,22 @@ export const StackedSpotPicker = React.memo(
                       </span>
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {flag && <span className="text-xs leading-none shrink-0">{flag}</span>}
                         <span className="text-sm font-black uppercase tracking-tight truncate">
                           {c.name}
                         </span>
+                        {boostTarget ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-500 font-mono text-[9px] font-black uppercase tabular-nums shrink-0">
+                            <TrendingUp size={9} />
+                            +{boostTarget.lqGainToWr.toFixed(2)} LQ
+                          </span>
+                        ) : isCleared ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 font-mono text-[9px] font-black uppercase shrink-0">
+                            <CheckCircle2 size={9} />
+                            RUN
+                          </span>
+                        ) : null}
                       </div>
                       <div className="text-[11px] font-mono tabular-nums opacity-65 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
                         {mRec !== null && (

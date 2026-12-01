@@ -169,7 +169,7 @@ export const ASRLiveTicker = React.memo(
       return (
         <div
           className={cn(
-            "relative z-20 w-full h-10 flex items-center justify-center select-none border-y transition-colors duration-300",
+            "relative z-20 w-full h-11 flex items-center justify-center select-none border-y transition-colors duration-300",
             theme === "dark"
               ? "bg-zinc-950 border-white/[0.08] text-zinc-100"
               : "bg-zinc-50 border-black/[0.08] text-zinc-900",
@@ -190,7 +190,7 @@ export const ASRLiveTicker = React.memo(
     ) => (
       <div
         key={`${copyPrefix}-${entry.key}`}
-        className="flex items-center leading-none font-black tracking-[0.02em] text-[11px] sm:text-[12px] group transition-colors select-none italic"
+        className="flex items-center h-11 leading-none font-black tracking-[0.02em] text-[11px] sm:text-[12px] group transition-colors select-none italic"
       >
         <span
           className={cn(
@@ -202,7 +202,7 @@ export const ASRLiveTicker = React.memo(
         </span>
         <span className="whitespace-pre"> </span>
 
-        <div className="flex items-center">
+        <div className="flex items-center h-full">
           <button
             type="button"
             tabIndex={isDuplicate ? -1 : undefined}
@@ -214,7 +214,7 @@ export const ASRLiveTicker = React.memo(
               );
             }}
             className={cn(
-              "transition-all cursor-pointer flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
+              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
               useDarkSurface
                 ? "text-white hover:text-blue-400"
                 : "text-zinc-900 hover:text-blue-500",
@@ -239,7 +239,7 @@ export const ASRLiveTicker = React.memo(
               );
             }}
             className={cn(
-              "transition-all cursor-pointer flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
+              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
               useDarkSurface
                 ? "text-white hover:text-blue-400"
                 : "text-zinc-900 hover:text-blue-500",
@@ -282,7 +282,7 @@ export const ASRLiveTicker = React.memo(
         aria-label="Recent verified speed runs"
         data-paused={isPageHidden ? "true" : "false"}
         className={cn(
-          "asr-marquee-region relative z-20 w-full h-10 flex items-center select-none border-y transition-colors duration-300",
+          "asr-marquee-region relative z-20 w-full h-11 flex items-center select-none border-y transition-colors duration-300",
           theme === "dark"
             ? "bg-zinc-950 border-white/[0.08]"
             : "bg-zinc-50 border-black/[0.08]",

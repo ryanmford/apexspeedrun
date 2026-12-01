@@ -211,7 +211,7 @@ export const HomeHero = React.memo(
       <div
         ref={heroContainerRef}
         className={cn(
-          "relative h-[100dvh] md:h-[calc(100dvh-40px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-500 group z-10",
+          "relative h-[100dvh] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-500 group z-10",
           theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
         )}
       >

@@ -7,7 +7,12 @@ import {
   Timer,
   Waypoints,
 } from "lucide-react";
-import { fixCountryEntity, getCombinedFlags } from "../../../lib/asr-utils";
+import {
+  fixCountryEntity,
+  getCombinedFlags,
+  normalizeName,
+} from "../../../lib/asr-utils";
+import { fetchPlayerDetail } from "../../../hooks/useASRData";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
 import type { CourseData, RecentFeedItem } from "../../../types";
 
@@ -411,6 +416,15 @@ export const RecentActivitySection = React.memo(
 
                                     <div
                                       className="group/card flex-1 bg-black/[0.02] dark:bg-white/[0.02] rounded-2xl p-4 sm:p-5 hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.98] transition-all duration-300 cursor-pointer flex flex-row items-center justify-between min-w-0"
+                                      onMouseEnter={() => {
+                                        const key = normalizeName(
+                                          item.athlete?.pKey ||
+                                            item.athlete?.name ||
+                                            item.name ||
+                                            "",
+                                        );
+                                        if (key) void fetchPlayerDetail(key);
+                                      }}
                                       onClick={() =>
                                         onNavigateEntity(
                                           "player",

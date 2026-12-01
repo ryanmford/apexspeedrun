@@ -12,6 +12,7 @@ import {
   CONFIG,
   buildApwEntityPath,
   buildSisterAppUrl,
+  buildSkillRunEntityPath,
   cn,
   getSearchShortcutLabel,
 } from "../../lib/asr-utils";
@@ -33,6 +34,9 @@ interface ASRHeaderProps {
   overDarkHero?: boolean;
   activeEntitySlug?: string | null;
   activeEntityType?: string | null;
+  activeEntityName?: string | null;
+  activeEntityCountry?: string | null;
+  activeEntityCity?: string | null;
 }
 
 const DESKTOP_NAV_ITEMS = [
@@ -56,6 +60,9 @@ export const ASRHeader = React.memo(
     overDarkHero,
     activeEntitySlug,
     activeEntityType,
+    activeEntityName,
+    activeEntityCountry,
+    activeEntityCity,
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
@@ -159,12 +166,21 @@ export const ASRHeader = React.memo(
     const useDarkSurface = theme === "dark" || isOverDarkHero;
     const surfaceTheme: "light" | "dark" = useDarkSurface ? "dark" : "light";
 
+    const skillRunPath = buildSkillRunEntityPath(
+      activeEntityType,
+      activeEntitySlug,
+    );
+    const apwPath = buildApwEntityPath(activeEntityType, activeEntitySlug, {
+      name: activeEntityName,
+      country: activeEntityCountry,
+      city: activeEntityCity,
+    });
     const skillRunHref = buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
-      path: activeEntitySlug ? `/players/${activeEntitySlug}` : undefined,
+      path: skillRunPath,
       theme,
     });
     const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: buildApwEntityPath(activeEntityType, activeEntitySlug),
+      path: apwPath,
       theme,
     });
     const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
@@ -291,15 +307,22 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
                   >
-                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                      <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
-                      APEX SKILL RUN
+                    <span className="flex flex-col min-w-0">
+                      <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                        <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
+                        APEX SKILL RUN
+                      </span>
+                      {skillRunPath && activeEntityName && (
+                        <span className="pl-4 text-[10px] font-semibold opacity-55 truncate">
+                          Opens {activeEntityName}
+                        </span>
+                      )}
                     </span>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
                   </a>
@@ -312,15 +335,22 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "hover:bg-white/5 focus-visible:bg-white/5"
                         : "hover:bg-black/5 focus-visible:bg-black/5",
                     )}
                   >
-                    <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                      <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
-                      APEX PARKOUR WORLD
+                    <span className="flex flex-col min-w-0">
+                      <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
+                        <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
+                        APEX PARKOUR WORLD
+                      </span>
+                      {apwPath && activeEntityName && (
+                        <span className="pl-4 text-[10px] font-semibold opacity-55 truncate">
+                          Opens {activeEntityName}
+                        </span>
+                      )}
                     </span>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
                   </a>

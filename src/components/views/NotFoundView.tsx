@@ -87,7 +87,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
         <div className="mt-7 flex flex-col sm:flex-row w-full gap-2.5">
           <button
             type="button"
-            onClick={() => navigate("/home")}
+            onClick={() => navigate("/")}
             className="flex-1 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <ArrowLeft size={14} />

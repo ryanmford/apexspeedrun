@@ -1329,12 +1329,52 @@ export const scrollToTopSmooth = (target?: HTMLElement | Window | null): void =>
 export const buildApwEntityPath = (
   entityType?: string | null,
   slug?: string | null,
+  options?: { name?: string | null; country?: string | null; city?: string | null },
 ): string | undefined => {
-  if (!slug) return undefined;
-  const cleanSlug = slug.replace(/^\/+|\/+$/g, "");
-  if (!cleanSlug) return undefined;
-  if (entityType === "setter") return `/setters/${cleanSlug}`;
-  return `/players/${cleanSlug}`;
+  const cleanSlug = (slug || "").replace(/^\/+|\/+$/g, "");
+  if (entityType === "player") {
+    return cleanSlug ? `/players/${encodeURIComponent(cleanSlug)}` : undefined;
+  }
+  if (entityType === "setter") {
+    return cleanSlug ? `/setters/${encodeURIComponent(cleanSlug)}` : undefined;
+  }
+  if (entityType === "course") {
+    const query = (options?.name || cleanSlug.replace(/-/g, " ")).trim();
+    return query ? `/map?track=speed&q=${encodeURIComponent(query)}` : "/map?track=speed";
+  }
+  if (entityType === "region" || entityType === "location") {
+    const params = new URLSearchParams();
+    if (options?.country) params.set("country", options.country);
+    if (options?.city) params.set("city", options.city);
+    if (!params.toString() && (options?.name || cleanSlug)) {
+      params.set("q", (options?.name || cleanSlug.replace(/-/g, " ")).trim());
+    }
+    const qs = params.toString();
+    return qs ? `/map?${qs}` : "/map";
+  }
+  return undefined;
+};
+
+export const buildSkillRunEntityPath = (
+  entityType?: string | null,
+  slug?: string | null,
+  options?: { country?: string | null; city?: string | null },
+): string | undefined => {
+  const cleanSlug = (slug || "").replace(/^\/+|\/+$/g, "");
+  if (entityType === "player") {
+    return cleanSlug ? `/players/${encodeURIComponent(cleanSlug)}` : undefined;
+  }
+  if (entityType === "setter") {
+    return cleanSlug ? `/setters/${encodeURIComponent(cleanSlug)}` : undefined;
+  }
+  if (entityType === "region" || entityType === "location") {
+    const params = new URLSearchParams();
+    if (options?.country) params.set("country", options.country);
+    if (options?.city) params.set("city", options.city);
+    const qs = params.toString();
+    return qs ? `/challenges?${qs}` : undefined;
+  }
+  return undefined;
 };
 
 export const sanitizeExternalUrl = (

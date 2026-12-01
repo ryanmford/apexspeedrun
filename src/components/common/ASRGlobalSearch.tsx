@@ -5,6 +5,7 @@ import React, {
   useRef,
   useDeferredValue,
   useCallback,
+  useId,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -22,11 +23,20 @@ import {
   Trophy,
   Plus,
   Compass,
+  TrendingUp,
+  ArrowLeftRight,
+  Map as MapIcon,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, type RecentSearchItem } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
-import { cn, normalizeForSearch } from "../../lib/asr-utils";
+import { fetchPlayerDetail } from "../../hooks/useASRData";
+import {
+  cn,
+  createSlug,
+  normalizeForSearch,
+  normalizeName,
+} from "../../lib/asr-utils";
 import { ASREmptyState } from "./ASREmptyState";
 import {
   useModalBehavior,
@@ -47,6 +57,12 @@ interface CommandItem {
   meta?: string;
   icon: React.ReactNode;
   onSelect: () => void;
+  prefetchPlayerKey?: string;
+  secondaryAction?: {
+    label: string;
+    icon: React.ReactNode;
+    onClick: () => void;
+  };
 }
 
 export const ASRGlobalSearch = React.memo(
@@ -58,6 +74,8 @@ export const ASRGlobalSearch = React.memo(
     const addRecentSearchItem = useAppStore((s) => s.addRecentSearchItem);
     const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+    const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const listboxId = useId();
 
     const masterCourseList = useDataStore((s) => s.masterCourseList);
     const precomputedLocations = useDataStore((s) => s.searchLocations);
@@ -219,14 +237,18 @@ export const ASRGlobalSearch = React.memo(
       const out: CommandItem[] = [];
 
       if (trimmed.length < 2) {
-        // 1. Pinned Athlete
+        // 1. Pinned Athlete + Quick Actions
         if (pinnedPlayer) {
+          const pinnedNormKey = normalizeName(
+            pinnedPlayer.pKey || pinnedPlayer.name,
+          );
           out.push({
             id: `pinned-${pinnedPlayer.pKey || pinnedPlayer.name}`,
             section: "Pinned Record",
             label: pinnedPlayer.name,
             meta: `${Number(pinnedPlayer.rating || 0).toFixed(2)} LQ · ${pinnedPlayer.courses || 0} Courses`,
             icon: <Pin size={15} className="text-blue-500" />,
+            prefetchPlayerKey: pinnedNormKey,
             onSelect: () =>
               selectEntity(
                 "player",
@@ -238,6 +260,31 @@ export const ASRGlobalSearch = React.memo(
                   flag: pinnedPlayer.flag,
                 },
               ),
+          });
+          out.push({
+            id: "pinned-boost-map",
+            section: "Pinned Record",
+            label: "My LQ Boost Map",
+            meta: `Courses to raise ${pinnedPlayer.name}'s average`,
+            icon: <TrendingUp size={15} className="text-blue-500" />,
+            prefetchPlayerKey: pinnedNormKey,
+            onSelect: () => {
+              handleClose();
+              setMapFilterMode("boost");
+              navigate("/courses");
+            },
+          });
+          out.push({
+            id: "pinned-compare",
+            section: "Pinned Record",
+            label: "Compare My Stats",
+            meta: `Head-to-head matchup for ${pinnedPlayer.name}`,
+            icon: <ArrowLeftRight size={15} className="text-blue-500" />,
+            prefetchPlayerKey: pinnedNormKey,
+            onSelect: () => {
+              handleClose();
+              navigate(`/players/${createSlug(pinnedPlayer.name)}?compare=open`);
+            },
           });
         }
 
@@ -325,7 +372,7 @@ export const ASRGlobalSearch = React.memo(
             icon: <Home size={15} className="opacity-65" />,
             onSelect: () => {
               handleClose();
-              navigate("/home");
+              navigate("/");
             },
           },
           {
@@ -425,6 +472,23 @@ export const ASRGlobalSearch = React.memo(
                 l as unknown as Record<string, unknown>,
                 { type: "location", name: l.name, flag: l.flag },
               ),
+            secondaryAction: {
+              label: `Filter course map to ${l.name}`,
+              icon: <MapIcon size={14} />,
+              onClick: () => {
+                addRecentSearchItem({
+                  type: "location",
+                  name: l.name,
+                  flag: l.flag,
+                });
+                handleClose();
+                const params = new URLSearchParams();
+                if (l.city) params.set("city", l.city);
+                if (l.country) params.set("country", l.country);
+                if (!l.city && !l.country) params.set("q", l.name);
+                navigate(`/courses?${params.toString()}`);
+              },
+            },
           });
         });
 
@@ -478,6 +542,7 @@ export const ASRGlobalSearch = React.memo(
             label: p.name,
             meta: `${Number(p.rating || 0).toFixed(2)} LQ · ${p.runs || 0} Runs`,
             icon: <User size={15} className="text-blue-400" />,
+            prefetchPlayerKey: normalizeName(p.pKey || p.name),
             onSelect: () =>
               selectEntity(
                 "player",
@@ -554,9 +619,11 @@ export const ASRGlobalSearch = React.memo(
       teamsAggregated,
       indexedLocations,
       selectEntity,
+      addRecentSearchItem,
       handleClose,
       navigate,
       setIsSubmitModalOpen,
+      setMapFilterMode,
     ]);
 
     useEffect(() => {
@@ -580,6 +647,10 @@ export const ASRGlobalSearch = React.memo(
     const lastNavWasKeyboardRef = useRef(false);
 
     useEffect(() => {
+      const currentItem = items[activeIndex];
+      if (currentItem?.prefetchPlayerKey) {
+        void fetchPlayerDetail(currentItem.prefetchPlayerKey);
+      }
       if (!lastNavWasKeyboardRef.current) return;
       lastNavWasKeyboardRef.current = false;
       const container = listRef.current;
@@ -590,7 +661,7 @@ export const ASRGlobalSearch = React.memo(
       if (activeEl) {
         activeEl.scrollIntoView({ block: "nearest" });
       }
-    }, [activeIndex]);
+    }, [activeIndex, items]);
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "ArrowDown") {
@@ -651,6 +722,15 @@ export const ASRGlobalSearch = React.memo(
             <input
               ref={inputRef}
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={items.length > 0}
+              aria-controls={listboxId}
+              aria-activedescendant={
+                items[activeIndex]
+                  ? `${listboxId}-opt-${activeIndex}`
+                  : undefined
+              }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -672,7 +752,7 @@ export const ASRGlobalSearch = React.memo(
                 }}
                 aria-label="Clear search query"
                 className={cn(
-                  "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-colors",
+                  "min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   theme === "dark"
                     ? "text-zinc-400 hover:bg-white/10"
                     : "text-zinc-500 hover:bg-black/5",
@@ -686,7 +766,7 @@ export const ASRGlobalSearch = React.memo(
                 onClick={handleClose}
                 aria-label="Close search"
                 className={cn(
-                  "px-2 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider",
+                  "px-2.5 min-h-[36px] rounded-lg border text-[10px] font-mono uppercase tracking-wider outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   theme === "dark"
                     ? "border-white/15 text-zinc-400 hover:text-white"
                     : "border-black/10 text-zinc-500 hover:text-black",
@@ -699,12 +779,15 @@ export const ASRGlobalSearch = React.memo(
 
           {/* Results Body */}
           <div
+            id={listboxId}
+            role="listbox"
+            aria-label="Search results"
             ref={listRef}
             className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 sm:p-3 space-y-3"
           >
             {grouped.length > 0 ? (
               grouped.map((sec) => (
-                <div key={sec.name}>
+                <div key={sec.name} role="group" aria-label={sec.name}>
                   <div className="flex items-center justify-between px-3 py-1.5">
                     <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
                       {sec.name}
@@ -713,7 +796,7 @@ export const ASRGlobalSearch = React.memo(
                       <button
                         type="button"
                         onClick={clearRecentSearches}
-                        className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-blue-500 transition-colors"
+                        className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-blue-500 transition-colors min-h-[32px] px-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         Clear
                       </button>
@@ -723,17 +806,21 @@ export const ASRGlobalSearch = React.memo(
                     {sec.rows.map(({ item, flatIndex }) => {
                       const isActive = flatIndex === activeIndex;
                       return (
-                        <button
+                        <div
                           key={item.id}
-                          type="button"
+                          id={`${listboxId}-opt-${flatIndex}`}
+                          role="option"
+                          aria-selected={isActive}
                           data-cmd-idx={flatIndex}
                           onMouseEnter={() => {
                             lastNavWasKeyboardRef.current = false;
                             setActiveIndex(flatIndex);
+                            if (item.prefetchPlayerKey) {
+                              void fetchPlayerDetail(item.prefetchPlayerKey);
+                            }
                           }}
-                          onClick={item.onSelect}
                           className={cn(
-                            "w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-colors outline-none",
+                            "w-full min-h-[44px] flex items-center gap-1 rounded-xl transition-colors",
                             isActive
                               ? theme === "dark"
                                 ? "bg-blue-500/18 text-white"
@@ -743,24 +830,48 @@ export const ASRGlobalSearch = React.memo(
                                 : "text-zinc-800 hover:bg-black/5",
                           )}
                         >
-                          <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-current/[0.06]">
-                            {item.icon}
-                          </span>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-sm font-bold truncate">
-                              {item.label}
-                            </div>
-                            {item.meta && (
-                              <div className="text-[11px] font-mono tabular-nums opacity-60 truncate">
-                                {item.meta}
+                          <button
+                            type="button"
+                            onClick={item.onSelect}
+                            className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl cursor-pointer"
+                          >
+                            <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-current/[0.06]">
+                              {item.icon}
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-sm font-bold truncate">
+                                {item.label}
                               </div>
+                              {item.meta && (
+                                <div className="text-[11px] font-mono tabular-nums opacity-60 truncate">
+                                  {item.meta}
+                                </div>
+                              )}
+                            </div>
+                            {!item.secondaryAction && (
+                              <ChevronRight
+                                size={15}
+                                className="opacity-35 shrink-0"
+                              />
                             )}
-                          </div>
-                          <ChevronRight
-                            size={15}
-                            className="opacity-35 shrink-0"
-                          />
-                        </button>
+                          </button>
+                          {item.secondaryAction && (
+                            <button
+                              type="button"
+                              onClick={item.secondaryAction.onClick}
+                              aria-label={item.secondaryAction.label}
+                              title={item.secondaryAction.label}
+                              className={cn(
+                                "min-w-[44px] min-h-[44px] mr-0.5 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                                theme === "dark"
+                                  ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
+                                  : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
+                              )}
+                            >
+                              {item.secondaryAction.icon}
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

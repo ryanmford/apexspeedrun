@@ -5,6 +5,8 @@ import {
   parseSafeHttpUrl,
   isSafeHttpUrl,
   resolveVideoEmbed,
+  buildApwEntityPath,
+  buildSkillRunEntityPath,
 } from "../asr-utils";
 import {
   escapeHtml,
@@ -16,7 +18,11 @@ import {
   buildRobotsTxt,
   buildSitemapXml,
 } from "../asr-seo";
-import { OgImageCache } from "../asr-og";
+import {
+  OgImageCache,
+  resolveSafeFlagCacheFilePath,
+  isValidSvgMarkup,
+} from "../asr-og";
 import { resolvePageMeta } from "../../meta-injector";
 import {
   coordBucketKey,
@@ -283,5 +289,56 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
       .readdirSync(dir)
       .filter((name) => !name.startsWith("."));
     expect(strayFiles).toEqual([]);
+  });
+
+  it("maps entity types to canonical APW and Skill Run cross-app deep-link paths", () => {
+    expect(buildApwEntityPath("player", "joey-adrian")).toBe("/players/joey-adrian");
+    expect(buildApwEntityPath("player", "/joey-adrian/")).toBe("/players/joey-adrian");
+    expect(buildApwEntityPath("setter", "ben-melick")).toBe("/setters/ben-melick");
+    expect(
+      buildApwEntityPath("course", "tivoli", {
+        name: "Tivoli",
+        city: "Denver",
+        country: "United States",
+      }),
+    ).toBe("/map?track=speed&q=Tivoli");
+    expect(
+      buildApwEntityPath("region", "denver", {
+        country: "United States",
+        city: "Denver",
+      }),
+    ).toBe("/map?country=United+States&city=Denver");
+    expect(buildApwEntityPath("team", "apex-denver", { name: "Apex Denver" })).toBeUndefined();
+    expect(buildApwEntityPath("gym", "apex-denver", { name: "Apex Denver" })).toBeUndefined();
+    expect(buildApwEntityPath(null, null)).toBeUndefined();
+
+    expect(buildSkillRunEntityPath("player", "joey-adrian")).toBe("/players/joey-adrian");
+    expect(buildSkillRunEntityPath("setter", "ben-melick")).toBe("/setters/ben-melick");
+    expect(buildSkillRunEntityPath("course", "tivoli")).toBeUndefined();
+    expect(
+      buildSkillRunEntityPath("region", "denver", {
+        country: "United States",
+        city: "Denver",
+      }),
+    ).toBe("/challenges?country=United+States&city=Denver");
+    expect(buildSkillRunEntityPath("team", "apex-denver")).toBeUndefined();
+    expect(buildSkillRunEntityPath("gym", "apex-denver")).toBeUndefined();
+    expect(buildSkillRunEntityPath(null, "joey-adrian")).toBeUndefined();
+  });
+
+  it("confines Twemoji OG flag cache paths and validates SVG markup", () => {
+    const cacheDir = path.resolve(process.cwd(), ".cache", "og-flags");
+    const validPath = resolveSafeFlagCacheFilePath(cacheDir, "1f1fa-1f1f8.svg");
+    expect(validPath).toBe(path.join(cacheDir, "1f1fa-1f1f8.svg"));
+
+    expect(resolveSafeFlagCacheFilePath(cacheDir, "../evil.svg")).toBeNull();
+    expect(resolveSafeFlagCacheFilePath(cacheDir, "1f1fa.png")).toBeNull();
+    expect(resolveSafeFlagCacheFilePath(cacheDir, "UPPER.svg")).toBeNull();
+    expect(resolveSafeFlagCacheFilePath(cacheDir, "")).toBeNull();
+
+    expect(isValidSvgMarkup(`<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>`)).toBe(true);
+    expect(isValidSvgMarkup(`<?xml version="1.0"?><svg viewBox="0 0 36 36"></svg>`)).toBe(true);
+    expect(isValidSvgMarkup(`<!doctype html><html><body>502 Bad Gateway</body></html>`)).toBe(false);
+    expect(isValidSvgMarkup("")).toBe(false);
   });
 });

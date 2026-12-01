@@ -23,7 +23,11 @@ import {
   Heart,
 } from "lucide-react";
 import {
+  CONFIG,
+  buildApwEntityPath,
+  buildSisterAppUrl,
   cn,
+  createSlug,
   formatLocation,
   THEME,
   getCombinedFlags,
@@ -454,6 +458,13 @@ export const CourseDetails = React.memo(
       });
     };
 
+    const apwSpotHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
+      path: buildApwEntityPath("course", createSlug(meta.name || course.name || cName), {
+        name: meta.name || course.name || cName,
+      }),
+      theme,
+    });
+
     return (
       <div
         className={cn(
@@ -549,21 +560,21 @@ export const CourseDetails = React.memo(
                 type="button"
                 onClick={handleViewOnMap}
                 className={cn(
-                  "flex-1 min-h-[42px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "flex-1 min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   theme === "dark"
                     ? "bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.08]"
                     : "bg-black/[0.03] border-black/10 text-zinc-800 hover:bg-black/[0.06]",
                 )}
               >
                 <MapIcon size={14} />
-                <span>VIEW ON MAP</span>
+                <span>MAP</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleOpenSubmit}
               className={cn(
-                "flex-1 min-h-[42px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "flex-1 min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 theme === "dark"
                   ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
                   : "bg-blue-50 border-blue-500/30 text-blue-700 hover:bg-blue-100",
@@ -572,6 +583,22 @@ export const CourseDetails = React.memo(
               <UploadCloud size={14} />
               <span>SUBMIT RUN</span>
             </button>
+            <a
+              href={apwSpotHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open this course on Apex Parkour World"
+              aria-label={`Open ${cName} on Apex Parkour World`}
+              className={cn(
+                "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                theme === "dark"
+                  ? "bg-zinc-900/90 border-white/12 text-zinc-300 hover:text-white hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-200",
+              )}
+            >
+              <span>APW</span>
+              <ArrowUpRight size={13} strokeWidth={2.5} />
+            </a>
           </div>
         </div>
 

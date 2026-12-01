@@ -258,13 +258,34 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     prevCourseInspectorOpenRef.current = isCourseInspectorOpen;
   }, [isCourseInspectorOpen, setActiveCourseId]);
 
+  const activeEntityType = inspectorData?.type || null;
+  const activeEntityName = inspectorData?.data?.name
+    ? String(inspectorData.data.name)
+    : null;
   const activeEntitySlug =
-    (inspectorData?.type === "player" || inspectorData?.type === "setter") &&
-    inspectorData.data?.name
-      ? createSlug(String(inspectorData.data.name))
+    activeEntityName &&
+    (activeEntityType === "player" ||
+      activeEntityType === "setter" ||
+      activeEntityType === "course" ||
+      activeEntityType === "region")
+      ? createSlug(activeEntityName)
+      : null;
+  const activeEntityCountry =
+    activeEntityType === "region"
+      ? String(
+          (inspectorData?.data as { country?: string } | undefined)?.country ||
+            activeEntityName ||
+            "",
+        ) || null
+      : null;
+  const activeEntityCity =
+    activeEntityType === "region"
+      ? String(
+          (inspectorData?.data as { city?: string } | undefined)?.city || "",
+        ) || null
       : null;
 
-  const view = backgroundLocation.pathname.split("/")[1] || "rankings";
+  const view = backgroundLocation.pathname.split("/")[1] || "home";
 
   const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
   useEffect(() => {
@@ -275,7 +296,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     const updateHeroOverlap = () => {
       const heroBottom =
         window.innerWidth >= 768
-          ? window.innerHeight - 40
+          ? window.innerHeight - 44
           : window.innerHeight;
       const threshold = Math.max(heroBottom - 72, 240);
       setIsOverDarkHero(window.scrollY < threshold);
@@ -291,7 +312,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
 
   const handleViewChange = useCallback(
     (v: string) => {
-      const targetPath = `/${v}`;
+      const targetPath = v === "home" ? "/" : `/${v}`;
       const isSameRoot =
         backgroundLocation.pathname === targetPath &&
         !backgroundLocation.search &&
@@ -370,7 +391,10 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           isTransparent={view === "home"}
           overDarkHero={view === "home" && isOverDarkHero}
           activeEntitySlug={activeEntitySlug}
-          activeEntityType={inspectorData?.type || null}
+          activeEntityType={activeEntityType}
+          activeEntityName={activeEntityName}
+          activeEntityCountry={activeEntityCountry}
+          activeEntityCity={activeEntityCity}
         />
       </div>
 
@@ -393,7 +417,11 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
               </div>
             }>
             <Routes location={backgroundLocation}>
-                <Route path="/" element={<Navigate to="/home" replace />} />
+                <Route path="/" element={
+                  <div className="flex-1 flex flex-col asr-fade-in">
+                    <HomeView />
+                  </div>
+                } />
                 <Route path="/rankings" element={
                   <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
@@ -424,11 +452,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                     <RankingsView theme={theme} />
                   </div>
                 } />
-                <Route path="/home" element={
-                  <div className="flex-1 flex flex-col asr-fade-in">
-                    <HomeView />
-                  </div>
-                } />
+                <Route path="/home" element={<Navigate to="/" replace />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route path="/courses/:id?" element={
                   <div className="flex-1 flex flex-col asr-fade-in">
@@ -521,7 +545,14 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 if (next.get("compare")) {
                   next.delete("compare");
                 } else {
-                  next.set("compare", "open");
+                  let defaultCompare = "open";
+                  if (pinnedPlayerKey && !isPinned) {
+                    const pinnedObj = useDataStore.getState().atMet?.[pinnedPlayerKey];
+                    if (pinnedObj?.name) {
+                      defaultCompare = createSlug(pinnedObj.name);
+                    }
+                  }
+                  next.set("compare", defaultCompare);
                 }
                 const qs = next.toString();
                 navigate(`${activeLocation.pathname}${qs ? `?${qs}` : ""}`, {

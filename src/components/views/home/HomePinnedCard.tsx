@@ -8,26 +8,33 @@ import {
   Map as MapIcon,
   TrendingUp,
   Flame,
+  Navigation,
 } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
+import { fetchPlayerDetail } from "../../../hooks/useASRData";
 import {
   cn,
   createSlug,
   getCombinedFlags,
   computeActivityStreaks,
+  normalizeName,
 } from "../../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../../lib/asr-data-compute";
-import type { PlayerProfile } from "../../../types";
+import { computeDistanceKm } from "../../../lib/geo-utils";
+import type { CourseData, PlayerProfile } from "../../../types";
 
 export const HomePinnedCard = React.memo(
   ({ theme }: { theme: "light" | "dark" }) => {
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const userLocation = useAppStore((s) => s.userLocation);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const masterCourseList = useDataStore((s) => s.masterCourseList);
+    const cMet = useDataStore((s) => s.cMet);
     const atPerfs = useDataStore((s) => s.atPerfs);
     const lbAT = useDataStore((s) => s.lbAT);
     const navigate = useNavigate();
@@ -65,6 +72,38 @@ export const HomePinnedCard = React.memo(
       });
       const streaks = computeActivityStreaks(perfs);
 
+      const clearedNames = new Set<string>();
+      for (const r of perfs) {
+        const cnUpper = String(r?.label || r?.course || "").trim().toUpperCase();
+        if (cnUpper) clearedNames.add(cnUpper);
+      }
+
+      // GPS-aware nearest unrun or LQ-boost course (zero extra network calls)
+      let nearestActionCourse: {
+        course: CourseData;
+        distanceKm: number;
+        kind: "boost" | "unrun";
+        lqGain?: number;
+      } | null = null;
+      if (userLocation && masterCourseList && masterCourseList.length > 0) {
+        for (const c of masterCourseList) {
+          if (!c?.parsedCoords || !c.name) continue;
+          const upper = c.name.toUpperCase();
+          const boost = radar.boostTargets[upper];
+          const isUnrun = !clearedNames.has(upper);
+          if (!boost && !isUnrun) continue;
+          const dist = computeDistanceKm(userLocation, c.parsedCoords);
+          if (!nearestActionCourse || dist < nearestActionCourse.distanceKm) {
+            nearestActionCourse = {
+              course: c,
+              distanceKm: dist,
+              kind: boost ? "boost" : "unrun",
+              lqGain: boost?.lqGainToWr,
+            };
+          }
+        }
+      }
+
       return {
         player,
         uniqueCourses,
@@ -73,8 +112,17 @@ export const HomePinnedCard = React.memo(
         remainingToQualify,
         radar,
         streaks,
+        nearestActionCourse,
       };
-    }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, lbAT]);
+    }, [
+      pinnedPlayerKey,
+      playerList_M_AT,
+      playerList_F_AT,
+      atPerfs,
+      lbAT,
+      userLocation,
+      masterCourseList,
+    ]);
 
     if (!pinnedData) return null;
 
@@ -86,6 +134,7 @@ export const HomePinnedCard = React.memo(
       remainingToQualify,
       radar,
       streaks,
+      nearestActionCourse,
     } = pinnedData;
     const flag = getCombinedFlags(player).trim();
     const rankDisplay =
@@ -97,6 +146,18 @@ export const HomePinnedCard = React.memo(
     const targetMapMode: "boost" | "unrun" =
       boostCount > 0 ? "boost" : "unrun";
 
+    const handlePrefetch = () => {
+      const key = normalizeName(player.pKey || player.name || "");
+      if (key) void fetchPlayerDetail(key);
+    };
+
+    const handleOpenProfile = () => {
+      navigateToEntity(
+        "player",
+        player as unknown as Record<string, unknown>,
+      );
+    };
+
     const handleOpenCompare = () => {
       navigate(`/players/${createSlug(player.name)}?compare=open`);
     };
@@ -106,6 +167,14 @@ export const HomePinnedCard = React.memo(
       navigate("/courses");
     };
 
+    const handleOpenCourse = (courseName: string, courseObj?: CourseData) => {
+      const resolved =
+        courseObj ||
+        cMet?.[courseName.toUpperCase()] ||
+        ({ name: courseName } as Record<string, unknown>);
+      navigateToEntity("course", resolved as unknown as Record<string, unknown>);
+    };
+
     return (
       <section
         aria-label="Pinned athlete record"
@@ -113,15 +182,22 @@ export const HomePinnedCard = React.memo(
       >
         <div
           className={cn(
-            "rounded-3xl border p-5 sm:p-6 transition-colors",
+            "relative rounded-3xl border p-5 sm:p-6 transition-colors",
             theme === "dark"
-              ? "bg-zinc-950/90 border-blue-500/25"
-              : "bg-white border-blue-500/25 shadow-sm",
+              ? "bg-zinc-950/90 border-blue-500/25 hover:border-blue-500/45 hover:bg-zinc-950"
+              : "bg-white border-blue-500/25 hover:border-blue-500/45 shadow-sm",
           )}
         >
+          {/* Full-card stretched hit-target (no nested buttons) */}
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onMouseEnter={handlePrefetch}
+              onFocus={handlePrefetch}
+              onClick={handleOpenProfile}
+              className="flex-1 min-w-0 text-left group cursor-pointer focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-3xl focus-visible:after:ring-2 focus-visible:after:ring-blue-500"
+            >
+              <div className="flex flex-wrap items-center gap-2 pr-11 sm:pr-0">
                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
                   <Pin size={12} className="fill-blue-500 shrink-0" />
                   <span>Pinned Athlete</span>
@@ -141,29 +217,57 @@ export const HomePinnedCard = React.memo(
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  navigateToEntity(
-                    "player",
-                    player as unknown as Record<string, unknown>,
-                  )
-                }
-                className="mt-1 flex items-center gap-2 text-left group outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
-              >
+              <div className="mt-1 flex items-center gap-2 pr-11 sm:pr-0">
                 {flag && <span className="text-lg leading-none">{flag}</span>}
                 <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors">
                   {player.name}
                 </h2>
-              </button>
-            </div>
+              </div>
+
+              {/* Inline Performance Readout (included inside stretched profile hit-target) */}
+              <div className="mt-4 grid grid-cols-4 gap-3 sm:gap-5 border-y py-3.5 border-current/10">
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                    Rank
+                  </div>
+                  <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
+                    {rankDisplay}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                    LQ
+                  </div>
+                  <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5 text-blue-500">
+                    {Number(player.rating || 0).toFixed(2)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                    Courses
+                  </div>
+                  <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
+                    {uniqueCourses}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                    WRs
+                  </div>
+                  <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
+                    {wins}
+                  </div>
+                </div>
+              </div>
+            </button>
+
             <button
               type="button"
               onClick={() => setPinnedPlayerKey(null)}
-              aria-label="Unpin athlete"
-              title="Unpin"
+              aria-label={`Unpin ${player.name}`}
+              title={`Unpin ${player.name} (resets Map & Compare defaults)`}
               className={cn(
-                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "absolute top-3.5 right-3.5 sm:relative sm:top-auto sm:right-auto z-10 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 theme === "dark"
                   ? "text-zinc-500 hover:text-white hover:bg-white/10"
                   : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
@@ -173,93 +277,92 @@ export const HomePinnedCard = React.memo(
             </button>
           </div>
 
-          {/* Inline Performance Readout */}
-          <div className="mt-4 grid grid-cols-4 gap-3 sm:gap-5 border-y py-3.5 border-current/10">
-            <div>
-              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
-                Rank
-              </div>
-              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
-                {rankDisplay}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
-                LQ
-              </div>
-              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5 text-blue-500">
-                {Number(player.rating || 0).toFixed(2)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
-                Courses
-              </div>
-              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
-                {uniqueCourses}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
-                WRs
-              </div>
-              <div className="font-mono tabular-nums text-lg sm:text-xl font-black mt-0.5">
-                {wins}
-              </div>
-            </div>
-          </div>
-
-          {/* Action Row */}
+          {/* Momentum & Action Row */}
           <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p
-              className={cn(
-                "text-xs font-medium leading-relaxed",
-                theme === "dark" ? "text-zinc-300" : "text-zinc-600",
-              )}
-            >
-              {remainingToQualify > 0 ? (
-                <>
-                  Log{" "}
-                  <strong className="font-mono text-blue-500">
-                    {remainingToQualify}
-                  </strong>{" "}
-                  more unique{" "}
-                  {remainingToQualify === 1 ? "course" : "courses"} to qualify
-                  for an official global rank.
-                </>
-              ) : topBoost ? (
-                <>
-                  <strong className="font-mono text-blue-500">
-                    {boostCount}
-                  </strong>{" "}
-                  LQ boost {boostCount === 1 ? "target" : "targets"} ready — top
-                  gain:{" "}
-                  <strong className="uppercase">{topBoost.courseName}</strong>{" "}
-                  (
-                  <span className="font-mono tabular-nums text-blue-500">
-                    +{topBoost.lqGainToWr.toFixed(2)} LQ
+            <div className="flex flex-col gap-2 min-w-0">
+              <p
+                className={cn(
+                  "text-xs font-medium leading-relaxed",
+                  theme === "dark" ? "text-zinc-300" : "text-zinc-600",
+                )}
+              >
+                {remainingToQualify > 0 ? (
+                  <>
+                    Log{" "}
+                    <strong className="font-mono text-blue-500">
+                      {remainingToQualify}
+                    </strong>{" "}
+                    more unique{" "}
+                    {remainingToQualify === 1 ? "course" : "courses"} to qualify
+                    for an official global rank.
+                  </>
+                ) : topBoost ? (
+                  <>
+                    <strong className="font-mono text-blue-500">
+                      {boostCount}
+                    </strong>{" "}
+                    LQ boost {boostCount === 1 ? "target" : "targets"} ready — top
+                    gain:{" "}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenCourse(topBoost.courseName)}
+                      className="relative z-10 inline-flex items-center gap-1 px-1.5 py-0.5 -my-0.5 rounded-md font-black uppercase text-current hover:text-blue-500 underline decoration-blue-500/40 underline-offset-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <span>{topBoost.courseName}</span>
+                      <span className="font-mono tabular-nums text-blue-500 no-underline">
+                        (+{topBoost.lqGainToWr.toFixed(2)} LQ)
+                      </span>
+                    </button>
+                    .
+                  </>
+                ) : (
+                  <>
+                    WR rate:{" "}
+                    <strong className="font-mono tabular-nums text-blue-500">
+                      {winPct.toFixed(2)}%
+                    </strong>{" "}
+                    across{" "}
+                    <strong className="font-mono tabular-nums">
+                      {player.runs || uniqueCourses}
+                    </strong>{" "}
+                    verified runs.
+                  </>
+                )}
+              </p>
+
+              {nearestActionCourse && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOpenCourse(
+                      nearestActionCourse.course.name,
+                      nearestActionCourse.course,
+                    )
+                  }
+                  className={cn(
+                    "relative z-10 self-start inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    theme === "dark"
+                      ? "bg-white/[0.04] border-white/10 text-zinc-200 hover:border-blue-500/45 hover:text-blue-400"
+                      : "bg-zinc-50 border-black/10 text-zinc-800 hover:border-blue-500/45 hover:text-blue-600",
+                  )}
+                >
+                  <Navigation size={11} className="text-blue-500 shrink-0" />
+                  <span className="uppercase truncate max-w-[190px] sm:max-w-[260px]">
+                    Nearest {nearestActionCourse.kind === "boost" ? "boost" : "unrun"}:{" "}
+                    {nearestActionCourse.course.name}
                   </span>
-                  ).
-                </>
-              ) : (
-                <>
-                  WR rate:{" "}
-                  <strong className="font-mono tabular-nums text-blue-500">
-                    {winPct.toFixed(2)}%
-                  </strong>{" "}
-                  across{" "}
-                  <strong className="font-mono tabular-nums">
-                    {player.runs || uniqueCourses}
-                  </strong>{" "}
-                  verified runs.
-                </>
+                  <span className="text-blue-500 font-black shrink-0">
+                    {nearestActionCourse.distanceKm.toFixed(2)} km
+                  </span>
+                </button>
               )}
-            </p>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleOpenMap}
-                className="min-h-[40px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="relative z-10 min-h-[44px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {targetMapMode === "boost" ? (
                   <TrendingUp size={14} />
@@ -276,7 +379,7 @@ export const HomePinnedCard = React.memo(
                 type="button"
                 onClick={handleOpenCompare}
                 className={cn(
-                  "min-h-[40px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   theme === "dark"
                     ? "border-white/12 text-zinc-200 hover:bg-white/8"
                     : "border-black/12 text-zinc-800 hover:bg-black/5",
@@ -287,14 +390,11 @@ export const HomePinnedCard = React.memo(
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  navigateToEntity(
-                    "player",
-                    player as unknown as Record<string, unknown>,
-                  )
-                }
+                onMouseEnter={handlePrefetch}
+                onFocus={handlePrefetch}
+                onClick={handleOpenProfile}
                 className={cn(
-                  "min-h-[40px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   theme === "dark"
                     ? "border-white/12 text-zinc-300 hover:bg-white/8"
                     : "border-black/12 text-zinc-700 hover:bg-black/5",

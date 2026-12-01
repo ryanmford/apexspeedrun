@@ -348,6 +348,10 @@ async function startServer() {
       uptimeSec: Math.round(process.uptime()),
       snapshot: getSnapshotHealth(),
       ogCache: ogCache.stats(),
+      entityCache: {
+        entries: entityCompressedCache.size,
+        maxEntries: ENTITY_LRU_MAX,
+      },
       timestamp: new Date().toISOString(),
     });
   });

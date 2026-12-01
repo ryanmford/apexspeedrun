@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
   X,
@@ -9,6 +9,8 @@ import {
   Target,
   ChevronRight,
   Map as MapIcon,
+  Pin,
+  UploadCloud,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
@@ -17,6 +19,7 @@ import {
   cn,
   copyTextWithFallback,
   createSlug,
+  formatLocation,
   getCombinedFlags,
   normalizeForSearch,
   normalizeName,
@@ -89,6 +92,9 @@ export const ASRCompareDrawer = React.memo(
     theme,
   }: ASRCompareDrawerProps) => {
     const navigate = useNavigate();
+    const location = useLocation();
+    const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
@@ -167,6 +173,31 @@ export const ASRCompareDrawer = React.memo(
         ) || null
       );
     }, [allPlayers, opponentSlug]);
+
+    const pinnedCandidate = useMemo(() => {
+      if (!pinnedPlayerKey) return null;
+      const found = allPlayers.find((p) => p.pKey === pinnedPlayerKey);
+      if (!found || found.pKey === baseRecord.pKey) return null;
+      return found;
+    }, [allPlayers, baseRecord.pKey, pinnedPlayerKey]);
+
+    const handleSubmitCourseRun = (courseName: string) => {
+      const meta = cMet?.[courseName.toUpperCase()];
+      openSubmitModal({
+        courseName: meta?.name || courseName,
+        location: meta ? formatLocation(meta) || undefined : undefined,
+      });
+    };
+
+    const handleSwapAthletes = () => {
+      if (!opponent) return;
+      navigate(
+        `/players/${createSlug(opponent.name)}?compare=${encodeURIComponent(
+          createSlug(baseRecord.name),
+        )}`,
+        { state: location.state },
+      );
+    };
 
     // Auto-hydrate both athletes' performances when comparing during lean directory-snapshot startup
     useEffect(() => {
@@ -441,6 +472,31 @@ export const ASRCompareDrawer = React.memo(
         {/* Picker Mode */}
         {!opponent ? (
           <div className="space-y-3">
+            {pinnedCandidate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  onSelectOpponent(createSlug(pinnedCandidate.name));
+                }}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                  theme === "dark"
+                    ? "bg-blue-500/15 border-blue-500/35 text-blue-200 hover:bg-blue-500/22"
+                    : "bg-blue-50 border-blue-500/30 text-blue-900 hover:bg-blue-100",
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Pin size={13} className="text-blue-500 fill-blue-500 shrink-0" />
+                  <span className="text-xs font-black uppercase tracking-wide truncate">
+                    Compare vs {pinnedCandidate.name}
+                  </span>
+                </span>
+                <span className="font-mono text-[11px] font-black tabular-nums text-blue-500 shrink-0">
+                  {Number(pinnedCandidate.rating || 0).toFixed(2)} LQ
+                </span>
+              </button>
+            )}
             <div
               className={cn(
                 "flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border",
@@ -546,12 +602,24 @@ export const ASRCompareDrawer = React.memo(
                   </div>
                 </div>
 
-                <div className="flex flex-col items-center justify-center px-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest opacity-45">
-                    VS
-                  </span>
+                <div className="flex flex-col items-center justify-center px-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={handleSwapAthletes}
+                    title={`Swap to ${opponent.name} vs ${baseRecord.name}`}
+                    aria-label={`Swap matchup to ${opponent.name} vs ${baseRecord.name}`}
+                    className={cn(
+                      "min-w-[44px] min-h-[36px] px-2 rounded-xl border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                      theme === "dark"
+                        ? "border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-blue-500/40"
+                        : "border-black/10 bg-white text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40",
+                    )}
+                  >
+                    <ArrowLeftRight size={12} />
+                    <span>VS</span>
+                  </button>
                   {comparison.shared.length > 0 && (
-                    <span className="font-mono text-[10px] font-black tabular-nums mt-0.5">
+                    <span className="font-mono text-[10px] font-black tabular-nums">
                       <span className="text-blue-500">{comparison.winsA}</span>
                       <span className="opacity-40">-</span>
                       <span className="text-emerald-500">
@@ -831,6 +899,22 @@ export const ASRCompareDrawer = React.memo(
                                 <ChevronRight size={13} className="opacity-35" />
                               </div>
                             </button>
+                            {row.winner === "B" && (
+                              <button
+                                type="button"
+                                onClick={() => handleSubmitCourseRun(row.name)}
+                                aria-label={`Submit a faster run on ${row.name}`}
+                                title="Submit Run"
+                                className={cn(
+                                  "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                  theme === "dark"
+                                    ? "text-blue-400 hover:bg-blue-500/15"
+                                    : "text-blue-600 hover:bg-blue-50",
+                                )}
+                              >
+                                <UploadCloud size={14} />
+                              </button>
+                            )}
                             {hasCoords && (
                               <button
                                 type="button"
@@ -838,7 +922,7 @@ export const ASRCompareDrawer = React.memo(
                                 aria-label={`Show ${row.name} on map`}
                                 title="View on Map"
                                 className={cn(
-                                  "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                  "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                                   theme === "dark"
                                     ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
                                     : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
@@ -906,6 +990,22 @@ export const ASRCompareDrawer = React.memo(
                                   <ChevronRight size={13} className="opacity-35" />
                                 </div>
                               </button>
+                              {matrixTab === "onlyOpp" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSubmitCourseRun(row.name)}
+                                  aria-label={`Submit run for ${row.name}`}
+                                  title="Submit Run"
+                                  className={cn(
+                                    "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                    theme === "dark"
+                                      ? "text-blue-400 hover:bg-blue-500/15"
+                                      : "text-blue-600 hover:bg-blue-50",
+                                  )}
+                                >
+                                  <UploadCloud size={14} />
+                                </button>
+                              )}
                               {hasCoords && (
                                 <button
                                   type="button"
@@ -913,7 +1013,7 @@ export const ASRCompareDrawer = React.memo(
                                   aria-label={`Show ${row.name} on map`}
                                   title="View on Map"
                                   className={cn(
-                                    "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                    "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                                     theme === "dark"
                                       ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
                                       : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",

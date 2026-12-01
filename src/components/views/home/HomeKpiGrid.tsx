@@ -81,10 +81,11 @@ interface HomeKpiGridProps {
   onNavigateCourses: () => void;
   onNavigateTeams: () => void;
   onNavigateHof: () => void;
+  onNavigateRegions: () => void;
 }
 
 const KPI_CARD_BASE =
-  "col-span-12 sm:col-span-6 relative overflow-hidden bg-zinc-100/95 dark:bg-zinc-900/90 border border-black/5 dark:border-white/5 rounded-3xl p-6 sm:p-8 flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-zinc-200/80 dark:hover:bg-zinc-800/90 hover:-translate-y-1 active:scale-[0.98] min-h-[220px]";
+  "col-span-12 sm:col-span-6 relative overflow-hidden bg-zinc-100/95 dark:bg-zinc-900/90 border border-black/5 dark:border-white/5 rounded-3xl p-6 sm:p-8 flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-zinc-200/80 dark:hover:bg-zinc-800/90 hover:-translate-y-1 active:scale-[0.98] min-h-[220px] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 appearance-none";
 
 export const HomeKpiGrid = React.memo(
   ({
@@ -105,6 +106,7 @@ export const HomeKpiGrid = React.memo(
     onNavigateCourses,
     onNavigateTeams,
     onNavigateHof,
+    onNavigateRegions,
   }: HomeKpiGridProps) => {
     const missionItems = useMemo(() => {
       const countriesCount = Number(kpi?.countries || 0);
@@ -119,6 +121,7 @@ export const HomeKpiGrid = React.memo(
           barClass: "bg-indigo-500",
           textClass: "text-indigo-500",
           icon: <Globe className="w-3.5 h-3.5 text-indigo-500" />,
+          onClick: onNavigateRegions,
         },
         {
           label: "PLAYERS",
@@ -127,6 +130,7 @@ export const HomeKpiGrid = React.memo(
           barClass: "bg-blue-500",
           textClass: "text-blue-500",
           icon: <User className="w-3.5 h-3.5 text-blue-500" />,
+          onClick: onNavigatePlayers,
         },
         {
           label: "COURSES",
@@ -135,6 +139,7 @@ export const HomeKpiGrid = React.memo(
           barClass: "bg-emerald-500",
           textClass: "text-emerald-500",
           icon: <MapPin className="w-3.5 h-3.5 text-emerald-500" />,
+          onClick: onNavigateCourses,
         },
         {
           label: "RUNS",
@@ -143,12 +148,22 @@ export const HomeKpiGrid = React.memo(
           barClass: "bg-amber-500",
           textClass: "text-amber-500",
           icon: <Timer className="w-3.5 h-3.5 text-amber-500" />,
+          onClick: onNavigateHof,
         },
       ].map((m) => ({
         ...m,
         pct: Math.min(100, Math.max(0, (m.current / m.target) * 100)),
       }));
-    }, [kpi?.countries, kpi?.players, kpi?.courses, kpi?.runs]);
+    }, [
+      kpi?.countries,
+      kpi?.players,
+      kpi?.courses,
+      kpi?.runs,
+      onNavigateRegions,
+      onNavigatePlayers,
+      onNavigateCourses,
+      onNavigateHof,
+    ]);
 
     if (isLoading) {
       return (
@@ -171,7 +186,7 @@ export const HomeKpiGrid = React.memo(
     return (
       <div className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2">
         {/* Card 1: PLAYERS & RUNS */}
-        <div className={KPI_CARD_BASE} onClick={onNavigatePlayers}>
+        <button type="button" className={KPI_CARD_BASE} onClick={onNavigatePlayers}>
           <div className="absolute inset-x-0 bottom-0 top-1/4 opacity-20 group-hover:opacity-40 pointer-events-none transition-opacity duration-500 flex items-end mask-image-bottom">
             {runsTrendData.length > 0 ? (
               <MiniSparkline data={runsTrendData} stroke="#3b82f6" />
@@ -214,10 +229,10 @@ export const HomeKpiGrid = React.memo(
             </div>
             <ArrowRight className="w-5 h-5 text-blue-500 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300" />
           </div>
-        </div>
+        </button>
 
         {/* Card 2: COURSES */}
-        <div className={KPI_CARD_BASE} onClick={onNavigateCourses}>
+        <button type="button" className={KPI_CARD_BASE} onClick={onNavigateCourses}>
           <div className="absolute inset-x-0 bottom-0 top-1/4 opacity-20 group-hover:opacity-40 pointer-events-none transition-opacity duration-500 flex items-end mask-image-bottom">
             {coursesTrendData.length > 0 ? (
               <MiniSparkline data={coursesTrendData} stroke="#10b981" />
@@ -260,10 +275,10 @@ export const HomeKpiGrid = React.memo(
             </div>
             <ArrowRight className="w-5 h-5 text-emerald-500 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300" />
           </div>
-        </div>
+        </button>
 
         {/* Card 3: GYMS & TEAMS */}
-        <div className={KPI_CARD_BASE} onClick={onNavigateTeams}>
+        <button type="button" className={KPI_CARD_BASE} onClick={onNavigateTeams}>
           <div className="absolute inset-x-0 bottom-0 top-1/4 opacity-20 group-hover:opacity-40 pointer-events-none transition-opacity duration-500 flex items-end mask-image-bottom">
             {countriesTrendData.length > 0 ? (
               <MiniSparkline data={countriesTrendData} stroke="#6366f1" />
@@ -306,10 +321,10 @@ export const HomeKpiGrid = React.memo(
             </div>
             <ArrowRight className="w-5 h-5 text-indigo-500 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300" />
           </div>
-        </div>
+        </button>
 
         {/* Card 4: HALL OF FAME */}
-        <div className={KPI_CARD_BASE} onClick={onNavigateHof}>
+        <button type="button" className={KPI_CARD_BASE} onClick={onNavigateHof}>
           <div className="absolute inset-x-0 bottom-0 top-1/4 opacity-20 group-hover:opacity-40 pointer-events-none transition-opacity duration-500 flex items-end mask-image-bottom">
             {medalsTrendData.length > 0 ? (
               <MiniSparkline data={medalsTrendData} stroke="#f59e0b" />
@@ -352,7 +367,7 @@ export const HomeKpiGrid = React.memo(
             </div>
             <ArrowRight className="w-5 h-5 text-amber-500 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300" />
           </div>
-        </div>
+        </button>
 
         {/* Mission Progress Strip: 100 Countries · 1K Players · 1K Courses · 10K Runs */}
         <div className="col-span-12 rounded-3xl p-5 sm:p-6 border bg-black/[0.03] dark:bg-white/[0.04] border-black/5 dark:border-white/5 transition-colors">
@@ -367,10 +382,16 @@ export const HomeKpiGrid = React.memo(
               100 · 1K · 1K · 10K
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
             {missionItems.map((m) => (
-              <div key={m.label} className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+              <button
+                key={m.label}
+                type="button"
+                onClick={m.onClick}
+                aria-label={`Explore ${m.label.toLowerCase()} (${m.current.toLocaleString()} of ${m.target.toLocaleString()})`}
+                className="flex flex-col gap-1.5 text-left rounded-xl p-2.5 -m-1 min-h-[44px] justify-center hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.98] transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums w-full">
                   <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
                     {m.icon}
                     {m.label}
@@ -390,7 +411,7 @@ export const HomeKpiGrid = React.memo(
                     }}
                   />
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </div>

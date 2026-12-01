@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
 import { cn, copyTextWithFallback } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 interface ModalHistoryItem {
   data?: {
@@ -49,16 +50,25 @@ export const ASRBaseModal = React.memo(
     canForward,
   }: ASRBaseModalProps) => {
     const modalRef = useRef<HTMLDivElement>(null);
+    const backdropRef = useRef<HTMLDivElement>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const historyScrollPositions = useRef<Record<number, number>>({});
     const prevIndexRef = useRef(-1);
     const [copied, setCopied] = useState(false);
-
-    // Touch-velocity vertical swipe-to-dismiss on the mobile header grab bar
-    const swipeStartRef = useRef<{ y: number; time: number } | null>(null);
-    const [swipeOffsetY, setSwipeOffsetY] = useState(0);
+    const [isScrolled, setIsScrolled] = useState(false);
 
     useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
+
+    const swipeHandlers = useSwipeSheet({
+      panelRef: modalRef,
+      scrollRef: scrollContainerRef,
+      backdropRef,
+      enabled: isOpen,
+      maxWidthPx: 640,
+      dismissDistancePx: 95,
+      dismissVelocityPxPerMs: 0.45,
+      onDismiss: onClose,
+    });
 
     useEffect(() => {
       if (copied) {
@@ -68,8 +78,8 @@ export const ASRBaseModal = React.memo(
     }, [copied]);
 
     useEffect(() => {
-      if (!isOpen) setSwipeOffsetY(0);
-    }, [isOpen]);
+      if (!isOpen) setIsScrolled(false);
+    }, [isOpen, historyIndex]);
 
     // Handle scroll restoration within modal history (cancels immediately on user scroll)
     useLayoutEffect(() => {
@@ -97,6 +107,7 @@ export const ASRBaseModal = React.memo(
               top: targetY,
               behavior: "instant",
             });
+            setIsScrolled(targetY > 48);
           }
         };
 
@@ -142,42 +153,16 @@ export const ASRBaseModal = React.memo(
             url,
           });
           return;
-        } catch {
-          // User cancelled or native share unsupported; fall back to clipboard
+        } catch (err) {
+          // User explicitly dismissed native share sheet — do not falsely flash "Link Copied"
+          if (err instanceof Error && err.name === "AbortError") {
+            return;
+          }
+          // Native share unsupported/failed; fall back to clipboard
         }
       }
       const ok = await copyTextWithFallback(url);
       if (ok) setCopied(true);
-    };
-
-    const handleTouchStart = (e: React.TouchEvent) => {
-      if (typeof window !== "undefined" && window.innerWidth >= 640) return;
-      const touch = e.touches[0];
-      if (!touch) return;
-      swipeStartRef.current = { y: touch.clientY, time: Date.now() };
-    };
-
-    const handleTouchMove = (e: React.TouchEvent) => {
-      if (!swipeStartRef.current) return;
-      const touch = e.touches[0];
-      if (!touch) return;
-      const deltaY = touch.clientY - swipeStartRef.current.y;
-      if (deltaY > 0) {
-        setSwipeOffsetY(Math.min(deltaY, 260));
-      }
-    };
-
-    const handleTouchEnd = () => {
-      if (!swipeStartRef.current) return;
-      const elapsed = Math.max(1, Date.now() - swipeStartRef.current.time);
-      const velocity = swipeOffsetY / elapsed; // px/ms
-      swipeStartRef.current = null;
-      if (swipeOffsetY > 110 || velocity > 0.6) {
-        setSwipeOffsetY(0);
-        onClose();
-      } else {
-        setSwipeOffsetY(0);
-      }
     };
 
     if (!isOpen) return null;
@@ -190,6 +175,7 @@ export const ASRBaseModal = React.memo(
         className="fixed inset-0 z-[110] flex items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-12 overflow-hidden"
       >
         <div
+          ref={backdropRef}
           className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
@@ -197,16 +183,9 @@ export const ASRBaseModal = React.memo(
         <div
           ref={modalRef}
           tabIndex={-1}
-          style={
-            swipeOffsetY > 0
-              ? {
-                  transform: `translateY(${swipeOffsetY}px)`,
-                  transition: "none",
-                }
-              : undefined
-          }
+          {...swipeHandlers}
           className={cn(
-            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:aspect-[9/19.5] sm:h-auto sm:max-h-[90vh] sm:max-w-[400px] mx-auto sm:rounded-[32px] overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in transition-transform duration-200",
+            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:aspect-[9/19.5] sm:h-auto sm:max-h-[90vh] sm:max-w-[400px] mx-auto sm:rounded-[32px] overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
             theme === "dark"
               ? "bg-[#030303] sm:bg-zinc-950/95 sm:backdrop-blur-3xl sm:ring-white/10"
               : "bg-white sm:bg-white/95 sm:backdrop-blur-3xl sm:ring-zinc-200",
@@ -214,18 +193,20 @@ export const ASRBaseModal = React.memo(
         >
           {/* Mobile Swipe Handle + Sticky Modal Header */}
           <div
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
+            data-swipe-handle="true"
             className={cn(
-              "sticky top-0 z-50 px-3 sm:px-5 pb-3 flex flex-col border-b sm:backdrop-blur-xl pt-[calc(0.5rem+var(--safe-top))] sm:pt-3.5 shrink-0",
+              "sticky top-0 z-50 px-3 sm:px-5 pb-3 flex flex-col border-b sm:backdrop-blur-xl pt-[calc(0.5rem+var(--safe-top))] sm:pt-3.5 shrink-0 transition-shadow duration-200",
               theme === "dark"
                 ? "bg-[#030303]/95 sm:bg-zinc-950/85 border-white/10"
                 : "bg-white/95 sm:bg-white/85 border-zinc-200",
+              isScrolled &&
+                (theme === "dark"
+                  ? "shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+                  : "shadow-[0_6px_20px_rgba(0,0,0,0.08)]"),
             )}
           >
             {/* Mobile grab bar */}
-            <div className="sm:hidden flex justify-center pb-2">
+            <div className="sm:hidden flex justify-center pb-2 touch-none">
               <div
                 className={cn(
                   "w-10 h-1 rounded-full",
@@ -280,8 +261,7 @@ export const ASRBaseModal = React.memo(
               {/* Breadcrumbs */}
               <div className="flex-1 flex items-center justify-center px-1 overflow-hidden mask-fade-edges min-w-0">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap px-1">
-                  {history &&
-                    history.length > 0 &&
+                  {history && history.length > 0 ? (
                     history.map((item, idx) => {
                       const isLast = idx === historyIndex;
                       const isFuture = idx > historyIndex;
@@ -318,7 +298,17 @@ export const ASRBaseModal = React.memo(
                           </button>
                         </React.Fragment>
                       );
-                    })}
+                    })
+                  ) : isScrolled && title ? (
+                    <span
+                      className={cn(
+                        "text-[10px] font-black uppercase tracking-widest truncate px-1.5",
+                        theme === "dark" ? "text-white" : "text-zinc-900",
+                      )}
+                    >
+                      {title}
+                    </span>
+                  ) : null}
                 </div>
               </div>
 
@@ -373,6 +363,10 @@ export const ASRBaseModal = React.memo(
           {/* Content */}
           <div
             ref={scrollContainerRef}
+            onScroll={(e) => {
+              const next = e.currentTarget.scrollTop > 48;
+              setIsScrolled((prev) => (prev === next ? prev : next));
+            }}
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] touch-pan-y flex flex-col relative pb-[env(safe-area-inset-bottom)]"
           >
             <div

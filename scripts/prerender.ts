@@ -208,6 +208,14 @@ async function run() {
     },
   ];
 
+  const ogBackdropCacheDir = path.join(ROOT, ".cache", "og-backdrops");
+  const ogFlagCacheDir = path.join(ROOT, ".cache", "og-flags");
+  const ogAssetsDirtyFile = path.join(ROOT, ".cache", "og-assets.dirty");
+  let flagNetworkWrites = 0;
+  const onFlagCacheWrite = () => {
+    flagNetworkWrites++;
+  };
+
   await Promise.all(
     topLevelRoutes.map(async (route) => {
       const pngBuffer = await generateOgPngBuffer({
@@ -215,6 +223,8 @@ async function run() {
         desc: route.description,
         fontData,
         stats: globalStats,
+        flagCacheDir: ogFlagCacheDir,
+        onFlagCacheWrite,
       });
       await fs.writeFile(path.join(ogDir, route.ogFile), pngBuffer);
       const html = injectMetaTags(baseHtml, {
@@ -247,8 +257,6 @@ async function run() {
   await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf8");
 
   const allCourses = Object.keys(data.cMet || {});
-  const ogBackdropCacheDir = path.join(ROOT, ".cache", "og-backdrops");
-  const ogBackdropDirtyFile = path.join(ROOT, ".cache", "og-backdrops.dirty");
   const activeBackdropFilenames = new Set<string>();
   let backdropDiskHits = 0;
   let backdropNetworkFetches = 0;
@@ -269,12 +277,6 @@ async function run() {
     activeBackdropFilenames,
   );
   const backdropCacheDirty = backdropNetworkFetches > 0 || prunedBackdrops > 0;
-  if (backdropCacheDirty) {
-    await fs.mkdir(path.dirname(ogBackdropDirtyFile), { recursive: true });
-    await fs.writeFile(ogBackdropDirtyFile, `${Date.now()}\n`, "utf8");
-  } else {
-    await fs.unlink(ogBackdropDirtyFile).catch(() => {});
-  }
   console.log(
     `[prerender] Mapbox OG backdrops: ${backdropDiskHits} disk hits, ${backdropNetworkFetches} fetched, ${prunedBackdrops} pruned${backdropAuthBlocked > 0 ? `, ${backdropAuthBlocked} skipped (auth-blocked)` : ""}.`,
   );
@@ -351,6 +353,8 @@ async function run() {
       type: "player",
       stats,
       mapImageDataUri,
+      flagCacheDir: ogFlagCacheDir,
+      onFlagCacheWrite,
     });
     await fs.writeFile(ogFilePath, pngBuffer);
 
@@ -434,6 +438,8 @@ async function run() {
       type: "course",
       stats,
       mapImageDataUri,
+      flagCacheDir: ogFlagCacheDir,
+      onFlagCacheWrite,
     });
     await fs.writeFile(ogFilePath, pngBuffer);
 
@@ -505,6 +511,8 @@ async function run() {
         { value: String(impact), label: "IMPACT" },
         { value: String(sets), label: "SETS" },
       ],
+      flagCacheDir: ogFlagCacheDir,
+      onFlagCacheWrite,
     });
     await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
 
@@ -574,6 +582,8 @@ async function run() {
         { value: pts, label: "SCORE" },
         { value: `#${rank}`, label: "RANK" },
       ],
+      flagCacheDir: ogFlagCacheDir,
+      onFlagCacheWrite,
     });
     await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
 
@@ -625,6 +635,8 @@ async function run() {
         { value: String(reg.courses), label: "COURSES" },
         { value: String(Math.round(reg.runs)), label: "RUNS" },
       ],
+      flagCacheDir: ogFlagCacheDir,
+      onFlagCacheWrite,
     });
     await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
 
@@ -643,7 +655,7 @@ async function run() {
     await writeStaticPage(["regions", slug], pageHtml);
   });
 
-  // 8. Write sitemap.xml & robots.txt
+  // 8. Write sitemap.xml & robots.txt + unified OG asset cache dirty marker
   const lastmod = new Date().toISOString().split("T")[0];
   const uniqueUrls = Array.from(new Set(sitemapUrls));
   const sitemapXml = buildSitemapXml(uniqueUrls, lastmod);
@@ -653,8 +665,16 @@ async function run() {
     fs.writeFile(path.join(DIST_DIR, "robots.txt"), robotsTxt, "utf8"),
   ]);
 
+  const ogAssetsDirty = backdropCacheDirty || flagNetworkWrites > 0;
+  if (ogAssetsDirty) {
+    await fs.mkdir(path.dirname(ogAssetsDirtyFile), { recursive: true });
+    await fs.writeFile(ogAssetsDirtyFile, `${Date.now()}\n`, "utf8");
+  } else {
+    await fs.unlink(ogAssetsDirtyFile).catch(() => {});
+  }
+
   console.log(
-    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, 4 top-level routes, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
+    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, 4 top-level routes, ${flagNetworkWrites} new OG flags cached, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
   );
 }
 

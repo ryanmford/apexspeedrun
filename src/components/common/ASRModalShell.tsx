@@ -2,6 +2,7 @@ import React, { useRef, useId } from "react";
 import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 interface ASRModalShellProps {
   isOpen: boolean;
@@ -31,16 +32,29 @@ export const ASRModalShell = ({
   children,
 }: ASRModalShellProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
   useModalBehavior(isOpen, onClose, containerRef, { allowGlobalSearch });
+
+  const swipeHandlers = useSwipeSheet({
+    panelRef: containerRef,
+    scrollRef,
+    backdropRef,
+    enabled: isOpen,
+    maxWidthPx: 640,
+    dismissDistancePx: 95,
+    dismissVelocityPxPerMs: 0.45,
+    onDismiss: onClose,
+  });
 
   if (!isOpen) return null;
 
   return (
     <div
       className={cn(
-        "fixed inset-0 flex items-center justify-center p-4 sm:p-6 overflow-hidden pointer-events-auto",
+        "fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-hidden pointer-events-auto",
         zLayer,
       )}
       role="dialog"
@@ -48,23 +62,39 @@ export const ASRModalShell = ({
       aria-labelledby={title ? titleId : undefined}
     >
       <div
-        className="absolute inset-0 bg-black/65 backdrop-blur-sm asr-backdrop-in"
+        ref={backdropRef}
+        className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm asr-backdrop-in"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
         ref={containerRef}
         tabIndex={-1}
+        {...swipeHandlers}
         className={cn(
-          "relative w-full rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border",
+          "relative w-full rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border-t sm:border pb-[env(safe-area-inset-bottom)] sm:pb-0",
           maxWidthClass,
           theme === "dark"
             ? "bg-zinc-950 text-zinc-100 border-white/10"
             : "bg-white text-zinc-900 border-black/10",
         )}
       >
+        {/* Mobile grab bar */}
+        <div
+          data-swipe-handle="true"
+          className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0 touch-none"
+        >
+          <div
+            className={cn(
+              "w-10 h-1 rounded-full",
+              theme === "dark" ? "bg-white/20" : "bg-black/15",
+            )}
+          />
+        </div>
+
         {!hideHeader && (
           <div
+            data-swipe-handle="true"
             className={cn(
               "flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 border-b shrink-0",
               theme === "dark" ? "border-white/10" : "border-black/5",
@@ -108,7 +138,10 @@ export const ASRModalShell = ({
             </div>
           </div>
         )}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        <div
+          ref={scrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
+        >
           {children}
         </div>
       </div>

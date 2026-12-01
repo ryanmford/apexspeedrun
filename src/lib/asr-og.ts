@@ -110,22 +110,84 @@ export function toCodePoint(unicodeSurrogates: string): string {
 
 const emojiCache = new Map<string, string>();
 const emojiInflight = new Map<string, Promise<string>>();
+const SAFE_FLAG_FILENAME = /^[a-f0-9-]{1,64}\.svg$/;
 
-async function fetchEmojiDataUri(segment: string): Promise<string> {
+export function isValidSvgMarkup(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  return (
+    (lower.startsWith("<svg") || lower.startsWith("<?xml")) &&
+    lower.includes("<svg") &&
+    lower.includes("</svg>")
+  );
+}
+
+export function resolveSafeFlagCacheFilePath(
+  cacheDir: string,
+  filename: string,
+): string | null {
+  if (!SAFE_FLAG_FILENAME.test(filename)) return null;
+  const resolvedRoot = path.resolve(cacheDir);
+  const resolvedTarget = path.resolve(resolvedRoot, filename);
+  if (
+    resolvedTarget !== resolvedRoot &&
+    !resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)
+  ) {
+    return null;
+  }
+  return resolvedTarget;
+}
+
+export async function fetchEmojiDataUri(
+  segment: string,
+  options?: { cacheDir?: string; onDiskWrite?: () => void },
+): Promise<string> {
   const cp = toCodePoint(segment);
   if (!cp) return "";
   if (emojiCache.has(cp)) return emojiCache.get(cp)!;
   if (emojiInflight.has(cp)) return emojiInflight.get(cp)!;
 
   const promise = (async () => {
+    const filename = `${cp}.svg`;
+    const diskPath = options?.cacheDir
+      ? resolveSafeFlagCacheFilePath(options.cacheDir, filename)
+      : null;
+
+    if (diskPath) {
+      try {
+        const cachedSvg = await fs.readFile(diskPath, "utf8");
+        if (isValidSvgMarkup(cachedSvg)) {
+          const uri = `data:image/svg+xml;base64,${Buffer.from(cachedSvg).toString("base64")}`;
+          emojiCache.set(cp, uri);
+          return uri;
+        }
+      } catch {
+        // Cache miss or unreadable file; fall through to network fetch
+      }
+    }
+
     const url = `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/svg/${cp}.svg`;
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const text = await res.text();
-        const uri = `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
-        emojiCache.set(cp, uri);
-        return uri;
+        if (isValidSvgMarkup(text)) {
+          if (diskPath && options?.cacheDir) {
+            try {
+              await fs.mkdir(path.resolve(options.cacheDir), { recursive: true });
+              const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+              await fs.writeFile(tmpPath, text, "utf8");
+              await fs.rename(tmpPath, diskPath);
+              options.onDiskWrite?.();
+            } catch {
+              // Non-fatal disk cache write failure
+            }
+          }
+          const uri = `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
+          emojiCache.set(cp, uri);
+          return uri;
+        }
       }
     } catch {
       // Ignore failed or timed-out emoji fetch
@@ -711,6 +773,8 @@ export async function generateOgPngBuffer(opts: {
   type?: "player" | "course";
   stats?: { value: string; label: string }[];
   mapImageDataUri?: string | null;
+  flagCacheDir?: string;
+  onFlagCacheWrite?: () => void;
 }): Promise<Buffer> {
   const svg = await satori(
     getOgImageSvg(opts.title, opts.desc, opts.type, opts.stats, opts.mapImageDataUri),
@@ -727,7 +791,10 @@ export async function generateOgPngBuffer(opts: {
       ],
       loadAdditionalAsset: async (code, segment) => {
         if (code === "emoji") {
-          return fetchEmojiDataUri(segment);
+          return fetchEmojiDataUri(segment, {
+            cacheDir: opts.flagCacheDir,
+            onDiskWrite: opts.onFlagCacheWrite,
+          });
         }
         return "";
       },
