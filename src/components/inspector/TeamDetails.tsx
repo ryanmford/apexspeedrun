@@ -131,6 +131,8 @@ export const TeamDetails = React.memo(
               options={[
                 { label: "PLAYERS", value: "players" },
                 { label: "SETTERS", value: "setters" },
+                { label: "VAULT", value: "vault" },
+                { label: "BIO", value: "bio" },
               ]}
               activeOption={uiTab}
               onChange={(t) => {

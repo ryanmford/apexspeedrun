@@ -550,9 +550,10 @@ export const ASRWhatIfSlider = ({
             max={maxTime}
             step={0.01}
             value={rawTargetTime}
+            aria-label="Simulate course time"
+            aria-valuetext={`${targetTime.toFixed(2)} seconds`}
             onChange={(e) => setRawTargetTime(parseFloat(e.target.value))}
-            tabIndex={-1}
-            className="absolute top-1/2 -translate-y-1/2 w-full h-[60px] opacity-0 cursor-ew-resize z-30 touch-none"
+            className="absolute top-1/2 -translate-y-1/2 w-full h-[60px] opacity-0 cursor-ew-resize z-30 touch-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
             style={{ WebkitAppearance: "none" }}
           />
 

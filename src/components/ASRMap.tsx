@@ -28,6 +28,10 @@ import { ThemeContext } from "../theme-context";
 import { useAppStore } from "../store/useAppStore";
 import { useUserLocation } from "../hooks/useUserLocation";
 import {
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../hooks/useASRData";
+import {
   DEFAULT_WORLD_CENTER,
   DEFAULT_WORLD_ZOOM,
   SINGLE_PIN_ZOOM,
@@ -567,8 +571,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           ],
           paint: {
             "circle-radius": 14,
-            "circle-color": "rgba(56, 189, 248, 0.26)",
-            "circle-stroke-color": "#38bdf8",
+            "circle-color": "rgba(245, 158, 11, 0.26)",
+            "circle-stroke-color": "#f59e0b",
             "circle-stroke-width": 2.4,
           },
         });
@@ -985,11 +989,21 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         map.getCanvas().style.cursor = "";
       });
 
+      let lastHoveredCourseName = "";
+
       map.on("mouseenter", LAYER_PIN_DOT, (e) => {
         map.getCanvas().style.cursor = "pointer";
         const feature = e.features?.[0];
         if (!feature || feature.geometry.type !== "Point") return;
         const props = feature.properties;
+        const hoveredName = String(props?.name || "").trim();
+        if (hoveredName) {
+          if (lastHoveredCourseName && lastHoveredCourseName !== hoveredName) {
+            cancelPrefetchCourseDetail(lastHoveredCourseName);
+          }
+          lastHoveredCourseName = hoveredName;
+          prefetchCourseDetail(hoveredName);
+        }
         const [lng, lat] = feature.geometry.coordinates as [number, number];
         const loc = userLocationRef.current;
         const distLabel = loc
@@ -997,12 +1011,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           : null;
         let pinnedStatus: HoverTooltipState["pinnedStatus"] = null;
         if (hasPinnedPlayerRef.current) {
-          const courseKey = String(props?.name || "").trim().toUpperCase();
+          const courseKey = hoveredName.toUpperCase();
           const boost = courseKey ? pinnedBoostMapRef.current?.[courseKey] : undefined;
           if (boost) {
             pinnedStatus = {
               kind: "boost",
-              label: `+${boost.lqGainToWr.toFixed(3)} LQ`,
+              label: `+${boost.lqGainToWr.toFixed(2)} LQ`,
             };
           } else if (courseKey && clearedSetRef.current?.has(courseKey)) {
             pinnedStatus = { kind: "cleared", label: "RUN" };
@@ -1029,6 +1043,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       map.on("mouseleave", LAYER_PIN_DOT, () => {
         map.getCanvas().style.cursor = "";
+        if (lastHoveredCourseName) {
+          cancelPrefetchCourseDetail(lastHoveredCourseName);
+          lastHoveredCourseName = "";
+        }
         setHoverTooltip(null);
       });
 

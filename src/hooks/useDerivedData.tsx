@@ -44,6 +44,14 @@ export const useURLState = () => {
   }), [eventType, isAllTimeContext, setEventType, searchParams, setSearchParams]);
 };
 
+export function safeDecodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
 export const useAppNavigation = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -91,10 +99,17 @@ export const useAppNavigation = () => {
           (typeof entityData === "string" ? entityData : "");
         if (entityName && typeof entityName === "string") {
           const slug = encodeURIComponent(createSlug(entityName));
+          const entityCategory =
+            typeof entityData === "object" && entityData !== null
+              ? (entityData as { category?: string }).category
+              : undefined;
           let prefix = "players";
           if (type === "course") prefix = "courses";
           if (type === "setter") prefix = "setters";
-          if (type === "team") prefix = "teams";
+          if (type === "team") {
+            prefix = entityCategory === "gyms" ? "gyms" : "teams";
+          }
+          if (type === "gym") prefix = "gyms";
           if (type === "region") prefix = "regions";
 
           if (type === "location") {
@@ -141,9 +156,9 @@ export const useAppNavigation = () => {
       const segments = rootPath.split("/").filter(Boolean);
       if (
         segments.length > 1 &&
-        ["players", "courses", "setters", "teams"].includes(segments[0])
+        ["players", "courses", "setters", "teams", "gyms", "regions"].includes(segments[0])
       ) {
-        rootPath = `/${segments[0]}`;
+        rootPath = segments[0] === "regions" ? "/rankings" : `/${segments[0]}`;
       }
 
       // Navigate to that root location
@@ -200,20 +215,38 @@ export const usePlayerList = () => {
   }) || [];
 };
 
-const getInspectorDataForPath = (
+export const getInspectorDataForPath = (
   pathname: string,
   atMet: Record<string, PlayerProfile>,
   masterCourseList: CourseData[],
   settersWithImpact: SetterProfile[],
   setterMet: Record<string, SetterProfile>,
+  teamsAggregated?: Record<string, Record<string, TeamProfile[]>>,
 ) => {
   const pathSegments = pathname.split("/").filter(Boolean);
   const viewPrefix = pathSegments[0];
-  const entitySlug = pathSegments[1]
-    ? decodeURIComponent(pathSegments[1])
-    : null;
+  const rawSegment = pathSegments[1];
+  if (!rawSegment) return null;
 
-  if (!entitySlug) return null;
+  const entitySlug = safeDecodeSegment(rawSegment);
+  if (!entitySlug) {
+    const typeMap: Record<string, string> = {
+      players: "player",
+      courses: "course",
+      setters: "setter",
+      teams: "team",
+      gyms: "gym",
+      regions: "region",
+    };
+    const mappedType = typeMap[viewPrefix];
+    if (!mappedType) return null;
+    return {
+      type: mappedType,
+      data: { name: rawSegment },
+      isNotFound: true,
+      requestedId: rawSegment,
+    };
+  }
 
   const searchKey = entitySlug.toLowerCase().replace(/-/g, " ");
   const normalizedKey = normalizeName(entitySlug);
@@ -275,8 +308,46 @@ const getInspectorDataForPath = (
       requestedId: entitySlug,
     };
   }
-  if (viewPrefix === "teams") {
-    return { type: "team", data: { name: searchKey } };
+  if (viewPrefix === "gyms" || viewPrefix === "teams") {
+    const matchTeam = (pool?: TeamProfile[]) =>
+      pool?.find(
+        (t) =>
+          t?.name?.toLowerCase() === searchKey ||
+          normalizeName(t?.name || "") === normalizedKey,
+      );
+    const gymsAll = teamsAggregated?.gyms?.allTime;
+    const teamsAll = teamsAggregated?.teams?.allTime;
+    const hasLoadedTeams = Boolean(
+      (gymsAll && gymsAll.length > 0) || (teamsAll && teamsAll.length > 0),
+    );
+
+    if (viewPrefix === "gyms") {
+      const matchedGym = matchTeam(gymsAll);
+      const matchedTeamFallback = !matchedGym ? matchTeam(teamsAll) : undefined;
+      const found = matchedGym || matchedTeamFallback;
+      const resolvedCat = matchedGym ? "gyms" : matchedTeamFallback ? "teams" : "gyms";
+      return {
+        type: resolvedCat === "gyms" ? "gym" : "team",
+        data: found
+          ? { ...found, category: resolvedCat }
+          : { name: searchKey, category: "gyms" },
+        isNotFound: hasLoadedTeams && !found,
+        requestedId: entitySlug,
+      };
+    }
+
+    const foundTeam = matchTeam(teamsAll);
+    const foundGymFallback = !foundTeam ? matchTeam(gymsAll) : undefined;
+    const found = foundTeam || foundGymFallback;
+    const resolvedCat = foundTeam ? "teams" : foundGymFallback ? "gyms" : "teams";
+    return {
+      type: resolvedCat === "gyms" ? "gym" : "team",
+      data: found
+        ? { ...found, category: resolvedCat }
+        : { name: searchKey, category: "teams" },
+      isNotFound: hasLoadedTeams && !found,
+      requestedId: entitySlug,
+    };
   }
   if (viewPrefix === "regions") {
     return { type: "region", data: { name: searchKey } };
@@ -292,6 +363,9 @@ export const useInspectorData = () => {
   const masterCourseList = useDataStore((s) => s.masterCourseList);
   const settersWithImpact = useDataStore((s) => s.settersWithImpact);
   const setterMet = useDataStore((s) => s.setterMet as Record<string, SetterProfile>);
+  const teamsAggregated = useDataStore(
+    (s) => s.teamsAggregated as unknown as Record<string, Record<string, TeamProfile[]>>,
+  );
 
   // Only recompute when pathname or state changes, ignoring search params/hash
   const locationPathname = location.pathname;
@@ -311,6 +385,7 @@ export const useInspectorData = () => {
         masterCourseList,
         settersWithImpact,
         setterMet,
+        teamsAggregated,
       );
       if (data) {
         history.unshift(data);
@@ -327,7 +402,7 @@ export const useInspectorData = () => {
       history: history,
       historyIndex: history.length > 0 ? history.length - 1 : -1,
     };
-  }, [locationPathname, locationState, atMet, masterCourseList, settersWithImpact, setterMet]);
+  }, [locationPathname, locationState, atMet, masterCourseList, settersWithImpact, setterMet, teamsAggregated]);
 };
 
 export const useCourseList = () => {

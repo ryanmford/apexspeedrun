@@ -26,6 +26,9 @@ const HERO_VIDEO_ENTRIES: HeroVideoEntry[] = [
   posterSrc: `/posters/${slug}.webp`,
 }));
 
+const HERO_CROSSFADE_MS = 320;
+const HERO_CROSSFADE_LEAD_S = 0.35;
+
 interface HomeHeroProps {
   theme: "light" | "dark";
   onGetStarted: () => void;
@@ -38,7 +41,7 @@ export const HomeHero = React.memo(
     const kpiStats = useDataStore((s) => s.kpiStats);
     const [failedSources, setFailedSources] = React.useState<string[]>([]);
 
-    const [activeVideoIndex, setActiveVideoIndex] = React.useState(() => {
+    const initialIdx = React.useMemo(() => {
       const key = "asr_hero_video_index";
       let nextIndex = Math.floor(Math.random() * HERO_VIDEO_ENTRIES.length);
       try {
@@ -58,7 +61,7 @@ export const HomeHero = React.memo(
         // safe fallback
       }
       return nextIndex;
-    });
+    }, []);
 
     const resolveWorkingSrc = React.useCallback(
       (entry: HeroVideoEntry): string | null => {
@@ -80,32 +83,172 @@ export const HomeHero = React.memo(
       );
     }, [resolveWorkingSrc]);
 
-    const activeMedia = useMemo(() => {
-      const preferred =
-        HERO_VIDEO_ENTRIES[activeVideoIndex] || HERO_VIDEO_ENTRIES[0];
-      const preferredSrc = resolveWorkingSrc(preferred);
-      if (preferredSrc) {
-        return {
-          idx: activeVideoIndex,
-          src: preferredSrc,
-          posterSrc: preferred.posterSrc,
-        };
-      }
-      if (workingEntries.length > 0) {
-        return workingEntries[0];
-      }
-      return {
-        idx: activeVideoIndex,
-        src: null,
-        posterSrc: preferred.posterSrc,
-      };
-    }, [activeVideoIndex, resolveWorkingSrc, workingEntries]);
+    const getNextWorkingIdx = React.useCallback(
+      (currentIdx: number): number | null => {
+        if (workingEntries.length <= 1) return null;
+        const pos = workingEntries.findIndex((e) => e.idx === currentIdx);
+        const next = workingEntries[(pos + 1) % workingEntries.length];
+        return next ? next.idx : null;
+      },
+      [workingEntries],
+    );
 
-    const videoRef = React.useRef<HTMLVideoElement>(null);
+    const [activeSlot, setActiveSlot] = React.useState<0 | 1>(0);
+    const [slotIndices, setSlotIndices] = React.useState<[number, number | null]>([
+      initialIdx,
+      null,
+    ]);
+    const [hasFirstFrame, setHasFirstFrame] = React.useState(false);
+
+    const slot0Ref = React.useRef<HTMLVideoElement>(null);
+    const slot1Ref = React.useRef<HTMLVideoElement>(null);
     const heroContainerRef = React.useRef<HTMLDivElement>(null);
     const isHeroVisibleRef = React.useRef(true);
     const reducedMotionRef = React.useRef(false);
+    const isTransitioningRef = React.useRef(false);
+    const activeSlotRef = React.useRef<0 | 1>(0);
+    activeSlotRef.current = activeSlot;
 
+    const getMediaForIdx = React.useCallback(
+      (idx: number | null) => {
+        if (idx === null) return null;
+        const preferred = HERO_VIDEO_ENTRIES[idx] || HERO_VIDEO_ENTRIES[0];
+        const preferredSrc = resolveWorkingSrc(preferred);
+        if (preferredSrc) {
+          return { idx, src: preferredSrc, posterSrc: preferred.posterSrc };
+        }
+        if (workingEntries.length > 0) return workingEntries[0];
+        return { idx, src: null, posterSrc: preferred.posterSrc };
+      },
+      [resolveWorkingSrc, workingEntries],
+    );
+
+    const slot0Media = useMemo(
+      () => getMediaForIdx(slotIndices[0]),
+      [getMediaForIdx, slotIndices],
+    );
+    const slot1Media = useMemo(
+      () => getMediaForIdx(slotIndices[1]),
+      [getMediaForIdx, slotIndices],
+    );
+    const activeMedia = activeSlot === 0 ? slot0Media : slot1Media;
+
+    const getSlotRef = React.useCallback(
+      (slot: 0 | 1) => (slot === 0 ? slot0Ref.current : slot1Ref.current),
+      [],
+    );
+
+    // Arm standby slot ONLY after active slot paints its first frame (preserves LCP)
+    const armStandbySlot = React.useCallback(
+      (currentActiveSlot: 0 | 1, currentIdx: number) => {
+        const nextIdx = getNextWorkingIdx(currentIdx);
+        if (nextIdx === null) return;
+        setSlotIndices((prev) => {
+          const standby: 0 | 1 = currentActiveSlot === 0 ? 1 : 0;
+          if (prev[standby] === nextIdx) return prev;
+          const next: [number, number | null] = [...prev] as [number, number | null];
+          next[standby] = nextIdx;
+          return next;
+        });
+      },
+      [getNextWorkingIdx],
+    );
+
+    const triggerCrossfade = React.useCallback(
+      (fromSlot: 0 | 1) => {
+        if (isTransitioningRef.current || workingEntries.length <= 1) return;
+        const toSlot: 0 | 1 = fromSlot === 0 ? 1 : 0;
+        const nextVideo = getSlotRef(toSlot);
+        const currentVideo = getSlotRef(fromSlot);
+        const currentIdx = slotIndices[fromSlot];
+        const standbyIdx = slotIndices[toSlot];
+        const targetIdx =
+          standbyIdx !== null
+            ? standbyIdx
+            : currentIdx !== null
+              ? getNextWorkingIdx(currentIdx)
+              : null;
+
+        if (targetIdx === null) return;
+        isTransitioningRef.current = true;
+
+        try {
+          sessionStorage.setItem("asr_hero_video_index", String(targetIdx));
+        } catch {
+          // Ignore sessionStorage restrictions
+        }
+
+        const commitSwap = () => {
+          setActiveSlot(toSlot);
+          window.setTimeout(() => {
+            if (currentVideo) {
+              currentVideo.pause();
+              try {
+                currentVideo.currentTime = 0;
+              } catch {
+                // ignore seek errors
+              }
+            }
+            const queuedIdx = getNextWorkingIdx(targetIdx);
+            setSlotIndices((prev) => {
+              const updated: [number, number | null] = [...prev] as [
+                number,
+                number | null,
+              ];
+              updated[fromSlot] = queuedIdx;
+              return updated;
+            });
+            isTransitioningRef.current = false;
+          }, HERO_CROSSFADE_MS + 40);
+        };
+
+        if (nextVideo && !reducedMotionRef.current && isHeroVisibleRef.current) {
+          nextVideo.defaultMuted = true;
+          nextVideo.muted = true;
+          try {
+            if (nextVideo.currentTime > 0.1) nextVideo.currentTime = 0;
+          } catch {
+            // ignore
+          }
+          const playPromise = nextVideo.play();
+          const onReadyToReveal = () => {
+            const vWithRvfc = nextVideo as HTMLVideoElement & {
+              requestVideoFrameCallback?: (cb: () => void) => number;
+            };
+            if (typeof vWithRvfc.requestVideoFrameCallback === "function") {
+              let done = false;
+              const fallbackTimer = window.setTimeout(() => {
+                if (!done) {
+                  done = true;
+                  commitSwap();
+                }
+              }, 140);
+              vWithRvfc.requestVideoFrameCallback(() => {
+                if (!done) {
+                  done = true;
+                  window.clearTimeout(fallbackTimer);
+                  commitSwap();
+                }
+              });
+            } else {
+              commitSwap();
+            }
+          };
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise.then(onReadyToReveal).catch(commitSwap);
+          } else {
+            onReadyToReveal();
+          }
+        } else {
+          commitSwap();
+        }
+      },
+      [workingEntries.length, getSlotRef, slotIndices, getNextWorkingIdx],
+    );
+
+    const activeSrc = activeSlot === 0 ? slot0Media?.src : slot1Media?.src;
+
+    // Kick off initial active video when source resolves
     React.useEffect(() => {
       const mq =
         typeof window !== "undefined" && window.matchMedia
@@ -113,19 +256,18 @@ export const HomeHero = React.memo(
           : null;
       reducedMotionRef.current = Boolean(mq?.matches);
 
-      const video = videoRef.current;
-      if (!video || !activeMedia.src) return;
+      const video = getSlotRef(activeSlot);
+      if (!video || !activeSrc) return;
       video.defaultMuted = true;
       video.muted = true;
-      video.load();
       if (reducedMotionRef.current) {
         video.pause();
         return;
       }
       if (isHeroVisibleRef.current && document.visibilityState === "visible") {
-        video.play()?.catch(() => {});
+        if (video.paused) video.play()?.catch(() => {});
       }
-    }, [activeMedia.src]);
+    }, [activeSlot, activeSrc, getSlotRef]);
 
     React.useEffect(() => {
       const container = heroContainerRef.current;
@@ -136,7 +278,7 @@ export const HomeHero = React.memo(
       reducedMotionRef.current = Boolean(mq?.matches);
 
       const syncPlayback = () => {
-        const video = videoRef.current;
+        const video = getSlotRef(activeSlotRef.current);
         if (!video) return;
         const shouldPlay =
           !reducedMotionRef.current &&
@@ -176,36 +318,47 @@ export const HomeHero = React.memo(
         mq?.removeEventListener?.("change", onMotionChange);
         document.removeEventListener("visibilitychange", syncPlayback);
       };
+    }, [getSlotRef]);
+
+    const handleSlotError = React.useCallback((failedSrc: string | null) => {
+      if (!failedSrc) return;
+      setFailedSources((prev) =>
+        prev.includes(failedSrc) ? prev : [...prev, failedSrc],
+      );
     }, []);
 
-    const handleVideoError = React.useCallback(() => {
-      if (!activeMedia.src) return;
-      const failed = activeMedia.src;
-      setFailedSources((prev) =>
-        prev.includes(failed) ? prev : [...prev, failed],
-      );
-    }, [activeMedia.src]);
+    const handleSlotPlaying = React.useCallback(
+      (slot: 0 | 1, idx: number | null) => {
+        if (slot !== activeSlotRef.current) return;
+        setHasFirstFrame(true);
+        if (idx !== null) {
+          armStandbySlot(slot, idx);
+        }
+      },
+      [armStandbySlot],
+    );
 
-    const handleVideoEnded = React.useCallback(() => {
-      if (workingEntries.length <= 1) return;
-      const currentPos = workingEntries.findIndex(
-        (entry) => entry.idx === activeMedia.idx,
-      );
-      const nextEntry =
-        workingEntries[(currentPos + 1) % workingEntries.length];
-      if (!nextEntry) return;
-      try {
-        sessionStorage.setItem("asr_hero_video_index", String(nextEntry.idx));
-      } catch {
-        // Ignore sessionStorage restrictions
-      }
-      setActiveVideoIndex(nextEntry.idx);
-    }, [workingEntries, activeMedia.idx]);
+    const handleSlotTimeUpdate = React.useCallback(
+      (slot: 0 | 1, e: React.SyntheticEvent<HTMLVideoElement>) => {
+        if (slot !== activeSlotRef.current || workingEntries.length <= 1) return;
+        const v = e.currentTarget;
+        if (
+          Number.isFinite(v.duration) &&
+          v.duration > 1.2 &&
+          v.duration - v.currentTime <= HERO_CROSSFADE_LEAD_S
+        ) {
+          triggerCrossfade(slot);
+        }
+      },
+      [workingEntries.length, triggerCrossfade],
+    );
 
     const subtitleText =
       kpiStats && kpiStats.courses > 0
         ? `${kpiStats.countries.toLocaleString()} COUNTRIES · ${kpiStats.cities.toLocaleString()} CITIES · ${kpiStats.courses.toLocaleString()} COURSES`
         : "YOU VS. THE COURSE. VERIFIED ON VIDEO.";
+
+    const posterSrc = activeMedia?.posterSrc || HERO_VIDEO_ENTRIES[0].posterSrc;
 
     return (
       <div
@@ -216,30 +369,53 @@ export const HomeHero = React.memo(
         )}
       >
         <div className="absolute inset-0 z-0 bg-black">
-          {activeMedia.src ? (
-            <video
-              ref={videoRef}
-              src={activeMedia.src}
-              poster={activeMedia.posterSrc}
-              preload="metadata"
-              autoPlay
-              playsInline
-              muted
-              loop={workingEntries.length <= 1}
-              onEnded={handleVideoEnded}
-              onError={handleVideoError}
-              className="w-full h-full object-cover opacity-80"
-            />
-          ) : (
-            <img
-              src={activeMedia.posterSrc}
-              alt=""
-              aria-hidden="true"
-              className="w-full h-full object-cover opacity-80"
-            />
-          )}
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none" />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/25 to-black/85 pointer-events-none" />
+          {/* Dedicated LCP poster underneath both video slots; fades once first frame paints */}
+          <img
+            src={posterSrc}
+            alt=""
+            aria-hidden="true"
+            fetchPriority="high"
+            className={cn(
+              "absolute inset-0 w-full h-full object-cover transition-opacity duration-500 pointer-events-none",
+              hasFirstFrame && activeMedia?.src ? "opacity-0" : "opacity-80",
+            )}
+          />
+          {([0, 1] as const).map((slot) => {
+            const media = slot === 0 ? slot0Media : slot1Media;
+            const refObj = slot === 0 ? slot0Ref : slot1Ref;
+            const isActive = activeSlot === slot;
+            if (!media?.src) return null;
+            return (
+              <video
+                key={`hero-slot-${slot}`}
+                ref={refObj}
+                src={media.src}
+                preload={isActive ? "auto" : "metadata"}
+                autoPlay={isActive}
+                playsInline
+                muted
+                loop={workingEntries.length <= 1}
+                onPlaying={() => handleSlotPlaying(slot, media.idx)}
+                onLoadedData={() => {
+                  if (isActive) setHasFirstFrame(true);
+                }}
+                onTimeUpdate={(e) => handleSlotTimeUpdate(slot, e)}
+                onEnded={() => {
+                  if (isActive && workingEntries.length > 1) {
+                    triggerCrossfade(slot);
+                  }
+                }}
+                onError={() => handleSlotError(media.src)}
+                style={{ transitionDuration: `${HERO_CROSSFADE_MS}ms` }}
+                className={cn(
+                  "absolute inset-0 w-full h-full object-cover transition-opacity ease-out pointer-events-none",
+                  isActive ? "opacity-80 z-[2]" : "opacity-0 z-[1]",
+                )}
+              />
+            );
+          })}
+          <div className="absolute inset-0 z-[3] bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none" />
+          <div className="absolute inset-0 z-[3] bg-gradient-to-b from-black/75 via-black/25 to-black/85 pointer-events-none" />
         </div>
 
         {/* Center-Lower Headline, Live Stats & Dual Action CTAs */}

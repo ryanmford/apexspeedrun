@@ -169,6 +169,10 @@ export const ASRHeader = React.memo(
     const skillRunPath = buildSkillRunEntityPath(
       activeEntityType,
       activeEntitySlug,
+      {
+        country: activeEntityCountry,
+        city: activeEntityCity,
+      },
     );
     const apwPath = buildApwEntityPath(activeEntityType, activeEntitySlug, {
       name: activeEntityName,

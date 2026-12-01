@@ -189,7 +189,7 @@ export const RegionDetails = React.memo(
                 type="button"
                 onClick={handleViewOnMap}
                 className={cn(
-                  "mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                   theme === "dark"
                     ? "bg-blue-500/15 border-blue-500/30 text-blue-300 hover:bg-blue-500/25"
                     : "bg-blue-50 border-blue-500/25 text-blue-700 hover:bg-blue-100",

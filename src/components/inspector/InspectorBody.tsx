@@ -140,7 +140,13 @@ export const InspectorBody = React.memo(
                   ? "Course Not Found"
                   : type === "setter"
                     ? "Setter Not Found"
-                    : "Entity Not Found"}
+                    : type === "gym"
+                      ? "Gym Not Found"
+                      : type === "team"
+                        ? "Team Not Found"
+                        : type === "region"
+                          ? "Region Not Found"
+                          : "Entity Not Found"}
             </h2>
             <p
               className={cn(
@@ -190,6 +196,7 @@ export const InspectorBody = React.memo(
         );
         break;
       case "team":
+      case "gym":
         content = (
           <TeamDetails
             team={(finalData || {}) as unknown as TeamProfile}

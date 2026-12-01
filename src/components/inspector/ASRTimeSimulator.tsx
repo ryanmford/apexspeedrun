@@ -140,75 +140,94 @@ export const ASRTimeSimulator = ({
         THEME.BENTO_CARD(theme),
       )}
     >
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full px-4 py-3 flex items-center justify-between outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-      >
-        <div className="flex items-center gap-3">
-          <div
-            className={cn(
-              "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
-              theme === "dark"
-                ? "bg-white/10 text-white"
-                : "bg-black/5 text-black",
-            )}
-          >
-            <Calculator size={18} />
-          </div>
-          <div className="flex flex-col text-left justify-center">
-            <span
-              className={cn(
-                "font-black tracking-tight text-[15px] leading-[1]",
-                "theme-text-base",
-              )}
-            >
-              STAT SIMULATOR
-            </span>
-            <span
-              className={cn(
-                "text-[11px] uppercase tracking-wider font-semibold opacity-60 leading-[1] mt-1",
-                "theme-text-faint",
-              )}
-            >
-              Predict your stats
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="flex bg-black/10 dark:bg-white/10 rounded-lg p-0.5" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full px-4 py-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          aria-expanded={isOpen}
+          className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
             <div
+              className={cn(
+                "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
+                theme === "dark"
+                  ? "bg-white/10 text-white"
+                  : "bg-black/5 text-black",
+              )}
+            >
+              <Calculator size={18} />
+            </div>
+            <div className="flex flex-col text-left justify-center min-w-0">
+              <span
+                className={cn(
+                  "font-black tracking-tight text-[15px] leading-[1]",
+                  "theme-text-base",
+                )}
+              >
+                STAT SIMULATOR
+              </span>
+              <span
+                className={cn(
+                  "text-[11px] uppercase tracking-wider font-semibold opacity-60 leading-[1] mt-1",
+                  "theme-text-faint",
+                )}
+              >
+                Predict your stats
+              </span>
+            </div>
+          </div>
+        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            role="group"
+            aria-label="Simulator division"
+            className="flex bg-black/10 dark:bg-white/10 rounded-lg p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={simGender === "M"}
+              aria-label="Men's division"
               onClick={() => setSimGender("M")}
               className={cn(
-                "px-2 py-0.5 text-[10px] font-black rounded-md transition-all cursor-pointer",
+                "min-w-[36px] min-h-[36px] sm:min-w-[28px] sm:min-h-[28px] px-2 text-[10px] font-black rounded-md transition-all cursor-pointer flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 simGender === "M"
                   ? "bg-white dark:bg-zinc-800 shadow-sm text-black dark:text-white"
                   : "text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white",
               )}
             >
               M
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
+              aria-pressed={simGender === "F"}
+              aria-label="Women's division"
               onClick={() => setSimGender("F")}
               className={cn(
-                "px-2 py-0.5 text-[10px] font-black rounded-md transition-all cursor-pointer",
+                "min-w-[36px] min-h-[36px] sm:min-w-[28px] sm:min-h-[28px] px-2 text-[10px] font-black rounded-md transition-all cursor-pointer flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 simGender === "F"
                   ? "bg-white dark:bg-zinc-800 shadow-sm text-black dark:text-white"
                   : "text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white",
               )}
             >
               W
-            </div>
+            </button>
           </div>
-          <div className="flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setIsOpen(!isOpen)}
+            aria-expanded={isOpen}
+            aria-label={isOpen ? "Collapse stat simulator" : "Expand stat simulator"}
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
             {isOpen ? (
               <ChevronUp size={20} className="opacity-50" />
             ) : (
               <ChevronDown size={20} className="opacity-50" />
             )}
-          </div>
+          </button>
         </div>
-      </button>
+      </div>
 
       {isOpen && (
         <div className="px-4 pb-4 pt-1 animate-in slide-in-from-top-4 fade-in duration-300">

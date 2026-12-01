@@ -10,6 +10,10 @@ import {
 import { cn, formatLocation, THEME } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import { useAppStore } from "../../store/useAppStore";
+import {
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../hooks/useASRData";
 import { ASRDataContext, PlayerPerformance, PlayerProfile } from "../../types";
 
 interface ASRLqOpportunitiesProps {
@@ -76,9 +80,7 @@ export const ASRLqOpportunities = React.memo(
             <div
               className={cn(
                 "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
-                !radar.isQualified
-                  ? "bg-amber-500/15 text-amber-500"
-                  : "bg-blue-500/15 text-blue-500",
+                "bg-amber-500/15 text-amber-500",
               )}
             >
               {!radar.isQualified ? <Target size={17} /> : <TrendingUp size={17} />}
@@ -96,8 +98,8 @@ export const ASRLqOpportunities = React.memo(
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {topTargets[0] && (
-              <span className="hidden sm:inline-flex font-mono text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-blue-500/15 text-blue-500 tabular-nums">
-                +{topTargets[0].lqGainToWr.toFixed(3)} MAX
+              <span className="hidden sm:inline-flex font-mono text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-500 tabular-nums">
+                +{topTargets[0].lqGainToWr.toFixed(2)} MAX
               </span>
             )}
             {isOpen ? (
@@ -151,7 +153,7 @@ export const ASRLqOpportunities = React.memo(
                   <button
                     type="button"
                     onClick={onFindUnrunCourses}
-                    className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-lg bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer"
                   >
                     <MapPin size={12} />
                     <span>FIND UNRUN COURSES</span>
@@ -185,6 +187,9 @@ export const ASRLqOpportunities = React.memo(
                       >
                         <button
                           type="button"
+                          onMouseEnter={() => prefetchCourseDetail(target.courseName)}
+                          onMouseLeave={() => cancelPrefetchCourseDetail(target.courseName)}
+                          onFocus={() => prefetchCourseDetail(target.courseName)}
                           onClick={() =>
                             onEntityClick(
                               "course",
@@ -194,8 +199,8 @@ export const ASRLqOpportunities = React.memo(
                           className={cn(
                             "flex-1 min-w-0 text-left rounded-xl border px-3 py-2.5 min-h-[48px] flex items-center justify-between gap-3 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                             isDark
-                              ? "bg-zinc-950/60 border-white/10 hover:border-blue-500/40 hover:bg-white/5"
-                              : "bg-zinc-50 border-black/10 hover:border-blue-500/40 hover:bg-white",
+                              ? "bg-zinc-950/60 border-white/10 hover:border-amber-500/40 hover:bg-white/5"
+                              : "bg-zinc-50 border-black/10 hover:border-amber-500/40 hover:bg-white",
                           )}
                         >
                           <div className="flex flex-col min-w-0">
@@ -209,8 +214,8 @@ export const ASRLqOpportunities = React.memo(
                             </span>
                           </div>
                           <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
-                            <span className="text-xs font-black text-blue-500">
-                              +{target.lqGainToWr.toFixed(3)} LQ
+                            <span className="text-xs font-black text-amber-500">
+                              +{target.lqGainToWr.toFixed(2)} LQ
                             </span>
                             <span className="text-[10px] font-bold opacity-60">
                               -{target.timeToShaveForWr.toFixed(2)}s to WR

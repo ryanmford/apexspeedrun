@@ -609,7 +609,7 @@ export const ASRCompareDrawer = React.memo(
                     title={`Swap to ${opponent.name} vs ${baseRecord.name}`}
                     aria-label={`Swap matchup to ${opponent.name} vs ${baseRecord.name}`}
                     className={cn(
-                      "min-w-[44px] min-h-[36px] px-2 rounded-xl border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                      "min-w-[44px] min-h-[44px] sm:min-h-[36px] px-2 rounded-xl border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                       theme === "dark"
                         ? "border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-blue-500/40"
                         : "border-black/10 bg-white text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40",
@@ -812,7 +812,7 @@ export const ASRCompareDrawer = React.memo(
                       type="button"
                       onClick={() => setMatrixTab(tab.id)}
                       className={cn(
-                        "min-h-[40px] py-2 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors truncate",
+                        "min-h-[44px] sm:min-h-[38px] py-2 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors truncate outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                         matrixTab === tab.id
                           ? theme === "dark"
                             ? "bg-zinc-800 text-white"
@@ -963,7 +963,7 @@ export const ASRCompareDrawer = React.memo(
                                 type="button"
                                 onClick={() => openCourseInspector(row.name)}
                                 className={cn(
-                                  "flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                                  "flex-1 min-w-0 min-h-[44px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                                   theme === "dark"
                                     ? "hover:bg-white/6"
                                     : "hover:bg-black/5",

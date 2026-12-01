@@ -6,7 +6,14 @@ import {
   cleanNumeric,
   getCombinedFlags,
   formatYYYYMMDD,
+  normalizeName,
 } from "../../lib/asr-utils";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../hooks/useASRData";
 import { ThemeContext } from "../../theme-context";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
@@ -391,10 +398,56 @@ export const ASRRankList = ({
                             "UNKNOWN",
                     ).toUpperCase();
 
+              const resolvedKind =
+                entityType ||
+                (!isArray && item.label
+                  ? "course"
+                  : !isArray && item.name && valueLabel === "IMPACT"
+                    ? "course"
+                    : "player");
+              const prefetchKey =
+                resolvedKind === "course"
+                  ? String(
+                      (!isArray && (item.label || item.name)) ||
+                        meta.name ||
+                        pKey ||
+                        "",
+                    ).trim()
+                  : resolvedKind === "player" || resolvedKind === "setter"
+                    ? normalizeName(String(meta.pKey || meta.name || pKey || ""))
+                    : "";
+
+              const handlePrefetchRow = () => {
+                if (!prefetchKey || isUnclaimedItem || item.isInterim) return;
+                if (resolvedKind === "course") {
+                  prefetchCourseDetail(prefetchKey);
+                } else if (
+                  resolvedKind === "player" ||
+                  resolvedKind === "setter"
+                ) {
+                  prefetchPlayerDetail(prefetchKey);
+                }
+              };
+              const handleCancelPrefetchRow = () => {
+                if (!prefetchKey || isUnclaimedItem || item.isInterim) return;
+                if (resolvedKind === "course") {
+                  cancelPrefetchCourseDetail(prefetchKey);
+                } else if (
+                  resolvedKind === "player" ||
+                  resolvedKind === "setter"
+                ) {
+                  cancelPrefetchPlayerDetail(prefetchKey);
+                }
+              };
+
               return (
                 <div
                   key={`${pKey}-${i}`}
                   data-index={i}
+                  onMouseEnter={handlePrefetchRow}
+                  onMouseLeave={handleCancelPrefetchRow}
+                  onFocus={handlePrefetchRow}
+                  onBlur={handleCancelPrefetchRow}
                   className={
                     item.isInterim
                       ? "opacity-60 grayscale pointer-events-none"
@@ -485,16 +538,16 @@ export const ASRRankList = ({
               );
             })}
             {visibleCount < finalAthletes.length && (
-              <div
-                ref={loaderRef}
-                onClick={loadMore}
-                className="h-20 w-full flex flex-col items-center justify-center cursor-pointer select-none py-4 group active:scale-95 transition-transform"
-                role="button"
-                tabIndex={0}
-                aria-label="Load more records"
-                title="Tap to load more records"
-              >
-                <div className="w-8 h-8 rounded-full border-2 border-zinc-600/30 border-t-zinc-400 dark:border-zinc-700/40 dark:border-t-zinc-200 animate-spin" />
+              <div ref={loaderRef} className="w-full py-2">
+                <button
+                  type="button"
+                  onClick={loadMore}
+                  className="h-16 min-h-[44px] w-full flex flex-col items-center justify-center cursor-pointer select-none py-2 group active:scale-95 transition-transform rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  aria-label="Load more records"
+                  title="Tap to load more records"
+                >
+                  <div className="w-8 h-8 rounded-full border-2 border-zinc-600/30 border-t-zinc-400 dark:border-zinc-700/40 dark:border-t-zinc-200 animate-spin" />
+                </button>
               </div>
             )}
           </div>

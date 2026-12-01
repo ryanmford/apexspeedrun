@@ -35,10 +35,14 @@ jobs:
           for file in ben-tivoli.mp4 joey-harbourfront1.mp4 leon-iron-works.mp4 olof-c4c.mp4 taylor-navfac.mp4; do
             if [ ! -s "public/$file" ]; then
               echo "Hydrating missing hero video: public/$file"
-              curl -fsSL "https://raw.githubusercontent.com/ryanmford/apexspeedrun/main/public/$file" -o "public/$file"
+              curl -fsSL --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/ryanmford/apexspeedrun/main/public/$file" -o "public/$file" || {
+                rm -f "public/$file"
+                echo "::warning::Failed to hydrate public/$file; continuing with poster fallback"
+              }
             fi
           done
       - name: Restore OG asset cache (backdrops + flags)
+        continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -53,12 +57,14 @@ jobs:
       - name: Build and Prerender
         run: npm run build:pages
         env:
+          SITE_ORIGIN: "https://apexspeedrun.com"
           VITE_MAPBOX_ACCESS_TOKEN: ${{ secrets.VITE_MAPBOX_ACCESS_TOKEN }}
           MAPBOX_SERVER_TOKEN: ${{ secrets.MAPBOX_SERVER_TOKEN }}
           MAPBOX_OG_STYLE: ${{ secrets.MAPBOX_OG_STYLE }}
           VITE_STATIC_DEPLOY: "true"
       - name: Save OG asset cache (when dirty)
         if: hashFiles('.cache/og-assets.dirty') != ''
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |

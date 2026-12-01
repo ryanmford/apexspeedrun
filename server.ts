@@ -97,7 +97,9 @@ function getSafeHost(req: express.Request): string {
 }
 
 function getRequestOrigin(req: express.Request): string {
-  const envOrigin = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  const envOrigin = (process.env.SITE_ORIGIN || process.env.APP_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
   const hostHeader = getSafeHost(req);
   if (hostHeader.includes("localhost") || hostHeader.startsWith("127.0.0.1")) {
     return "http://localhost:3000";
@@ -224,7 +226,14 @@ function extractInlineScriptHashes(html: string): string[] {
 }
 
 function buildProductionCsp(inlineScriptHashes: string[]): string {
-  const scriptTokens = ["'self'", ...inlineScriptHashes, "https://api.mapbox.com", "blob:"].join(" ");
+  const scriptTokens = [
+    "'self'",
+    "'wasm-unsafe-eval'",
+    ...inlineScriptHashes,
+    "https://www.googletagmanager.com",
+    "https://api.mapbox.com",
+    "blob:",
+  ].join(" ");
   return [
     "default-src 'self'",
     "base-uri 'self'",
@@ -236,7 +245,7 @@ function buildProductionCsp(inlineScriptHashes: string[]): string {
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
     "connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com https://cdnjs.cloudflare.com https:",
-    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com https://www.tiktok.com",
+    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com https://www.tiktok.com https://drive.google.com",
   ].join("; ");
 }
 
@@ -354,6 +363,13 @@ async function startServer() {
       },
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // Canonicalize legacy /home URL with a real HTTP 301 preserving query params
+  app.get("/home", (req, res) => {
+    const queryIdx = req.originalUrl.indexOf("?");
+    const search = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : "";
+    return res.redirect(301, `/${search}`);
   });
 
   // Dynamic robots.txt and sitemap.xml

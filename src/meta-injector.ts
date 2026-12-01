@@ -8,6 +8,7 @@ import {
   getCombinedFlags,
   formatOgLocation,
   fixCountryEntity,
+  normalizeCountryName,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import {
@@ -333,7 +334,7 @@ export function resolvePageMeta(
   origin = "https://apexspeedrun.com",
 ): MetaData {
   const baseTitle = "APEX SPEED RUN";
-  const baseDesc = "FINDING THE FASTEST HUMANS IRL 🌎 🌍 🌏";
+  const baseDesc = "Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified outdoor courses.";
   const defaultJsonLd = buildWebAppJsonLd(origin, state?.kpiStats ?? null);
 
   if (!state) {
@@ -462,7 +463,7 @@ export function resolvePageMeta(
       ogType = "player";
       ogStats = [
         { value: rating, label: "LQ" },
-        { value: rank === "UR" ? "UR" : `${rank}`, label: "RANK" },
+        { value: rank === "UR" ? "UR" : `#${rank}`, label: "RANK" },
       ];
 
       if (setsCount > 0) {
@@ -554,10 +555,11 @@ export function resolvePageMeta(
       const locStr = formatOgLocation(courseInfo);
       description = `📍 ${locStr}`;
       ogType = "course";
-      const recordPrefix = isAllTime ? "WR" : eventType === "2026" ? "2026" : "OPEN";
+      const mLabel = isAllTime ? "MEN'S WR" : eventType === "2026" ? "2026 (M)" : "OPEN (M)";
+      const fLabel = isAllTime ? "WOMEN'S WR" : eventType === "2026" ? "2026 (W)" : "OPEN (W)";
       ogStats = [
-        { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: `${recordPrefix} (M)` },
-        { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: `${recordPrefix} (W)` },
+        { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: mLabel },
+        { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: fLabel },
       ];
       ogMapCoords = courseInfo.parsedCoords || null;
 
@@ -616,14 +618,30 @@ export function resolvePageMeta(
       title = `${team.name.toUpperCase()} — APEX SPEED RUN`;
       description = `MEMBERS: ${team.playersCount || 0} | SCORE: ${(team.pts || 0).toFixed(2)} PTS.`;
     } else if (section === "regions") {
-      const matchedCourse = (state.masterCourseList || []).find(
-        (c) =>
-          normalizeName(c.country || "") === slug ||
-          normalizeName(c.city || "") === slug,
+      const slugCountry = normalizeName(
+        normalizeCountryName(decodedSegment.replace(/-/g, " ")),
       );
-      const matchedPlayer = (state.data || []).find(
-        (p) => normalizeName(p.countryName || "") === slug,
-      );
+      const matchesCountry = (rawCountry: string, flag?: string) => {
+        if (!rawCountry) return false;
+        const fixedCountry = fixCountryEntity(rawCountry, flag || "").name;
+        const canonicalCountry = normalizeCountryName(rawCountry);
+        return (
+          normalizeName(rawCountry) === slug ||
+          normalizeName(fixedCountry) === slug ||
+          (Boolean(slugCountry) && normalizeName(canonicalCountry) === slugCountry)
+        );
+      };
+      const matchedCourse = (state.masterCourseList || []).find((c) => {
+        const rawCountry = String(c.country || "").trim();
+        return (
+          matchesCountry(rawCountry, c.flag) ||
+          normalizeName(c.city || "") === slug
+        );
+      });
+      const matchedPlayer = (state.data || []).find((p) => {
+        const rawCountry = String(p.countryName || "").trim();
+        return matchesCountry(rawCountry, p.flag);
+      });
       if (!matchedCourse && !matchedPlayer) {
         return {
           title: "REGION NOT FOUND — APEX SPEED RUN",
@@ -632,11 +650,18 @@ export function resolvePageMeta(
           notFound: true,
         };
       }
-      const regionName =
-        (matchedCourse && normalizeName(matchedCourse.city || "") === slug
-          ? matchedCourse.city
-          : matchedCourse?.country || matchedPlayer?.countryName || decodedSegment) ||
-        decodedSegment;
+      let regionName = decodedSegment;
+      if (matchedCourse && normalizeName(matchedCourse.city || "") === slug && matchedCourse.city) {
+        regionName = matchedCourse.city;
+      } else if (matchedCourse?.country) {
+        const canonical = normalizeCountryName(matchedCourse.country);
+        const fixed = fixCountryEntity(matchedCourse.country, matchedCourse.flag || "");
+        regionName = (canonical || fixed.name || matchedCourse.country).trim();
+      } else if (matchedPlayer?.countryName) {
+        const canonical = normalizeCountryName(matchedPlayer.countryName);
+        const fixed = fixCountryEntity(matchedPlayer.countryName, matchedPlayer.flag || "");
+        regionName = (canonical || fixed.name || matchedPlayer.countryName).trim();
+      }
       title = `${regionName.toUpperCase()} — APEX SPEED RUN`;
       description = `EXPLORE VERIFIED SPEED PARKOUR COURSES AND ATHLETES IN ${regionName.toUpperCase()}.`;
     } else {

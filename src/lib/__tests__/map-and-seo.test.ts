@@ -1,13 +1,16 @@
 import fs from "fs";
 import path from "path";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   parseSafeHttpUrl,
   isSafeHttpUrl,
   resolveVideoEmbed,
   buildApwEntityPath,
   buildSkillRunEntityPath,
+  rankSearchMatch,
+  trackPageview,
 } from "../asr-utils";
+import { getInspectorDataForPath } from "../../hooks/useDerivedData";
 import {
   escapeHtml,
   escapeJsonLd,
@@ -340,5 +343,116 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     expect(isValidSvgMarkup(`<?xml version="1.0"?><svg viewBox="0 0 36 36"></svg>`)).toBe(true);
     expect(isValidSvgMarkup(`<!doctype html><html><body>502 Bad Gateway</body></html>`)).toBe(false);
     expect(isValidSvgMarkup("")).toBe(false);
+  });
+
+  it("resolves /gyms/:slug, cross-category fallbacks, and malformed URI segments safely", () => {
+    const teamsAggregated = {
+      gyms: {
+        allTime: [{ name: "Apex Denver", pts: 120.5, playersCount: 8, runsCount: 40 }],
+      },
+      teams: {
+        allTime: [{ name: "Storror", pts: 210.0, playersCount: 7, runsCount: 65 }],
+      },
+    } as unknown as Parameters<typeof getInspectorDataForPath>[5];
+
+    const gymMatch = getInspectorDataForPath("/gyms/apex-denver", {}, [], [], {}, teamsAggregated);
+    expect(gymMatch?.type).toBe("gym");
+    expect(gymMatch?.isNotFound).toBe(false);
+    expect((gymMatch?.data as { name?: string }).name).toBe("Apex Denver");
+
+    const teamFallback = getInspectorDataForPath("/teams/apex-denver", {}, [], [], {}, teamsAggregated);
+    expect(teamFallback?.type).toBe("gym");
+    expect(teamFallback?.isNotFound).toBe(false);
+
+    const gymFallback = getInspectorDataForPath("/gyms/storror", {}, [], [], {}, teamsAggregated);
+    expect(gymFallback?.type).toBe("team");
+    expect(gymFallback?.isNotFound).toBe(false);
+
+    const missingGym = getInspectorDataForPath("/gyms/does-not-exist", {}, [], [], {}, teamsAggregated);
+    expect(missingGym?.type).toBe("gym");
+    expect(missingGym?.isNotFound).toBe(true);
+
+    const malformed = getInspectorDataForPath("/players/%E0%A4%A", {}, [], [], {}, teamsAggregated);
+    expect(malformed?.type).toBe("player");
+    expect(malformed?.isNotFound).toBe(true);
+  });
+
+  it("ranks search matches by exact > prefix > word-boundary > substring > secondary", () => {
+    expect(rankSearchMatch("tivoli", "Tivoli")).toBe(4);
+    expect(rankSearchMatch("tiv", "Tivoli")).toBe(3);
+    expect(rankSearchMatch("works", "Iron Works")).toBe(2);
+    expect(rankSearchMatch("vol", "Tivoli")).toBe(1);
+    expect(rankSearchMatch("denver", "Tivoli", "Denver, USA")).toBe(0);
+    expect(rankSearchMatch("", "Tivoli")).toBe(0);
+  });
+
+  it("normalizes GA4 pageview paths without double slashes", () => {
+    const gtagMock = vi.fn();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { gtag: gtagMock };
+    try {
+      trackPageview("/courses/tivoli/");
+      trackPageview("#//rankings///");
+      trackPageview("/");
+      expect(gtagMock).toHaveBeenNthCalledWith(1, "event", "page_view", {
+        page_path: "/courses/tivoli",
+        page_title: "ASR - COURSES/TIVOLI",
+      });
+      expect(gtagMock).toHaveBeenNthCalledWith(2, "event", "page_view", {
+        page_path: "/rankings",
+        page_title: "ASR - RANKINGS",
+      });
+      expect(gtagMock).toHaveBeenNthCalledWith(3, "event", "page_view", {
+        page_path: "/",
+        page_title: "ASR - HOME",
+      });
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+
+  it("matches canonical country aliases and unified OG stat labels in resolvePageMeta", () => {
+    const state = {
+      data: [{ name: "Joey Adrian", pKey: "joeyadrian", gender: "M", rating: 99.1, countryName: "USA" }],
+      season26Data: [],
+      openData: [],
+      playerLB_AT: { M: { joeyadrian: { rank: 2 } }, F: {} },
+      masterCourseList: [{ name: "TIVOLI", city: "Denver", country: "USA", flag: "🇺🇸" }],
+      cMet: { TIVOLI: { name: "TIVOLI", city: "Denver", country: "USA", flag: "🇺🇸" } },
+      lbAT: { M: { TIVOLI: { joeyadrian: 14.23 } }, F: { TIVOLI: { alice: 16.5 } } },
+      settersWithImpact: [],
+      setterMet: {},
+      teamList_teams_AT: [],
+      teamList_gyms_AT: [],
+    } as unknown as Parameters<typeof resolvePageMeta>[0];
+
+    const playerMeta = resolvePageMeta(state, "/players/joey-adrian", new URLSearchParams());
+    expect(playerMeta.ogStats?.[1]).toEqual({ value: "#2", label: "RANK" });
+
+    const courseMeta = resolvePageMeta(state, "/courses/tivoli", new URLSearchParams());
+    expect(courseMeta.ogStats).toEqual([
+      { value: "14.23", label: "MEN'S WR" },
+      { value: "16.50", label: "WOMEN'S WR" },
+    ]);
+
+    const canonicalRegion = resolvePageMeta(state, "/regions/united-states", new URLSearchParams());
+    expect(canonicalRegion.notFound).toBe(false);
+    expect(canonicalRegion.title).toBe("USA — APEX SPEED RUN");
+
+    const aliasRegion = resolvePageMeta(state, "/regions/usa", new URLSearchParams());
+    expect(aliasRegion.notFound).toBe(false);
+    expect(aliasRegion.title).toBe("USA — APEX SPEED RUN");
+  });
+
+  it("ships matching WebP hero posters for every hero clip", () => {
+    const clips = ["ben-tivoli", "joey-harbourfront1", "leon-iron-works", "olof-c4c", "taylor-navfac"];
+    for (const clip of clips) {
+      const posterPath = path.resolve(process.cwd(), "public", "posters", `${clip}.webp`);
+      expect(fs.existsSync(posterPath)).toBe(true);
+    }
   });
 });

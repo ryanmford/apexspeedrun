@@ -212,7 +212,7 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
     expect(playerMeta.ogType).toBe("player");
     expect(playerMeta.title).toContain("ALICE ALPHA");
     expect(playerMeta.ogStats?.[0]).toEqual({ value: "100.00", label: "LQ" });
-    expect(playerMeta.ogStats?.[1]).toEqual({ value: "1", label: "RANK" });
+    expect(playerMeta.ogStats?.[1]).toEqual({ value: "#1", label: "RANK" });
     // Regression: completed courses resolved via pKey should yield valid parsedCoords
     expect(playerMeta.ogMapCoords).toEqual([40.015, -105.2705]);
 
@@ -223,7 +223,7 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
     expect(courseMeta.ogType).toBe("course");
     expect(courseMeta.description).toBe("📍 Boulder, CO, USA");
     expect(courseMeta.ogMapCoords).toEqual([40.015, -105.2705]);
-    expect(courseMeta.ogStats?.[0]).toEqual({ value: "10.00", label: "WR (M)" });
+    expect(courseMeta.ogStats?.[0]).toEqual({ value: "10.00", label: "MEN'S WR" });
   });
 
   it("formats OG course locations cleanly with and without state/province", () => {

@@ -55,6 +55,33 @@ export const normalizeForSearch = (str: string | null | undefined): string => {
   return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 };
 
+/**
+ * Relevance tier for entity search results:
+ * 4 = exact primary match, 3 = primary prefix, 2 = primary word-boundary match,
+ * 1 = primary substring, 0 = secondary-field-only match (or no primary match).
+ */
+export const rankSearchMatch = (
+  query: string,
+  primary: string | null | undefined,
+  secondary?: string | null | undefined,
+): number => {
+  const q = normalizeForSearch(query).trim();
+  if (!q) return 0;
+  const p = normalizeForSearch(primary).trim();
+  if (p) {
+    if (p === q) return 4;
+    if (p.startsWith(q)) return 3;
+    const words = p.split(/[\s\-_/.,]+/);
+    if (words.some((w) => w.startsWith(q))) return 2;
+    if (p.includes(q)) return 1;
+  }
+  if (secondary) {
+    const s = normalizeForSearch(secondary);
+    if (s.includes(q)) return 0;
+  }
+  return 0;
+};
+
 const ALIAS_MAP: Record<string, string> = {
   "muhammadsteedbaloch": "muhammadbaloch",
 };
@@ -81,7 +108,7 @@ export const normalizeName = (n: string) => {
   return ALIAS_MAP[raw] || raw;
 };
 
-const normalizeCountryName = (name: string) => {
+export const normalizeCountryName = (name: string) => {
   if (!name) return "";
   let n = String(name)
     .toUpperCase()
@@ -867,10 +894,10 @@ export const trackEvent = (eventName: string, params = {}) => {
 
 export const trackPageview = (path: string) => {
   if (typeof window !== "undefined" && window.gtag) {
-    const cleanPath = path.replace(/^#\/?/, "") || "players";
+    const cleanPath = String(path || "").replace(/^#?\/+/, "").replace(/\/+$/, "");
     window.gtag("event", "page_view", {
-      page_path: `/${cleanPath}`,
-      page_title: `ASR - ${cleanPath.toUpperCase()}`,
+      page_path: cleanPath ? `/${cleanPath}` : "/",
+      page_title: cleanPath ? `ASR - ${cleanPath.toUpperCase()}` : "ASR - HOME",
     });
   }
 };

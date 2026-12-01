@@ -203,7 +203,7 @@ export const PlayerDetails = React.memo(
         setPinnedPlayerKey(targetKey);
       }
       setMapFilterMode("unrun");
-      navigate("/courses");
+      navigate("/courses?filter=unrun");
     }, [pinnedPlayerKey, setPinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
 
     const handleFindBoostCourses = useCallback(() => {
@@ -212,7 +212,7 @@ export const PlayerDetails = React.memo(
         setPinnedPlayerKey(targetKey);
       }
       setMapFilterMode("boost");
-      navigate("/courses");
+      navigate("/courses?filter=boost");
     }, [pinnedPlayerKey, setPinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
 
     const sortedRankListRuns = useMemo(() => {
@@ -385,7 +385,7 @@ export const PlayerDetails = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(
-                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark"
                       ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800 hover:border-white/30"
                       : "bg-zinc-100 border-black/15 text-zinc-900 hover:bg-zinc-200 hover:border-black/30",
@@ -399,7 +399,7 @@ export const PlayerDetails = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(
-                    "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     theme === "dark"
                       ? "bg-purple-500/12 border-purple-500/35 text-purple-400 hover:bg-purple-500/20"
                       : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
@@ -580,15 +580,19 @@ export const PlayerDetails = React.memo(
                     )}
                   >
                     <button
+                      type="button"
+                      aria-label={`Sort runs by ${sortCategory}`}
                       onClick={() => setIsSortOpen(true)}
-                      className="px-3 py-1.5 hover:opacity-70 transition-opacity uppercase"
+                      className="min-h-[44px] sm:min-h-[32px] px-3.5 sm:px-3 hover:opacity-70 transition-opacity uppercase cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-l-full"
                     >
                       {sortCategory}
                     </button>
                     <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
                     <button
+                      type="button"
+                      aria-label={sortDirection === "desc" ? "Sort ascending" : "Sort descending"}
                       onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                      className="px-2 py-1.5 hover:opacity-70 transition-opacity flex items-center justify-center"
+                      className="min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] px-2 hover:opacity-70 transition-opacity flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-full"
                     >
                       <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
                     </button>
@@ -712,7 +716,7 @@ export const PlayerDetails = React.memo(
                         )
                       }
                       className={cn(
-                        "inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-[4px] border text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer",
+                        "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-[4px] border text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                         theme === "dark"
                           ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800 hover:border-blue-500/40"
                           : "bg-zinc-100 border-black/15 text-zinc-800 hover:bg-zinc-200 hover:border-blue-500/40",

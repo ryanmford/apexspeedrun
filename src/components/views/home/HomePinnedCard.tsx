@@ -13,7 +13,12 @@ import {
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
-import { fetchPlayerDetail } from "../../../hooks/useASRData";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../../hooks/useASRData";
 import {
   cn,
   createSlug,
@@ -59,7 +64,6 @@ export const HomePinnedCard = React.memo(
         typeof player.wins === "number"
           ? player.wins
           : perfs.filter((r) => r.rank === 1).length;
-      const remainingToQualify = Math.max(0, 3 - uniqueCourses);
       const winPct =
         uniqueCourses > 0 ? (wins / uniqueCourses) * 100 : 0;
 
@@ -70,6 +74,7 @@ export const HomePinnedCard = React.memo(
         courseLeaderboards: lbAT?.[gender],
         mode: "all-time",
       });
+      const remainingToQualify = radar.remainingToQualify;
       const streaks = computeActivityStreaks(perfs);
 
       const clearedNames = new Set<string>();
@@ -146,9 +151,12 @@ export const HomePinnedCard = React.memo(
     const targetMapMode: "boost" | "unrun" =
       boostCount > 0 ? "boost" : "unrun";
 
+    const playerPrefetchKey = normalizeName(player.pKey || player.name || "");
     const handlePrefetch = () => {
-      const key = normalizeName(player.pKey || player.name || "");
-      if (key) void fetchPlayerDetail(key);
+      if (playerPrefetchKey) prefetchPlayerDetail(playerPrefetchKey);
+    };
+    const handleCancelPrefetch = () => {
+      if (playerPrefetchKey) cancelPrefetchPlayerDetail(playerPrefetchKey);
     };
 
     const handleOpenProfile = () => {
@@ -164,7 +172,7 @@ export const HomePinnedCard = React.memo(
 
     const handleOpenMap = () => {
       setMapFilterMode(targetMapMode);
-      navigate("/courses");
+      navigate(`/courses?filter=${targetMapMode}`);
     };
 
     const handleOpenCourse = (courseName: string, courseObj?: CourseData) => {
@@ -193,6 +201,7 @@ export const HomePinnedCard = React.memo(
             <button
               type="button"
               onMouseEnter={handlePrefetch}
+              onMouseLeave={handleCancelPrefetch}
               onFocus={handlePrefetch}
               onClick={handleOpenProfile}
               className="flex-1 min-w-0 text-left group cursor-pointer focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-3xl focus-visible:after:ring-2 focus-visible:after:ring-blue-500"
@@ -305,11 +314,14 @@ export const HomePinnedCard = React.memo(
                     gain:{" "}
                     <button
                       type="button"
+                      onMouseEnter={() => prefetchCourseDetail(topBoost.courseName)}
+                      onMouseLeave={() => cancelPrefetchCourseDetail(topBoost.courseName)}
+                      onFocus={() => prefetchCourseDetail(topBoost.courseName)}
                       onClick={() => handleOpenCourse(topBoost.courseName)}
-                      className="relative z-10 inline-flex items-center gap-1 px-1.5 py-0.5 -my-0.5 rounded-md font-black uppercase text-current hover:text-blue-500 underline decoration-blue-500/40 underline-offset-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="relative z-10 inline-flex items-center gap-1 px-1.5 py-0.5 -my-0.5 rounded-md font-black uppercase text-current hover:text-amber-500 underline decoration-amber-500/40 underline-offset-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       <span>{topBoost.courseName}</span>
-                      <span className="font-mono tabular-nums text-blue-500 no-underline">
+                      <span className="font-mono tabular-nums text-amber-500 no-underline">
                         (+{topBoost.lqGainToWr.toFixed(2)} LQ)
                       </span>
                     </button>
@@ -333,6 +345,9 @@ export const HomePinnedCard = React.memo(
               {nearestActionCourse && (
                 <button
                   type="button"
+                  onMouseEnter={() => prefetchCourseDetail(nearestActionCourse.course.name)}
+                  onMouseLeave={() => cancelPrefetchCourseDetail(nearestActionCourse.course.name)}
+                  onFocus={() => prefetchCourseDetail(nearestActionCourse.course.name)}
                   onClick={() =>
                     handleOpenCourse(
                       nearestActionCourse.course.name,
@@ -340,7 +355,7 @@ export const HomePinnedCard = React.memo(
                     )
                   }
                   className={cn(
-                    "relative z-10 self-start inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "relative z-10 self-start inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark"
                       ? "bg-white/[0.04] border-white/10 text-zinc-200 hover:border-blue-500/45 hover:text-blue-400"
                       : "bg-zinc-50 border-black/10 text-zinc-800 hover:border-blue-500/45 hover:text-blue-600",
@@ -391,6 +406,7 @@ export const HomePinnedCard = React.memo(
               <button
                 type="button"
                 onMouseEnter={handlePrefetch}
+                onMouseLeave={handleCancelPrefetch}
                 onFocus={handlePrefetch}
                 onClick={handleOpenProfile}
                 className={cn(

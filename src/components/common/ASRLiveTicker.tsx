@@ -3,7 +3,14 @@ import {
   cn,
   formatFlagsWithSpace,
   getCombinedFlags,
+  normalizeName,
 } from "../../lib/asr-utils";
+import {
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+} from "../../hooks/useASRData";
 import { useDataStore } from "../../store/useDataStore";
 import type { RecentFeedItem } from "../../types";
 
@@ -206,6 +213,22 @@ export const ASRLiveTicker = React.memo(
           <button
             type="button"
             tabIndex={isDuplicate ? -1 : undefined}
+            onMouseEnter={() => {
+              const cKey = entry.item.course?.name || entry.item.courseName || "";
+              if (cKey) prefetchCourseDetail(cKey);
+            }}
+            onMouseLeave={() => {
+              const cKey = entry.item.course?.name || entry.item.courseName || "";
+              if (cKey) cancelPrefetchCourseDetail(cKey);
+            }}
+            onFocus={() => {
+              const cKey = entry.item.course?.name || entry.item.courseName || "";
+              if (cKey) prefetchCourseDetail(cKey);
+            }}
+            onBlur={() => {
+              const cKey = entry.item.course?.name || entry.item.courseName || "";
+              if (cKey) cancelPrefetchCourseDetail(cKey);
+            }}
             onClick={(e) => {
               e.stopPropagation();
               onEntityClick(
@@ -231,6 +254,30 @@ export const ASRLiveTicker = React.memo(
           <button
             type="button"
             tabIndex={isDuplicate ? -1 : undefined}
+            onMouseEnter={() => {
+              const pKey = normalizeName(
+                entry.item.athlete?.pKey || entry.item.athlete?.name || entry.item.name || "",
+              );
+              if (pKey) prefetchPlayerDetail(pKey);
+            }}
+            onMouseLeave={() => {
+              const pKey = normalizeName(
+                entry.item.athlete?.pKey || entry.item.athlete?.name || entry.item.name || "",
+              );
+              if (pKey) cancelPrefetchPlayerDetail(pKey);
+            }}
+            onFocus={() => {
+              const pKey = normalizeName(
+                entry.item.athlete?.pKey || entry.item.athlete?.name || entry.item.name || "",
+              );
+              if (pKey) prefetchPlayerDetail(pKey);
+            }}
+            onBlur={() => {
+              const pKey = normalizeName(
+                entry.item.athlete?.pKey || entry.item.athlete?.name || entry.item.name || "",
+              );
+              if (pKey) cancelPrefetchPlayerDetail(pKey);
+            }}
             onClick={(e) => {
               e.stopPropagation();
               onEntityClick(
@@ -265,7 +312,7 @@ export const ASRLiveTicker = React.memo(
           {entry.fires > 0 && (
             <div className="flex items-center shrink-0 opacity-80 group-hover:opacity-100 transition-opacity h-4">
               {Array.from({ length: entry.fires }).map((_, i) => (
-                <span key={i} className="animate-pulse whitespace-pre">
+                <span key={i} className="whitespace-pre">
                   {" "}
                   🔥
                 </span>

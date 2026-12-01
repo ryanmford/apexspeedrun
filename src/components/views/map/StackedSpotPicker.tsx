@@ -5,6 +5,10 @@ import type { CourseBoostTarget } from "../../../lib/asr-data-compute";
 import { cn, formatLocation, getCombinedFlags } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../../hooks/useSwipeSheet";
+import {
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../../hooks/useASRData";
 
 export type StackedCourseItem = CourseData & { distanceKm?: number };
 
@@ -145,6 +149,9 @@ export const StackedSpotPicker = React.memo(
                 <button
                   key={c.name}
                   type="button"
+                  onMouseEnter={() => prefetchCourseDetail(c.name)}
+                  onMouseLeave={() => cancelPrefetchCourseDetail(c.name)}
+                  onFocus={() => prefetchCourseDetail(c.name)}
                   onClick={() => {
                     onClose();
                     onSelect(c);
@@ -160,7 +167,11 @@ export const StackedSpotPicker = React.memo(
                     <div
                       className={cn(
                         "w-10 h-10 rounded-xl flex flex-col items-center justify-center text-white shrink-0 shadow-xs",
-                        isCleared ? "bg-emerald-600" : "bg-blue-600",
+                        boostTarget
+                          ? "bg-amber-500 text-black"
+                          : isCleared
+                            ? "bg-emerald-600"
+                            : "bg-blue-600",
                       )}
                     >
                       <span className="font-mono text-xs font-black leading-none tabular-nums">
@@ -177,7 +188,7 @@ export const StackedSpotPicker = React.memo(
                           {c.name}
                         </span>
                         {boostTarget ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-500 font-mono text-[9px] font-black uppercase tabular-nums shrink-0">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-mono text-[9px] font-black uppercase tabular-nums shrink-0">
                             <TrendingUp size={9} />
                             +{boostTarget.lqGainToWr.toFixed(2)} LQ
                           </span>

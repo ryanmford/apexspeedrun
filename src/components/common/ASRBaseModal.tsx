@@ -280,7 +280,7 @@ export const ASRBaseModal = React.memo(
                             onClick={() => onJump?.(idx)}
                             disabled={isLast}
                             className={cn(
-                              "text-[10px] min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-widest transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
+                              "text-[10px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-widest transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
                               isLast
                                 ? theme === "dark"
                                   ? "text-white"

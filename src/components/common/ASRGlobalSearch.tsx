@@ -30,12 +30,18 @@ import {
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, type RecentSearchItem } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
-import { fetchPlayerDetail } from "../../hooks/useASRData";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../hooks/useASRData";
 import {
   cn,
   createSlug,
   normalizeForSearch,
   normalizeName,
+  rankSearchMatch,
 } from "../../lib/asr-utils";
 import { ASREmptyState } from "./ASREmptyState";
 import {
@@ -58,6 +64,7 @@ interface CommandItem {
   icon: React.ReactNode;
   onSelect: () => void;
   prefetchPlayerKey?: string;
+  prefetchCourseName?: string;
   secondaryAction?: {
     label: string;
     icon: React.ReactNode;
@@ -219,7 +226,7 @@ export const ASRGlobalSearch = React.memo(
 
     const selectEntity = useCallback(
       (
-        type: "player" | "course" | "setter" | "team" | "location",
+        type: "player" | "course" | "setter" | "team" | "gym" | "location",
         data: Record<string, unknown>,
         recentMeta?: RecentSearchItem,
       ) => {
@@ -271,7 +278,7 @@ export const ASRGlobalSearch = React.memo(
             onSelect: () => {
               handleClose();
               setMapFilterMode("boost");
-              navigate("/courses");
+              navigate("/courses?filter=boost");
             },
           });
           out.push({
@@ -296,6 +303,11 @@ export const ASRGlobalSearch = React.memo(
             label: recent.name,
             meta: recent.type.toUpperCase(),
             icon: <Clock size={15} className="opacity-55" />,
+            prefetchPlayerKey:
+              recent.type === "player" || recent.type === "setter"
+                ? normalizeName(recent.pKey || recent.name)
+                : undefined,
+            prefetchCourseName: recent.type === "course" ? recent.name : undefined,
             onSelect: () => {
               if (recent.type === "player") {
                 const found = allPlayers.find(
@@ -350,7 +362,7 @@ export const ASRGlobalSearch = React.memo(
                   (t: TeamProfile) => t.name === recent.name,
                 );
                 selectEntity(
-                  "team",
+                  recent.type === "gym" ? "gym" : "team",
                   (found || {
                     name: recent.name,
                     category: recent.type === "gym" ? "gyms" : "teams",
@@ -436,6 +448,7 @@ export const ASRGlobalSearch = React.memo(
             label: c.name,
             meta: `${c.totalAllTimeRuns || 0} Runs${c.city ? ` · ${c.city}` : ""}`,
             icon: <MapPin size={15} className="text-blue-500" />,
+            prefetchCourseName: c.name,
             onSelect: () =>
               selectEntity(
                 "course",
@@ -452,11 +465,17 @@ export const ASRGlobalSearch = React.memo(
       const searchTerms = q.split(/[\s,]+/).filter(Boolean);
       if (searchTerms.length === 0) return out;
 
-      // Locations
+      // Locations (ranked by match tier, then course count)
       indexedLocations
         .filter((l) => {
           const key = l.searchKey || normalizeForSearch(l.name);
           return searchTerms.every((term) => key.includes(term));
+        })
+        .sort((a, b) => {
+          const ra = rankSearchMatch(q, a.city || a.name, a.name);
+          const rb = rankSearchMatch(q, b.city || b.name, b.name);
+          if (rb !== ra) return rb - ra;
+          return b.courseCount - a.courseCount;
         })
         .slice(0, 6)
         .forEach((l) => {
@@ -492,8 +511,8 @@ export const ASRGlobalSearch = React.memo(
           });
         });
 
-      // Courses
-      masterCourseList
+      // Courses (ranked by match tier, then runs)
+      const matchedCourses = masterCourseList
         .filter((c) => {
           const key =
             c.searchKey ||
@@ -502,28 +521,47 @@ export const ASRGlobalSearch = React.memo(
             );
           return searchTerms.every((term) => key.includes(term));
         })
-        .sort(
-          (a, b) =>
-            Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0),
-        )
-        .slice(0, 10)
-        .forEach((c) => {
-          out.push({
-            id: `course-${c.name}`,
-            section: "Courses",
-            label: c.name,
-            meta: `${c.totalAllTimeRuns || 0} Runs${c.city ? ` · ${c.city}` : ""}`,
-            icon: <MapPin size={15} className="text-blue-500" />,
-            onSelect: () =>
-              selectEntity(
-                "course",
-                c as unknown as Record<string, unknown>,
-                { type: "course", name: c.name, flag: c.flag },
-              ),
-          });
+        .sort((a, b) => {
+          const ra = rankSearchMatch(q, a.name, a.searchKey);
+          const rb = rankSearchMatch(q, b.name, b.searchKey);
+          if (rb !== ra) return rb - ra;
+          return (
+            Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0)
+          );
         });
 
-      // Players
+      matchedCourses.slice(0, 10).forEach((c) => {
+        out.push({
+          id: `course-${c.name}`,
+          section: "Courses",
+          label: c.name,
+          meta: `${c.totalAllTimeRuns || 0} Runs${c.city ? ` · ${c.city}` : ""}`,
+          icon: <MapPin size={15} className="text-blue-500" />,
+          prefetchCourseName: c.name,
+          onSelect: () =>
+            selectEntity(
+              "course",
+              c as unknown as Record<string, unknown>,
+              { type: "course", name: c.name, flag: c.flag },
+            ),
+        });
+      });
+
+      if (matchedCourses.length > 10) {
+        out.push({
+          id: `course-overflow-${q}`,
+          section: "Courses",
+          label: `View all ${matchedCourses.length} matching courses on Map`,
+          meta: `Filter map by "${trimmed}"`,
+          icon: <MapIcon size={15} className="text-blue-500" />,
+          onSelect: () => {
+            handleClose();
+            navigate(`/courses?q=${encodeURIComponent(trimmed)}`);
+          },
+        });
+      }
+
+      // Players (ranked by match tier, then LQ rating)
       allPlayers
         .filter((p) => {
           const key =
@@ -533,7 +571,12 @@ export const ASRGlobalSearch = React.memo(
             );
           return searchTerms.every((term) => key.includes(term));
         })
-        .sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
+        .sort((a, b) => {
+          const ra = rankSearchMatch(q, a.name, a.searchKey);
+          const rb = rankSearchMatch(q, b.name, b.searchKey);
+          if (rb !== ra) return rb - ra;
+          return Number(b.rating || 0) - Number(a.rating || 0);
+        })
         .slice(0, 10)
         .forEach((p) => {
           out.push({
@@ -557,13 +600,18 @@ export const ASRGlobalSearch = React.memo(
           });
         });
 
-      // Setters
+      // Setters (ranked by match tier, then impact)
       settersList
         .filter((s) => {
           const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
           return searchTerms.every((term) => key.includes(term));
         })
-        .sort((a, b) => Number(b.impact || 0) - Number(a.impact || 0))
+        .sort((a, b) => {
+          const ra = rankSearchMatch(q, a.name, a.location);
+          const rb = rankSearchMatch(q, b.name, b.location);
+          if (rb !== ra) return rb - ra;
+          return Number(b.impact || 0) - Number(a.impact || 0);
+        })
         .slice(0, 5)
         .forEach((s) => {
           out.push({
@@ -572,6 +620,7 @@ export const ASRGlobalSearch = React.memo(
             label: s.name,
             meta: `${s.sets || 0} Sets · ${s.impact || 0} Impact`,
             icon: <Hammer size={15} className="text-amber-500" />,
+            prefetchPlayerKey: normalizeName(s.pKey || s.name),
             onSelect: () =>
               selectEntity(
                 "setter",
@@ -581,7 +630,7 @@ export const ASRGlobalSearch = React.memo(
           });
         });
 
-      // Gyms & Teams
+      // Gyms & Teams (ranked by match tier, then pts)
       const gymsArr = teamsAggregated?.gyms?.allTime || [];
       const teamsArr = teamsAggregated?.teams?.allTime || [];
       [...gymsArr, ...teamsArr]
@@ -589,7 +638,12 @@ export const ASRGlobalSearch = React.memo(
           const key = t.searchKey || normalizeForSearch(t.name);
           return searchTerms.every((term) => key.includes(term));
         })
-        .sort((a, b) => Number(b.pts || 0) - Number(a.pts || 0))
+        .sort((a, b) => {
+          const ra = rankSearchMatch(q, a.name, a.searchKey);
+          const rb = rankSearchMatch(q, b.name, b.searchKey);
+          if (rb !== ra) return rb - ra;
+          return Number(b.pts || 0) - Number(a.pts || 0);
+        })
         .slice(0, 8)
         .forEach((t) => {
           const isGym = t.category === "gyms";
@@ -601,7 +655,7 @@ export const ASRGlobalSearch = React.memo(
             icon: <Users size={15} className="text-indigo-400" />,
             onSelect: () =>
               selectEntity(
-                "team",
+                isGym ? "gym" : "team",
                 t as unknown as Record<string, unknown>,
                 { type: isGym ? "gym" : "team", name: t.name },
               ),
@@ -649,18 +703,31 @@ export const ASRGlobalSearch = React.memo(
     useEffect(() => {
       const currentItem = items[activeIndex];
       if (currentItem?.prefetchPlayerKey) {
-        void fetchPlayerDetail(currentItem.prefetchPlayerKey);
+        prefetchPlayerDetail(currentItem.prefetchPlayerKey);
       }
-      if (!lastNavWasKeyboardRef.current) return;
-      lastNavWasKeyboardRef.current = false;
-      const container = listRef.current;
-      if (!container) return;
-      const activeEl = container.querySelector<HTMLElement>(
-        `[data-cmd-idx="${activeIndex}"]`,
-      );
-      if (activeEl) {
-        activeEl.scrollIntoView({ block: "nearest" });
+      if (currentItem?.prefetchCourseName) {
+        prefetchCourseDetail(currentItem.prefetchCourseName);
       }
+      if (lastNavWasKeyboardRef.current) {
+        lastNavWasKeyboardRef.current = false;
+        const container = listRef.current;
+        if (container) {
+          const activeEl = container.querySelector<HTMLElement>(
+            `[data-cmd-idx="${activeIndex}"]`,
+          );
+          if (activeEl) {
+            activeEl.scrollIntoView({ block: "nearest" });
+          }
+        }
+      }
+      return () => {
+        if (currentItem?.prefetchPlayerKey) {
+          cancelPrefetchPlayerDetail(currentItem.prefetchPlayerKey);
+        }
+        if (currentItem?.prefetchCourseName) {
+          cancelPrefetchCourseDetail(currentItem.prefetchCourseName);
+        }
+      };
     }, [activeIndex, items]);
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -766,7 +833,7 @@ export const ASRGlobalSearch = React.memo(
                 onClick={handleClose}
                 aria-label="Close search"
                 className={cn(
-                  "px-2.5 min-h-[36px] rounded-lg border text-[10px] font-mono uppercase tracking-wider outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "px-2.5 min-h-[44px] sm:min-h-[36px] rounded-lg border text-[10px] font-mono uppercase tracking-wider outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   theme === "dark"
                     ? "border-white/15 text-zinc-400 hover:text-white"
                     : "border-black/10 text-zinc-500 hover:text-black",
@@ -796,7 +863,7 @@ export const ASRGlobalSearch = React.memo(
                       <button
                         type="button"
                         onClick={clearRecentSearches}
-                        className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-blue-500 transition-colors min-h-[32px] px-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-blue-500 transition-colors min-h-[44px] sm:min-h-[32px] px-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         Clear
                       </button>
@@ -816,7 +883,18 @@ export const ASRGlobalSearch = React.memo(
                             lastNavWasKeyboardRef.current = false;
                             setActiveIndex(flatIndex);
                             if (item.prefetchPlayerKey) {
-                              void fetchPlayerDetail(item.prefetchPlayerKey);
+                              prefetchPlayerDetail(item.prefetchPlayerKey);
+                            }
+                            if (item.prefetchCourseName) {
+                              prefetchCourseDetail(item.prefetchCourseName);
+                            }
+                          }}
+                          onMouseLeave={() => {
+                            if (item.prefetchPlayerKey) {
+                              cancelPrefetchPlayerDetail(item.prefetchPlayerKey);
+                            }
+                            if (item.prefetchCourseName) {
+                              cancelPrefetchCourseDetail(item.prefetchCourseName);
                             }
                           }}
                           className={cn(

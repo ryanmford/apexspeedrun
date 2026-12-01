@@ -7,14 +7,14 @@
     <!-- Primary Meta Tags -->
     <title>APEX SPEED RUN</title>
     <meta name="title" content="APEX SPEED RUN">
-    <meta name="description" content="FINDING THE FASTEST HUMANS IRL 🌎 🌍 🌏">
+    <meta name="description" content="Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified outdoor courses.">
     <link rel="canonical" href="https://apexspeedrun.com/">
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://apexspeedrun.com/">
-    <meta property="og:title" content="APEX SPEED RUN | FINDING THE FASTEST HUMANS IRL 🌎 🌍 🌏">
-    <meta property="og:description" content="TRACK YOUR PARKOUR SPEEDRUNS, COMPETE WITH ATHLETES WORLDWIDE, AND CLIMB THE RANKS TO BECOME THE ULTIMATE CHAMPION.">
+    <meta property="og:title" content="APEX SPEED RUN | Global Speed Parkour Leaderboards">
+    <meta property="og:description" content="Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified outdoor courses.">
     <!-- Using the ASR logo as a fallback share image -->
     <meta property="og:image" content="https://apexspeedrun.com/apexspeedrun.png">
     <meta property="og:image:alt" content="APEX SPEED RUN">
@@ -23,8 +23,8 @@
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:url" content="https://apexspeedrun.com/">
-    <meta name="twitter:title" content="APEX SPEED RUN | FINDING THE FASTEST HUMANS IRL 🌎 🌍 🌏">
-    <meta name="twitter:description" content="TRACK YOUR PARKOUR SPEEDRUNS, COMPETE WITH ATHLETES WORLDWIDE, AND CLIMB THE RANKS TO BECOME THE ULTIMATE CHAMPION.">
+    <meta name="twitter:title" content="APEX SPEED RUN | Global Speed Parkour Leaderboards">
+    <meta name="twitter:description" content="Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified outdoor courses.">
     <meta name="twitter:image" content="https://apexspeedrun.com/apexspeedrun.png">
     <meta name="twitter:image:alt" content="APEX SPEED RUN">
 
@@ -142,6 +142,7 @@
         #root:empty::before {
             content: "SCANNING LIVE STATS";
             color: #3b82f6;
+            font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
             font-weight: 900;
             letter-spacing: 0.4em;
             font-size: 12px;
@@ -152,6 +153,12 @@
         @keyframes pulse { 
             0%, 100% { opacity: 1; transform: scale(1); } 
             50% { opacity: 0.5; transform: scale(0.98); } 
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #root:empty::before {
+                animation: none;
+            }
         }
     </style>
   </head>

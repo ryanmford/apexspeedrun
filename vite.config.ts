@@ -22,9 +22,19 @@ export default defineConfig(({ mode }) => {
   const hmrDisabled = process.env.DISABLE_HMR === 'true';
   const rawBase = process.env.VITE_BASE_PATH || env.VITE_BASE_PATH || '/';
   const basePath = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const rawMapboxToken = (
+    process.env.VITE_MAPBOX_ACCESS_TOKEN ||
+    env.VITE_MAPBOX_ACCESS_TOKEN ||
+    ''
+  ).trim();
+  // Only expose public Mapbox tokens (pk.*) to the browser bundle — never secret sk.* keys
+  const publicMapboxToken = rawMapboxToken.startsWith('pk.') ? rawMapboxToken : '';
 
   return {
     base: basePath,
+    define: {
+      'import.meta.env.VITE_MAPBOX_ACCESS_TOKEN': JSON.stringify(publicMapboxToken),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -59,6 +69,8 @@ export default defineConfig(({ mode }) => {
             /^\/api\//,
             /\/snapshot(?:-directory)?\.json$/,
             /\/data\/.*\.json$/,
+            /(?:^|\/)og\//,
+            /\.[a-z0-9]+$/i,
           ],
           runtimeCaching: [
             {

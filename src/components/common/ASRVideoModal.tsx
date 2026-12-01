@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
 import { cn, isSafeHttpUrl, resolveVideoEmbed } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 const IFRAME_LOAD_TIMEOUT_MS = 6000;
 
@@ -29,6 +30,7 @@ export const ASRVideoModal = () => {
   const navigate = useNavigate();
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const closingExplicitlyRef = useRef(false);
   const lastState = useRef(
     Boolean((location.state as Record<string, unknown>)?.videoModal),
@@ -111,6 +113,16 @@ export const ASRVideoModal = () => {
 
   useModalBehavior(isOpen, handleClose, containerRef);
 
+  const swipeHandlers = useSwipeSheet({
+    panelRef: containerRef,
+    backdropRef,
+    enabled: isOpen,
+    maxWidthPx: 768,
+    dismissDistancePx: 85,
+    dismissVelocityPxPerMs: 0.45,
+    onDismiss: handleClose,
+  });
+
   if (!isOpen) return null;
 
   const showEmbed = Boolean(embedSpec) && !hasMediaError;
@@ -135,6 +147,7 @@ export const ASRVideoModal = () => {
       aria-label={playingVideoTitle || "Video Proof Player"}
     >
       <div
+        ref={backdropRef}
         className="absolute inset-0 bg-black/88 backdrop-blur-md asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
@@ -143,43 +156,52 @@ export const ASRVideoModal = () => {
       <div
         ref={containerRef}
         tabIndex={-1}
+        {...swipeHandlers}
         className={cn(
           "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-zinc-950 text-white rounded-2xl sm:rounded-3xl border border-white/10 shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
           frameSizeClass,
         )}
       >
-        {/* Top Controls Bar */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-zinc-950/95 shrink-0">
-          <div className="min-w-0">
-            <div className="font-display text-xs sm:text-sm font-black uppercase tracking-wider truncate text-white">
-              {playingVideoTitle || "Video Proof"}
-            </div>
-            {providerLabel && (
-              <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
-                {providerLabel}
-              </div>
-            )}
+        {/* Top Controls Bar (also serves as mobile swipe-to-dismiss handle) */}
+        <div
+          data-swipe-handle="true"
+          className="shrink-0 touch-none border-b border-white/10 bg-zinc-950/95"
+        >
+          <div className="md:hidden flex justify-center pt-2 pb-0.5" aria-hidden="true">
+            <div className="w-10 h-1 rounded-full bg-white/20" />
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {safeExternalUrl && (
-              <a
-                href={safeExternalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[38px] px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:py-3">
+            <div className="min-w-0">
+              <div className="font-display text-xs sm:text-sm font-black uppercase tracking-wider truncate text-white">
+                {playingVideoTitle || "Video Proof"}
+              </div>
+              {providerLabel && (
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                  {providerLabel}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {safeExternalUrl && (
+                <a
+                  href={safeExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  <span className="hidden sm:inline">Open source</span>
+                  <ExternalLink size={14} />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close video"
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
               >
-                <span className="hidden sm:inline">Open source</span>
-                <ExternalLink size={14} />
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={handleClose}
-              aria-label="Close video"
-              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              <X size={18} strokeWidth={2.5} />
-            </button>
+                <X size={18} strokeWidth={2.5} />
+              </button>
+            </div>
           </div>
         </div>
 

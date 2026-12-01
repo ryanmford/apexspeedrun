@@ -56,11 +56,17 @@ html[data-ios-pwa="true"] {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.16);
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.28);
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
 }
 
 /* Prevent accidental text selection on interactive UI elements */
@@ -98,7 +104,7 @@ html.dark body {
   background-color: #030303;
 }
 
-/* Ensure Leaflet maps don't break the layout stack */
+/* Isolate Mapbox GL map stacking context from surrounding UI chrome */
 #asr-map-container {
   isolation: isolate;
 }
@@ -175,10 +181,6 @@ video::-webkit-media-controls-start-playback-button {
   opacity: 0.12;
   pointer-events: none;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-}
-
-.map-tiles-dark {
-  filter: invert(100%) hue-rotate(180deg) brightness(2.5) contrast(1.1) saturate(1.2);
 }
 
 .no-scrollbar::-webkit-scrollbar {

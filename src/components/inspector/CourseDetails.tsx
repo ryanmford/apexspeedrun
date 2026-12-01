@@ -610,8 +610,8 @@ export const CourseDetails = React.memo(
                 pinnedCourseStatus.cleared
                   ? pinnedCourseStatus.boostTarget
                     ? theme === "dark"
-                      ? "bg-blue-500/10 border-blue-500/30"
-                      : "bg-blue-50 border-blue-200"
+                      ? "bg-amber-500/10 border-amber-500/30"
+                      : "bg-amber-50 border-amber-200"
                     : theme === "dark"
                       ? "bg-emerald-500/10 border-emerald-500/25"
                       : "bg-emerald-50 border-emerald-200"
@@ -622,7 +622,7 @@ export const CourseDetails = React.memo(
             >
               <div className="flex items-center gap-2 min-w-0">
                 {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
-                  <TrendingUp size={14} className="text-blue-500 shrink-0" />
+                  <TrendingUp size={14} className="text-amber-500 shrink-0" />
                 ) : (
                   <Pin
                     size={13}
@@ -654,7 +654,7 @@ export const CourseDetails = React.memo(
                 </div>
               </div>
               {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
-                <span className="font-mono text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 tabular-nums shrink-0">
+                <span className="font-mono text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 tabular-nums shrink-0">
                   UP TO +{pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ
                 </span>
               ) : !pinnedCourseStatus.cleared && pinnedCourseStatus.crTime ? (
@@ -747,15 +747,19 @@ export const CourseDetails = React.memo(
                         )}
                       >
                         <button
+                          type="button"
+                          aria-label={`Sort men's runs by ${sortCategory}`}
                           onClick={() => setIsSortOpen(true)}
-                          className="px-3 py-1.5 hover:opacity-70 transition-opacity uppercase"
+                          className="min-h-[44px] sm:min-h-[32px] px-3.5 sm:px-3 hover:opacity-70 transition-opacity uppercase cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-l-full"
                         >
                           {sortCategory}
                         </button>
                         <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
                         <button
+                          type="button"
+                          aria-label={sortDirection === "desc" ? "Sort ascending" : "Sort descending"}
                           onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                          className="px-2 py-1.5 hover:opacity-70 transition-opacity flex items-center justify-center"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] px-2 hover:opacity-70 transition-opacity flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-full"
                         >
                           <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
                         </button>
@@ -823,15 +827,19 @@ export const CourseDetails = React.memo(
                         )}
                       >
                         <button
+                          type="button"
+                          aria-label={`Sort women's runs by ${sortCategory}`}
                           onClick={() => setIsSortOpen(true)}
-                          className="px-3 py-1.5 hover:opacity-70 transition-opacity uppercase"
+                          className="min-h-[44px] sm:min-h-[32px] px-3.5 sm:px-3 hover:opacity-70 transition-opacity uppercase cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-l-full"
                         >
                           {sortCategory}
                         </button>
                         <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
                         <button
+                          type="button"
+                          aria-label={sortDirection === "desc" ? "Sort ascending" : "Sort descending"}
                           onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                          className="px-2 py-1.5 hover:opacity-70 transition-opacity flex items-center justify-center"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] px-2 hover:opacity-70 transition-opacity flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-full"
                         >
                           <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
                         </button>

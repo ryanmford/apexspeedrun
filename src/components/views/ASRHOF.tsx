@@ -10,8 +10,13 @@ import {
  getCombinedFlags,
  getSafeScrollBehavior,
  computeActivityStreaks,
+ normalizeName,
  THEME,
 } from "../../lib/asr-utils";
+import {
+ prefetchPlayerDetail,
+ cancelPrefetchPlayerDetail,
+} from "../../hooks/useASRData";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
 import { ASRRankBadge } from "../ASRListItems";
 import { ASRPromotionBanner, type PromoType } from "../common/ASRPromotionBanner";
@@ -136,6 +141,9 @@ export const ASRHOF = React.memo(
  const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
  const [activeWindow, setActiveWindow] = useState<"30d" | "year">("year");
  const [streakMode, setStreakMode] = useState<"best" | "current">("best");
+ const [promoVariant] = useState<PromoType>(
+   () => (["skool", "setter"] as PromoType[])[Math.floor(Math.random() * 2)],
+ );
 
  const stats = useMemo(() => {
  if (!data || data.length === 0) return null;
@@ -315,8 +323,8 @@ export const ASRHOF = React.memo(
       type="button"
       onClick={() => scrollToSection(item.id)}
       className={cn(
-       "rounded-2xl px-2.5 py-1.5 xs:px-3 xs:py-2 flex items-center justify-center text-center transition-all duration-150 select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.97] border min-h-[38px] xs:min-h-[42px] max-h-[46px]",
-       isLast ? "col-span-2 min-h-[40px] xs:min-h-[44px] max-h-[48px] py-2" : "",
+       "rounded-2xl px-2.5 py-2 xs:px-3 flex items-center justify-center text-center transition-all duration-150 select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.97] border min-h-[44px]",
+       isLast ? "col-span-2 min-h-[44px] py-2" : "",
        theme === "dark"
          ? "bg-zinc-900/60 hover:bg-zinc-800/80 active:bg-blue-500/20 text-zinc-100 hover:text-white border-white/10 hover:border-blue-500/40 shadow-sm"
          : "bg-white hover:bg-zinc-50 active:bg-blue-500/10 text-zinc-800 hover:text-black border-zinc-200/90 hover:border-blue-500/40 shadow-xs"
@@ -428,6 +436,23 @@ export const ASRHOF = React.memo(
  return (
  <button
  key={a.id || a.pKey || i}
+ type="button"
+ onMouseEnter={() => {
+   const key = normalizeName(String(a.pKey || a.name || ""));
+   if (key) prefetchPlayerDetail(key);
+ }}
+ onMouseLeave={() => {
+   const key = normalizeName(String(a.pKey || a.name || ""));
+   if (key) cancelPrefetchPlayerDetail(key);
+ }}
+ onFocus={() => {
+   const key = normalizeName(String(a.pKey || a.name || ""));
+   if (key) prefetchPlayerDetail(key);
+ }}
+ onBlur={() => {
+   const key = normalizeName(String(a.pKey || a.name || ""));
+   if (key) cancelPrefetchPlayerDetail(key);
+ }}
  onClick={() =>
  onEntityClick(
  isSetterBoard ? "setter" : "player",
@@ -436,7 +461,7 @@ export const ASRHOF = React.memo(
  )
  }
  className={cn(
- "flex items-center justify-between py-1.5 xs:py-2 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none",
+ "flex items-center justify-between py-2.5 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none min-h-[44px]",
  hoverClass,
  rank === 1 && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]")
  )}
@@ -480,7 +505,8 @@ export const ASRHOF = React.memo(
  {items.length > limit && (
   <div className="flex justify-center p-2.5 sm:p-4">
     <button
-      className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 active:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer"
+      type="button"
+      className="group flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-6 py-2 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 active:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       onClick={() =>
         setVisibleCounts((prev) => ({
           ...prev,
@@ -525,9 +551,10 @@ export const ASRHOF = React.memo(
          <button
            key={mode}
            type="button"
+           aria-pressed={activeWindow === mode}
            onClick={() => setActiveWindow(mode)}
            className={cn(
-             "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors",
+             "min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
              activeWindow === mode
                ? "bg-blue-600 text-white"
                : theme === "dark"
@@ -576,6 +603,22 @@ export const ASRHOF = React.memo(
                  <button
                    key={row.player.pKey}
                    type="button"
+                   onMouseEnter={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) prefetchPlayerDetail(key);
+                   }}
+                   onMouseLeave={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) cancelPrefetchPlayerDetail(key);
+                   }}
+                   onFocus={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) prefetchPlayerDetail(key);
+                   }}
+                   onBlur={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) cancelPrefetchPlayerDetail(key);
+                   }}
                    onClick={() =>
                      onEntityClick(
                        "player",
@@ -584,7 +627,7 @@ export const ASRHOF = React.memo(
                      )
                    }
                    className={cn(
-                     "flex items-center justify-between py-1.5 xs:py-2 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none",
+                     "flex items-center justify-between py-2.5 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none min-h-[44px]",
                      theme === "dark" ? "hover:bg-blue-500/10" : "hover:bg-blue-500/5",
                      rank === 1 && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]"),
                    )}
@@ -656,9 +699,10 @@ export const ASRHOF = React.memo(
          <button
            key={mode}
            type="button"
+           aria-pressed={streakMode === mode}
            onClick={() => setStreakMode(mode)}
            className={cn(
-             "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors",
+             "min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
              streakMode === mode
                ? "bg-blue-600 text-white"
                : theme === "dark"
@@ -710,6 +754,22 @@ export const ASRHOF = React.memo(
                  <button
                    key={row.player.pKey}
                    type="button"
+                   onMouseEnter={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) prefetchPlayerDetail(key);
+                   }}
+                   onMouseLeave={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) cancelPrefetchPlayerDetail(key);
+                   }}
+                   onFocus={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) prefetchPlayerDetail(key);
+                   }}
+                   onBlur={() => {
+                     const key = normalizeName(row.player.pKey || row.player.name);
+                     if (key) cancelPrefetchPlayerDetail(key);
+                   }}
                    onClick={() =>
                      onEntityClick(
                        "player",
@@ -718,7 +778,7 @@ export const ASRHOF = React.memo(
                      )
                    }
                    className={cn(
-                     "flex items-center justify-between py-1.5 xs:py-2 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none",
+                     "flex items-center justify-between py-2.5 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none min-h-[44px]",
                      theme === "dark" ? "hover:bg-blue-500/10" : "hover:bg-blue-500/5",
                      rank === 1 && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]"),
                    )}
@@ -853,6 +913,19 @@ export const ASRHOF = React.memo(
  {stats.medalCount.map((c) => (
  <tr
  key={c.name}
+ tabIndex={0}
+ role="button"
+ aria-label={`Inspect ${c.name} medal summary`}
+ onKeyDown={(e) => {
+   if (e.key === "Enter" || e.key === " ") {
+     e.preventDefault();
+     trackEvent("select_content", {
+       content_type: "hof_country",
+       item_id: c.name,
+     });
+     onEntityClick("region", { ...c, type: "country" });
+   }
+ }}
  onClick={() => {
  trackEvent("select_content", {
  content_type: "hof_country",
@@ -861,7 +934,7 @@ export const ASRHOF = React.memo(
  onEntityClick("region", { ...c, type: "country" });
  }}
  className={cn(
- "transition-colors duration-150 group cursor-pointer relative",
+ "transition-colors duration-150 group cursor-pointer relative outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset",
  theme === "dark"
  ? "hover:bg-blue-500/10"
  : "hover:bg-blue-500/5",
@@ -924,11 +997,7 @@ export const ASRHOF = React.memo(
 
  <div className="px-4 sm:px-6 mt-8">
  <ASRPromotionBanner
- type={
- (["skool", "setter"] as PromoType[])[
- Math.floor(Math.random() * 2)
- ]
- }
+ type={promoVariant}
  theme={theme}
  />
  </div>

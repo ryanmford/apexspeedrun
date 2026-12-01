@@ -1,7 +1,12 @@
 import React from "react";
 import { MapPin, User, ChevronRight, Timer, Play } from "lucide-react";
 import { cn, getCombinedFlags, normalizeName } from "../../../lib/asr-utils";
-import { fetchPlayerDetail } from "../../../hooks/useASRData";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../../hooks/useASRData";
 import type { CourseData, PlayerProfile } from "../../../types";
 
 export interface DailyRecordFeature {
@@ -31,6 +36,7 @@ interface FeaturedMetric {
   value: React.ReactNode;
   onClick?: () => void;
   ariaLabel?: string;
+  prefetchCourseName?: string;
 }
 
 interface FeaturedCardSpec {
@@ -46,6 +52,7 @@ interface FeaturedCardSpec {
   hoverBg: string;
   hoverText: string;
   prefetchPlayerKey?: string;
+  prefetchCourseName?: string;
   titleAction?: {
     onClick: () => void;
     ariaLabel: string;
@@ -101,6 +108,7 @@ export const OfTheDaySection = React.memo(
             value: dailyRecord.courseName,
             onClick: () => onNavigateEntity("course", courseEntity),
             ariaLabel: `Inspect course ${dailyRecord.course.name}`,
+            prefetchCourseName: dailyRecord.course.name,
           },
           { label: "Time", value: dailyRecord.time },
           { label: "POINTS", value: dailyRecord.pts },
@@ -146,6 +154,7 @@ export const OfTheDaySection = React.memo(
         bg: "bg-emerald-500/10",
         hoverBg: "group-hover:bg-emerald-500",
         hoverText: "group-hover:text-emerald-600 dark:group-hover:text-emerald-400",
+        prefetchCourseName: topCourse.name,
         metrics: [
           {
             label: "Runs",
@@ -177,7 +186,18 @@ export const OfTheDaySection = React.memo(
             };
             const handlePrefetch = () => {
               if (feat.prefetchPlayerKey) {
-                void fetchPlayerDetail(feat.prefetchPlayerKey);
+                prefetchPlayerDetail(feat.prefetchPlayerKey);
+              }
+              if (feat.prefetchCourseName) {
+                prefetchCourseDetail(feat.prefetchCourseName);
+              }
+            };
+            const handleCancelPrefetch = () => {
+              if (feat.prefetchPlayerKey) {
+                cancelPrefetchPlayerDetail(feat.prefetchPlayerKey);
+              }
+              if (feat.prefetchCourseName) {
+                cancelPrefetchCourseDetail(feat.prefetchCourseName);
               }
             };
 
@@ -186,6 +206,7 @@ export const OfTheDaySection = React.memo(
                 key={idx}
                 style={{ containerType: "inline-size" }}
                 onPointerEnter={handlePrefetch}
+                onPointerLeave={handleCancelPrefetch}
                 className="relative text-left w-full flex flex-col items-start justify-between rounded-[2rem] p-6 sm:p-8 group overflow-hidden transition-all hover:-translate-y-1 active:scale-[0.99] border border-transparent min-h-[160px] bg-black/5 dark:bg-white/5 focus-within:ring-2 focus-within:ring-blue-500"
               >
                 {/* Stretched primary card action (never wraps nested buttons) */}
@@ -193,6 +214,7 @@ export const OfTheDaySection = React.memo(
                   type="button"
                   onClick={handleActivate}
                   onFocus={handlePrefetch}
+                  onBlur={handleCancelPrefetch}
                   aria-label={
                     hasVideo
                       ? `Watch ${feat.label}: ${feat.displayName}`
@@ -265,6 +287,26 @@ export const OfTheDaySection = React.memo(
                             <button
                               type="button"
                               onClick={m.onClick}
+                              onMouseEnter={() => {
+                                if (m.prefetchCourseName) {
+                                  prefetchCourseDetail(m.prefetchCourseName);
+                                }
+                              }}
+                              onMouseLeave={() => {
+                                if (m.prefetchCourseName) {
+                                  cancelPrefetchCourseDetail(m.prefetchCourseName);
+                                }
+                              }}
+                              onFocus={() => {
+                                if (m.prefetchCourseName) {
+                                  prefetchCourseDetail(m.prefetchCourseName);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (m.prefetchCourseName) {
+                                  cancelPrefetchCourseDetail(m.prefetchCourseName);
+                                }
+                              }}
                               aria-label={m.ariaLabel || `Open ${valStr}`}
                               className={cn(
                                 "relative z-20 pointer-events-auto text-left font-black flex flex-wrap items-center mt-0.5 leading-none break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-pink-500 dark:hover:text-pink-400 underline decoration-current/30 hover:decoration-pink-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500",

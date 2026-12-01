@@ -53,7 +53,7 @@ const DIST_DIR = path.join(ROOT, "dist");
 
 const SPREADSHEET_ID = CONFIG.SPREADSHEET_ID;
 const GIDS = CONFIG.SHEET_GIDS;
-const BASE_URL = (process.env.APP_URL || "https://apexspeedrun.com").replace(/\/+$/, "");
+const BASE_URL = (process.env.SITE_ORIGIN || process.env.APP_URL || "https://apexspeedrun.com").replace(/\/+$/, "");
 
 async function fetchWithRetry(url: string, retries = 2): Promise<string> {
   for (let attempt = 0; attempt <= retries; attempt++) {

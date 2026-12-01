@@ -3,8 +3,6 @@ import {
   Instagram,
   Youtube,
   Link,
-  RefreshCw,
-  CheckCircle2,
   ArrowUpRight,
 } from "lucide-react";
 import { CONFIG, buildSisterAppUrl, cn } from "../../lib/asr-utils";
@@ -17,8 +15,6 @@ export const ASRFooter = React.memo(() => {
   const [activeModal, setActiveModal] = useState<
     "about" | "privacy" | "terms" | null
   >(null);
-  const lastUpdated = useDataStore((s) => s.lastUpdated);
-  const isLoading = useDataStore((s) => s.isLoading);
   const kpiStats = useDataStore((s) => s.kpiStats);
 
   const liveCountries = Number(kpiStats?.countries || 0);
@@ -144,13 +140,13 @@ export const ASRFooter = React.memo(() => {
         )}
       >
         <div className="flex flex-col md:flex-row items-center justify-between w-full max-w-7xl gap-6">
-          <div className="flex items-center gap-4 text-zinc-400">
+          <div className="flex items-center gap-1.5 text-zinc-400">
             <a
               href="https://www.instagram.com/apexspeedrun/"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Speed Run Instagram"
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <Instagram className="w-5 h-5" />
             </a>
@@ -159,7 +155,7 @@ export const ASRFooter = React.memo(() => {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Movement YouTube"
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <Youtube className="w-5 h-5" />
             </a>
@@ -168,19 +164,19 @@ export const ASRFooter = React.memo(() => {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Speed Run Links"
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <Link className="w-5 h-5" />
             </a>
           </div>
 
           {/* Apex Network Ecosystem Cross-Links */}
-          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-bold tracking-widest uppercase">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-bold tracking-widest uppercase">
             <a
               href={buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, { theme })}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               Apex Skill Run <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
@@ -188,7 +184,7 @@ export const ASRFooter = React.memo(() => {
               href={buildSisterAppUrl(CONFIG.LINKS.APW, { theme })}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               Apex Parkour World <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
@@ -196,58 +192,40 @@ export const ASRFooter = React.memo(() => {
               href={buildSisterAppUrl(CONFIG.LINKS.HQ, { theme })}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               Apex Movement <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
           </div>
 
-          <div className="flex items-center justify-center gap-4 sm:gap-6 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase shrink-0 whitespace-nowrap">
+          <div className="flex items-center justify-center gap-2 sm:gap-4 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase shrink-0 whitespace-nowrap">
             <button
               type="button"
               onClick={() => setActiveModal("about")}
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest"
+              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               About
             </button>
             <button
               type="button"
               onClick={() => setActiveModal("privacy")}
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest"
+              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               Privacy
             </button>
             <button
               type="button"
               onClick={() => setActiveModal("terms")}
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest"
+              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               Terms
             </button>
           </div>
         </div>
 
-        <div className="w-full max-w-7xl flex flex-col-reverse md:flex-row items-center justify-between pt-6 border-t border-current/10 text-[10px] font-bold uppercase tracking-widest opacity-50 gap-4">
+        <div className="w-full max-w-7xl flex items-center justify-center md:justify-between pt-6 border-t border-current/10 text-[10px] font-bold uppercase tracking-widest opacity-50 gap-4">
           <div className="flex items-center gap-2">
             <span>© {new Date().getFullYear()} APEX SPEED RUN</span>
-          </div>
-
-          <div className="flex items-center gap-2 font-mono">
-            {isLoading ? (
-              <span className="inline-flex items-center gap-1.5">
-                <RefreshCw className="w-3 h-3 animate-spin" />
-                Syncing Live Data
-              </span>
-            ) : lastUpdated ? (
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3 h-3" />
-                Updated{" "}
-                {new Date(lastUpdated).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            ) : null}
           </div>
         </div>
       </footer>
