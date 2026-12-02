@@ -1,10 +1,29 @@
-import { useContext, useMemo, useState } from "react";
-import { UploadCloud, Eye, Network, ExternalLink, Copy, Check, MapPin } from "lucide-react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  UploadCloud,
+  Eye,
+  Network,
+  ExternalLink,
+  Copy,
+  Check,
+  MapPin,
+  X,
+} from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
-import { copyTextWithFallback, buildAuditPostTemplate } from "../../lib/asr-utils";
+import {
+  CONFIG,
+  cn,
+  copyTextWithFallback,
+  buildAuditPostTemplate,
+  formatLocation,
+  normalizeForSearch,
+  rankSearchMatch,
+} from "../../lib/asr-utils";
 import { ASRModalShell } from "./ASRModalShell";
+import { ASRSearchInput } from "./ASRSearchInput";
+import type { CourseData } from "../../types";
 
 export function ASRSubmitModal() {
   const isOpen = useAppStore((s) => s.isSubmitModalOpen);
@@ -13,20 +32,70 @@ export function ASRSubmitModal() {
   const submitContext = useAppStore((s) => s.submitContext);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const atMet = useDataStore((s) => s.atMet);
+  const masterCourseList = useDataStore((s) => s.masterCourseList);
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
+  const isDark = theme === "dark";
   const [copiedTemplate, setCopiedTemplate] = useState(false);
+  const [courseQuery, setCourseQuery] = useState("");
+  const [pickedCourse, setPickedCourse] = useState<{
+    name: string;
+    location?: string;
+  } | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
-  const bodyTextCls = theme === "dark" ? "text-zinc-400" : "text-zinc-600";
+  useEffect(() => {
+    if (!isOpen) {
+      setCourseQuery("");
+      setPickedCourse(null);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const bodyTextCls = isDark ? "text-zinc-400" : "text-zinc-600";
 
   const pinnedAthleteName = useMemo(() => {
     if (!pinnedPlayerKey) return undefined;
     return atMet?.[pinnedPlayerKey]?.name || pinnedPlayerKey;
   }, [pinnedPlayerKey, atMet]);
 
-  const resolvedCourseName =
+  const contextCourseName =
     submitDraft?.courseName?.trim() || submitContext?.courseName?.trim() || undefined;
-  const resolvedLocation =
+  const contextLocation =
     submitDraft?.location?.trim() || submitContext?.location?.trim() || undefined;
+
+  const resolvedCourseName = contextCourseName || pickedCourse?.name;
+  const resolvedLocation = contextLocation || pickedCourse?.location;
+
+  const matchingCourses = useMemo<CourseData[]>(() => {
+    if (contextCourseName || pickedCourse) return [];
+    const term = normalizeForSearch(courseQuery.trim());
+    if (term.length < 2) return [];
+    const tokens = term.split(/[\s,]+/).filter(Boolean);
+    const matches: Array<{ course: CourseData; tier: number; runs: number }> = [];
+    for (const c of masterCourseList || []) {
+      if (!c?.name) continue;
+      const hay = normalizeForSearch(`${c.name} ${c.city || ""} ${c.country || ""}`);
+      if (tokens.every((t) => hay.includes(t))) {
+        matches.push({
+          course: c,
+          tier: rankSearchMatch(term, c.name, hay),
+          runs: Number(c.totalAllTimeRuns || 0),
+        });
+      }
+    }
+    matches.sort((a, b) => {
+      if (b.tier !== a.tier) return b.tier - a.tier;
+      return b.runs - a.runs;
+    });
+    return matches.slice(0, 5).map((m) => m.course);
+  }, [contextCourseName, pickedCourse, courseQuery, masterCourseList]);
 
   const auditTemplateText = useMemo(
     () =>
@@ -54,7 +123,13 @@ export function ASRSubmitModal() {
     const ok = await copyTextWithFallback(auditTemplateText);
     if (ok) {
       setCopiedTemplate(true);
-      setTimeout(() => setCopiedTemplate(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedTemplate(false);
+        copyTimerRef.current = null;
+      }, 2000);
     }
   };
 
@@ -68,13 +143,14 @@ export function ASRSubmitModal() {
       maxWidthClass="max-w-md"
     >
       <div className="p-4 sm:p-5 space-y-4">
-        {resolvedCourseName && (
+        {resolvedCourseName ? (
           <div
-            className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 ${
-              theme === "dark"
+            className={cn(
+              "rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2",
+              isDark
                 ? "bg-blue-500/10 border-blue-500/25"
-                : "bg-blue-50 border-blue-200"
-            }`}
+                : "bg-blue-50 border-blue-200",
+            )}
           >
             <div className="min-w-0">
               <div className="text-[10px] font-black uppercase tracking-widest text-blue-500">
@@ -90,30 +166,108 @@ export function ASRSubmitModal() {
                 </div>
               )}
             </div>
-            {typeof submitDraft?.runTimeSec === "number" && (
-              <span className="shrink-0 font-mono text-sm font-black tabular-nums text-emerald-500">
-                {submitDraft.runTimeSec.toFixed(2)}s
-              </span>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {typeof submitDraft?.runTimeSec === "number" && (
+                <span className="font-mono text-sm font-black tabular-nums text-emerald-500">
+                  {submitDraft.runTimeSec.toFixed(2)}s
+                </span>
+              )}
+              {!contextCourseName && pickedCourse && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickedCourse(null);
+                    setCourseQuery("");
+                  }}
+                  aria-label="Clear selected course"
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    isDark
+                      ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                      : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+                  )}
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
           </div>
+        ) : (
+          (masterCourseList?.length || 0) > 0 && (
+            <div className="space-y-1.5">
+              <ASRSearchInput
+                value={courseQuery}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  setCourseQuery(e.target.value)
+                }
+                placeholder="Pick a course to prefill template..."
+                ariaLabel="Pick a course to prefill audit template"
+                theme={theme}
+              />
+              {matchingCourses.length > 0 && (
+                <div
+                  className={cn(
+                    "rounded-xl border overflow-hidden divide-y",
+                    isDark
+                      ? "bg-zinc-950/80 border-white/[0.08] divide-white/[0.06]"
+                      : "bg-white border-black/[0.08] divide-black/[0.06]",
+                  )}
+                >
+                  {matchingCourses.map((c) => {
+                    const loc = formatLocation(c);
+                    return (
+                      <button
+                        key={c.name}
+                        type="button"
+                        onClick={() => {
+                          setPickedCourse({ name: c.name, location: loc || undefined });
+                          setCourseQuery("");
+                        }}
+                        className={cn(
+                          "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+                          isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                        )}
+                      >
+                        <span className="text-xs font-black uppercase tracking-tight truncate">
+                          {c.name}
+                        </span>
+                        {loc && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 truncate max-w-[140px] shrink-0">
+                            {loc}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {courseQuery.trim().length >= 2 && matchingCourses.length === 0 && (
+                <p className="px-1 text-[11px] opacity-60">
+                  No matching courses — you can still enter a new course name in your audit post.
+                </p>
+              )}
+            </div>
+          )
         )}
 
         <div
-          className={`rounded-xl border p-3.5 space-y-2.5 ${
+          className={cn(
+            "rounded-xl border p-3.5 space-y-2.5",
             submitDraft
-              ? theme === "dark"
+              ? isDark
                 ? "bg-emerald-500/10 border-emerald-500/25"
                 : "bg-emerald-50 border-emerald-200"
-              : theme === "dark"
-                ? "bg-zinc-900/80 border-white/10"
-                : "bg-zinc-50 border-black/10"
-          }`}
+              : isDark
+                ? "bg-zinc-900/70 border-white/[0.08]"
+                : "bg-zinc-50/80 border-black/[0.08]",
+          )}
         >
           <div className="flex items-center justify-between gap-2">
             <span
-              className={`text-[10px] font-black uppercase tracking-widest ${
-                submitDraft ? "text-emerald-500" : "text-blue-500"
-              }`}
+              className={cn(
+                "text-[10px] font-black uppercase tracking-widest",
+                submitDraft ? "text-emerald-500" : "text-blue-500",
+              )}
             >
               {submitDraft ? "ANNOTATOR AUDIT TEMPLATE" : "SKOOL AUDIT POST TEMPLATE"}
             </span>
@@ -129,11 +283,12 @@ export function ASRSubmitModal() {
           <button
             type="button"
             onClick={handleCopyTemplate}
-            className={`w-full flex items-center justify-center gap-2 min-h-[44px] rounded-lg border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-              theme === "dark"
-                ? "bg-zinc-950 border-white/15 text-white hover:bg-zinc-800"
-                : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100"
-            }`}
+            className={cn(
+              "w-full flex items-center justify-center gap-2 min-h-[44px] rounded-xl border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              isDark
+                ? "bg-zinc-950 border-white/[0.12] text-white hover:bg-zinc-800"
+                : "bg-white border-black/[0.12] text-zinc-900 hover:bg-zinc-100",
+            )}
           >
             {copiedTemplate ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
             <span>{copiedTemplate ? "TEMPLATE COPIED" : "COPY AUDIT TEMPLATE"}</span>
@@ -143,11 +298,12 @@ export function ASRSubmitModal() {
           {/* Step 1 */}
           <div className="flex gap-3 items-start">
             <div
-              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                theme === "dark"
+              className={cn(
+                "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                isDark
                   ? "bg-blue-500/15 text-blue-400"
-                  : "bg-blue-500/10 text-blue-600"
-              }`}
+                  : "bg-blue-500/10 text-blue-600",
+              )}
             >
               <Eye size={15} />
             </div>
@@ -155,7 +311,7 @@ export function ASRSubmitModal() {
               <h3 className="font-display text-xs font-black uppercase tracking-wide">
                 1. Film Clean Proof
               </h3>
-              <p className={`mt-0.5 text-[13px] leading-snug ${bodyTextCls}`}>
+              <p className={cn("mt-0.5 text-[13px] leading-snug", bodyTextCls)}>
                 Raw, uncut video (4K, 24–60fps preferred). Keep start/stop
                 touches and every mid-course checkpoint clearly in frame.
               </p>
@@ -165,11 +321,12 @@ export function ASRSubmitModal() {
           {/* Step 2 */}
           <div className="flex gap-3 items-start">
             <div
-              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                theme === "dark"
+              className={cn(
+                "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                isDark
                   ? "bg-amber-500/15 text-amber-400"
-                  : "bg-amber-500/10 text-amber-600"
-              }`}
+                  : "bg-amber-500/10 text-amber-600",
+              )}
             >
               <UploadCloud size={15} />
             </div>
@@ -177,10 +334,10 @@ export function ASRSubmitModal() {
               <h3 className="font-display text-xs font-black uppercase tracking-wide">
                 2. Upload Raw Video
               </h3>
-              <p className={`mt-0.5 text-[13px] leading-snug ${bodyTextCls}`}>
+              <p className={cn("mt-0.5 text-[13px] leading-snug", bodyTextCls)}>
                 Drop your uncut clip in the public{" "}
                 <a
-                  href="https://drive.google.com/drive/folders/1EPR8ZK09w8PtZ9XrC7N7lW7P8nPJ-anN?usp=sharing"
+                  href={CONFIG.LINKS.DRIVE_UPLOAD}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-semibold text-blue-500 hover:text-blue-400 hover:underline focus-visible:underline outline-none"
@@ -195,11 +352,12 @@ export function ASRSubmitModal() {
           {/* Step 3 */}
           <div className="flex gap-3 items-start">
             <div
-              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                theme === "dark"
+              className={cn(
+                "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                isDark
                   ? "bg-emerald-500/15 text-emerald-400"
-                  : "bg-emerald-500/10 text-emerald-600"
-              }`}
+                  : "bg-emerald-500/10 text-emerald-600",
+              )}
             >
               <Network size={15} />
             </div>
@@ -207,10 +365,10 @@ export function ASRSubmitModal() {
               <h3 className="font-display text-xs font-black uppercase tracking-wide">
                 3. Post For Audit
               </h3>
-              <p className={`mt-0.5 text-[13px] leading-snug ${bodyTextCls}`}>
+              <p className={cn("mt-0.5 text-[13px] leading-snug", bodyTextCls)}>
                 Share your run time and video link in the{" "}
                 <a
-                  href="https://www.skool.com/apexmovement/share-verify-asr-clips-here"
+                  href={CONFIG.LINKS.SKOOL_AUDIT}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-semibold text-blue-500 hover:text-blue-400 hover:underline focus-visible:underline outline-none"
@@ -223,23 +381,31 @@ export function ASRSubmitModal() {
           </div>
         </div>
 
-        <a
-          href="https://www.skool.com/apexmovement/share-verify-asr-clips-here"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
-        >
-          <div
-            className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 font-mono text-xs font-black uppercase tracking-wider transition-transform active:scale-95 ${
-              theme === "dark"
-                ? "bg-white text-black hover:bg-zinc-200"
-                : "bg-zinc-900 text-white hover:bg-zinc-800"
-            }`}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <a
+            href={CONFIG.LINKS.DRIVE_UPLOAD}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(
+              "min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              isDark
+                ? "bg-zinc-900 border-white/[0.08] text-zinc-100 hover:bg-zinc-800"
+                : "bg-zinc-100 border-black/[0.08] text-zinc-900 hover:bg-zinc-200",
+            )}
           >
-            VERIFY RUN ON APEX SKOOL
+            <UploadCloud size={14} />
+            <span>Open Google Drive</span>
+          </a>
+          <a
+            href={CONFIG.LINKS.SKOOL_AUDIT}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <span>Verify on Skool</span>
             <ExternalLink size={14} />
-          </div>
-        </a>
+          </a>
+        </div>
       </div>
     </ASRModalShell>
   );

@@ -14,13 +14,23 @@ export interface SetterDisplayProps {
   onSetterClick?: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
   isLead?: boolean;
+  flat?: boolean;
 }
 
 export const SetterDisplay = React.memo(
-  ({ text, dataContext, onSetterClick, theme, isLead }: SetterDisplayProps) => {
+  ({
+    text,
+    dataContext,
+    onSetterClick,
+    theme,
+    isLead,
+    flat = false,
+  }: SetterDisplayProps) => {
     if (!text) return null;
     const rawNames = splitNameList(text);
     if (rawNames.length === 0) return null;
+
+    const isDark = theme === "dark";
 
     const names = [...rawNames].sort((a, b) => {
       const aKey = normalizeName(a);
@@ -40,7 +50,17 @@ export const SetterDisplay = React.memo(
     });
 
     return (
-      <div className="flex flex-col gap-2.5 mt-1 relative w-full">
+      <div
+        className={cn(
+          "flex flex-col relative w-full",
+          flat
+            ? cn(
+                "divide-y",
+                isDark ? "divide-white/[0.06]" : "divide-black/[0.06]",
+              )
+            : "gap-2.5 mt-1",
+        )}
+      >
         {names.map((name, i) => {
           const pKey = normalizeName(name);
           const setterProfile = dataContext?.setterMet?.[pKey];
@@ -58,14 +78,29 @@ export const SetterDisplay = React.memo(
                 onSetterClick?.("setter", { name });
               }}
               className={cn(
-                "group flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[52px] rounded-2xl border transition-all text-left w-full outline-none hover:scale-[1.01] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
-                theme === "dark"
-                  ? "bg-zinc-900/60 border-zinc-800 hover:bg-zinc-800/80 focus-visible:ring-offset-[#050505]"
-                  : "bg-white border-zinc-200 hover:bg-zinc-50 shadow-xs focus-visible:ring-offset-white",
+                "group flex items-center justify-between gap-3 text-left w-full outline-none cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-blue-500",
+                flat
+                  ? cn(
+                      "px-3.5 py-2.5 min-h-[50px] focus-visible:ring-inset",
+                      isDark
+                        ? "hover:bg-white/[0.04]"
+                        : "hover:bg-black/[0.03]",
+                    )
+                  : cn(
+                      "px-3.5 py-2.5 min-h-[52px] rounded-2xl border focus-visible:ring-offset-2",
+                      isDark
+                        ? "bg-zinc-950/70 border-white/[0.08] hover:bg-white/[0.04] focus-visible:ring-offset-[#050505]"
+                        : "bg-zinc-50/80 border-black/[0.08] hover:bg-zinc-100/80 focus-visible:ring-offset-white",
+                    ),
               )}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl overflow-hidden shrink-0">
+                <div
+                  className={cn(
+                    "overflow-hidden shrink-0",
+                    flat ? "w-8 h-8 rounded-full" : "w-9 h-9 rounded-xl",
+                  )}
+                >
                   <FallbackAvatar
                     name={name}
                     sizeCls="text-xs"
@@ -77,7 +112,7 @@ export const SetterDisplay = React.memo(
                     <span
                       className={cn(
                         "font-black text-sm uppercase tracking-tight truncate",
-                        theme === "dark"
+                        isDark
                           ? "text-zinc-100 group-hover:text-white"
                           : "text-zinc-900 group-hover:text-black",
                       )}
@@ -85,7 +120,7 @@ export const SetterDisplay = React.memo(
                       {name}
                     </span>
                     {hasBadge && (
-                      <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-[4px] px-1.5 py-[1px] min-w-[20px] shadow-[0_0_8px_rgba(220,38,38,0.3)] leading-none border border-red-500/50 font-black text-[10px] shrink-0">
+                      <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-[4px] px-1.5 py-[1px] min-w-[20px] leading-none font-black text-[10px] shrink-0">
                         {certLevel}
                       </span>
                     )}
@@ -98,11 +133,7 @@ export const SetterDisplay = React.memo(
                   )}
                 </div>
               </div>
-              <span
-                className={cn(
-                  "text-[9px] font-black uppercase tracking-widest shrink-0 opacity-50 group-hover:opacity-100 group-hover:text-blue-500 transition-all",
-                )}
-              >
+              <span className="text-[10px] font-black uppercase tracking-widest shrink-0 opacity-50 group-hover:opacity-100 group-hover:text-blue-500 transition-all">
                 {isLead ? "LEAD" : "ASSIST"}
               </span>
             </button>

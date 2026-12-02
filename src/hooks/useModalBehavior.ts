@@ -85,6 +85,7 @@ export function useModalBehavior(
       if (!isTopModal(id)) return;
 
       if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
         e.preventDefault();
         onCloseRef.current();
         return;

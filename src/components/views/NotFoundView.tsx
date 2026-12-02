@@ -51,23 +51,23 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
     <div className="flex-1 flex flex-col items-center justify-center px-6 py-16 text-center asr-fade-in">
       <div
         className={cn(
-          "w-full max-w-md rounded-3xl border p-8 sm:p-10 flex flex-col items-center",
+          "w-full max-w-md rounded-2xl border p-8 sm:p-10 flex flex-col items-center",
           theme === "dark"
-            ? "bg-zinc-950/90 border-white/10 text-zinc-100"
-            : "bg-white border-black/10 text-zinc-900 shadow-sm",
+            ? "bg-zinc-950/70 border-white/[0.08] text-zinc-100"
+            : "bg-white border-black/[0.08] text-zinc-900",
         )}
       >
         <div
           className={cn(
-            "w-14 h-14 rounded-2xl border flex items-center justify-center mb-5",
+            "w-12 h-12 rounded-xl border flex items-center justify-center mb-5",
             theme === "dark"
               ? "bg-blue-500/10 border-blue-500/30 text-blue-400"
               : "bg-blue-50 border-blue-500/30 text-blue-600",
           )}
         >
-          <AlertCircle size={26} />
+          <AlertCircle size={24} />
         </div>
-        <span className="font-mono text-[11px] font-black uppercase tracking-[0.25em] text-blue-500 mb-2">
+        <span className="font-mono text-[11px] font-black uppercase tracking-[0.22em] text-blue-500 mb-2">
           404 · OFF COURSE
         </span>
         <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tight">
@@ -88,7 +88,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
           <button
             type="button"
             onClick={() => navigate("/")}
-            className="flex-1 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="flex-1 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <ArrowLeft size={14} />
             <span>Return Home</span>
@@ -97,10 +97,10 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
             type="button"
             onClick={() => navigate("/rankings")}
             className={cn(
-              "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
               theme === "dark"
-                ? "border-white/15 text-zinc-200 hover:bg-white/10"
-                : "border-black/15 text-zinc-800 hover:bg-black/5",
+                ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.06]"
+                : "border-black/[0.12] text-zinc-800 hover:bg-black/[0.04]",
             )}
           >
             <Trophy size={14} />
@@ -110,10 +110,10 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
             type="button"
             onClick={() => navigate("/courses")}
             className={cn(
-              "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
               theme === "dark"
-                ? "border-white/15 text-zinc-200 hover:bg-white/10"
-                : "border-black/15 text-zinc-800 hover:bg-black/5",
+                ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.06]"
+                : "border-black/[0.12] text-zinc-800 hover:bg-black/[0.04]",
             )}
           >
             <MapIcon size={14} />

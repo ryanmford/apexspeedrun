@@ -16,7 +16,7 @@ import {
   cn,
   getSearchShortcutLabel,
 } from "../../lib/asr-utils";
-import { ASRNeonToggle } from "./ASRNeonToggle";
+import { InspectorSegmentedControl } from "./ASRPrimitives";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
 import { preloadRouteChunk } from "../../lib/route-preload";
@@ -70,10 +70,27 @@ export const ASRHeader = React.memo(
     const [internalOverDarkHero, setInternalOverDarkHero] = useState(
       Boolean(isTransparent),
     );
+    const headerRef = useRef<HTMLElement>(null);
     const switcherRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const focusFirstOnOpenRef = useRef(false);
+
+    useEffect(() => {
+      const el = headerRef.current;
+      if (!el || typeof document === "undefined") return;
+      const updateHeight = () => {
+        const h = Math.round(el.getBoundingClientRect().height);
+        if (h > 0) {
+          document.documentElement.style.setProperty("--asr-header-h", `${h}px`);
+        }
+      };
+      updateHeight();
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver(updateHeight);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, []);
 
     const isOverDarkHero =
       typeof overDarkHero === "boolean" ? overDarkHero : internalOverDarkHero;
@@ -191,15 +208,16 @@ export const ASRHeader = React.memo(
 
     return (
       <header
+        ref={headerRef}
         className={cn(
-          "relative z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 pt-[max(0.625rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-300 select-none",
+          "relative z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 pt-[max(0.625rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-200 select-none",
           isOverDarkHero
             ? "bg-gradient-to-b from-black/70 via-black/35 to-transparent bg-no-repeat bg-clip-padding border-b-0 shadow-none"
             : cn(
-                "backdrop-blur-xl border-b",
+                "sm:backdrop-blur-md border-b",
                 theme === "dark"
-                  ? "bg-zinc-950/90 border-white/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.2)]"
-                  : "bg-white/92 border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.03)]",
+                  ? "bg-zinc-950/95 sm:bg-zinc-950/90 border-white/[0.06]"
+                  : "bg-white/95 sm:bg-white/92 border-black/[0.08]",
               ),
         )}
       >
@@ -416,7 +434,7 @@ export const ASRHeader = React.memo(
                       aria-hidden="true"
                     />
                     <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
-                      APEX MOVEMENT
+                      APEX MOVEMENT CO
                     </span>
                   </span>
                   <ArrowUpRight
@@ -444,6 +462,7 @@ export const ASRHeader = React.memo(
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? "page" : undefined}
                   onPointerEnter={() => preloadRouteChunk(item.id)}
                   onFocus={() => preloadRouteChunk(item.id)}
                   onClick={() => onNavigateView(item.id)}
@@ -468,19 +487,19 @@ export const ASRHeader = React.memo(
           </nav>
 
           {/* Right Zone: Search Trigger, Desktop Submit, PWA Install, Theme Toggle */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0">
 
             <button
               type="button"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "w-11 h-11 sm:w-auto sm:min-h-[44px] sm:px-3 rounded-full border flex items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "w-11 h-11 sm:w-auto sm:min-h-[44px] sm:px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
                   : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:border-blue-500/40"
-                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40 shadow-xs",
+                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:border-blue-500/40"
+                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40",
               )}
             >
               <Search size={15} strokeWidth={2.5} />
@@ -502,7 +521,7 @@ export const ASRHeader = React.memo(
             <button
               type="button"
               onClick={() => setIsSubmitModalOpen(true)}
-              className="hidden md:inline-flex min-h-[44px] px-3.5 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white"
+              className="hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white"
             >
               <Plus size={14} strokeWidth={2.75} />
               <span>Submit</span>
@@ -519,12 +538,12 @@ export const ASRHeader = React.memo(
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:bg-zinc-800"
-                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
+                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
+                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50",
               )}
             >
               {theme === "dark" ? (
@@ -536,19 +555,21 @@ export const ASRHeader = React.memo(
           </div>
         </div>
 
-        {/* Secondary Compact Row: Division Toggle (only on Rankings / Courses) */}
+        {/* Secondary Compact Row: Season Toggle (only on Rankings / Courses) */}
         {!hideTabs && isMapOrRankings && (
           <div className="w-full max-w-6xl mx-auto flex items-center justify-center">
-            <ASRNeonToggle
+            <InspectorSegmentedControl
               options={[
                 { label: "ALL-TIME", value: "all-time" },
                 { label: "2026", value: "2026" },
               ]}
-              activeOption={eventType}
-              onChange={(t) => setEventType(t as "all-time" | "2026")}
-              layoutId="header-pill"
+              value={eventType}
+              onChange={(t) => setEventType(t)}
               theme={theme}
-              className="w-full max-w-[260px] sm:max-w-[320px]"
+              ariaLabel="Season filter"
+              roleVariant="tablist"
+              fullWidth
+              className="w-full max-w-[260px] sm:max-w-[300px]"
             />
           </div>
         )}

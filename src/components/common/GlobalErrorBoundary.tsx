@@ -42,7 +42,7 @@ export class GlobalErrorBoundary extends React.Component<
             this.props.theme === "light" && "bg-zinc-50 text-black",
           )}
         >
-          <div className="max-w-md w-full flex flex-col items-center gap-6 animate-in fade-in zoom-in duration-500">
+          <div className="max-w-md w-full flex flex-col items-center gap-6 asr-fade-in">
             <div
               className={cn(
                 "w-16 h-16 rounded-full flex items-center justify-center mb-2",
@@ -55,18 +55,19 @@ export class GlobalErrorBoundary extends React.Component<
             </div>
 
             <div className="flex flex-col gap-2">
-              <h1 className="text-xl font-bold tracking-tight">
-                Oops, something went wrong
+              <h1 className="text-xl font-black uppercase tracking-tight">
+                View failed to load
               </h1>
               <p className="text-sm opacity-60 leading-relaxed">
-                We're having trouble loading this view. You can try refreshing the page or navigating back.
+                This page hit a display error. Reload to try again.
               </p>
             </div>
 
             <button
+              type="button"
               onClick={() => window.location.reload()}
               className={cn(
-                "mt-4 px-6 py-2.5 rounded-full text-sm font-semibold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
+                "mt-4 min-h-[44px] px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
                 this.props.theme === "dark"
                   ? "theme-focus"
                   : "focus-visible:ring-offset-white",

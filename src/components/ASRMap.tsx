@@ -1263,9 +1263,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           "relative w-full h-full overflow-hidden shadow-2xl transition-colors duration-500",
           isDark
             ? "bg-[#05070c] shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
-            : "bg-slate-100",
+            : "bg-zinc-100",
           className ||
-            "h-[60vh] sm:h-[75vh] min-h-[500px] rounded-[2.5rem] sm:rounded-[3.5rem] border border-slate-200 dark:border-zinc-800",
+            "h-[60vh] sm:h-[75vh] min-h-[500px] rounded-2xl border border-black/[0.08] dark:border-zinc-800",
         )}
       >
         <div ref={mapContainerRef} className="w-full h-full" />
@@ -1278,7 +1278,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           >
             <div
               className={cn(
-                "flex items-center gap-2 px-3 py-1.5 rounded-full border backdrop-blur-md whitespace-nowrap shadow-xl",
+                "flex items-center gap-2 px-3 py-1.5 rounded-full border sm:backdrop-blur-sm whitespace-nowrap shadow-xl",
                 isDark
                   ? "bg-zinc-950/95 text-white border-white/15"
                   : "bg-white/95 text-zinc-950 border-black/15",
@@ -1334,9 +1334,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             role="status"
             aria-live="polite"
             className={cn(
-              "absolute top-4 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] sm:max-w-md px-3.5 py-2.5 rounded-2xl border shadow-xl backdrop-blur-xl flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-top-2 duration-200",
+              "absolute top-4 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] sm:max-w-md px-3.5 py-2.5 rounded-2xl border shadow-xl sm:backdrop-blur-md flex items-center gap-2.5 text-xs font-semibold asr-fade-in",
               isDarkControl
-                ? "bg-zinc-950/92 border-rose-500/35 text-zinc-100"
+                ? "bg-zinc-950/95 border-rose-500/35 text-zinc-100"
                 : "bg-white/95 border-rose-500/35 text-zinc-900",
             )}
           >
@@ -1364,7 +1364,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               title={locateTitle}
               aria-pressed={trackingMode !== "idle"}
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 backdrop-blur-xl",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
                 isLocating
                   ? "bg-blue-600 border-blue-400 text-white animate-pulse"
                   : trackingMode === "compass"
@@ -1373,11 +1373,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                       ? "bg-blue-600 border-blue-400 text-white"
                       : userLocation
                         ? isDarkControl
-                          ? "bg-zinc-950/90 border-blue-500/50 text-blue-400 hover:text-blue-300"
+                          ? "bg-zinc-950/95 border-blue-500/50 text-blue-400 hover:text-blue-300"
                           : "bg-white/95 border-blue-500/50 text-blue-600 hover:text-blue-700"
                         : isDarkControl
-                          ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
-                          : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
+                          ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
+                          : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
               )}
             >
               {trackingMode === "compass" ? (
@@ -1401,10 +1401,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 aria-label="Reset map orientation to North"
                 title="Reset to North"
                 className={cn(
-                  "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 backdrop-blur-xl",
+                  "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
                   isDarkControl
-                    ? "bg-zinc-950/85 border-white/15 text-zinc-100 hover:text-white"
-                    : "bg-white/92 border-black/10 text-zinc-900 hover:text-black",
+                    ? "bg-zinc-950/92 border-white/15 text-zinc-100 hover:text-white"
+                    : "bg-white/95 border-black/10 text-zinc-900 hover:text-black",
                 )}
               >
                 <svg
@@ -1442,12 +1442,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               }
               aria-pressed={mapLayerMode === "satellite"}
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 backdrop-blur-xl",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
                 mapLayerMode === "satellite"
                   ? "bg-blue-600 border-blue-400 text-white"
                   : isDarkControl
-                    ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
-                    : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
+                    ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
+                    : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
               )}
             >
               <Layers size={18} strokeWidth={2.3} />
@@ -1460,10 +1460,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               aria-label="Fit map to visible courses"
               title="Fit courses"
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 backdrop-blur-xl",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
                 isDarkControl
-                  ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
-                  : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
+                  ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
+                  : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
               )}
             >
               <RotateCcw size={17} strokeWidth={2.3} />
@@ -1472,10 +1472,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             {/* Zoom Controls (Desktop Only) */}
             <div
               className={cn(
-                "hidden md:flex flex-col items-center rounded-2xl border overflow-hidden shadow-lg backdrop-blur-xl",
+                "hidden md:flex flex-col items-center rounded-2xl border overflow-hidden shadow-lg sm:backdrop-blur-md",
                 isDarkControl
-                  ? "bg-zinc-950/85 border-white/15"
-                  : "bg-white/90 border-black/10",
+                  ? "bg-zinc-950/92 border-white/15"
+                  : "bg-white/95 border-black/10",
               )}
             >
               <button

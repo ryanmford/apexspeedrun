@@ -4,222 +4,177 @@ import { cn } from "../../lib/asr-utils";
 
 export const DetailsSkeleton = () => {
   const theme = useContext(ThemeContext) || "dark";
+  const isDark = theme === "dark";
 
-  const bgClass = theme === "dark" ? "bg-white/[0.03]" : "bg-black/[0.03]";
-  const borderClass =
-    theme === "dark" ? "border-white/[0.05]" : "border-black/[0.05]";
+  const barBg = isDark ? "bg-white/[0.06]" : "bg-black/[0.06]";
+  const barSubtle = isDark ? "bg-white/[0.04]" : "bg-black/[0.04]";
+  const surface = isDark
+    ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+    : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]";
 
   return (
     <div
+      aria-busy="true"
+      aria-label="Loading details"
       className={cn(
-        "flex flex-col w-full min-h-[80vh] animate-in fade-in duration-300",
-        theme === "dark" ? "bg-[#030303]" : "bg-white",
+        "flex flex-col w-full min-h-[70vh] asr-fade-in",
+        isDark ? "bg-[#030303]" : "bg-white",
       )}
     >
-      {/* Profile Header Skeleton */}
+      {/* Compact ProfileHeader Skeleton (matches 52px avatar layout) */}
       <div
         className={cn(
-          "px-4 py-8 flex flex-col gap-4 relative overflow-hidden border-b",
-          borderClass,
+          "px-4 pt-4 pb-3.5 flex items-center gap-3.5 border-b",
+          isDark ? "border-white/[0.06]" : "border-black/[0.06]",
         )}
       >
         <div
           className={cn(
-            "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite]",
-            theme === "dark"
-              ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-              : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
+            "w-[52px] h-[52px] rounded-full shrink-0 animate-pulse",
+            barBg,
           )}
         />
-
-        <div className="flex items-center gap-5 relative z-10 w-full pl-1">
-          <div className={cn("w-[76px] h-[76px] rounded-full", bgClass)} />
-          <div className="flex flex-col gap-3 flex-1 min-w-0 pr-2">
-            <div className={cn("h-6 w-48 rounded-full", bgClass)} />
-            <div
-              className={cn(
-                "h-3 w-32 rounded-full",
-                theme === "dark" ? "bg-white/[0.04]" : "bg-black/[0.04]",
-              )}
-            />
-          </div>
+        <div className="flex flex-col gap-2 flex-1 min-w-0">
+          <div className={cn("h-5 w-44 rounded-lg animate-pulse", barBg)} />
+          <div className={cn("h-3 w-28 rounded-md animate-pulse", barSubtle)} />
         </div>
       </div>
 
-      {/* Tabs Skeleton */}
-      <div className="flex px-4 py-2 opacity-50 relative overflow-hidden">
+      {/* Inspector Body Skeleton */}
+      <div className="px-4 py-4 flex flex-col gap-5">
+        {/* 4-cell CompactKpiStrip Skeleton */}
         <div
           className={cn(
-            "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite]",
-            theme === "dark"
-              ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-              : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
+            "grid grid-cols-4 border rounded-2xl overflow-hidden divide-x",
+            surface,
           )}
-        />
-        <div className={cn("flex-1 h-10 rounded-xl", bgClass)} />
-        <div className={cn("flex-1 h-10 rounded-xl", bgClass)} />
-      </div>
-
-      <div className="p-4 sm:p-6 flex flex-col gap-10">
-        {/* Vault Cards (TokenChips + FlatCards) Skeleton */}
-        <div className="flex flex-col gap-5">
-          <div className={cn("h-3 w-16 rounded-full mb-2", bgClass)} />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 relative overflow-hidden">
-            <div
-              className={cn(
-                "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite] z-10",
-                theme === "dark"
-                  ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-                  : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
-              )}
-            />
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                style={{ animationDelay: `${i * 0.1}s` }}
-                className={cn(
-                  "animate-pulse h-[72px] rounded-3xl border flex items-center p-4 gap-4",
-                  bgClass,
-                  borderClass,
-                )}
-              >
-                <div className="flex flex-col gap-2 flex-1">
-                  <div
-                    className={cn(
-                      "h-4 w-8 rounded-full",
-                      theme === "dark" ? "bg-white/[0.1]" : "bg-black/[0.1]",
-                    )}
-                  />
-                  <div
-                    className={cn(
-                      "h-2 w-12 rounded-full",
-                      theme === "dark" ? "bg-white/[0.04]" : "bg-black/[0.04]",
-                    )}
-                  />
-                </div>
-                <div
-                  className={cn(
-                    "w-8 h-8 rounded-full opacity-50",
-                    theme === "dark" ? "bg-white/[0.05]" : "bg-black/[0.05]",
-                  )}
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2 relative overflow-hidden">
-            <div
-              className={cn(
-                "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite] z-10",
-                theme === "dark"
-                  ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-                  : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
-              )}
-            />
-            {[1, 2].map((i) => (
-              <div
-                key={i}
-                style={{ animationDelay: `${i * 0.1}s` }}
-                className={cn(
-                  "animate-pulse h-[88px] rounded-[2rem] border flex items-center p-5 gap-4",
-                  bgClass,
-                  borderClass,
-                )}
-              >
-                <div
-                  className={cn(
-                    "w-12 h-12 rounded-2xl shrink-0",
-                    theme === "dark" ? "bg-white/[0.05]" : "bg-black/[0.05]",
-                  )}
-                />
-                <div className="flex flex-col gap-2 flex-1 w-full">
-                  <div
-                    className={cn(
-                      "h-3 w-24 rounded-full",
-                      theme === "dark" ? "bg-white/[0.1]" : "bg-black/[0.1]",
-                    )}
-                  />
-                  <div className="flex items-center justify-between mt-1">
-                    <div
-                      className={cn(
-                        "h-2 w-10 rounded-full",
-                        theme === "dark"
-                          ? "bg-white/[0.04]"
-                          : "bg-black/[0.04]",
-                      )}
-                    />
-                    <div
-                      className={cn(
-                        "h-2 w-10 rounded-full",
-                        theme === "dark"
-                          ? "bg-white/[0.04]"
-                          : "bg-black/[0.04]",
-                      )}
-                    />
-                  </div>
-                  <div
-                    className={cn(
-                      "h-1 w-full rounded-full mt-1 overflow-hidden",
-                      theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]",
-                    )}
-                  >
-                    <div
-                      className={cn(
-                        "h-full w-1/3",
-                        theme === "dark" ? "bg-white/[0.1]" : "bg-black/[0.1]",
-                      )}
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* List Skeleton inside the Inspector */}
-        <div className="flex flex-col gap-3 relative overflow-hidden">
-          <div className={cn("h-3 w-20 rounded-full mb-2", bgClass)} />
-          <div
-            className={cn(
-              "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite] z-10",
-              theme === "dark"
-                ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-                : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
-            )}
-          />
-          {[1, 2, 3, 4].map((i) => (
+        >
+          {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              style={{ animationDelay: `${i * 0.1}s` }}
-              className={cn(
-                "animate-pulse h-[76px] sm:h-[96px] lg:h-[116px] w-full rounded-[1.25rem] sm:rounded-[1.5rem] lg:rounded-[2rem] border flex items-center px-4 gap-4 relative overflow-hidden isolate",
-                bgClass,
-                borderClass,
-              )}
+              className="flex flex-col items-center justify-center py-3 px-2 min-h-[58px] gap-1.5"
             >
               <div
-                className={cn(
-                  "w-10 h-10 rounded-full shrink-0",
-                  theme === "dark" ? "bg-white/[0.05]" : "bg-black/[0.05]",
-                )}
+                className={cn("h-2.5 w-10 rounded animate-pulse", barSubtle)}
               />
-              <div className="flex flex-col gap-2 flex-1">
-                <div
-                  className={cn(
-                    "h-3 w-32 rounded-full",
-                    theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.08]",
-                  )}
-                />
-                <div
-                  className={cn(
-                    "h-2 w-20 rounded-full",
-                    theme === "dark" ? "bg-white/[0.04]" : "bg-black/[0.04]",
-                  )}
-                />
-              </div>
+              <div className={cn("h-4 w-12 rounded animate-pulse", barBg)} />
             </div>
           ))}
         </div>
+
+        {/* Segmented Tab Control Skeleton */}
+        <div
+          className={cn(
+            "grid grid-cols-3 gap-1 p-0.5 rounded-xl border",
+            isDark
+              ? "bg-zinc-900 border-white/[0.08]"
+              : "bg-zinc-100 border-black/[0.08]",
+          )}
+        >
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className={cn(
+                "h-9 rounded-[10px] animate-pulse",
+                i === 0 ? barBg : "bg-transparent",
+              )}
+            />
+          ))}
+        </div>
+
+        {/* Hairline List Rows Skeleton */}
+        <div
+          className={cn(
+            "rounded-2xl border overflow-hidden divide-y",
+            surface,
+          )}
+        >
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="px-3.5 py-3 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div
+                  className={cn("w-6 h-4 rounded animate-pulse shrink-0", barSubtle)}
+                />
+                <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                  <div
+                    className={cn("h-3.5 w-36 rounded animate-pulse", barBg)}
+                  />
+                  <div
+                    className={cn("h-2.5 w-24 rounded animate-pulse", barSubtle)}
+                  />
+                </div>
+              </div>
+              <div
+                className={cn("h-4 w-14 rounded animate-pulse shrink-0", barBg)}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const HOFSkeleton = ({ theme }: { theme: "light" | "dark" }) => {
+  const isDark = theme === "dark";
+  const barBg = isDark ? "bg-white/[0.06]" : "bg-black/[0.06]";
+  const barSubtle = isDark ? "bg-white/[0.04]" : "bg-black/[0.04]";
+  const surface = isDark
+    ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+    : "bg-white border-black/[0.08] divide-black/[0.06]";
+
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Loading Hall of Fame"
+      className="flex flex-col gap-6 pt-3 pb-24 w-full max-w-6xl mx-auto px-3 sm:px-6 asr-fade-in"
+    >
+      {/* Compact horizontal TOC bar skeleton */}
+      <div className="flex items-center gap-2 overflow-hidden py-1">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className={cn("h-10 w-24 rounded-xl animate-pulse shrink-0", barBg)}
+          />
+        ))}
+      </div>
+
+      {/* 2x2 hairline board skeletons */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {[0, 1, 2, 3].map((card) => (
+          <div
+            key={card}
+            className={cn(
+              "rounded-2xl border overflow-hidden divide-y",
+              surface,
+            )}
+          >
+            <div className="px-4 py-3.5 flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-1.5">
+                <div className={cn("h-3.5 w-32 rounded animate-pulse", barBg)} />
+                <div
+                  className={cn("h-2.5 w-20 rounded animate-pulse", barSubtle)}
+                />
+              </div>
+              <div className={cn("h-8 w-24 rounded-xl animate-pulse", barSubtle)} />
+            </div>
+            {[0, 1, 2, 3, 4].map((row) => (
+              <div
+                key={row}
+                className="px-4 py-3 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className={cn("h-4 w-6 rounded animate-pulse", barSubtle)} />
+                  <div className={cn("h-3.5 w-32 rounded animate-pulse", barBg)} />
+                </div>
+                <div className={cn("h-4 w-12 rounded animate-pulse", barBg)} />
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   );

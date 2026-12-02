@@ -12,38 +12,48 @@ export function RouteScrollRestoration() {
     while (activeLoc.state?.backgroundLocation) {
       activeLoc = activeLoc.state.backgroundLocation;
     }
-    
+
     // Ignore updates to the active loc that are just search param changes
-    const locStr = activeLoc.pathname + activeLoc.search;
-    
+    const locStr = activeLoc.pathname;
+    let rafId: number | null = null;
+    let timerId: number | null = null;
+
     if (navType === "POP") {
-       const savedScroll = sessionStorage.getItem(`scroll-${activeLoc.key}`);
-       if (savedScroll) {
-          const targetY = parseInt(savedScroll, 10);
-          
+      let savedScroll: string | null;
+      try {
+        savedScroll = sessionStorage.getItem(`scroll-${activeLoc.key}`);
+      } catch {
+        savedScroll = null;
+      }
+      if (savedScroll) {
+        const targetY = parseInt(savedScroll, 10);
+        if (Number.isFinite(targetY)) {
           const attemptScroll = () => {
-             window.scrollTo({ top: targetY, behavior: "instant" });
+            window.scrollTo({ top: targetY, behavior: "instant" });
           };
-          
+
           attemptScroll();
           // Retry slightly later to accommodate Suspense/images loading
-          requestAnimationFrame(() => {
-             attemptScroll();
-             setTimeout(attemptScroll, 100);
+          rafId = requestAnimationFrame(() => {
+            attemptScroll();
+            timerId = window.setTimeout(attemptScroll, 100);
           });
-       }
-    } else {
-       if (locStr !== prevActiveLocStr.current) {
-          // New page, scroll to top
-          window.scrollTo({ top: 0, behavior: "instant" });
-          requestAnimationFrame(() => {
-             window.scrollTo({ top: 0, behavior: "instant" });
-          });
-       }
+        }
+      }
+    } else if (locStr !== prevActiveLocStr.current) {
+      // New page, scroll to top
+      window.scrollTo({ top: 0, behavior: "instant" });
+      rafId = requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      });
     }
-    
+
     prevActiveLocStr.current = locStr;
-    
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, [location.key, navType, location]);
 
   useEffect(() => {
@@ -53,16 +63,27 @@ export function RouteScrollRestoration() {
     }
     const key = activeLoc.key;
     let isThrottled = false;
+    let throttleTimer: number | null = null;
     const handleScroll = () => {
       if (!isThrottled) {
-        sessionStorage.setItem(`scroll-${key}`, window.scrollY.toString());
+        try {
+          sessionStorage.setItem(`scroll-${key}`, window.scrollY.toString());
+        } catch {
+          // Ignore storage quota or private-mode access errors
+        }
         isThrottled = true;
-        setTimeout(() => { isThrottled = false; }, 200);
+        throttleTimer = window.setTimeout(() => {
+          isThrottled = false;
+          throttleTimer = null;
+        }, 200);
       }
     };
-    
+
     window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (throttleTimer !== null) window.clearTimeout(throttleTimer);
+    };
   }, [location]);
 
   return null;

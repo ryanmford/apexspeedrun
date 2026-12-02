@@ -148,7 +148,7 @@ export const ASRVideoModal = () => {
     >
       <div
         ref={backdropRef}
-        className="absolute inset-0 bg-black/88 backdrop-blur-md asr-backdrop-in"
+        className="absolute inset-0 bg-black/88 sm:backdrop-blur-sm asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
       />
@@ -158,7 +158,7 @@ export const ASRVideoModal = () => {
         tabIndex={-1}
         {...swipeHandlers}
         className={cn(
-          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-zinc-950 text-white rounded-2xl sm:rounded-3xl border border-white/10 shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
+          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-zinc-950 text-white rounded-2xl border border-white/10 shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
           frameSizeClass,
         )}
       >

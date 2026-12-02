@@ -1,127 +1,100 @@
 import React from "react";
-import { cn, THEME } from "../../lib/asr-utils";
-
-interface BioStatProps {
- label: string;
- value: string | number;
- theme?: "light" | "dark";
-}
-
-export const BioStat = React.memo(({ label, value, theme }: BioStatProps) => {
- const valStr = String(value || "");
- const fontSizeCls =
- valStr.length > 15
- ? "text-[8px] "
- : valStr.length > 10
- ? "text-[10px] "
- : "text-xs ";
-
- return (
- <div
- className={cn(
- "transition-all group justify-center transition-colors shadow-none overflow-hidden rounded-3xl",
- THEME.BENTO_CARD(theme),
- )}
- >
- <div className="flex flex-col p-4 min-h-[70px] justify-center bg-transparent">
- <span className="text-[8px] font-black uppercase tracking-[0.2em] text-zinc-500 mb-1.5 group-hover:text-blue-500/60 transition-colors shrink-0">
- {label}
- </span>
- <span
- className={cn(
- fontSizeCls,
- "font-black uppercase tracking-tighter break-words px-0.5 transition-colors tabular-nums",
- "theme-text-base",
- )}
- >
- {value}
- </span>
- </div>
- </div>
- );
-});
+import { ArrowUpRight, ChevronRight } from "lucide-react";
+import { cn } from "../../lib/asr-utils";
 
 interface BioRowProps {
- icon: React.ReactNode;
- label: string;
- value: string;
- href?: string;
- onClick?: () => void;
- theme?: "light" | "dark";
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  href?: string;
+  onClick?: () => void;
+  theme?: "light" | "dark";
 }
 
 export const BioRow = React.memo(
- ({ icon, label, value, href, onClick, theme }: BioRowProps) => {
- const valLength = value.length;
- const fontSizeCls =
- valLength > 18
- ? "text-[8px] md:text-[10px]"
- : valLength > 15
- ? "text-[9px] md:text-xs"
- : valLength > 11
- ? "text-[10px] md:text-xs"
- : "text-xs md:text-sm";
+  ({ icon, label, value, href, onClick, theme }: BioRowProps) => {
+    const isDark = theme === "dark";
+    const isInteractive = Boolean(href || onClick);
 
- const content = (
- <div
- className={cn(
- "transition-all h-full group transition-colors shadow-none overflow-hidden rounded-3xl",
- THEME.BENTO_CARD(theme),
- )}
- >
- <div className="flex items-center gap-4 p-4 h-full bg-transparent">
- <div
- className={cn(
- "shrink-0 transition-colors group-hover:text-blue-500",
- theme === "dark" ? "text-white" : "text-zinc-900",
- )}
- >
- {icon}
- </div>
- <div className="flex flex-col min-w-0">
- {label && (
- <span className="text-[8px] font-black uppercase tracking-widest text-zinc-500 mb-0.5 group-hover:text-blue-500 transition-colors">
- {label}
- </span>
- )}
- <span
- className={cn(
- fontSizeCls,
- "font-black uppercase tracking-tight break-all group-hover:text-blue-500 transition-colors",
- "theme-text-base",
- )}
- >
- {value}
- </span>
- </div>
- </div>
- </div>
- );
+    const content = (
+      <div
+        className={cn(
+          "rounded-xl border px-3.5 py-3 min-h-[52px] flex items-center justify-between gap-3 transition-colors group",
+          isDark
+            ? "bg-zinc-950/70 border-white/[0.08]"
+            : "bg-zinc-50/80 border-black/[0.08]",
+          isInteractive &&
+            (isDark
+              ? "hover:border-white/20 hover:bg-white/[0.03]"
+              : "hover:border-black/20 hover:bg-zinc-100/80"),
+        )}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={cn(
+              "shrink-0 transition-colors",
+              isDark ? "text-zinc-400" : "text-zinc-500",
+              isInteractive && "group-hover:text-blue-500",
+            )}
+          >
+            {icon}
+          </div>
+          <div className="flex flex-col min-w-0">
+            {label && (
+              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-500 leading-none mb-1">
+                {label}
+              </span>
+            )}
+            <span
+              className={cn(
+                "text-sm font-black uppercase tracking-tight truncate leading-tight transition-colors",
+                isDark ? "text-zinc-100" : "text-zinc-900",
+                isInteractive && "group-hover:text-blue-500",
+              )}
+            >
+              {value}
+            </span>
+          </div>
+        </div>
+        {href ? (
+          <ArrowUpRight
+            size={15}
+            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-blue-500 transition-all"
+          />
+        ) : onClick ? (
+          <ChevronRight
+            size={15}
+            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-blue-500 transition-all"
+          />
+        ) : null}
+      </div>
+    );
 
- if (href) {
- return (
- <a
- href={href}
- target="_blank"
- rel="noopener noreferrer"
- className="block h-full transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-[1.5rem]"
- >
- {content}
- </a>
- );
- }
+    if (href) {
+      return (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block h-full transition-transform active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
+        >
+          {content}
+        </a>
+      );
+    }
 
- if (onClick) {
- return (
- <button
- onClick={onClick}
- className="block w-full text-left h-full transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-[1.5rem]"
- >
- {content}
- </button>
- );
- }
+    if (onClick) {
+      return (
+        <button
+          type="button"
+          onClick={onClick}
+          className="block w-full text-left h-full transition-transform active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl cursor-pointer"
+        >
+          {content}
+        </button>
+      );
+    }
 
- return content;
- },
+    return content;
+  },
 );

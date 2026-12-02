@@ -24,28 +24,38 @@ export const CONFIG = {
     SKILL_RUN: "https://apexskillrun.com",
     APW: "https://ryanmford.github.io/apexparkourworld",
     HQ: "https://apexmovement.co",
+    SCALING_SKOOL: "https://apexmovement.co/coach",
+    DENVER: "https://apexdenver.com",
+    SHOP: "https://shop.apexmovement.com/",
+    INSTAGRAM: "https://www.instagram.com/apexspeedrun/",
+    YOUTUBE: "https://www.youtube.com/apexmovement",
+    BEACONS: "https://beacons.ai/apexspeedrun",
+    DRIVE_UPLOAD:
+      "https://drive.google.com/drive/folders/1EPR8ZK09w8PtZ9XrC7N7lW7P8nPJ-anN?usp=sharing",
+    SKOOL_AUDIT:
+      "https://www.skool.com/apexmovement/share-verify-asr-clips-here",
   },
 };
 
 export const THEME = {
   CARD: (t: string) =>
     t === "dark"
-      ? "bg-zinc-900/40 border-white/5 shadow-sm text-zinc-100"
-      : "bg-white border-zinc-100 shadow-sm text-black",
+      ? "bg-zinc-950/70 border-white/[0.08] text-zinc-100"
+      : "bg-white border-black/[0.08] text-zinc-900",
   HEADING_HOF:
     "text-[11px] sm:text-[13px] font-display font-bold uppercase tracking-tight opacity-90",
   LABEL:
-    "text-[8px] sm:text-[9.5px] font-display font-black uppercase tracking-widest sm:tracking-[0.15em] opacity-60",
+    "text-[10px] font-display font-black uppercase tracking-[0.14em] text-zinc-500",
   VALUE: "font-mono font-black tabular-nums tracking-tighter",
   BENTO_CARD: (t: string) =>
     cn(
-      "rounded-[1.5rem] border transition-colors duration-150",
+      "rounded-2xl border transition-colors duration-150",
       t === "dark"
-        ? "bg-zinc-900/60 border-white/10 shadow-sm hover:bg-white/5 hover:border-white/20"
-        : "bg-white border-black/5 shadow-sm hover:bg-black/5 hover:border-black/10"
+        ? "bg-zinc-950/70 border-white/[0.08] hover:bg-white/[0.03] hover:border-white/[0.16]"
+        : "bg-white border-black/[0.08] hover:bg-zinc-50 hover:border-black/[0.16]",
     ),
   ICON_BUTTON: (_t?: string) =>
-    "p-2 sm:p-3 transition-all active:scale-90 text-zinc-500 hover:text-blue-500 flex items-center justify-center",
+    "min-h-[44px] min-w-[44px] p-2 sm:p-2.5 transition-colors active:scale-95 text-zinc-500 hover:text-blue-500 flex items-center justify-center cursor-pointer rounded-xl",
 };
 
 export const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(" ");
@@ -1072,6 +1082,31 @@ export const matchesRegionTarget = (
   return false;
 };
 
+export const parseCalendarDate = (
+  raw: string | number | Date | null | undefined,
+): Date | null => {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (raw instanceof Date) {
+    return isNaN(raw.getTime()) ? null : raw;
+  }
+  if (typeof raw === "number") {
+    const d = new Date(raw);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+  const isoDateMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
+  if (isoDateMatch) {
+    const year = Number(isoDateMatch[1]);
+    const month = Number(isoDateMatch[2]);
+    const day = Number(isoDateMatch[3]);
+    const d = new Date(year, month - 1, day);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const parsed = new Date(s);
+  return isNaN(parsed.getTime()) ? null : parsed;
+};
+
 export const formatYYYYMMDD = (date: Date): string => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
@@ -1411,6 +1446,33 @@ export const sanitizeExternalUrl = (
   return parsed ? parsed.href : null;
 };
 
+export const normalizeSocialUrl = (
+  platform: "youtube" | "instagram",
+  raw: string | null | undefined,
+): string | null => {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return sanitizeExternalUrl(trimmed);
+  }
+  if (/^(?:www\.)?(?:instagram\.com|instagr\.am|youtube\.com|youtu\.be)\//i.test(trimmed)) {
+    return sanitizeExternalUrl(`https://${trimmed}`);
+  }
+
+  const cleaned = trimmed.replace(/^@+/, "").replace(/^\/+/, "").trim();
+  if (!cleaned) return null;
+
+  if (platform === "instagram") {
+    return `https://instagram.com/${encodeURIComponent(cleaned)}`;
+  }
+  if (/^(?:channel|c|user)\//i.test(cleaned)) {
+    return sanitizeExternalUrl(`https://youtube.com/${cleaned}`);
+  }
+  return `https://youtube.com/@${encodeURIComponent(cleaned)}`;
+};
+
 export const scrollIntoViewSmooth = (
   el: Element | null | undefined,
   block: ScrollLogicalPosition = "start",
@@ -1536,3 +1598,20 @@ export const buildAuditPostTemplate = (opts: {
   return lines.join("\n");
 };
 
+export const pruneOrphanedDividers = <T extends { isDivider?: boolean }>(
+  items: ReadonlyArray<T>,
+): T[] => {
+  const result: T[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item?.isDivider) {
+      result.push(item);
+      continue;
+    }
+    const next = items[i + 1];
+    if (next && !next.isDivider) {
+      result.push(item);
+    }
+  }
+  return result;
+};

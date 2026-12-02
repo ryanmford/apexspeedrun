@@ -1,29 +1,36 @@
-import React, { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { Globe, Instagram, Youtube } from "lucide-react";
 import {
   cn,
   formatLocation,
   getCombinedFlags,
+  normalizeName,
+  normalizeSocialUrl,
+  sanitizeExternalUrl,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
-import { ASRStatCard } from "../common/ASRStatCard";
-import { BioStat, BioRow } from "./BioComponents";
+import { BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
   ProfileHeader,
+  CompactKpiStrip,
+  CompactPromoFooter,
   InspectorTabContainer,
+  InspectorSegmentedControl,
+  InspectorSortMenu,
+  InspectorSpecGrid,
   SectionTitle,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-import { ASRPromotionBanner, PromoType } from "../common/ASRPromotionBanner";
-
+import { ASREmptyState } from "../common/ASREmptyState";
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { TokenChip } from "./VaultComponents";
-
 import { TeamProfile, ASRDataContext } from "../../types";
 import { useTeamDetailsData } from "../../hooks/useInspectorFormatting";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus";
+import { useDataStore } from "../../store/useDataStore";
 
 interface TeamDetailsProps {
   team: TeamProfile & Record<string, unknown>;
@@ -33,6 +40,9 @@ interface TeamDetailsProps {
   initialMode?: "all-time" | "2026";
 }
 
+const VALID_TEAM_TABS = ["players", "athletes", "setters", "vault", "bio"] as const;
+const VALID_TEAM_MODES = ["all-time", "2026"] as const;
+
 export const TeamDetails = React.memo(
   ({
     team,
@@ -41,239 +51,453 @@ export const TeamDetails = React.memo(
     theme,
     initialMode,
   }: TeamDetailsProps) => {
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const location = useLocation();
+    const isDark = theme === "dark";
 
     const urlTab = searchParams.get("tab");
-    const validTabs = ["players", "athletes", "setters", "vault", "bio"];
-    
-    // Use local state so modal updates don't trigger global tree re-renders
-    const initialTabSafe = validTabs.includes(urlTab as string)
-        ? urlTab === "athletes"
-          ? "players"
-          : (urlTab as string)
-        : "players";
+
+    const initialTabSafe = (VALID_TEAM_TABS as readonly string[]).includes(
+      urlTab as string,
+    )
+      ? urlTab === "athletes"
+        ? "players"
+        : (urlTab as string)
+      : "players";
     const [uiTab, setUiTab] = useState<string>(initialTabSafe);
     const [contentTab, setContentTab] = useState<string>(initialTabSafe);
-    
+
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    const validModes = ["all-time", "2026"];
-    
+
     let initialModeSafe: "all-time" | "2026" = "all-time";
-    if (validModes.includes(urlMode as string)) {
+    if ((VALID_TEAM_MODES as readonly string[]).includes(urlMode as string)) {
       initialModeSafe = urlMode as "all-time" | "2026";
-    } else if (validModes.includes(eventTypeMode as string)) {
+    } else if (
+      (VALID_TEAM_MODES as readonly string[]).includes(eventTypeMode as string)
+    ) {
       initialModeSafe = eventTypeMode as "all-time" | "2026";
-    } else if (initialMode && validModes.includes(initialMode)) {
+    } else if (
+      initialMode &&
+      (VALID_TEAM_MODES as readonly string[]).includes(initialMode)
+    ) {
       initialModeSafe = initialMode as "all-time" | "2026";
     }
     const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
+
+    const urlSort = searchParams.get("sort");
+    const urlDir = searchParams.get("dir");
+    const initialSortSafe: "points" | "lq" | "runs" =
+      urlSort === "lq" || urlSort === "runs" ? urlSort : "points";
+    const initialDirSafe: "asc" | "desc" =
+      urlDir === "asc" || urlDir === "desc" ? urlDir : "desc";
+
+    const [playerSort, setPlayerSort] = useState<"points" | "lq" | "runs">(
+      initialSortSafe,
+    );
+    const [playerSortDir, setPlayerSortDir] = useState<"asc" | "desc">(
+      initialDirSafe,
+    );
+
+    useEffect(() => {
+      const nextTab = (VALID_TEAM_TABS as readonly string[]).includes(
+        urlTab as string,
+      )
+        ? urlTab === "athletes"
+          ? "players"
+          : (urlTab as string)
+        : "players";
+      setUiTab((prev) => (prev === nextTab ? prev : nextTab));
+      React.startTransition(() => {
+        setContentTab((prev) => (prev === nextTab ? prev : nextTab));
+      });
+
+      const nextMode: "all-time" | "2026" =
+        urlMode === "2026"
+          ? "2026"
+          : urlMode === "all-time"
+            ? "all-time"
+            : eventTypeMode === "2026"
+              ? "2026"
+              : initialMode === "2026"
+                ? "2026"
+                : "all-time";
+      setUiMode((prev) => (prev === nextMode ? prev : nextMode));
+      React.startTransition(() => {
+        setContentMode((prev) => (prev === nextMode ? prev : nextMode));
+      });
+
+      const nextSort: "points" | "lq" | "runs" =
+        urlSort === "lq" || urlSort === "runs" ? urlSort : "points";
+      const nextDir: "asc" | "desc" =
+        urlDir === "asc" || urlDir === "desc" ? urlDir : "desc";
+      setPlayerSort((prev) => (prev === nextSort ? prev : nextSort));
+      setPlayerSortDir((prev) => (prev === nextDir ? prev : nextDir));
+    }, [urlTab, urlMode, eventTypeMode, initialMode, urlSort, urlDir]);
+
+    const syncUrlParams = useCallback(
+      (next: {
+        tab?: string;
+        mode?: "all-time" | "2026";
+        sort?: "points" | "lq" | "runs";
+        dir?: "asc" | "desc";
+      }) => {
+        setSearchParams(
+          (prev) => {
+            const params = new URLSearchParams(prev);
+            const effTab = next.tab ?? uiTab;
+            const effMode = next.mode ?? uiMode;
+            const effSort = next.sort ?? playerSort;
+            const effDir = next.dir ?? playerSortDir;
+
+            if (effTab && effTab !== "players") {
+              params.set("tab", effTab);
+            } else {
+              params.delete("tab");
+            }
+
+            if (effMode === "2026") {
+              params.set("mode", "2026");
+            } else if (
+              params.get("eventType") === "2026" ||
+              initialMode === "2026"
+            ) {
+              params.set("mode", "all-time");
+            } else {
+              params.delete("mode");
+            }
+
+            if (effTab === "players") {
+              if (effSort === "points") params.delete("sort");
+              else params.set("sort", effSort);
+              if (effDir === "desc") params.delete("dir");
+              else params.set("dir", effDir);
+            } else {
+              params.delete("sort");
+              params.delete("dir");
+            }
+            return params;
+          },
+          { replace: true, state: location.state, preventScrollReset: true },
+        );
+      },
+      [
+        setSearchParams,
+        location.state,
+        uiTab,
+        uiMode,
+        playerSort,
+        playerSortDir,
+        initialMode,
+      ],
+    );
 
     const {
       tMeta,
       players,
       setters,
       playerStats,
+      allTimePlayerStats,
       setterStats,
-      playerTuples,
       setterTuples,
       vaultItems,
-    } = useTeamDetailsData(team, contentMode, dataContext);
+    } = useTeamDetailsData(team, contentMode, dataContext, contentTab === "vault");
 
-    const randomPlayersPromo = useMemo(() => {
-      const types: PromoType[] = ["skool"];
-      return types[Math.floor(Math.random() * types.length)];
-    }, []);
+    const sortedPlayerRows = useMemo(() => {
+      const atMet = dataContext.atMet || {};
+      const season26Lb = dataContext.lbSeason26;
+      const enriched = players.map((p) => {
+        const key = p.pKey || normalizeName(p.name);
+        const seasonProfile =
+          contentMode === "2026"
+            ? season26Lb?.M?.[key] || season26Lb?.F?.[key]
+            : atMet[key];
+        const ptsVal = Number(p.contribution ?? p.pts ?? 0);
+        const lqVal = Number(p.rating ?? seasonProfile?.rating ?? 0);
+        const runsVal =
+          contentMode === "2026"
+            ? Number(p.runs ?? seasonProfile?.runs ?? 0)
+            : Number(
+                p.runs ??
+                  p.totalAllTimeRuns ??
+                  seasonProfile?.runs ??
+                  seasonProfile?.totalAllTimeRuns ??
+                  0,
+              );
+        return { key, name: p.name, ptsVal, lqVal, runsVal };
+      });
+      // Establish canonical team rank by contribution/points desc
+      const byPoints = [...enriched].sort((a, b) => b.ptsVal - a.ptsVal);
+      const canonicalRankMap = new Map<string, number>();
+      byPoints.forEach((entry, idx) => {
+        canonicalRankMap.set(entry.key, idx + 1);
+      });
+
+      const dir = playerSortDir === "asc" ? 1 : -1;
+      enriched.sort((a, b) => {
+        const aVal =
+          playerSort === "lq"
+            ? a.lqVal
+            : playerSort === "runs"
+              ? a.runsVal
+              : a.ptsVal;
+        const bVal =
+          playerSort === "lq"
+            ? b.lqVal
+            : playerSort === "runs"
+              ? b.runsVal
+              : b.ptsVal;
+        if (aVal !== bVal) return (aVal - bVal) * dir;
+        return b.ptsVal - a.ptsVal;
+      });
+      return enriched.map((e) => ({
+        pKey: e.key,
+        name: e.name,
+        rank: canonicalRankMap.get(e.key) ?? 1,
+        value:
+          playerSort === "lq"
+            ? e.lqVal
+            : playerSort === "runs"
+              ? e.runsVal
+              : e.ptsVal,
+      }));
+    }, [players, contentMode, dataContext.atMet, dataContext.lbSeason26, playerSort, playerSortDir]);
+
+    const playerValueLabel =
+      playerSort === "lq" ? "LQ" : playerSort === "runs" ? "RUNS" : "PTS";
+
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hasError = useDataStore((s) => s.hasError);
+    const isOnline = useOnlineStatus();
+    const isVaultHydrating =
+      snapshotKind === "directory" && isOnline && !hasError;
 
     const scrollRef = React.useContext(ModalScrollContext);
 
-    const scrollToTop = () => {
+    const scrollToTop = useCallback(() => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
         scrollToTopSmooth(scrollRef.current);
       }
-    };
+    }, [scrollRef]);
+
+    const teamFlag = getCombinedFlags(tMeta || team);
+    const teamLocation = formatLocation(tMeta || team);
+
+    const rawWebsite = tMeta?.website || team?.website;
+    const safeWebsiteUrl = sanitizeExternalUrl(
+      rawWebsite
+        ? String(rawWebsite).trim().startsWith("http")
+          ? String(rawWebsite).trim()
+          : `https://${String(rawWebsite).trim()}`
+        : undefined,
+    );
+    const rawInstagram = tMeta?.instagram || team?.instagram;
+    const safeInstagramUrl = normalizeSocialUrl("instagram", rawInstagram);
+    const igDisplay = rawInstagram
+      ? String(rawInstagram)
+          .trim()
+          .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+          .replace(/^@+/, "")
+          .replace(/\/+$/, "")
+      : "";
+    const rawYoutube = tMeta?.youtube || team?.youtube;
+    const safeYoutubeUrl = normalizeSocialUrl("youtube", rawYoutube);
+    const ytDisplay = rawYoutube
+      ? String(rawYoutube)
+          .trim()
+          .replace(/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i, "")
+          .replace(/\/+$/, "")
+      : "";
+    const hasBioLinks = Boolean(safeWebsiteUrl || safeInstagramUrl || safeYoutubeUrl);
 
     return (
       <div
         className={cn(
-          "flex flex-col relative pb-32 transition-colors",
-          theme === "dark" ? "bg-[#030303]" : "bg-white",
+          "flex flex-col relative pb-16 transition-colors",
+          isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
         <ProfileHeader
           theme={theme}
-          avatar={<FallbackAvatar name={tMeta?.name || team.name} sizeCls="text-3xl" />}
+          noBorder
+          avatar={<FallbackAvatar name={tMeta?.name || team.name} sizeCls="text-xl" />}
           title={
             <span className="flex items-center gap-2">
-              <span className="shrink-0 leading-none">{getCombinedFlags(tMeta || team) || "🏳️"}</span>
+              {teamFlag && (
+                <span className="shrink-0 leading-none">{teamFlag}</span>
+              )}
               <span className="truncate">{tMeta?.name || team.name}</span>
             </span>
           }
           subtitle={
-            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-1 w-full min-w-0">
-              <Globe size={12} className="shrink-0" />
-              <span className="truncate">{formatLocation(tMeta || team) || "UNKNOWN LOC"}</span>
-            </div>
+            teamLocation ? (
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 w-full min-w-0">
+                <Globe size={12} className="shrink-0 opacity-75" />
+                <span className="truncate">{teamLocation}</span>
+              </div>
+            ) : undefined
           }
         />
 
+        {/* Single Sticky Tab Bar */}
         <div
           className={cn(
-            "flex items-center justify-center border-b sticky top-0 z-40 transition-colors py-2",
-            theme === "dark"
-              ? "border-white/5 bg-zinc-950/95 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "border-black/5 bg-white/95 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
+            "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+            isDark
+              ? "border-white/[0.06] bg-zinc-950/95"
+              : "border-black/[0.06] bg-white/95",
           )}
         >
-          <div className="flex w-full max-w-2xl px-4">
-            <ASRNeonToggle
-              options={[
-                { label: "PLAYERS", value: "players" },
-                { label: "SETTERS", value: "setters" },
-                { label: "VAULT", value: "vault" },
-                { label: "BIO", value: "bio" },
-              ]}
-              activeOption={uiTab}
-              onChange={(t) => {
-                setUiTab(t);
-                React.startTransition(() => {
-                  setContentTab(t);
-                });
-                scrollToTop();
-              }}
-              layoutId="team-tabs"
-              theme={theme}
-              className="w-full"
-            />
-          </div>
+          <ASRNeonToggle
+            options={[
+              { label: "PLAYERS", value: "players" },
+              { label: "SETTERS", value: "setters" },
+              { label: "VAULT", value: "vault" },
+              { label: "BIO", value: "bio" },
+            ]}
+            activeOption={uiTab}
+            onChange={(t) => {
+              setUiTab(t);
+              React.startTransition(() => {
+                setContentTab(t);
+              });
+              syncUrlParams({ tab: t });
+              scrollToTop();
+            }}
+            theme={theme}
+            className="w-full"
+            roleVariant="tablist"
+            ariaLabel="Team sections"
+          />
         </div>
 
         <div
           className={cn(
             "flex flex-col flex-1 transition-colors",
-            theme === "dark" ? "bg-[#030303]" : "bg-white",
+            isDark ? "bg-[#030303]" : "bg-white",
           )}
         >
-          {contentTab === "bio" && (
-            <InspectorTabContainer>
-              <div className="flex flex-col gap-4">
-                <SectionTitle>GYM PROFILE</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {(tMeta?.website || team?.website) && (
-                    <BioRow
+          {contentTab === "players" && (
+            <InspectorTabContainer tight>
+              {/* Inline Season Switcher & Sort */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SectionTitle noPadding>Verified Players</SectionTitle>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <InspectorSegmentedControl
+                    ariaLabel="Season"
+                    theme={theme}
+                    value={uiMode}
+                    onChange={(nextMode) => {
+                      setUiMode(nextMode);
+                      React.startTransition(() => {
+                        setContentMode(nextMode);
+                      });
+                      syncUrlParams({ mode: nextMode });
+                    }}
+                    options={[
+                      { value: "all-time", label: "All-Time" },
+                      { value: "2026", label: "2026" },
+                    ]}
+                  />
+                  {players.length > 1 && (
+                    <InspectorSortMenu
                       theme={theme}
-                      icon={<Globe size={18} />}
-                      label="WEBSITE"
-                      value={String(tMeta?.website || team?.website).replace(/^https?:\/\//, '')}
-                      href={String(tMeta?.website || team?.website).startsWith('http') ? String(tMeta?.website || team?.website) : `https://${tMeta?.website || team?.website}`}
-                    />
-                  )}
-                  {(tMeta?.instagram || team?.instagram) && (
-                    <BioRow
-                      theme={theme}
-                      icon={<Instagram size={18} />}
-                      label="INSTAGRAM"
-                      value={`@${(tMeta?.instagram || team?.instagram)}`}
-                      href={`https://instagram.com/${(tMeta?.instagram || team?.instagram)}`}
-                    />
-                  )}
-                  {(tMeta?.youtube || team?.youtube) && (
-                    <BioRow
-                      theme={theme}
-                      icon={<Youtube size={18} />}
-                      label="YOUTUBE"
-                      value={String(tMeta?.youtube || team?.youtube)}
-                      href={`https://youtube.com/${String(tMeta?.youtube || team?.youtube)}`}
+                      ariaLabel="Sort roster"
+                      value={playerSort}
+                      direction={playerSortDir}
+                      options={[
+                        { value: "points", label: "Points" },
+                        { value: "lq", label: "LQ" },
+                        { value: "runs", label: "Runs" },
+                      ]}
+                      onSelect={(next) => {
+                        setPlayerSort(next);
+                        setPlayerSortDir("desc");
+                        syncUrlParams({ sort: next, dir: "desc" });
+                      }}
+                      onToggleDirection={() => {
+                        const nextDir = playerSortDir === "desc" ? "asc" : "desc";
+                        setPlayerSortDir(nextDir);
+                        syncUrlParams({ dir: nextDir });
+                      }}
                     />
                   )}
                 </div>
               </div>
 
-              <div className="flex flex-col gap-4">
-                <SectionTitle>ROSTER</SectionTitle>
-                <div className="grid grid-cols-2 gap-3">
-                  <BioStat
-                    theme={theme}
-                    label="PLAYERS"
-                    value={players.length}
-                  />
-                  <BioStat
-                    theme={theme}
-                    label="SETTERS"
-                    value={setters.length}
-                  />
-                  <BioStat
-                    theme={theme}
-                    label="RECORD HOLDERS"
-                    value={players.filter((p) => (p.wins || 0) > 0).length}
-                  />
-                </div>
-              </div>
+              <CompactKpiStrip
+                theme={theme}
+                items={[
+                  {
+                    label: "Points",
+                    value: playerStats.points.toFixed(2),
+                    accentClass: "text-blue-500",
+                  },
+                  {
+                    label: "Runs",
+                    value: playerStats.runs,
+                  },
+                  {
+                    label: "Players",
+                    value: players.length,
+                  },
+                ]}
+              />
+
+              {sortedPlayerRows.length > 0 ? (
+                <ASRRankList
+                  athletes={sortedPlayerRows}
+                  valueLabel={playerValueLabel}
+                  dataContext={dataContext}
+                  onEntityClick={onEntityClick}
+                  entityType="player"
+                  hideSubtitle={true}
+                  rowVariant="hairline"
+                  showVideoIcon={false}
+                />
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title={
+                    contentMode === "2026"
+                      ? "No 2026 players yet"
+                      : "No verified players"
+                  }
+                  message={
+                    contentMode === "2026"
+                      ? "No affiliated players have logged verified 2026 runs yet."
+                      : "No affiliated players have verified runs on the board yet."
+                  }
+                />
+              )}
+
             </InspectorTabContainer>
           )}
-          {contentTab === "players" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex justify-center border-b transition-colors overflow-visible sticky top-[46px] z-30 py-3",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/95"
-                    : "border-black/[0.05] bg-white/95",
-                )}
-              >
-                <ASRNeonToggle
-                  options={[
-                    { label: "ALL-TIME", value: "all-time" },
-                    { label: "2026", value: "2026" },
-                  ]}
-                  activeOption={uiMode}
-                  onChange={(m) => {
-                    const nextMode = m as "all-time" | "2026";
-                    setUiMode(nextMode);
-                    React.startTransition(() => {
-                      setContentMode(nextMode);
-                    });
-                    scrollToTop();
-                  }}
-                  layoutId="team-mode-pill"
-                  theme={theme}
-                  className="w-full max-w-[200px]"
-                />
-              </div>
 
-              <div className="flex flex-col p-6 gap-10">
-                <div className="grid grid-cols-2 gap-4">
-                  <ASRStatCard label="POINTS" value={playerStats.points.toFixed(2)} />
-                  <ASRStatCard label="RUNS" value={playerStats.runs} />
-                </div>
-
-                <div className="flex flex-col gap-6 pt-2">
-                  <SectionTitle>VERIFIED PLAYERS</SectionTitle>
-                  <ASRRankList
-                    athletes={playerTuples}
-                    valueLabel="PTS"
-                    dataContext={dataContext}
-                    onEntityClick={onEntityClick}
-                    entityType="player"
-                    hideSubtitle={true}
-                  />
-                </div>
-                <div className="pt-8">
-                  <ASRPromotionBanner type={randomPlayersPromo} theme={theme} />
-                </div>
-              </div>
-            </div>
-          )}
           {contentTab === "setters" && (
-            <InspectorTabContainer>
-              <div className="grid grid-cols-2 gap-4">
-                <ASRStatCard label="IMPACT" value={setterStats.impact} />
-                <ASRStatCard label="SETS" value={setterStats.sets} />
-              </div>
+            <InspectorTabContainer tight>
+              <CompactKpiStrip
+                theme={theme}
+                items={[
+                  {
+                    label: "Impact",
+                    value: setterStats.impact,
+                    hint: "Total verified runs logged on courses set by team members",
+                  },
+                  {
+                    label: "Sets",
+                    value: setterStats.sets,
+                  },
+                  {
+                    label: "Setters",
+                    value: setters.length,
+                  },
+                ]}
+              />
 
-              <div className="flex flex-col gap-6 pt-2">
-                <SectionTitle>VERIFIED SETTERS</SectionTitle>
+              <SectionTitle noPadding>Verified Setters</SectionTitle>
+              {setterTuples.length > 0 ? (
                 <ASRRankList
                   athletes={setterTuples}
                   valueLabel="IMPACT"
@@ -281,52 +505,77 @@ export const TeamDetails = React.memo(
                   onEntityClick={onEntityClick}
                   entityType="setter"
                   hideSubtitle={true}
+                  rowVariant="hairline"
+                  showVideoIcon={false}
                 />
-              </div>
-              <div className="pt-8">
-                <ASRPromotionBanner type="setter" theme={theme} />
-              </div>
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title="No verified setters"
+                  message="No official courses set by affiliated members yet."
+                />
+              )}
+
             </InspectorTabContainer>
           )}
 
           {contentTab === "vault" && (
-            <InspectorTabContainer className="gap-14 text-center">
-              <div className="flex flex-col gap-8">
-                <SectionTitle noPadding>MEDALS</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <TokenChip
-                    theme={theme}
-                    token={{
-                      id: "gold",
-                      title: "GOLD",
-                      count: vaultItems.podium.gold,
-                      icon: "🥇",
-                    }}
-                  />
-                  <TokenChip
-                    theme={theme}
-                    token={{
-                      id: "silver",
-                      title: "SILVER",
-                      count: vaultItems.podium.silver,
-                      icon: "🥈",
-                    }}
-                  />
-                  <TokenChip
-                    theme={theme}
-                    token={{
-                      id: "bronze",
-                      title: "BRONZE",
-                      count: vaultItems.podium.bronze,
-                      icon: "🥉",
-                    }}
-                  />
-                </div>
+            <InspectorTabContainer tight className="text-center">
+              <div className="flex flex-col gap-3">
+                <SectionTitle noPadding>Medals</SectionTitle>
+                {isVaultHydrating ? (
+                  <div
+                    className="grid grid-cols-3 gap-2.5"
+                    aria-label="Loading team medals"
+                  >
+                    {[0, 1, 2].map((i) => (
+                      <div
+                        key={i}
+                        className={cn(
+                          "h-[86px] rounded-2xl border animate-pulse",
+                          isDark
+                            ? "bg-zinc-900/70 border-white/[0.06]"
+                            : "bg-zinc-100 border-black/[0.06]",
+                        )}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <TokenChip
+                      theme={theme}
+                      token={{
+                        id: "gold",
+                        title: "GOLD",
+                        count: vaultItems.podium.gold,
+                        icon: "🥇",
+                      }}
+                    />
+                    <TokenChip
+                      theme={theme}
+                      token={{
+                        id: "silver",
+                        title: "SILVER",
+                        count: vaultItems.podium.silver,
+                        icon: "🥈",
+                      }}
+                    />
+                    <TokenChip
+                      theme={theme}
+                      token={{
+                        id: "bronze",
+                        title: "BRONZE",
+                        count: vaultItems.podium.bronze,
+                        icon: "🥉",
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
-              <div className="flex flex-col gap-5">
-                <SectionTitle noPadding>BONUSES</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="flex flex-col gap-3">
+                <SectionTitle noPadding>Bonuses</SectionTitle>
+                <div className="grid grid-cols-2 gap-2.5">
                   {vaultItems.tokens.map((token) => (
                     <TokenChip key={token.id} token={token} theme={theme} />
                   ))}
@@ -334,6 +583,91 @@ export const TeamDetails = React.memo(
               </div>
             </InspectorTabContainer>
           )}
+
+          {contentTab === "bio" && (
+            <InspectorTabContainer tight>
+              <div className="flex flex-col gap-2">
+                <SectionTitle noPadding>Summary</SectionTitle>
+                <InspectorSpecGrid
+                  theme={theme}
+                  items={[
+                    ...(teamLocation
+                      ? [{ label: "Location", value: teamLocation, fullWidth: true }]
+                      : []),
+                    { label: "Players", value: allTimePlayerStats.count },
+                    { label: "Setters", value: setters.length },
+                    { label: "Total Runs", value: allTimePlayerStats.runs },
+                    {
+                      label: "Points",
+                      value: allTimePlayerStats.points.toFixed(2),
+                    },
+                  ]}
+                />
+              </div>
+
+              {hasBioLinks ? (
+                <div className="flex flex-col gap-2.5">
+                  <SectionTitle noPadding>Links</SectionTitle>
+                  <div className="flex flex-col gap-2">
+                    {safeWebsiteUrl && (
+                      <BioRow
+                        theme={theme}
+                        icon={<Globe size={16} />}
+                        label="Website"
+                        value={String(rawWebsite).replace(/^https?:\/\//i, "")}
+                        href={safeWebsiteUrl}
+                      />
+                    )}
+                    {safeInstagramUrl && (
+                      <BioRow
+                        theme={theme}
+                        icon={<Instagram size={16} />}
+                        label="Instagram"
+                        value={`@${igDisplay || rawInstagram}`}
+                        href={safeInstagramUrl}
+                      />
+                    )}
+                    {safeYoutubeUrl && (
+                      <BioRow
+                        theme={theme}
+                        icon={<Youtube size={16} />}
+                        label="YouTube"
+                        value={ytDisplay || String(rawYoutube)}
+                        href={safeYoutubeUrl}
+                      />
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title="No team links"
+                  message="No website or social channels listed yet."
+                />
+              )}
+
+            </InspectorTabContainer>
+          )}
+
+          <div className="px-4 pt-1">
+            <CompactPromoFooter
+              scope="page"
+              entityKey={`team:${tMeta?.name || team?.name || ""}`}
+              entityKind={
+                team?.category === "gyms" || location.pathname.includes("/gyms")
+                  ? "gym"
+                  : "team"
+              }
+              entityName={tMeta?.name || team?.name}
+              entityLocation={teamLocation}
+              entityCountry={
+                tMeta?.country || team?.country
+                  ? String(tMeta?.country || team?.country)
+                  : undefined
+              }
+              theme={theme}
+            />
+          </div>
         </div>
       </div>
     );

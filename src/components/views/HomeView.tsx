@@ -3,11 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { ThemeContext } from "../../theme-context";
 import {
   getCombinedFlags,
   getSafeScrollBehavior,
   isPlaceholderPlayer,
+  parseCalendarDate,
 } from "../../lib/asr-utils";
 import type { CourseData, PlayerProfile } from "../../types";
 import { FEATURED_DATE_OVERRIDES } from "./home/featuredOverrides";
@@ -24,6 +26,7 @@ import {
   RecentActivitySection,
   type RecentSetItem,
 } from "./home/RecentActivitySection";
+import { CompactPromoFooter } from "../common/ASRPrimitives";
 
 const seededRandomIndex = (str: string, max: number): number => {
   let hash = 0;
@@ -43,7 +46,6 @@ export const HomeView = React.memo(() => {
   const playerList_M_OP = useDataStore((s) => s.playerList_M_OP);
   const playerList_F_OP = useDataStore((s) => s.playerList_F_OP);
   const kpiStats = useDataStore((s) => s.kpiStats);
-  const kpiTrends = useDataStore((s) => s.kpiTrends);
   const recentFeed = useDataStore((s) => s.recentFeed);
   const isLoading = useDataStore((s) => s.isLoading);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
@@ -63,6 +65,14 @@ export const HomeView = React.memo(() => {
   const dnMap = useDataStore((s) => s.dnMap);
   const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
   const weeklyRunActivity = useDataStore((s) => s.weeklyRunActivity);
+  const snapshotKind = useDataStore((s) => s.snapshotKind);
+  const hasError = useDataStore((s) => s.hasError);
+  const isOnline = useOnlineStatus();
+  const isHydratingDetails =
+    snapshotKind === "directory" &&
+    Object.keys(atPerfs || {}).length === 0 &&
+    isOnline &&
+    !hasError;
 
   const allRunsWithDates = useMemo(() => {
     if (courseRunsHistory && Object.keys(courseRunsHistory).length > 0) {
@@ -101,7 +111,8 @@ export const HomeView = React.memo(() => {
     return masterCourseList
       .reduce<RecentSetItem[]>((acc, c) => {
         if (c.dateSet) {
-          const timestamp = new Date(c.dateSet).getTime();
+          const parsedDate = parseCalendarDate(c.dateSet);
+          const timestamp = parsedDate ? parsedDate.getTime() : NaN;
           if (!isNaN(timestamp)) {
             acc.push({ ...c, timestamp });
           }
@@ -251,10 +262,10 @@ export const HomeView = React.memo(() => {
 
       const cr =
         selected.gender === "F"
-          ? targetCourse.fRecord || targetCourse.mRecord
-          : targetCourse.mRecord;
+          ? targetCourse.allTimeFRecord || targetCourse.fRecord || null
+          : targetCourse.allTimeMRecord || targetCourse.mRecord || null;
       const runTime = bestRun[1];
-      const pts = cr && runTime > 0 ? (cr / runTime) * 100 : 0;
+      const pts = cr && runTime > 0 ? Math.min(100, (cr / runTime) * 100) : 0;
 
       rOfDay = {
         athleteName: pFlagStr ? `${pFlagStr} ${athleteName}` : athleteName,
@@ -285,13 +296,9 @@ export const HomeView = React.memo(() => {
     teamCountries,
     totalFires,
     totalCoins,
-    runsTrendData,
-    countriesTrendData,
-    medalsTrendData,
-    coursesTrendData,
   } = useMemo(() => {
-    const tGyms = Math.max(teamList_gyms_AT?.length || 0, 1);
-    const tTeams = Math.max(teamList_teams_AT?.length || 0, 1);
+    const tGyms = teamList_gyms_AT?.length || 0;
+    const tTeams = teamList_teams_AT?.length || 0;
     let tMedals = 0;
     if (atPerfs) {
       Object.values(atPerfs).forEach((runs) => {
@@ -302,15 +309,6 @@ export const HomeView = React.memo(() => {
         }
       });
     }
-
-    const cTrendData = kpiTrends?.courses || [];
-    const rTrendData = kpiTrends?.runs || [];
-    const countryTrendData = kpiTrends?.countries || [];
-
-    const medalsMultiplier = kpiStats?.courses ? tMedals / kpiStats.courses : 6;
-    const mTrendData = rTrendData.map((d) => ({
-      value: Math.round(d.value * (medalsMultiplier / 10)),
-    }));
 
     const flagRegex = /[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/g;
 
@@ -351,20 +349,14 @@ export const HomeView = React.memo(() => {
       totalGyms: tGyms,
       totalTeams: tTeams,
       totalMedals: tMedals,
-      playerCountries: Math.max(pFlags.size, 1),
-      teamCountries: Math.max(tFlags.size, 1),
+      playerCountries: pFlags.size,
+      teamCountries: tFlags.size,
       totalFires: tFires,
       totalCoins: tCoins,
-      runsTrendData: rTrendData,
-      countriesTrendData: countryTrendData,
-      medalsTrendData: mTrendData,
-      coursesTrendData: cTrendData,
     };
   }, [
-    kpiStats,
     teamList_gyms_AT,
     teamList_teams_AT,
-    kpiTrends,
     playerList_M_AT,
     playerList_F_AT,
     atPerfs,
@@ -376,7 +368,7 @@ export const HomeView = React.memo(() => {
     [setShowOnboarding],
   );
   const handleNavigatePlayers = useCallback(
-    () => navigate("/players?eventType=all-time&mode=players"),
+    () => navigate("/players"),
     [navigate],
   );
   const handleNavigateCourses = useCallback(
@@ -385,11 +377,11 @@ export const HomeView = React.memo(() => {
   );
   const handleNavigateTeams = useCallback(() => {
     setTeamCategory("gyms");
-    navigate("/gyms?eventType=all-time&mode=gyms");
+    navigate("/gyms");
   }, [setTeamCategory, navigate]);
   const handleNavigateHof = useCallback(() => navigate("/hof"), [navigate]);
   const handleNavigateRegions = useCallback(
-    () => navigate("/regions?eventType=all-time&mode=regions"),
+    () => navigate("/hof#hof-medals"),
     [navigate],
   );
   const handleShowMoreSets = useCallback(
@@ -408,68 +400,70 @@ export const HomeView = React.memo(() => {
   );
 
   return (
-    <div className="flex-1 flex flex-col w-full max-w-7xl mx-auto px-4 pt-0 pb-24 gap-2 sm:gap-4">
+    <div className="flex-1 flex flex-col w-full pt-0 pb-24">
       {/* Full-bleed Hero + Broadcast Lower-Third Live Ticker Seam */}
-      <div className="flex flex-col w-[100vw] ml-[calc(50%-50vw)] mr-[calc(50%-50vw)]">
+      <div className="flex flex-col w-full">
         <HomeHero
           theme={theme}
           onGetStarted={handleGetStarted}
           onJumpToContent={handleJumpToContent}
         />
-        {!isLoading && (
-          <ASRLiveTicker
-            theme={theme}
-            onEntityClick={navigateToEntity}
-          />
-        )}
+        <ASRLiveTicker
+          theme={theme}
+          onEntityClick={navigateToEntity}
+        />
       </div>
 
-      <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
+      <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col gap-2 sm:gap-4">
+        <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
 
-      <HomePinnedCard theme={theme} />
+        <HomePinnedCard theme={theme} />
 
-      <OfTheDaySection
-        topPlayer={topPlayer}
-        topCourse={topCourse}
-        dailyRecord={dailyRecord}
-        onPlayVideo={setPlayingVideoUrl}
-        onNavigateEntity={navigateToEntity}
-      />
+        <OfTheDaySection
+          topPlayer={topPlayer}
+          topCourse={topCourse}
+          dailyRecord={dailyRecord}
+          onPlayVideo={setPlayingVideoUrl}
+          onNavigateEntity={navigateToEntity}
+        />
 
-      <HomeKpiGrid
-        isLoading={isLoading}
-        kpi={kpiStats}
-        totalGyms={totalGyms}
-        totalTeams={totalTeams}
-        totalMedals={totalMedals}
-        playerCountries={playerCountries}
-        teamCountries={teamCountries}
-        totalFires={totalFires}
-        totalCoins={totalCoins}
-        runsTrendData={runsTrendData}
-        countriesTrendData={countriesTrendData}
-        medalsTrendData={medalsTrendData}
-        coursesTrendData={coursesTrendData}
-        onNavigatePlayers={handleNavigatePlayers}
-        onNavigateCourses={handleNavigateCourses}
-        onNavigateTeams={handleNavigateTeams}
-        onNavigateHof={handleNavigateHof}
-        onNavigateRegions={handleNavigateRegions}
-      />
+        <HomeKpiGrid
+          isLoading={isLoading}
+          isHydratingDetails={isHydratingDetails}
+          kpi={kpiStats}
+          totalGyms={totalGyms}
+          totalTeams={totalTeams}
+          totalMedals={totalMedals}
+          playerCountries={playerCountries}
+          teamCountries={teamCountries}
+          totalFires={totalFires}
+          totalCoins={totalCoins}
+          onNavigatePlayers={handleNavigatePlayers}
+          onNavigateCourses={handleNavigateCourses}
+          onNavigateTeams={handleNavigateTeams}
+          onNavigateHof={handleNavigateHof}
+          onNavigateRegions={handleNavigateRegions}
+        />
 
-      <RecentActivitySection
-        isLoading={isLoading}
-        allSetsWithDates={allSetsWithDates}
-        allRunsWithDates={allRunsWithDates}
-        recentSets={recentSets}
-        recentFeed={recentFeed}
-        homeVisibleSets={homeVisibleSets}
-        homeVisibleRuns={homeVisibleRuns}
-        onShowMoreSets={handleShowMoreSets}
-        onShowMoreRuns={handleShowMoreRuns}
-        onPlayVideo={setPlayingVideoUrl}
-        onNavigateEntity={navigateToEntity}
-      />
+        <RecentActivitySection
+          isLoading={isLoading}
+          theme={theme}
+          allSetsWithDates={allSetsWithDates}
+          allRunsWithDates={allRunsWithDates}
+          recentSets={recentSets}
+          recentFeed={recentFeed}
+          homeVisibleSets={homeVisibleSets}
+          homeVisibleRuns={homeVisibleRuns}
+          onShowMoreSets={handleShowMoreSets}
+          onShowMoreRuns={handleShowMoreRuns}
+          onPlayVideo={setPlayingVideoUrl}
+          onNavigateEntity={navigateToEntity}
+        />
+
+        <div className="pt-2">
+          <CompactPromoFooter scope="page" entityKey="page:home" theme={theme} />
+        </div>
+      </div>
     </div>
   );
 });

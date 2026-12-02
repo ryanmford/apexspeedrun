@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, startTransition } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { MapPin } from "lucide-react";
+import { Map as MapIcon } from "lucide-react";
 import {
   cn,
   normalizeName,
@@ -9,28 +9,35 @@ import {
   matchesRegionTarget,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
-import { ASRStatCard } from "../common/ASRStatCard";
-import { FallbackAvatar } from "../common/FallbackAvatar";
-import { ProfileHeader, InspectorTabContainer } from "./InspectorComponents";
+import {
+  ProfileHeader,
+  CompactKpiStrip,
+  CompactPromoFooter,
+  InspectorTabContainer,
+  InspectorSegmentedControl,
+  InspectorSortMenu,
+} from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { useDataStore } from "../../store/useDataStore";
-
 import { ASRDataContext, CourseData, PlayerProfile } from "../../types";
 
 interface RegionDetailsProps {
   region: { name: string; flag?: string; type?: string };
   dataContext: ASRDataContext;
-  onEntityClick: (type: string, data: Record<string, unknown> | string | { name?: string; pKey?: string }) => void;
+  onEntityClick: (
+    type: string,
+    data: Record<string, unknown> | string | { name?: string; pKey?: string },
+  ) => void;
   theme: "light" | "dark";
 }
 
 export const RegionDetails = React.memo(
   ({ region, dataContext, onEntityClick, theme }: RegionDetailsProps) => {
     const { atMet = {}, data: contextData } = dataContext || {};
+    const isDark = theme === "dark";
 
     const storeData = useDataStore((s) => s.data);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
@@ -38,11 +45,13 @@ export const RegionDetails = React.memo(
 
     const allTimeRankedPKeys = useMemo(() => {
       const pKeys = new Set<string>();
-      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p: PlayerProfile) => {
-        if (p.currentRank !== "UR" && !p.isDivider) {
-          pKeys.add(p.pKey || normalizeName(p.name));
-        }
-      });
+      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach(
+        (p: PlayerProfile) => {
+          if (p.currentRank !== "UR" && !p.isDivider) {
+            pKeys.add(p.pKey || normalizeName(p.name));
+          }
+        },
+      );
       return pKeys;
     }, [playerList_M_AT, playerList_F_AT]);
 
@@ -50,39 +59,151 @@ export const RegionDetails = React.memo(
     const location = useLocation();
     const navigate = useNavigate();
     const urlTab = searchParams.get("tab");
+    const urlDiv = searchParams.get("div");
+    const urlSort = searchParams.get("sort");
+    const urlDir = searchParams.get("dir");
+
     const initialTabSafe =
       urlTab === "players" || urlTab === "courses" ? urlTab : "players";
+    const initialDivSafe: "ALL" | "M" | "F" =
+      urlDiv === "M" || urlDiv === "F" ? urlDiv : "ALL";
+    const initialPlayerSortSafe: "lq" | "runs" | "name" =
+      initialTabSafe === "players" &&
+      (urlSort === "lq" || urlSort === "runs" || urlSort === "name")
+        ? urlSort
+        : "lq";
+    const initialCourseSortSafe: "runs" | "name" =
+      initialTabSafe === "courses" && (urlSort === "runs" || urlSort === "name")
+        ? urlSort
+        : "runs";
+    const initialPlayerDirSafe: "asc" | "desc" =
+      initialTabSafe === "players" && (urlDir === "asc" || urlDir === "desc")
+        ? urlDir
+        : initialPlayerSortSafe === "name"
+          ? "asc"
+          : "desc";
+    const initialCourseDirSafe: "asc" | "desc" =
+      initialTabSafe === "courses" && (urlDir === "asc" || urlDir === "desc")
+        ? urlDir
+        : initialCourseSortSafe === "name"
+          ? "asc"
+          : "desc";
 
     const [uiTab, setUiTab] = useState(initialTabSafe);
     const [contentTab, setContentTab] = useState(initialTabSafe);
+    const [playerDiv, setPlayerDiv] = useState<"ALL" | "M" | "F">(initialDivSafe);
+    const [playerSort, setPlayerSort] = useState<"lq" | "runs" | "name">(
+      initialPlayerSortSafe,
+    );
+    const [playerSortDir, setPlayerSortDir] = useState<"asc" | "desc">(
+      initialPlayerDirSafe,
+    );
+    const [courseSort, setCourseSort] = useState<"runs" | "name">(
+      initialCourseSortSafe,
+    );
+    const [courseSortDir, setCourseSortDir] = useState<"asc" | "desc">(
+      initialCourseDirSafe,
+    );
 
     useEffect(() => {
-      if ((urlTab === "players" || urlTab === "courses") && urlTab !== uiTab) {
-        setUiTab(urlTab);
-        startTransition(() => {
-          setContentTab(urlTab);
-        });
-      }
-    }, [urlTab, uiTab]);
-
-    const handleTabChange = (nextTab: string) => {
-      setUiTab(nextTab);
-      scrollToTop();
+      const nextTab =
+        urlTab === "players" || urlTab === "courses" ? urlTab : "players";
+      setUiTab((prev) => (prev === nextTab ? prev : nextTab));
       startTransition(() => {
-        setContentTab(nextTab);
+        setContentTab((prev) => (prev === nextTab ? prev : nextTab));
+      });
+
+      const nextDiv: "ALL" | "M" | "F" =
+        urlDiv === "M" || urlDiv === "F" ? urlDiv : "ALL";
+      setPlayerDiv((prev) => (prev === nextDiv ? prev : nextDiv));
+
+      if (nextTab === "players") {
+        const nextPSort: "lq" | "runs" | "name" =
+          urlSort === "lq" || urlSort === "runs" || urlSort === "name"
+            ? urlSort
+            : "lq";
+        const nextPDir: "asc" | "desc" =
+          urlDir === "asc" || urlDir === "desc"
+            ? urlDir
+            : nextPSort === "name"
+              ? "asc"
+              : "desc";
+        setPlayerSort((prev) => (prev === nextPSort ? prev : nextPSort));
+        setPlayerSortDir((prev) => (prev === nextPDir ? prev : nextPDir));
+      } else {
+        const nextCSort: "runs" | "name" =
+          urlSort === "runs" || urlSort === "name" ? urlSort : "runs";
+        const nextCDir: "asc" | "desc" =
+          urlDir === "asc" || urlDir === "desc"
+            ? urlDir
+            : nextCSort === "name"
+              ? "asc"
+              : "desc";
+        setCourseSort((prev) => (prev === nextCSort ? prev : nextCSort));
+        setCourseSortDir((prev) => (prev === nextCDir ? prev : nextCDir));
+      }
+    }, [urlTab, urlDiv, urlSort, urlDir]);
+
+    const syncUrlParams = React.useCallback(
+      (patch: {
+        tab?: string;
+        div?: "ALL" | "M" | "F";
+        sort?: string;
+        dir?: "asc" | "desc";
+      }) => {
         setSearchParams(
           (prev) => {
-            if (nextTab === "players") {
-              prev.delete("tab");
+            const params = new URLSearchParams(prev);
+            const effTab = patch.tab ?? uiTab;
+            if (effTab === "players") params.delete("tab");
+            else params.set("tab", effTab);
+
+            if (effTab === "players") {
+              const effDiv = patch.div ?? playerDiv;
+              if (effDiv === "ALL") params.delete("div");
+              else params.set("div", effDiv);
+
+              const effSort =
+                patch.tab === "players" ? playerSort : (patch.sort ?? playerSort);
+              const effDir =
+                patch.tab === "players"
+                  ? playerSortDir
+                  : (patch.dir ?? playerSortDir);
+              if (effSort === "lq") params.delete("sort");
+              else params.set("sort", effSort);
+              const defaultDir = effSort === "name" ? "asc" : "desc";
+              if (effDir === defaultDir) params.delete("dir");
+              else params.set("dir", effDir);
             } else {
-              prev.set("tab", nextTab);
+              params.delete("div");
+              const effSort =
+                patch.tab === "courses" ? courseSort : (patch.sort ?? courseSort);
+              const effDir =
+                patch.tab === "courses"
+                  ? courseSortDir
+                  : (patch.dir ?? courseSortDir);
+              if (effSort === "runs") params.delete("sort");
+              else params.set("sort", effSort);
+              const defaultDir = effSort === "name" ? "asc" : "desc";
+              if (effDir === defaultDir) params.delete("dir");
+              else params.set("dir", effDir);
             }
-            return prev;
+            return params;
           },
           { replace: true, preventScrollReset: true, state: location.state },
         );
-      });
-    };
+      },
+      [
+        setSearchParams,
+        location.state,
+        uiTab,
+        playerDiv,
+        playerSort,
+        playerSortDir,
+        courseSort,
+        courseSortDir,
+      ],
+    );
 
     const scrollRef = React.useContext(ModalScrollContext);
 
@@ -92,34 +213,73 @@ export const RegionDetails = React.memo(
       }
     };
 
-    const regionNameUpper = region.name.toUpperCase().replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, '').trim();
-    const parts = regionNameUpper.split(",").map((p) => p.trim()).filter(Boolean);
+    const handleTabChange = (nextTab: string) => {
+      setUiTab(nextTab);
+      scrollToTop();
+      startTransition(() => {
+        setContentTab(nextTab);
+        syncUrlParams({ tab: nextTab });
+      });
+    };
+
+    const regionNameUpper = region.name
+      .toUpperCase()
+      .replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, "")
+      .trim();
+    const parts = regionNameUpper
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
     const potentialCountry = parts[parts.length - 1] || "";
     const potentialCity = parts.length > 1 ? parts[0] : "";
     const computedFlagInfo = fixCountryEntity(potentialCountry, region.flag || "");
-    const finalFlag = (computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️") 
-      ? computedFlagInfo.flag 
-      : getCombinedFlags(region.name);
-
-    const handleViewOnMap = () => {
-      const params = new URLSearchParams();
-      if (potentialCountry) params.set("country", computedFlagInfo.name || potentialCountry);
-      if (potentialCity) params.set("city", potentialCity);
-      const qs = params.toString();
-      navigate(qs ? `/courses?${qs}` : "/courses");
-    };
+    const finalFlag =
+      computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️"
+        ? computedFlagInfo.flag
+        : getCombinedFlags(region.name);
 
     const regionalCourses = useMemo(() => {
       const allCourses: CourseData[] = dataContext.masterCourseList || [];
       return allCourses
         .filter((c) => matchesRegionTarget(region, c))
-        .map(c => ({
+        .map((c) => ({
           ...c,
           runs: c.totalAllTimeRuns || c.totalRuns || 0,
-          pKey: normalizeName(c.name)
+          pKey: normalizeName(c.name),
         }))
-        .sort((a, b) => (b.runs) - (a.runs));
+        .sort((a, b) => b.runs - a.runs)
+        .map((c, idx) => ({ ...c, rank: idx + 1 }));
     }, [dataContext.masterCourseList, region]);
+
+    const sortedRegionalCourses = useMemo(() => {
+      const list = [...regionalCourses];
+      const dir = courseSortDir === "asc" ? 1 : -1;
+      if (courseSort === "name") {
+        list.sort((a, b) => (a.name || "").localeCompare(b.name || "") * dir);
+      } else {
+        list.sort((a, b) => (a.runs - b.runs) * dir);
+      }
+      return list;
+    }, [regionalCourses, courseSort, courseSortDir]);
+
+    const handleViewOnMap = () => {
+      const params = new URLSearchParams();
+      if (potentialCountry) {
+        params.set("country", computedFlagInfo.name || potentialCountry);
+      }
+      if (potentialCity) {
+        const matchesActualCity = regionalCourses.some(
+          (c) => c.city && c.city.toUpperCase().trim() === potentialCity,
+        );
+        if (matchesActualCity) {
+          params.set("city", potentialCity);
+        } else {
+          params.set("q", potentialCity);
+        }
+      }
+      const qs = params.toString();
+      navigate(qs ? `/courses?${qs}` : "/courses");
+    };
 
     const totalRegionalRuns = useMemo(
       () => regionalCourses.reduce((sum, c) => sum + (c.runs || 0), 0),
@@ -165,18 +325,62 @@ export const RegionDetails = React.memo(
           return isFromRegion || competedHere;
         })
         .sort((a, b) => (b.rating || 0) - (a.rating || 0));
-    }, [contextData, storeData, atMet, region, regionalCourses, allTimeRankedPKeys]);
+    }, [
+      contextData,
+      storeData,
+      atMet,
+      region,
+      regionalCourses,
+      allTimeRankedPKeys,
+    ]);
+
+    const hasBothGenders = useMemo(() => {
+      const hasM = regionalPlayers.some((p) => p.gender !== "F");
+      const hasF = regionalPlayers.some((p) => p.gender === "F");
+      return hasM && hasF;
+    }, [regionalPlayers]);
+
+    const regionalPlayerRows = useMemo(() => {
+      // regionalPlayers is already sorted by rating desc; establish canonical regional rank per active division
+      const filteredWithRank = regionalPlayers
+        .filter((p) => {
+          if (playerDiv === "M") return p.gender !== "F";
+          if (playerDiv === "F") return p.gender === "F";
+          return true;
+        })
+        .map((p, idx) => ({
+          p,
+          canonicalRank: idx + 1,
+        }));
+      const dir = playerSortDir === "asc" ? 1 : -1;
+      const sorted = [...filteredWithRank].sort((a, b) => {
+        if (playerSort === "runs") {
+          const diff = ((a.p.runs || 0) - (b.p.runs || 0)) * dir;
+          return diff !== 0 ? diff : (b.p.rating || 0) - (a.p.rating || 0);
+        }
+        if (playerSort === "name") {
+          return (a.p.name || "").localeCompare(b.p.name || "") * dir;
+        }
+        return ((a.p.rating || 0) - (b.p.rating || 0)) * dir;
+      });
+      return sorted.map(({ p, canonicalRank }) => ({
+        pKey: p.pKey || normalizeName(p.name),
+        name: p.name,
+        rank: canonicalRank,
+        value: playerSort === "runs" ? p.runs || 0 : p.rating || 0,
+      }));
+    }, [regionalPlayers, playerDiv, playerSort, playerSortDir]);
 
     return (
       <div
         className={cn(
-          "flex flex-col relative pb-32 transition-colors",
-          theme === "dark" ? "bg-[#0a0a0c]" : "bg-white",
+          "flex flex-col relative pb-16 transition-colors",
+          isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
         <ProfileHeader
           theme={theme}
-          avatar={<FallbackAvatar name={region.name} sizeCls="text-3xl" />}
+          noBorder
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{finalFlag}</span>
@@ -185,112 +389,219 @@ export const RegionDetails = React.memo(
           }
           subtitle={
             regionalCourses.length > 0 ? (
-              <button
-                type="button"
-                onClick={handleViewOnMap}
-                className={cn(
-                  "mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
-                  theme === "dark"
-                    ? "bg-blue-500/15 border-blue-500/30 text-blue-300 hover:bg-blue-500/25"
-                    : "bg-blue-50 border-blue-500/25 text-blue-700 hover:bg-blue-100",
-                )}
-              >
-                <MapPin size={12} strokeWidth={2.5} />
-                <span>VIEW ON MAP ({regionalCourses.length})</span>
-              </button>
+              <div className="flex items-center justify-between gap-2 w-full">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Regional Hub
+                </span>
+                <button
+                  type="button"
+                  onClick={handleViewOnMap}
+                  className={cn(
+                    "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                    isDark
+                      ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
+                      : "bg-blue-50 border-blue-500/25 text-blue-600 hover:bg-blue-100",
+                  )}
+                >
+                  <MapIcon size={12} strokeWidth={2.5} />
+                  <span>Map ({regionalCourses.length})</span>
+                </button>
+              </div>
             ) : undefined
           }
         />
 
+        {/* Above-the-fold Regional KPI Strip */}
+        <div className="px-4 pb-3">
+          <CompactKpiStrip
+            theme={theme}
+            items={[
+              {
+                label: "Ranked",
+                value: regionalPlayers.length,
+                hint: "All-time ranked players from or competing in this region",
+                active: uiTab === "players",
+                onClick: () => handleTabChange("players"),
+              },
+              {
+                label: "Courses",
+                value: regionalCourses.length,
+                active: uiTab === "courses",
+                onClick: () => handleTabChange("courses"),
+              },
+              {
+                label: "Runs",
+                value: totalRegionalRuns,
+              },
+            ]}
+          />
+        </div>
+
+        {/* Single Sticky Tab Bar */}
         <div
           className={cn(
-            "flex items-center justify-center border-y sticky top-0 z-40 transition-colors py-2",
-            theme === "dark"
-              ? "border-white/5 bg-zinc-950/95 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "border-black/5 bg-white/95 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
+            "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+            isDark
+              ? "border-white/[0.06] bg-zinc-950/95"
+              : "border-black/[0.06] bg-white/95",
           )}
         >
-          <div className="flex w-full max-w-2xl px-4">
-            <ASRNeonToggle
-              options={[
-                { label: "PLAYERS", value: "players" },
-                { label: "COURSES", value: "courses" },
-              ]}
-              activeOption={uiTab}
-              onChange={handleTabChange}
-              layoutId="region-tabs"
-              theme={theme}
-              className="w-full"
-            />
-          </div>
+          <ASRNeonToggle
+            options={[
+              { label: "PLAYERS", value: "players" },
+              { label: "COURSES", value: "courses" },
+            ]}
+            activeOption={uiTab}
+            onChange={handleTabChange}
+            theme={theme}
+            className="w-full"
+            roleVariant="tablist"
+            ariaLabel="Region sections"
+          />
         </div>
 
         <div
           className={cn(
             "flex flex-col flex-1 transition-colors",
-            theme === "dark" ? "bg-[#050505]" : "bg-[#FAFAFA]",
+            isDark ? "bg-[#030303]" : "bg-white",
           )}
         >
           {contentTab === "players" && (
-            <InspectorTabContainer>
-              <div className="grid grid-cols-2 gap-4">
-                <ASRStatCard label="PLAYERS" value={regionalPlayers.length} />
-                <ASRStatCard label="RUNS" value={totalRegionalRuns} />
-              </div>
-
-              {regionalPlayers.length > 0 ? (
-                <div className="mt-4">
-                  <ASRRankList
-                    athletes={regionalPlayers.map((p) => [
-                      p.pKey || normalizeName(p.name),
-                      p.rating || 0,
-                    ])}
-                    valueLabel="LQ"
-                    dataContext={dataContext}
-                    onEntityClick={onEntityClick}
-                    entityType="player"
-                    hideSubtitle={true}
-                  />
-                </div>
-              ) : (
-                <div className="mt-4">
-                  <ASREmptyState 
+            <InspectorTabContainer tight>
+              {regionalPlayers.length > 0 && (
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  {hasBothGenders ? (
+                    <InspectorSegmentedControl
+                      ariaLabel="Division filter"
+                      theme={theme}
+                      value={playerDiv}
+                      onChange={(next) => {
+                        setPlayerDiv(next);
+                        syncUrlParams({ div: next });
+                      }}
+                      options={[
+                        { value: "ALL", label: "All" },
+                        { value: "M", label: "Men" },
+                        { value: "F", label: "Women" },
+                      ]}
+                    />
+                  ) : (
+                    <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
+                      {regionalPlayerRows.length} Ranked
+                    </span>
+                  )}
+                  <InspectorSortMenu
                     theme={theme}
-                    title="NO REGIONAL PLAYERS"
-                    message="THERE ARE NO ALL-TIME RANKED PLAYERS REGISTERED IN THIS LOCATION YET."
+                    ariaLabel="Sort regional players"
+                    value={playerSort}
+                    direction={playerSortDir}
+                    onSelect={(next) => {
+                      const nextDir = next === "name" ? "asc" : "desc";
+                      setPlayerSort(next);
+                      setPlayerSortDir(nextDir);
+                      syncUrlParams({ sort: next, dir: nextDir });
+                    }}
+                    onToggleDirection={() => {
+                      const nextDir = playerSortDir === "desc" ? "asc" : "desc";
+                      setPlayerSortDir(nextDir);
+                      syncUrlParams({ dir: nextDir });
+                    }}
+                    options={[
+                      { value: "lq", label: "LQ" },
+                      { value: "runs", label: "Runs" },
+                      { value: "name", label: "Name" },
+                    ]}
                   />
                 </div>
               )}
+
+              {regionalPlayerRows.length > 0 ? (
+                <ASRRankList
+                  athletes={regionalPlayerRows}
+                  valueLabel={playerSort === "runs" ? "RUNS" : "LQ"}
+                  dataContext={dataContext}
+                  onEntityClick={onEntityClick}
+                  entityType="player"
+                  hideSubtitle={true}
+                  rowVariant="hairline"
+                  showVideoIcon={false}
+                />
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title="No ranked players"
+                  message="No all-time ranked athletes match this filter yet."
+                />
+              )}
+
             </InspectorTabContainer>
           )}
 
           {contentTab === "courses" && (
-            <InspectorTabContainer>
-              <div className="grid grid-cols-2 gap-4">
-                <ASRStatCard label="COURSES" value={regionalCourses.length} />
-                <ASRStatCard label="RUNS" value={totalRegionalRuns} />
-              </div>
-
-              <div className="flex flex-col gap-4 mt-4 mb-8">
-                {regionalCourses.length > 0 ? (
-                  <ASRRankList
-                    athletes={regionalCourses}
-                    valueLabel="RUNS"
-                    onEntityClick={onEntityClick}
-                    dataContext={dataContext}
-                    hideSubtitle={true}
-                    entityType="course"
-                  />
-                ) : (
-                  <ASREmptyState 
+            <InspectorTabContainer tight>
+              {regionalCourses.length > 1 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
+                    {regionalCourses.length} Courses
+                  </span>
+                  <InspectorSortMenu
                     theme={theme}
-                    title="NO REGIONAL COURSES"
-                    message="THERE ARE NO OFFICIAL COURSES REGISTERED IN THIS LOCATION YET."
+                    ariaLabel="Sort regional courses"
+                    value={courseSort}
+                    direction={courseSortDir}
+                    onSelect={(next) => {
+                      const nextDir = next === "name" ? "asc" : "desc";
+                      setCourseSort(next);
+                      setCourseSortDir(nextDir);
+                      syncUrlParams({ sort: next, dir: nextDir });
+                    }}
+                    onToggleDirection={() => {
+                      const nextDir = courseSortDir === "desc" ? "asc" : "desc";
+                      setCourseSortDir(nextDir);
+                      syncUrlParams({ dir: nextDir });
+                    }}
+                    options={[
+                      { value: "runs", label: "Runs" },
+                      { value: "name", label: "Name" },
+                    ]}
                   />
-                )}
-              </div>
+                </div>
+              )}
+
+              {sortedRegionalCourses.length > 0 ? (
+                <ASRRankList
+                  athletes={sortedRegionalCourses}
+                  valueLabel="RUNS"
+                  onEntityClick={onEntityClick}
+                  dataContext={dataContext}
+                  hideSubtitle={true}
+                  entityType="course"
+                  rowVariant="hairline"
+                  hideMapPin
+                  showVideoIcon={false}
+                />
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title="No courses here"
+                  message="No official courses set in this region yet."
+                />
+              )}
+
             </InspectorTabContainer>
           )}
+
+          <div className="px-4 pt-1">
+            <CompactPromoFooter
+              scope="page"
+              entityKey={`region:${regionNameUpper}`}
+              entityKind="region"
+              entityName={region.name}
+              entityCountry={potentialCountry}
+              entityLocation={region.name}
+              theme={theme}
+            />
+          </div>
         </div>
       </div>
     );

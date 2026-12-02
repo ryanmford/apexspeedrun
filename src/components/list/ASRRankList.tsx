@@ -1,5 +1,5 @@
 import React, { useContext } from "react";
-import { Activity, Calendar, Timer } from "lucide-react";
+import { Calendar, ChevronDown, Timer } from "lucide-react";
 import {
   cn,
   isPlaceholderPlayer,
@@ -7,6 +7,7 @@ import {
   getCombinedFlags,
   formatYYYYMMDD,
   normalizeName,
+  parseCalendarDate,
 } from "../../lib/asr-utils";
 import {
   prefetchPlayerDetail,
@@ -17,6 +18,7 @@ import {
 import { ThemeContext } from "../../theme-context";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
+import { ASREmptyState } from "../common/ASREmptyState";
 import { ASRListItem } from "../ASRListItems";
 
 import { ASRDataContext, CourseData, PlayerProfile } from "../../types";
@@ -52,6 +54,7 @@ interface RankListItemObject {
   isInterim?: boolean;
   shouldFade?: boolean;
   rawCourse?: Partial<CourseData> & { mapUrl?: string };
+  [key: string]: unknown;
 }
 
 type RankListEntry = RankListTuple | RankListItemObject;
@@ -71,9 +74,11 @@ interface ASRRankListProps {
   hideSubtitle?: boolean;
   showDateSubtitle?: boolean;
   entityType?: "player" | "setter" | "course" | "team" | "region";
-  padTo?: number;
   isCompact?: boolean;
   scrollElementRef?: React.RefObject<HTMLElement | null>;
+  rowVariant?: "hairline";
+  hideMapPin?: boolean;
+  showVideoIcon?: boolean;
 }
 
 export const ASRRankList = ({
@@ -88,44 +93,54 @@ export const ASRRankList = ({
   hideSubtitle,
   showDateSubtitle,
   entityType,
-  padTo = 0,
   isCompact = true,
   scrollElementRef,
+  hideMapPin = false,
+  showVideoIcon,
 }: ASRRankListProps) => {
   const theme = useContext(ThemeContext);
   const modalScrollRef = useContext(ModalScrollContext);
   const { atMet = {}, cMet = {} } = dataContext;
 
-  const { finalAthletes, listRenderKey } = React.useMemo(() => {
-    const displayAthletes = [...athletes];
-    if (padTo > 0 && displayAthletes.length < padTo) {
-      const padCount = padTo - displayAthletes.length;
-      for (let i = 0; i < padCount; i++) {
-        displayAthletes.push({
-          pKey: "UNCLAIMED RANK",
-          isUnclaimed: true,
-        } as unknown);
-      }
-    }
+  const { finalAthletes, hasAnyVideo } = React.useMemo(() => {
+    const displayAthletes = athletes;
 
     const _finalAthletes = limit
       ? displayAthletes.slice(0, limit)
       : displayAthletes;
 
-    let _listRenderKey = "empty";
-    if (displayAthletes && displayAthletes.length > 0) {
-      const firstItem = displayAthletes[0] as
-        Record<string, unknown> | unknown[];
-      const topKey = Array.isArray(firstItem)
-        ? firstItem[0]
-        : (firstItem as Record<string, unknown>).pKey ||
-          (firstItem as Record<string, unknown>).label ||
-          "unknown";
-      _listRenderKey = `${topKey}`;
-    }
+    const _hasAnyVideo = _finalAthletes.some((entry) => {
+      if (Array.isArray(entry)) return Boolean(entry[2]);
+      if (entry && typeof entry === "object") {
+        const obj = entry as RankListItemObject;
+        return Boolean(obj.videoUrl || obj.demoVideo);
+      }
+      return false;
+    });
 
-    return { finalAthletes: _finalAthletes, listRenderKey: _listRenderKey };
-  }, [athletes, limit, padTo]);
+    return {
+      finalAthletes: _finalAthletes,
+      hasAnyVideo: _hasAnyVideo,
+    };
+  }, [athletes, limit]);
+
+  const resolvedShowVideoIcon =
+    showVideoIcon !== undefined ? showVideoIcon : hasAnyVideo;
+
+  const listResetKey = React.useMemo(() => {
+    if (!finalAthletes || finalAthletes.length === 0) {
+      return `${entityType || ""}|${valueLabel}|empty`;
+    }
+    const getEntryId = (entry: RankListEntry) =>
+      Array.isArray(entry)
+        ? String(entry[0] ?? "")
+        : String(entry?.pKey || entry?.label || entry?.name || entry?.id || "");
+    const first = getEntryId(finalAthletes[0] as RankListEntry);
+    const last = getEntryId(
+      finalAthletes[finalAthletes.length - 1] as RankListEntry,
+    );
+    return `${entityType || ""}|${valueLabel}|${first}|${last}`;
+  }, [finalAthletes, entityType, valueLabel]);
 
   const [visibleCount, setVisibleCount] = React.useState(20);
   const loaderRef = React.useRef<HTMLDivElement>(null);
@@ -134,7 +149,7 @@ export const ASRRankList = ({
   React.useEffect(() => {
     setVisibleCount(20);
     isBusyRef.current = false;
-  }, [finalAthletes]);
+  }, [listResetKey]);
 
   const loadMore = React.useCallback(() => {
     if (isBusyRef.current) return;
@@ -276,12 +291,16 @@ export const ASRRankList = ({
       {title && (
         <ASRSectionHeading title={title} theme={theme as "dark" | "light"} />
       )}
-      <div
-        key={listRenderKey}
-        className="flex flex-col gap-3 overflow-visible"
-      >
+      <div className="flex flex-col gap-3 overflow-visible">
         {finalAthletes && finalAthletes.length > 0 ? (
-          <div className="flex flex-col">
+          <div
+            className={cn(
+              "flex flex-col rounded-2xl border overflow-hidden divide-y",
+              theme === "dark"
+                ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+                : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
+            )}
+          >
             {finalAthletes.slice(0, visibleCount).map((rawEntry, i) => {
               const entry = rawEntry as RankListEntry;
               const isArray = Array.isArray(entry);
@@ -310,6 +329,23 @@ export const ASRRankList = ({
 
               const stats = [];
               const isUnclaimedItem = Boolean(item.isUnclaimed);
+
+              const formattedTimeStr =
+                item.timeDisplay !== undefined &&
+                item.timeDisplay !== null &&
+                item.timeDisplay !== ""
+                  ? Number.isFinite(Number(item.timeDisplay))
+                    ? Number(item.timeDisplay).toFixed(2)
+                    : String(item.timeDisplay)
+                  : typeof time === "number"
+                    ? time.toFixed(2)
+                    : typeof time === "string" &&
+                        time.trim() !== "" &&
+                        Number.isFinite(Number(time))
+                      ? Number(time).toFixed(2)
+                      : time
+                        ? String(time)
+                        : "--:--";
 
               if (isUnclaimedItem) {
                 stats.push({ value: "---", label: "PTS" });
@@ -341,9 +377,7 @@ export const ASRRankList = ({
                         className="w-[0.9em] h-[0.9em] opacity-70"
                         strokeWidth={2.5}
                       />
-                      {item.timeDisplay ||
-                        (typeof time === "number" ? time.toFixed(2) : time) ||
-                        "--:--"}
+                      {formattedTimeStr}
                     </span>
                   ),
                   label: "TIME",
@@ -454,31 +488,33 @@ export const ASRRankList = ({
                       : ""
                   }
                 >
-                  <div className="pb-3">
-                    <ASRListItem
-                      variant="card"
-                      isCompact={isCompact}
-                      rank={
-                        isArray
-                          ? i + 1
-                          : item.rank ||
-                            item.currentRank ||
-                            (isUnclaimedItem ? i + 1 : "UR")
-                      }
-                      title={titleStr}
-                      isUnclaimed={isUnclaimedItem || Boolean(item.isInterim)}
-                      shouldFade={isUnclaimedItem || Boolean(item.shouldFade)}
-                      subtitle={
-                        isUnclaimedItem ? (
-                          "--"
-                        ) : hideSubtitle ? null : showDateSubtitle ? (
-                          item.date ? (
+                  <ASRListItem
+                    variant="hairline"
+                    isCompact={isCompact}
+                    rank={
+                      isArray
+                        ? i + 1
+                        : item.rank ||
+                          item.currentRank ||
+                          (isUnclaimedItem ? i + 1 : "UR")
+                    }
+                    title={titleStr}
+                    isUnclaimed={isUnclaimedItem || Boolean(item.isInterim)}
+                    shouldFade={isUnclaimedItem || Boolean(item.shouldFade)}
+                    subtitle={
+                      isUnclaimedItem ? (
+                        "--"
+                      ) : hideSubtitle ? null : showDateSubtitle ? (
+                        (() => {
+                          const parsedDate = parseCalendarDate(item.date);
+                          return parsedDate ? (
                             <span className="flex items-center gap-1">
                               <Calendar size={10} className="opacity-70" />{" "}
-                              {formatYYYYMMDD(new Date(item.date))}
+                              {formatYYYYMMDD(parsedDate)}
                             </span>
-                          ) : null
-                        ) : (
+                          ) : null;
+                        })()
+                      ) : (
                           (() => {
                             const locText = isArray
                               ? meta.location || meta.countryName || null
@@ -496,7 +532,7 @@ export const ASRRankList = ({
                                     name: String(locText),
                                   });
                                 }}
-                                className="hover:underline active:opacity-50 transition-all text-left truncate"
+                                className="pointer-events-auto hover:underline active:opacity-50 transition-all text-left truncate cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mx-1 py-1 -my-1"
                               >
                                 {locText}
                               </button>
@@ -509,13 +545,20 @@ export const ASRRankList = ({
                       videoUrl={
                         explicitVideoUrl || item.videoUrl || item.demoVideo
                       }
+                      videoTitle={
+                        !isArray && points !== undefined && formattedTimeStr !== "--:--"
+                          ? `${titleStr} · ${formattedTimeStr}s`
+                          : titleStr
+                      }
                       mapUrl={
-                        item.mapUrl ||
-                        item.coordinates ||
-                        meta.coordinates ||
-                        meta.mapUrl ||
-                        courseMeta.coordinates ||
-                        courseMeta.mapUrl
+                        hideMapPin
+                          ? undefined
+                          : item.mapUrl ||
+                            item.coordinates ||
+                            meta.coordinates ||
+                            meta.mapUrl ||
+                            courseMeta.coordinates ||
+                            courseMeta.mapUrl
                       }
                       onClick={() => {
                         const entityPayload = meta as Record<string, unknown>;
@@ -531,49 +574,37 @@ export const ASRRankList = ({
                         else if (onPlayerClick) onPlayerClick(entityPayload);
                         else onEntityClick("player", entityPayload);
                       }}
-                      showVideoIcon={true}
-                    />
-                  </div>
+                    showVideoIcon={resolvedShowVideoIcon}
+                  />
                 </div>
               );
             })}
             {visibleCount < finalAthletes.length && (
-              <div ref={loaderRef} className="w-full py-2">
+              <div ref={loaderRef} className="p-2 flex justify-center">
                 <button
                   type="button"
                   onClick={loadMore}
-                  className="h-16 min-h-[44px] w-full flex flex-col items-center justify-center cursor-pointer select-none py-2 group active:scale-95 transition-transform rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className={cn(
+                    "w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl text-[10px] font-black tracking-[0.14em] uppercase transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    theme === "dark"
+                      ? "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                      : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.04]",
+                  )}
                   aria-label="Load more records"
-                  title="Tap to load more records"
                 >
-                  <div className="w-8 h-8 rounded-full border-2 border-zinc-600/30 border-t-zinc-400 dark:border-zinc-700/40 dark:border-t-zinc-200 animate-spin" />
+                  <ChevronDown className="w-4 h-4" />
+                  <span>Load More</span>
                 </button>
               </div>
             )}
           </div>
         ) : (
-          <div
-            className={cn(
-              "p-8 sm:p-12 w-full max-w-sm mx-auto mt-4 rounded-[2rem] border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
-              "theme-panel",
-            )}
-          >
-            <div
-              className={cn(
-                "w-14 h-14 rounded-full flex items-center justify-center mb-1",
-                "bg-black/5 dark:bg-white/5",
-              )}
-            >
-              <Activity size={24} className={"theme-text-faint"} />
-            </div>
-            <h2
-              className={cn(
-                "text-sm sm:text-base font-black uppercase tracking-widest",
-                "theme-text-base",
-              )}
-            >
-              NO ENTRIES FOUND
-            </h2>
+          <div className="py-4 px-2 flex justify-center">
+            <ASREmptyState
+              theme={(theme || "dark") as "light" | "dark"}
+              title="NO ENTRIES FOUND"
+              message="NO VERIFIED RECORDS MATCH THIS VIEW."
+            />
           </div>
         )}
       </div>

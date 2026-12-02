@@ -6,18 +6,25 @@ export const ASREmptyState = ({
   theme,
   title,
   message,
+  action,
+  icon,
+  className,
 }: {
   theme: "light" | "dark";
   title: string;
   message: string;
+  action?: React.ReactNode;
+  icon?: React.ReactNode;
+  className?: string;
 }) => {
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center py-16 text-center rounded-[32px] border relative overflow-hidden animate-in fade-in duration-300",
+        "flex flex-col items-center justify-center py-12 px-6 text-center rounded-2xl border relative overflow-hidden asr-fade-in",
         theme === "dark"
-          ? "bg-zinc-900/40 border-zinc-800"
-          : "bg-slate-50 border-slate-200",
+          ? "bg-zinc-950/70 border-white/[0.08]"
+          : "bg-zinc-50 border-black/[0.08]",
+        className,
       )}
     >
       <div
@@ -30,30 +37,31 @@ export const ASREmptyState = ({
       />
       <div
         className={cn(
-          "w-16 h-16 rounded-full flex items-center justify-center mb-4 relative z-10",
+          "w-14 h-14 rounded-full flex items-center justify-center mb-3.5 relative z-10",
           theme === "dark"
-            ? "bg-zinc-800/80 shadow-[0_0_30px_rgba(255,255,255,0.05)] text-zinc-400"
-            : "bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] text-slate-400",
+            ? "bg-zinc-800/80 text-zinc-400"
+            : "bg-white shadow-xs text-zinc-400",
         )}
       >
-        <ShieldAlert size={28} strokeWidth={1.5} />
+        {icon || <ShieldAlert size={24} strokeWidth={1.75} />}
       </div>
       <h4
         className={cn(
-          "text-base font-black tracking-widest uppercase mb-2 relative z-10",
-          theme === "dark" ? "text-zinc-300" : "text-zinc-600",
+          "text-sm font-black tracking-widest uppercase mb-1.5 relative z-10",
+          theme === "dark" ? "text-zinc-200" : "text-zinc-700",
         )}
       >
         {title}
       </h4>
       <p
         className={cn(
-          "text-xs font-medium tracking-wide max-w-[240px] leading-relaxed relative z-10",
-          theme === "dark" ? "text-zinc-500" : "text-slate-500",
+          "text-xs font-medium tracking-wide max-w-[260px] leading-relaxed relative z-10",
+          theme === "dark" ? "text-zinc-500" : "text-zinc-500",
         )}
       >
         {message}
       </p>
+      {action && <div className="mt-4 relative z-10">{action}</div>}
     </div>
   );
 };

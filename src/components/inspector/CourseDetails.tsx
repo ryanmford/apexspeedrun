@@ -1,58 +1,53 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
-  Zap,
-  Compass,
-  Users,
-  Ruler,
-  Mountain,
-  Dna,
-  Calendar,
   MapPin,
   Map as MapIcon,
   Play,
-  ArrowDown,
   Check,
   Copy,
   UploadCloud,
   Pin,
   TrendingUp,
   ArrowUpRight,
-  Flag,
   Coins,
   Heart,
+  Calculator,
 } from "lucide-react";
 import {
-  CONFIG,
-  buildApwEntityPath,
-  buildSisterAppUrl,
   cn,
   createSlug,
   formatLocation,
-  THEME,
   getCombinedFlags,
+  parseCalendarDate,
   sanitizeExternalUrl,
   scrollToTopSmooth,
   copyTextWithFallback,
 } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
+import { computeDistanceKm } from "../../lib/geo-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
-import { ProfileHeader, ASRPatronPill, SectionTitle, InspectorTabContainer } from "./InspectorComponents";
-import { FallbackAvatar } from "../common/FallbackAvatar";
-import { ASRPromotionBanner } from "../common/ASRPromotionBanner";
+import {
+  ProfileHeader,
+  ASRPatronPill,
+  CompactKpiStrip,
+  CompactPromoFooter,
+  AdoptCourseStrip,
+  SectionTitle,
+  InspectorTabContainer,
+  InspectorSegmentedControl,
+  InspectorSpecGrid,
+  InspectorSortMenu,
+  type InspectorSpecItem,
+} from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-import { ASRStandardButton } from "../common/ASRStandardButton";
+import { ASREmptyState } from "../common/ASREmptyState";
 import { CourseChampions } from "./CourseChampions";
-import { ASRStatCard } from "../common/ASRStatCard";
-import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRTimeSimulator } from "./ASRTimeSimulator";
-
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
-
 import { CourseData, ASRDataContext } from "../../types";
-import { ASRBottomSheet } from "../common/ASRBottomSheet";
 import { SetterDisplay } from "./SetterDisplay";
 
 interface CourseDetailsProps {
@@ -61,7 +56,6 @@ interface CourseDetailsProps {
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
 }
-
 
 export const CourseDetails = React.memo(
   ({ course, dataContext, onEntityClick, theme }: CourseDetailsProps) => {
@@ -72,7 +66,6 @@ export const CourseDetails = React.memo(
       pRaw = {},
       courseRunsHistory = {},
     } = dataContext || {};
-    const storeLbAT = useDataStore((s) => s.lbAT);
     const navigate = useNavigate();
     const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
     const userLocation = useAppStore((s) => s.userLocation);
@@ -81,19 +74,194 @@ export const CourseDetails = React.memo(
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hydratedCourses = useDataStore((s) => s.hydratedCourses);
+    const storeLbSeason26 = useDataStore((s) => s.lbSeason26);
     const [copiedGps, setCopiedGps] = useState(false);
+    const [simOpenSignal, setSimOpenSignal] = useState(0);
+    const copiedTimerRef = useRef<number | null>(null);
+    const simContainerRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (copiedTimerRef.current !== null) {
+          window.clearTimeout(copiedTimerRef.current);
+        }
+      };
+    }, []);
+
     const cName = (course?.name || "").toUpperCase();
-    const meta: Partial<CourseData> = cMet[cName] || course || {};
+    const isCourseHydrating =
+      snapshotKind === "directory" && !hydratedCourses[cName];
+    const meta = useMemo<Partial<CourseData>>(
+      () => cMet[cName] || course || {},
+      [cMet, cName, course],
+    );
+    const isDark = theme === "dark";
 
     const scrollRef = React.useContext(ModalScrollContext);
 
-    const scrollToTop = () => {
+    const scrollToTop = useCallback(() => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
         scrollToTopSmooth(scrollRef.current);
       }
-    };
+    }, [scrollRef]);
 
+    const atRecordsM = useMemo(
+      () => dataContext.courseRecords_M_AT?.[cName] || [],
+      [dataContext.courseRecords_M_AT, cName],
+    );
+    const atRecordsF = useMemo(
+      () => dataContext.courseRecords_F_AT?.[cName] || [],
+      [dataContext.courseRecords_F_AT, cName],
+    );
+
+    const [searchParams, setSearchParams] = useSearchParams();
+    const location = useLocation();
+    const urlTab = searchParams.get("tab");
+
+    const defaultDivision: "M" | "F" =
+      atRecordsM.length === 0 && atRecordsF.length > 0 ? "F" : "M";
+
+    const initialTabSafe: "leaderboard" | "info" =
+      urlTab === "stats" || urlTab === "info" || urlTab === "bio"
+        ? "info"
+        : "leaderboard";
+    const initialDivisionSafe: "M" | "F" =
+      urlTab === "women"
+        ? "F"
+        : urlTab === "men"
+          ? "M"
+          : defaultDivision;
+
+    const [uiTab, setUiTab] = useState<"leaderboard" | "info">(initialTabSafe);
+    const [contentTab, setContentTab] = useState<"leaderboard" | "info">(initialTabSafe);
+    const [division, setDivision] = useState<"M" | "F">(initialDivisionSafe);
+
+    const urlMode = searchParams.get("mode");
+    const eventTypeMode = searchParams.get("eventType");
+    const validModes = ["all-time", "2026"];
+
+    let initialModeSafe: "all-time" | "2026" = "all-time";
+    if (validModes.includes(urlMode as string)) {
+      initialModeSafe = urlMode as "all-time" | "2026";
+    } else if (validModes.includes(eventTypeMode as string)) {
+      initialModeSafe = eventTypeMode as "all-time" | "2026";
+    }
+    const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
+    const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
+
+    // Keep local tab/division/season state synced with browser Back/Forward URL changes
+    useEffect(() => {
+      const nextTab: "leaderboard" | "info" =
+        urlTab === "stats" || urlTab === "info" || urlTab === "bio"
+          ? "info"
+          : "leaderboard";
+      setUiTab((prev) => (prev === nextTab ? prev : nextTab));
+      React.startTransition(() => {
+        setContentTab((prev) => (prev === nextTab ? prev : nextTab));
+      });
+
+      const nextDiv: "M" | "F" | null =
+        urlTab === "women"
+          ? "F"
+          : urlTab === "men"
+            ? "M"
+            : urlTab === null
+              ? defaultDivision
+              : null;
+      if (nextDiv) {
+        setDivision((prev) => (prev === nextDiv ? prev : nextDiv));
+      }
+
+      const nextMode: "all-time" | "2026" =
+        urlMode === "2026"
+          ? "2026"
+          : urlMode === "all-time"
+            ? "all-time"
+            : eventTypeMode === "2026"
+              ? "2026"
+              : "all-time";
+      setUiMode((prev) => (prev === nextMode ? prev : nextMode));
+      React.startTransition(() => {
+        setContentMode((prev) => (prev === nextMode ? prev : nextMode));
+      });
+    }, [urlTab, urlMode, eventTypeMode, defaultDivision]);
+
+    const syncUrlParams = useCallback(
+      (next: { tab?: "leaderboard" | "info"; div?: "M" | "F"; mode?: "all-time" | "2026" }) => {
+        setSearchParams(
+          (prev) => {
+            const params = new URLSearchParams(prev);
+            const effTab = next.tab ?? uiTab;
+            const effDiv = next.div ?? division;
+            const effMode = next.mode ?? uiMode;
+
+            if (effTab === "info") {
+              params.set("tab", "info");
+            } else if (effDiv !== defaultDivision) {
+              params.set("tab", effDiv === "F" ? "women" : "men");
+            } else {
+              params.delete("tab");
+            }
+
+            if (effMode === "2026") {
+              params.set("mode", "2026");
+            } else if (params.get("eventType") === "2026") {
+              params.set("mode", "all-time");
+            } else {
+              params.delete("mode");
+            }
+            return params;
+          },
+          { replace: true, state: location.state, preventScrollReset: true },
+        );
+      },
+      [setSearchParams, location.state, uiTab, division, uiMode, defaultDivision],
+    );
+
+    const handleTabSelect = useCallback(
+      (next: "leaderboard" | "info") => {
+        setUiTab(next);
+        React.startTransition(() => {
+          setContentTab(next);
+        });
+        syncUrlParams({ tab: next });
+        scrollToTop();
+      },
+      [syncUrlParams, scrollToTop],
+    );
+
+    const handleDivisionSelect = useCallback(
+      (nextDiv: "M" | "F", jumpToBoard = false) => {
+        setDivision(nextDiv);
+        if (jumpToBoard && uiTab !== "leaderboard") {
+          setUiTab("leaderboard");
+          React.startTransition(() => {
+            setContentTab("leaderboard");
+          });
+          syncUrlParams({ tab: "leaderboard", div: nextDiv });
+        } else {
+          syncUrlParams({ div: nextDiv });
+        }
+      },
+      [uiTab, syncUrlParams],
+    );
+
+    const handleModeSelect = useCallback(
+      (nextMode: "all-time" | "2026") => {
+        setUiMode(nextMode);
+        React.startTransition(() => {
+          setContentMode(nextMode);
+        });
+        syncUrlParams({ mode: nextMode });
+      },
+      [syncUrlParams],
+    );
+
+    // Lazy-compute full run history only when INFO tab (Record History) is active
     const allCourseRuns = useMemo(() => {
+      if (contentTab !== "info") return [];
       let runList: Record<string, unknown>[] = [];
       if (courseRunsHistory[cName]) {
         runList = courseRunsHistory[cName].map((r) => {
@@ -104,10 +272,6 @@ export const CourseDetails = React.memo(
             gender: pMeta?.gender || r.gender || "M",
             country: pMeta?.countryName || "",
             flag: pMeta?.region || pMeta?.flag || "",
-            _sortDate: new Date(r.date || 0).getTime(),
-            _sortName: String(pMeta?.name || r.athlete || r.pKey || "").toUpperCase(),
-            _sortTime: Number(r.num ?? r.time ?? Infinity),
-            _sortPts: 0,
           };
         });
       } else {
@@ -127,10 +291,6 @@ export const CourseDetails = React.memo(
                   gender: pMeta?.gender || "M",
                   country: pMeta?.countryName || "",
                   flag: pMeta?.region || pMeta?.flag || "",
-                  _sortDate: new Date(String(r.date || 0)).getTime(),
-                  _sortName: String(pMeta?.name || pKey || "").toUpperCase(),
-                  _sortTime: Number(r.num ?? r.time ?? Infinity),
-                  _sortPts: Number(r.pts ?? r.points ?? 0),
                 });
               });
             }
@@ -143,14 +303,10 @@ export const CourseDetails = React.memo(
         runList.push({
           ...r,
           athlete: "INTERIM TOP TIME",
-          date: "2026-03-01T00:00:00Z",
+          date: "2026-03-01",
           gender: "M",
           num: r.time,
           isInterim: true,
-          _sortDate: new Date("2026-03-01T00:00:00Z").getTime(),
-          _sortName: "INTERIM TOP TIME",
-          _sortTime: Number(r.time ?? Infinity),
-          _sortPts: 0,
         });
       });
       const fInterims = (dataContext.courseRecords_F_AT?.[cName] || []).filter((r) => r.isInterim);
@@ -158,60 +314,51 @@ export const CourseDetails = React.memo(
         runList.push({
           ...r,
           athlete: "INTERIM TOP TIME",
-          date: "2026-03-01T00:00:00Z",
+          date: "2026-03-01",
           gender: "F",
           num: r.time,
           isInterim: true,
-          _sortDate: new Date("2026-03-01T00:00:00Z").getTime(),
-          _sortName: "INTERIM TOP TIME",
-          _sortTime: Number(r.time ?? Infinity),
-          _sortPts: 0,
         });
       });
 
       return runList;
-    }, [pRaw, cName, atMet, courseRunsHistory, dataContext.courseRecords_M_AT, dataContext.courseRecords_F_AT]);
-
-    const [searchParams, setSearchParams] = useSearchParams();
-    const location = useLocation();
-    const urlTab = searchParams.get("tab");
-    const validTabs = ["stats", "men", "women"];
-    
-    const initialTabSafe = validTabs.includes(urlTab as string)
-        ? (urlTab as "stats" | "men" | "women")
-        : "stats";
-    const [uiTab, setUiTab] = useState<string>(initialTabSafe);
-    const [contentTab, setContentTab] = useState<string>(initialTabSafe);
-
-    const urlMode = searchParams.get("mode");
-    const eventTypeMode = searchParams.get("eventType");
-    const validModes = ["all-time", "2026"];
-    
-    let initialModeSafe: "all-time" | "2026" = "all-time";
-    if (validModes.includes(urlMode as string)) {
-      initialModeSafe = urlMode as "all-time" | "2026";
-    } else if (validModes.includes(eventTypeMode as string)) {
-      initialModeSafe = eventTypeMode as "all-time" | "2026";
-    }
-    const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
-    const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
+    }, [
+      contentTab,
+      pRaw,
+      cName,
+      atMet,
+      courseRunsHistory,
+      dataContext.courseRecords_M_AT,
+      dataContext.courseRecords_F_AT,
+    ]);
 
     const urlSort = searchParams.get("sort");
     const urlDir = searchParams.get("dir");
     const validSorts = ["points", "date", "time", "player"];
     const validDirs = ["desc", "asc"];
-    const sortCategory = validSorts.includes(urlSort as string) ? (urlSort as "points" | "date" | "time" | "player") : "points";
-    const sortDirection = validDirs.includes(urlDir as string) ? (urlDir as "desc" | "asc") : "desc";
+    const sortCategory = validSorts.includes(urlSort as string)
+      ? (urlSort as "points" | "date" | "time" | "player")
+      : "points";
+    const sortDirection = validDirs.includes(urlDir as string)
+      ? (urlDir as "desc" | "asc")
+      : "desc";
 
     const setSortState = (cat: string, dir: string) => {
-      setSearchParams(prev => {
-        prev.set("sort", cat);
-        prev.set("dir", dir);
-        return prev;
-      }, { replace: true, state: location.state, preventScrollReset: true });
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          if (cat === "points" && dir === "desc") {
+            params.delete("sort");
+            params.delete("dir");
+          } else {
+            params.set("sort", cat);
+            params.set("dir", dir);
+          }
+          return params;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
     };
-
-    const [isSortOpen, setIsSortOpen] = useState(false);
 
     const recordsM = useMemo(
       () =>
@@ -231,129 +378,136 @@ export const CourseDetails = React.memo(
 
     const sortRecords = useCallback(
       (records: typeof recordsM) => {
-        const sorted = [...records];
-        sorted.sort((a, b) => {
-          if (a.isInterim && !b.isInterim) return -1;
-          if (!a.isInterim && b.isInterim) return 1;
-
-          const aDate = new Date(a.date || 0).getTime();
-          const bDate = new Date(b.date || 0).getTime();
-          const aName = String(a.pKey || a.name || "").toUpperCase();
-          const bName = String(b.pKey || b.name || "").toUpperCase();
-          const aTime = Number(a.time ?? Infinity);
-          const bTime = Number(b.time ?? Infinity);
-          const aPts = Number(a.pts ?? 0);
-          const bPts = Number(b.pts ?? 0);
+        const decorated = records.map((rec) => ({
+          rec,
+          dateMs: parseCalendarDate(rec.date)?.getTime() || 0,
+          nameUpper: String(rec.pKey || rec.name || "").toUpperCase(),
+          timeNum: Number(rec.time ?? Infinity),
+          ptsNum: Number(rec.pts ?? 0),
+        }));
+        decorated.sort((a, b) => {
+          if (a.rec.isInterim && !b.rec.isInterim) return -1;
+          if (!a.rec.isInterim && b.rec.isInterim) return 1;
 
           if (sortCategory === "date") {
-            const primary = aDate - bDate;
+            const primary = a.dateMs - b.dateMs;
             if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-            return aTime - bTime;
-          } else if (sortCategory === "player") {
-            const primary = aName.localeCompare(bName);
-            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-            return aTime - bTime;
-          } else if (sortCategory === "time") {
-            const primary = aTime - bTime;
-            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-            return aDate - bDate;
-          } else {
-            const primary = aPts - bPts;
-            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-            return aTime - bTime;
+            return a.timeNum - b.timeNum;
           }
+          if (sortCategory === "player") {
+            const primary = a.nameUpper.localeCompare(b.nameUpper);
+            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+            return a.timeNum - b.timeNum;
+          }
+          if (sortCategory === "time") {
+            const primary = a.timeNum - b.timeNum;
+            if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+            return a.dateMs - b.dateMs;
+          }
+          const primary = a.ptsNum - b.ptsNum;
+          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+          return a.timeNum - b.timeNum;
         });
-        return sorted;
+        return decorated.map((entry) => entry.rec);
       },
       [sortCategory, sortDirection],
     );
 
-    const sortedRecordsM = useMemo(() => sortRecords(recordsM), [recordsM, sortRecords]);
-    const sortedRecordsF = useMemo(() => sortRecords(recordsF), [recordsF, sortRecords]);
-
-    const atRecordsM = useMemo(
-      () => dataContext.courseRecords_M_AT?.[cName] || [],
-      [dataContext.courseRecords_M_AT, cName],
-    );
-    const atRecordsF = useMemo(
-      () => dataContext.courseRecords_F_AT?.[cName] || [],
-      [dataContext.courseRecords_F_AT, cName],
+    const sortedRecords = useMemo(
+      () => sortRecords(division === "M" ? recordsM : recordsF),
+      [division, recordsM, recordsF, sortRecords],
     );
 
-    const stats = [
-      {
-        label: "CR (M)",
-        value: (() => {
-          const times = atRecordsM.map(r => r.time).filter(t => t > 0);
-          return times.length > 0 ? Math.min(...times).toFixed(2) : "-";
-        })(),
-        icon: <Zap className="w-3.5 h-3.5" />,
-      },
-      {
-        label: "CR (W)",
-        value: (() => {
-          const times = atRecordsF.map(r => r.time).filter(t => t > 0);
-          return times.length > 0 ? Math.min(...times).toFixed(2) : "-";
-        })(),
-        icon: <Zap className="w-3.5 h-3.5" />,
-      },
-      {
-        label: "Difficulty",
-        value: meta.difficulty || "-",
-        icon: <Compass className="w-3.5 h-3.5" />,
-      },
-      {
-        label: "Players",
-        value: String(
-          atRecordsM.filter(r => !r.isInterim).length +
-          atRecordsF.filter(r => !r.isInterim).length
-        ),
-        icon: <Users className="w-3.5 h-3.5" />,
-      },
-      {
-        label: "Length",
-        value: meta.length
-          ? `${Math.round(parseFloat(meta.length) || 0)}m`
-          : "-",
-        icon: <Ruler className="w-3.5 h-3.5" />,
-      },
-      {
-        label: "Elevation",
-        value: meta.elevation
-          ? `${(parseFloat(meta.elevation) || 0).toFixed(2)}m`
-          : "-",
-        icon: <Mountain className="w-3.5 h-3.5" />,
-      },
-      {
-        label: "Type",
-        value: meta.type || "Standard",
-        icon: <Dna className="w-3.5 h-3.5" />,
-      },
-      {
-        label: "Date",
-        value: meta.dateSet || "-",
-        icon: <Calendar className="w-3.5 h-3.5" />,
-      },
-      ...(meta.checkpoints
-        ? [
-            {
-              label: "Checkpoints",
-              value: meta.checkpoints,
-              icon: <Flag className="w-3.5 h-3.5" />,
-            },
-          ]
-        : []),
-    ];
+    const crTimeM = useMemo(() => {
+      const times = atRecordsM.map((r) => r.time).filter((t) => t > 0);
+      if (times.length > 0) return Math.min(...times);
+      const fallback = Number(meta.allTimeMRecord || meta.mRecord || 0);
+      return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+    }, [atRecordsM, meta.allTimeMRecord, meta.mRecord]);
 
-    const dnaChips = useMemo(() => {
-      const items: Array<{ label: string; value: string }> = [];
-      if (meta.textures) items.push({ label: "TEXTURES", value: meta.textures });
-      if (meta.interfaces)
-        items.push({ label: "INTERFACES", value: meta.interfaces });
-      if (meta.shape) items.push({ label: "SHAPE", value: meta.shape });
-      if (meta.startType) items.push({ label: "START", value: meta.startType });
+    const crTimeF = useMemo(() => {
+      const times = atRecordsF.map((r) => r.time).filter((t) => t > 0);
+      if (times.length > 0) return Math.min(...times);
+      const fallback = Number(meta.allTimeFRecord || meta.fRecord || 0);
+      return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+    }, [atRecordsF, meta.allTimeFRecord, meta.fRecord]);
+
+    const activeCrTimeM = useMemo(() => {
+      const times = recordsM.map((r) => r.time).filter((t) => t > 0);
+      if (times.length > 0) return Math.min(...times);
+      return contentMode === "all-time" ? crTimeM : 0;
+    }, [recordsM, contentMode, crTimeM]);
+
+    const activeCrTimeF = useMemo(() => {
+      const times = recordsF.map((r) => r.time).filter((t) => t > 0);
+      if (times.length > 0) return Math.min(...times);
+      return contentMode === "all-time" ? crTimeF : 0;
+    }, [recordsF, contentMode, crTimeF]);
+
+    const nonInterimRecordsM = useMemo(
+      () => atRecordsM.filter((r) => !r.isInterim),
+      [atRecordsM],
+    );
+    const nonInterimRecordsF = useMemo(
+      () => atRecordsF.filter((r) => !r.isInterim),
+      [atRecordsF],
+    );
+
+    const activeTotalPlayers = useMemo(() => {
+      const activeCount =
+        recordsM.filter((r) => !r.isInterim).length +
+        recordsF.filter((r) => !r.isInterim).length;
+      if (activeCount > 0) return activeCount;
+      if (isCourseHydrating && contentMode === "all-time") {
+        const metaCount = Number(meta.totalAllTimeAthletes || 0);
+        if (Number.isFinite(metaCount) && metaCount > 0) return metaCount;
+      }
+      return activeCount;
+    }, [recordsM, recordsF, isCourseHydrating, contentMode, meta.totalAllTimeAthletes]);
+
+    const courseSpecs = useMemo<InspectorSpecItem[]>(() => {
+      const parseMetricNum = (raw: unknown): number | null => {
+        if (raw === null || raw === undefined) return null;
+        const cleaned = String(raw).trim().replace(/[^0-9.+-]/g, "");
+        if (!cleaned) return null;
+        const parsed = Number(cleaned);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
+      const formatMeters = (val: number, preservePlus = false) => {
+        const prefix = preservePlus && val > 0 ? "+" : "";
+        const formatted = Number.isInteger(val)
+          ? val.toLocaleString()
+          : val.toLocaleString(undefined, { maximumFractionDigits: 2 });
+        return (
+          <span className="normal-case">
+            {prefix}
+            {formatted}m
+          </span>
+        );
+      };
+      const items: InspectorSpecItem[] = [];
+      if (meta.difficulty) items.push({ label: "Difficulty", value: String(meta.difficulty) });
+      const parsedLength = parseMetricNum(meta.length);
+      if (parsedLength !== null && parsedLength > 0) {
+        items.push({ label: "Length", value: formatMeters(parsedLength) });
+      }
+      const parsedElevation = parseMetricNum(meta.elevation);
+      if (parsedElevation !== null) {
+        const hasExplicitPlus = String(meta.elevation ?? "").trim().startsWith("+");
+        items.push({
+          label: "Elevation",
+          value: formatMeters(parsedElevation, hasExplicitPlus),
+        });
+      }
+      if (meta.checkpoints) items.push({ label: "Checkpoints", value: String(meta.checkpoints) });
+      if (meta.type) items.push({ label: "Type", value: String(meta.type) });
+      if (meta.dateSet) items.push({ label: "Date Set", value: String(meta.dateSet) });
+      if (meta.startType) items.push({ label: "Start", value: String(meta.startType) });
+      if (meta.shape) items.push({ label: "Shape", value: String(meta.shape) });
+      if (meta.textures) items.push({ label: "Textures", value: String(meta.textures), fullWidth: true });
+      if (meta.interfaces) items.push({ label: "Interfaces", value: String(meta.interfaces), fullWidth: true });
       return items;
-    }, [meta.textures, meta.interfaces, meta.shape, meta.startType]);
+    }, [meta]);
 
     const safeSetterTipUrl = sanitizeExternalUrl(meta.setterTipUrl);
     const safeBountyUrl = sanitizeExternalUrl(meta.bountyUrl);
@@ -371,16 +525,7 @@ export const CourseDetails = React.memo(
 
     const distanceFromUserKm = useMemo(() => {
       if (!userLocation || !resolvedCoords) return null;
-      const toRad = (deg: number) => (deg * Math.PI) / 180;
-      const R = 6371;
-      const dLat = toRad(resolvedCoords[0] - userLocation[0]);
-      const dLon = toRad(resolvedCoords[1] - userLocation[1]);
-      const lat1 = toRad(userLocation[0]);
-      const lat2 = toRad(resolvedCoords[0]);
-      const h =
-        Math.sin(dLat / 2) ** 2 +
-        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-      return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+      return computeDistanceKm(userLocation, resolvedCoords);
     }, [userLocation, resolvedCoords]);
 
     const destinationParam = resolvedCoords
@@ -396,19 +541,32 @@ export const CourseDetails = React.memo(
     const locationLabel = formatLocation(meta);
 
     const pinnedCourseStatus = useMemo(() => {
-      if (!pinnedPlayerKey) return null;
+      if (!pinnedPlayerKey || isCourseHydrating) return null;
       const player = atMet[pinnedPlayerKey];
       if (!player) return null;
       const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
-      const genderRecords = (gender === "F" ? atRecordsF : atRecordsM).filter(
+      const genderRecords = (gender === "F" ? recordsF : recordsM).filter(
         (r) => !r.isInterim,
       );
       const match = genderRecords.find((r) => r.pKey === pinnedPlayerKey);
+      const seasonPerfs =
+        contentMode === "2026"
+          ? dataContext.season26Perfs?.[pinnedPlayerKey] || []
+          : atPerfs?.[pinnedPlayerKey] || [];
+      const seasonBoards =
+        contentMode === "2026"
+          ? storeLbSeason26?.[gender]
+          : dataContext.lbAT_Courses?.[gender];
+      const coursesCountFallback =
+        contentMode === "2026"
+          ? dataContext.playerLB_2026?.[gender]?.[pinnedPlayerKey]?.courses
+          : player.courses;
       const radar = computePinnedAthleteCourseRadar({
         player,
-        performances: atPerfs?.[pinnedPlayerKey] || [],
-        courseLeaderboards: storeLbAT?.[gender],
-        mode: "all-time",
+        performances: seasonPerfs,
+        courseLeaderboards: seasonBoards,
+        mode: contentMode,
+        coursesCountFallback,
       });
       const boostTarget = radar.boostTargets[cName];
 
@@ -422,23 +580,40 @@ export const CourseDetails = React.memo(
           boostTarget,
         };
       }
+      const validTimes = genderRecords.map((r) => r.time).filter((t) => t > 0);
       return {
         athleteName: player.name,
         cleared: false as const,
         remainingToQualify: radar.remainingToQualify,
-        crTime:
-          genderRecords.length > 0
-            ? Math.min(...genderRecords.map((r) => r.time).filter((t) => t > 0))
-            : null,
+        crTime: validTimes.length > 0 ? Math.min(...validTimes) : null,
       };
-    }, [pinnedPlayerKey, atMet, atPerfs, storeLbAT, atRecordsM, atRecordsF, cName]);
+    }, [
+      pinnedPlayerKey,
+      isCourseHydrating,
+      atMet,
+      atPerfs,
+      dataContext.season26Perfs,
+      dataContext.lbAT_Courses,
+      dataContext.playerLB_2026,
+      storeLbSeason26,
+      recordsM,
+      recordsF,
+      contentMode,
+      cName,
+    ]);
 
     const handleCopyGps = async () => {
       if (!destinationParam) return;
       const ok = await copyTextWithFallback(destinationParam);
       if (ok) {
         setCopiedGps(true);
-        setTimeout(() => setCopiedGps(false), 2000);
+        if (copiedTimerRef.current !== null) {
+          window.clearTimeout(copiedTimerRef.current);
+        }
+        copiedTimerRef.current = window.setTimeout(() => {
+          setCopiedGps(false);
+          copiedTimerRef.current = null;
+        }, 2000);
       }
     };
 
@@ -458,23 +633,33 @@ export const CourseDetails = React.memo(
       });
     };
 
-    const apwSpotHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: buildApwEntityPath("course", createSlug(meta.name || course.name || cName), {
-        name: meta.name || course.name || cName,
-      }),
-      theme,
-    });
+    const handleOpenSimulator = () => {
+      setUiTab("info");
+      setContentTab("info");
+      syncUrlParams({ tab: "info" });
+      setSimOpenSignal((prev) => prev + 1);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          simContainerRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "center",
+          });
+        });
+      });
+    };
+
+    const hasPaidSponsor = Boolean(meta.sponsorName);
 
     return (
       <div
         className={cn(
-          "flex flex-col relative pb-20 transition-colors",
-          theme === "dark" ? "bg-[#030303]" : "bg-white",
+          "flex flex-col relative pb-16 transition-colors",
+          isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
         <ProfileHeader
           theme={theme}
-          avatar={<FallbackAvatar name={cName} sizeCls="text-3xl" />}
+          noBorder
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{getCombinedFlags(meta)}</span>
@@ -482,568 +667,510 @@ export const CourseDetails = React.memo(
             </span>
           }
           subtitle={
-            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-1 w-full min-w-0">
-              <MapPin size={12} className="shrink-0" />
-              <span className="truncate">{locationLabel}</span>
-              {distanceFromUserKm !== null && (
-                <span className="shrink-0 ml-1 px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 font-mono text-[10px] tabular-nums">
-                  {distanceFromUserKm.toFixed(2)} KM
-                </span>
-              )}
+            <div className="flex items-center justify-between gap-2 w-full min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 min-w-0">
+                <MapPin size={12} className="shrink-0 opacity-75" />
+                <span className="truncate">{locationLabel}</span>
+                {distanceFromUserKm !== null && (
+                  <>
+                    <span aria-hidden="true" className="opacity-40">·</span>
+                    <span className="font-mono tabular-nums shrink-0 text-blue-500">
+                      {distanceFromUserKm.toFixed(2)} km
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {destinationParam && (
+                  <button
+                    type="button"
+                    onClick={handleCopyGps}
+                    aria-label="Copy course GPS coordinates"
+                    title={`Copy GPS (${destinationParam})`}
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isDark
+                        ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                        : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    {copiedGps ? (
+                      <Check size={12} className="text-emerald-500" />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                    <span>{copiedGps ? "Copied" : "GPS"}</span>
+                  </button>
+                )}
+                {resolvedCoords && (
+                  <button
+                    type="button"
+                    onClick={handleViewOnMap}
+                    aria-label="View course on map"
+                    title="View on Map"
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isDark
+                        ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                        : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    <MapIcon size={12} />
+                    <span>Map</span>
+                  </button>
+                )}
+              </div>
             </div>
           }
         />
 
-        <div className="flex flex-col gap-2 px-4 py-3 pt-4 border-b border-white/[0.05]">
-          <div className="flex w-full gap-2">
-            <ASRStandardButton
-              href={directionsUrl || undefined}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="premium"
-              color="blue"
+        {/* Season Context + Quick Vitals Strip — CR cells jump straight to Men's / Women's leaderboard */}
+        <div className="px-4 pb-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-widest opacity-55">
+              {uiMode === "2026" ? "2026 Season Benchmarks" : "All-Time Benchmarks"}
+            </span>
+            <InspectorSegmentedControl
+              ariaLabel="Season"
               theme={theme}
-              disabled={!directionsUrl}
-              className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
-              onClick={(e: React.MouseEvent) =>
-                !directionsUrl && e.preventDefault()
-              }
-            >
-              <MapPin size={16} strokeWidth={2.5} />
-              <span>DIRECTIONS</span>
-            </ASRStandardButton>
-            <ASRStandardButton
-              href={rulesUrl || undefined}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="premium"
-              color="red"
-              theme={theme}
-              disabled={!rulesUrl}
-              className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
-              onClick={(e: React.MouseEvent) => {
-                e.preventDefault();
-                if (rulesUrl) {
-                  setPlayingVideoUrl(rulesUrl);
-                }
-              }}
-            >
-              <Play size={16} strokeWidth={2.5} />
-              <span>RULES</span>
-            </ASRStandardButton>
-            {destinationParam && (
-              <button
-                type="button"
-                onClick={handleCopyGps}
-                aria-label="Copy course GPS coordinates"
-                title={`Copy GPS (${destinationParam})`}
-                className={cn(
-                  "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                  theme === "dark"
-                    ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                    : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
-                )}
-              >
-                {copiedGps ? (
-                  <Check size={14} className="text-emerald-500" />
-                ) : (
-                  <Copy size={14} />
-                )}
-                <span>{copiedGps ? "COPIED" : "GPS"}</span>
-              </button>
-            )}
+              value={uiMode}
+              onChange={handleModeSelect}
+              options={[
+                { value: "all-time", label: "All-Time" },
+                { value: "2026", label: "2026" },
+              ]}
+            />
           </div>
 
-          <div className="flex w-full gap-2">
-            {resolvedCoords && (
-              <button
-                type="button"
-                onClick={handleViewOnMap}
-                className={cn(
-                  "flex-1 min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                  theme === "dark"
-                    ? "bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.08]"
-                    : "bg-black/[0.03] border-black/10 text-zinc-800 hover:bg-black/[0.06]",
-                )}
-              >
-                <MapIcon size={14} />
-                <span>MAP</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleOpenSubmit}
-              className={cn(
-                "flex-1 min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                theme === "dark"
-                  ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
-                  : "bg-blue-50 border-blue-500/30 text-blue-700 hover:bg-blue-100",
-              )}
-            >
-              <UploadCloud size={14} />
-              <span>SUBMIT RUN</span>
-            </button>
-            <a
-              href={apwSpotHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open this course on Apex Parkour World"
-              aria-label={`Open ${cName} on Apex Parkour World`}
-              className={cn(
-                "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                theme === "dark"
-                  ? "bg-zinc-900/90 border-white/12 text-zinc-300 hover:text-white hover:bg-zinc-800"
-                  : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-200",
-              )}
-            >
-              <span>APW</span>
-              <ArrowUpRight size={13} strokeWidth={2.5} />
-            </a>
-          </div>
+          <CompactKpiStrip
+            theme={theme}
+            items={[
+              {
+                label: uiMode === "2026" ? "26 Best (M)" : "CR (M)",
+                value: activeCrTimeM > 0 ? `${activeCrTimeM.toFixed(2)}s` : "—",
+                hint:
+                  uiMode === "2026"
+                    ? "View 2026 Men's Leaderboard"
+                    : "View Men's Leaderboard (100.00 LQ baseline)",
+                active: uiTab === "leaderboard" && division === "M",
+                onClick: () => handleDivisionSelect("M", true),
+              },
+              {
+                label: uiMode === "2026" ? "26 Best (W)" : "CR (W)",
+                value: activeCrTimeF > 0 ? `${activeCrTimeF.toFixed(2)}s` : "—",
+                hint:
+                  uiMode === "2026"
+                    ? "View 2026 Women's Leaderboard"
+                    : "View Women's Leaderboard (100.00 LQ baseline)",
+                active: uiTab === "leaderboard" && division === "F",
+                onClick: () => handleDivisionSelect("F", true),
+              },
+              {
+                label: "Players",
+                value: activeTotalPlayers,
+              },
+            ]}
+          />
         </div>
 
-        {pinnedCourseStatus && (
-          <div className="w-full px-4 py-3 border-b border-white/[0.05]">
+        {/* Single-Row Dynamic Action Bar — hides unavailable links instead of dead disabled buttons */}
+        {(() => {
+          const actionCount = 1 + (rulesUrl ? 1 : 0) + (directionsUrl ? 1 : 0);
+          return (
             <div
               className={cn(
-                "rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2",
-                pinnedCourseStatus.cleared
-                  ? pinnedCourseStatus.boostTarget
-                    ? theme === "dark"
-                      ? "bg-amber-500/10 border-amber-500/30"
-                      : "bg-amber-50 border-amber-200"
-                    : theme === "dark"
-                      ? "bg-emerald-500/10 border-emerald-500/25"
-                      : "bg-emerald-50 border-emerald-200"
-                  : theme === "dark"
-                    ? "bg-zinc-900/70 border-white/10"
-                    : "bg-zinc-50 border-black/10",
+                "px-4 pb-3 grid gap-2",
+                actionCount === 3
+                  ? "grid-cols-3"
+                  : actionCount === 2
+                    ? "grid-cols-2"
+                    : "grid-cols-1",
               )}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
-                  <TrendingUp size={14} className="text-amber-500 shrink-0" />
-                ) : (
-                  <Pin
-                    size={13}
-                    className={cn(
-                      "shrink-0",
-                      pinnedCourseStatus.cleared
-                        ? "text-emerald-500 fill-emerald-500"
-                        : "text-blue-500 fill-blue-500",
-                    )}
-                  />
-                )}
-                <div className="text-[11px] font-black uppercase tracking-wider truncate">
-                  {pinnedCourseStatus.cleared ? (
-                    <>
-                      <span>{pinnedCourseStatus.athleteName}</span>
-                      <span className="mx-1.5 opacity-40">·</span>
-                      <span className="font-mono tabular-nums text-emerald-500">
-                        #{pinnedCourseStatus.rank} · {pinnedCourseStatus.time.toFixed(2)}s ·{" "}
-                        {pinnedCourseStatus.pts.toFixed(2)} LQ
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{pinnedCourseStatus.athleteName}</span>
-                      <span className="mx-1.5 opacity-40">·</span>
-                      <span className="text-blue-500">UNRUN COURSE</span>
-                    </>
+              <button
+                type="button"
+                onClick={handleOpenSubmit}
+                className="min-h-[44px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 whitespace-nowrap"
+              >
+                <UploadCloud size={14} strokeWidth={2.5} className="shrink-0" />
+                <span className="truncate">Submit</span>
+              </button>
+
+              {rulesUrl && (
+                <button
+                  type="button"
+                  onClick={() => setPlayingVideoUrl(rulesUrl, `${cName} · Course Rules`)}
+                  className={cn(
+                    "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                    isDark
+                      ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
+                      : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
                   )}
-                </div>
-              </div>
-              {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
-                <span className="font-mono text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 tabular-nums shrink-0">
-                  UP TO +{pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ
-                </span>
-              ) : !pinnedCourseStatus.cleared && pinnedCourseStatus.crTime ? (
-                <span className="font-mono text-[10px] font-black uppercase tracking-widest opacity-65 tabular-nums shrink-0">
-                  TARGET CR {pinnedCourseStatus.crTime.toFixed(2)}s
-                </span>
-              ) : null}
+                >
+                  <Play size={14} strokeWidth={2.5} className="shrink-0" />
+                  <span className="truncate">Rules</span>
+                </button>
+              )}
+
+              {directionsUrl && (
+                <a
+                  href={directionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                    isDark
+                      ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
+                      : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
+                  )}
+                >
+                  <MapPin size={14} strokeWidth={2.5} className="shrink-0" />
+                  <span className="truncate">Directions</span>
+                </a>
+              )}
             </div>
+          );
+        })()}
+
+        {/* Slim Contextual Strips (only when applicable: pinned status or paid sponsor) */}
+        {(pinnedCourseStatus || hasPaidSponsor) && (
+          <div className="px-4 pb-3 flex flex-col gap-2">
+            {pinnedCourseStatus && (
+              <div
+                className={cn(
+                  "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-[11px]",
+                  pinnedCourseStatus.cleared
+                    ? pinnedCourseStatus.boostTarget
+                      ? isDark
+                        ? "bg-amber-500/[0.08] border-amber-500/25"
+                        : "bg-amber-50 border-amber-200"
+                      : isDark
+                        ? "bg-emerald-500/[0.08] border-emerald-500/25"
+                        : "bg-emerald-50 border-emerald-200"
+                    : isDark
+                      ? "bg-zinc-950/70 border-white/[0.08]"
+                      : "bg-zinc-50 border-black/[0.08]",
+                )}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
+                    <TrendingUp size={13} className="text-amber-500 shrink-0" />
+                  ) : (
+                    <Pin
+                      size={12}
+                      className={cn(
+                        "shrink-0",
+                        pinnedCourseStatus.cleared
+                          ? "text-emerald-500 fill-emerald-500"
+                          : "text-blue-500 fill-blue-500",
+                      )}
+                    />
+                  )}
+                  <div className="flex items-center gap-1.5 min-w-0 font-black uppercase tracking-tight">
+                    <span className="truncate">{pinnedCourseStatus.athleteName}</span>
+                    <span aria-hidden="true" className="opacity-40 shrink-0">·</span>
+                    {pinnedCourseStatus.cleared ? (
+                      <span className="font-mono tabular-nums text-emerald-500 shrink-0 whitespace-nowrap">
+                        #{pinnedCourseStatus.rank} · {pinnedCourseStatus.time.toFixed(2)}s · {pinnedCourseStatus.pts.toFixed(2)} LQ
+                      </span>
+                    ) : (
+                      <span className="text-blue-500 shrink-0 whitespace-nowrap">Unrun</span>
+                    )}
+                  </div>
+                </div>
+                {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
+                  <span className="font-mono text-[10px] font-black uppercase text-amber-500 tabular-nums shrink-0">
+                    +{pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ
+                  </span>
+                ) : !pinnedCourseStatus.cleared && pinnedCourseStatus.crTime ? (
+                  <span className="font-mono text-[10px] font-bold uppercase opacity-60 tabular-nums shrink-0">
+                    CR {pinnedCourseStatus.crTime.toFixed(2)}s
+                  </span>
+                ) : null}
+              </div>
+            )}
+
+            {hasPaidSponsor && <ASRPatronPill course={meta} theme={theme} />}
           </div>
         )}
 
-        <div className="w-full px-4 py-3 border-b border-white/[0.05]">
-          <ASRPatronPill course={meta} theme={theme} isBanner={false} />
-        </div>
-
+        {/* Single Sticky Primary Tab Bar */}
         <div
           className={cn(
-            "flex items-center justify-center border-b sticky top-0 z-40 transition-colors py-2",
-            theme === "dark"
-              ? "border-white/5 bg-zinc-950/95 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "border-black/5 bg-white/95 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
+            "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+            isDark
+              ? "border-white/[0.06] bg-zinc-950/95"
+              : "border-black/[0.06] bg-white/95",
           )}
         >
-          <div className="flex w-full max-w-2xl px-4">
-            <ASRNeonToggle
-              options={[
-                { label: "MEN", value: "men" },
-                { label: "WOMEN", value: "women" },
-                { label: "BIO", value: "stats" },
-              ]}
-              activeOption={uiTab}
-              onChange={(t) => {
-                setUiTab(t);
-                React.startTransition(() => {
-                  setContentTab(t);
-                });
-                scrollToTop();
-              }}
-              layoutId="course-tabs"
-              theme={theme}
-              className="w-full"
-            />
-          </div>
+          <ASRNeonToggle
+            options={[
+              { label: "LEADERBOARDS", value: "leaderboard" },
+              { label: "INFO", value: "info" },
+            ]}
+            activeOption={uiTab}
+            onChange={(t) => handleTabSelect(t as "leaderboard" | "info")}
+            theme={theme}
+            className="w-full"
+            roleVariant="tablist"
+            ariaLabel="Course sections"
+          />
         </div>
 
         <div
           className={cn(
             "flex flex-col flex-1 transition-colors",
-            theme === "dark" ? "bg-[#030303]" : "bg-white",
+            isDark ? "bg-[#030303]" : "bg-white",
           )}
         >
-          {contentTab === "men" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex justify-center border-b transition-colors overflow-visible sticky top-[46px] z-30 py-3",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/95"
-                    : "border-black/[0.05] bg-white/95",
-                )}
-              >
-                <ASRNeonToggle
+          {contentTab === "leaderboard" && (
+            <div className="asr-fade-in flex flex-col px-4 py-4 gap-3.5">
+              {/* Responsive Division & Sort Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <InspectorSegmentedControl
+                  ariaLabel="Division"
+                  theme={theme}
+                  value={division}
+                  onChange={(next) => handleDivisionSelect(next)}
                   options={[
-                    { label: "ALL-TIME", value: "all-time" },
-                    { label: "2026", value: "2026" },
+                    { value: "M", label: "Men" },
+                    { value: "F", label: "Women" },
                   ]}
-                  activeOption={uiMode}
-                  onChange={(m) => {
-                    const nextMode = m as "all-time" | "2026";
-                    setUiMode(nextMode);
-                    React.startTransition(() => {
-                      setContentMode(nextMode);
-                    });
-                    scrollToTop();
-                  }}
-                  layoutId="course-mode-pill-m"
-                  theme={theme}
-                  className="w-full max-w-[200px]"
                 />
-              </div>
-              <div className="px-4 py-6 overflow-visible min-h-[500px]">
-                <div className="flex flex-col gap-6">
-                  <div className="flex flex-col gap-6">
-                    <div className="flex items-center justify-between">
-                      <SectionTitle noPadding>VERIFIED RUNS</SectionTitle>
-                      <div 
-                        className={cn(
-                          "flex items-center rounded-full border text-[10px] font-black uppercase tracking-widest",
-                          theme === "dark" ? "border-white/10 bg-zinc-900/50" : "border-black/10 bg-zinc-100/50"
-                        )}
-                      >
-                        <button
-                          type="button"
-                          aria-label={`Sort men's runs by ${sortCategory}`}
-                          onClick={() => setIsSortOpen(true)}
-                          className="min-h-[44px] sm:min-h-[32px] px-3.5 sm:px-3 hover:opacity-70 transition-opacity uppercase cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-l-full"
-                        >
-                          {sortCategory}
-                        </button>
-                        <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
-                        <button
-                          type="button"
-                          aria-label={sortDirection === "desc" ? "Sort ascending" : "Sort descending"}
-                          onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                          className="min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] px-2 hover:opacity-70 transition-opacity flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-full"
-                        >
-                          <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
-                        </button>
-                      </div>
-                    </div>
-                    <ASRRankList
-                      athletes={sortedRecordsM}
-                      dataContext={dataContext}
-                      onEntityClick={onEntityClick}
-                      entityType="player"
-                      showDateSubtitle={true}
-                      padTo={3}
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="pt-4 px-4 pb-8">
-                <ASRPromotionBanner
-                  type="sponsor"
-                  theme={theme}
-                  course={course}
-                />
-              </div>
-            </div>
-          )}
 
-          {contentTab === "women" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex justify-center border-b transition-colors overflow-visible sticky top-[46px] z-30 py-3",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/95"
-                    : "border-black/[0.05] bg-white/95",
-                )}
-              >
-                <ASRNeonToggle
+                <InspectorSortMenu
+                  ariaLabel="Sort course runs"
+                  theme={theme}
+                  value={sortCategory}
+                  direction={sortDirection}
                   options={[
-                    { label: "ALL-TIME", value: "all-time" },
-                    { label: "2026", value: "2026" },
+                    { value: "points", label: "LQ", desc: "Locomotive Quotient" },
+                    { value: "date", label: "Date", desc: "Most recent verified" },
+                    { value: "time", label: "Time", desc: "Fastest clock time" },
+                    { value: "player", label: "Player", desc: "Alphabetical" },
                   ]}
-                  activeOption={uiMode}
-                  onChange={(m) => {
-                    const nextMode = m as "all-time" | "2026";
-                    setUiMode(nextMode);
-                    React.startTransition(() => {
-                      setContentMode(nextMode);
-                    });
-                    scrollToTop();
+                  onSelect={(next) => {
+                    const nextDir =
+                      next === "time" || next === "player" ? "asc" : "desc";
+                    setSortState(next, nextDir);
                   }}
-                  layoutId="course-mode-pill-f"
-                  theme={theme}
-                  className="w-full max-w-[200px]"
+                  onToggleDirection={() =>
+                    setSortState(
+                      sortCategory,
+                      sortDirection === "desc" ? "asc" : "desc",
+                    )
+                  }
                 />
               </div>
-              <div className="px-4 py-6 overflow-visible min-h-[500px]">
-                <div className="flex flex-col gap-6">
-                  <div className="flex flex-col gap-6">
-                    <div className="flex items-center justify-between">
-                      <SectionTitle noPadding>VERIFIED RUNS</SectionTitle>
-                      <div 
-                        className={cn(
-                          "flex items-center rounded-full border text-[10px] font-black uppercase tracking-widest",
-                          theme === "dark" ? "border-white/10 bg-zinc-900/50" : "border-black/10 bg-zinc-100/50"
-                        )}
-                      >
-                        <button
-                          type="button"
-                          aria-label={`Sort women's runs by ${sortCategory}`}
-                          onClick={() => setIsSortOpen(true)}
-                          className="min-h-[44px] sm:min-h-[32px] px-3.5 sm:px-3 hover:opacity-70 transition-opacity uppercase cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-l-full"
-                        >
-                          {sortCategory}
-                        </button>
-                        <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
-                        <button
-                          type="button"
-                          aria-label={sortDirection === "desc" ? "Sort ascending" : "Sort descending"}
-                          onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                          className="min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] px-2 hover:opacity-70 transition-opacity flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-full"
-                        >
-                          <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
-                        </button>
+
+              {sortedRecords.length > 0 ? (
+                <ASRRankList
+                  athletes={sortedRecords}
+                  dataContext={dataContext}
+                  onEntityClick={onEntityClick}
+                  entityType="player"
+                  showDateSubtitle={true}
+                  rowVariant="hairline"
+                />
+              ) : isCourseHydrating ? (
+                <div
+                  className={cn(
+                    "rounded-2xl border overflow-hidden divide-y",
+                    isDark
+                      ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+                      : "bg-zinc-50 border-black/[0.08] divide-black/[0.06]",
+                  )}
+                  aria-label="Loading course leaderboard"
+                >
+                  {[0, 1, 2, 3].map((row) => (
+                    <div
+                      key={row}
+                      className="px-3.5 py-3 flex items-center justify-between gap-3 animate-pulse"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div
+                          className={cn(
+                            "w-7 h-5 rounded",
+                            isDark ? "bg-white/10" : "bg-black/10",
+                          )}
+                        />
+                        <div className="flex flex-col gap-1.5 flex-1">
+                          <div
+                            className={cn(
+                              "h-3.5 w-32 rounded",
+                              isDark ? "bg-white/10" : "bg-black/10",
+                            )}
+                          />
+                          <div
+                            className={cn(
+                              "h-2.5 w-20 rounded",
+                              isDark ? "bg-white/5" : "bg-black/5",
+                            )}
+                          />
+                        </div>
                       </div>
-                    </div>
-                    <ASRRankList
-                      athletes={sortedRecordsF}
-                      dataContext={dataContext}
-                      onEntityClick={onEntityClick}
-                      entityType="player"
-                      showDateSubtitle={true}
-                      padTo={3}
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="pt-4 px-4 pb-8">
-                <ASRPromotionBanner
-                  type="sponsor"
-                  theme={theme}
-                  course={course}
-                />
-              </div>
-            </div>
-          )}
-
-          {contentTab === "stats" && (
-            <InspectorTabContainer tight>
-              <div className="flex flex-col gap-4">
-                <SectionTitle>STATS</SectionTitle>
-
-                <div className="grid grid-cols-2 gap-2.5 overflow-visible">
-                  {stats.map((s, i) => (
-                    <div key={i} className="flex asr-fade-in">
-                      <ASRStatCard label={s.label} value={s.value} />
+                      <div
+                        className={cn(
+                          "h-4 w-16 rounded",
+                          isDark ? "bg-white/10" : "bg-black/10",
+                        )}
+                      />
                     </div>
                   ))}
                 </div>
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title={
+                    contentMode === "2026"
+                      ? `NO 2026 ${division === "M" ? "MEN'S" : "WOMEN'S"} RUNS YET`
+                      : `NO ${division === "M" ? "MEN'S" : "WOMEN'S"} RUNS YET`
+                  }
+                  message="Clock is open. Set the benchmark on this course."
+                  action={
+                    <button
+                      type="button"
+                      onClick={handleOpenSubmit}
+                      className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <UploadCloud size={14} strokeWidth={2.5} />
+                      <span>
+                        {contentMode === "2026"
+                          ? "Submit First 2026 Run"
+                          : "Submit First Run"}
+                      </span>
+                    </button>
+                  }
+                />
+              )}
 
-                {dnaChips.length > 0 && (
-                  <div
-                    className={cn(
-                      "rounded-2xl border p-4 flex flex-col gap-3",
-                      THEME.BENTO_CARD(theme),
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500">
-                        SURFACE LITERACY &amp; COURSE DNA
+              {(crTimeM > 0 || crTimeF > 0) && (
+                <button
+                  type="button"
+                  onClick={handleOpenSimulator}
+                  className={cn(
+                    "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    isDark
+                      ? "bg-zinc-950/70 border-white/[0.08] hover:border-blue-500/35 hover:bg-blue-500/[0.05]"
+                      : "bg-zinc-50 border-black/[0.08] hover:border-blue-500/35 hover:bg-blue-50/50",
+                  )}
+                >
+                  <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider min-w-0">
+                    <Calculator size={14} className="text-blue-500 shrink-0" />
+                    <span className="truncate">Simulate your time on this course</span>
+                  </span>
+                  <ArrowUpRight size={14} className="text-blue-500 shrink-0" />
+                </button>
+              )}
+
+            </div>
+          )}
+
+          {contentTab === "info" && (
+            <InspectorTabContainer tight>
+              {/* Unified Course Specs & Surface Literacy Table */}
+              {courseSpecs.length > 0 && (
+                <div className="flex flex-col gap-2.5">
+                  <SectionTitle>Course Specs &amp; DNA</SectionTitle>
+                  <InspectorSpecGrid items={courseSpecs} theme={theme} />
+                </div>
+              )}
+
+              {/* Active Course Bounty */}
+              {meta.bountyAmount && (
+                <div
+                  className={cn(
+                    "rounded-2xl border px-3.5 py-3 flex flex-wrap items-center justify-between gap-3",
+                    isDark
+                      ? "bg-amber-500/[0.08] border-amber-500/25"
+                      : "bg-amber-50 border-amber-500/30",
+                  )}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                      <Coins size={17} strokeWidth={2.4} />
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-500">
+                        Active Course Bounty
+                      </span>
+                      <span className="text-base font-black tracking-tight tabular-nums theme-text-base">
+                        {meta.bountyAmount}
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {dnaChips.map((chip) => (
-                        <div
-                          key={chip.label}
-                          className={cn(
-                            "rounded-xl px-3 py-2 border flex flex-col gap-0.5",
-                            theme === "dark"
-                              ? "bg-white/[0.02] border-white/[0.06]"
-                              : "bg-black/[0.02] border-black/[0.06]",
-                          )}
-                        >
-                          <span className="text-[9px] font-black uppercase tracking-widest text-zinc-500">
-                            {chip.label}
-                          </span>
-                          <span className="text-xs font-bold uppercase tracking-tight theme-text-base break-words">
-                            {chip.value}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
                   </div>
-                )}
-
-                {meta.bountyAmount && (
-                  <div
-                    className={cn(
-                      "rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3",
-                      theme === "dark"
-                        ? "bg-amber-500/[0.08] border-amber-500/25"
-                        : "bg-amber-50 border-amber-500/30",
-                    )}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
-                        <Coins size={18} strokeWidth={2.4} />
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-amber-500">
-                          ACTIVE COURSE BOUNTY
-                        </span>
-                        <span className="text-base font-black tracking-tight tabular-nums theme-text-base">
-                          {meta.bountyAmount}
-                        </span>
-                      </div>
-                    </div>
-                    {safeBountyUrl && (
-                      <a
-                        href={safeBountyUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-400 shrink-0"
-                      >
-                        <span>BOUNTY POOL</span>
-                        <ArrowUpRight size={14} strokeWidth={2.5} />
-                      </a>
-                    )}
-                  </div>
-                )}
-
-                <ASRTimeSimulator 
-                  theme={theme}
-                  courseRecordM={atRecordsM.length > 0 ? Math.min(...atRecordsM.filter(r => r.time > 0).map(r => r.time)) : 0}
-                  courseRecordF={atRecordsF.length > 0 ? Math.min(...atRecordsF.filter(r => r.time > 0).map(r => r.time)) : 0}
-                  recordsM={atRecordsM.filter(r => !r.isInterim)}
-                  recordsF={atRecordsF.filter(r => !r.isInterim)}
-                  dataContext={dataContext}
-                  cName={cName}
-                />
-              </div>
-
-              <div className="flex flex-col gap-4">
-                <SectionTitle>WEEKLY ACTIVITY</SectionTitle>
-                <div className="px-2 pb-2">
-                  <ASRWeeklyActivityChart runs={allCourseRuns} type="run" themeColor="pink" />
+                  {safeBountyUrl && (
+                    <a
+                      href={safeBountyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-400 shrink-0"
+                    >
+                      <span>Bounty Pool</span>
+                      <ArrowUpRight size={14} strokeWidth={2.5} />
+                    </a>
+                  )}
                 </div>
-              </div>
+              )}
 
+              {/* Setters & Tip (flat hairline rows, zero card-in-card nesting) */}
               {(meta.leadSetters || meta.assistantsetters || meta.setter) && (
-                <div className="flex flex-col gap-4 text-left overflow-visible w-full">
-                  <SectionTitle>SETTERS</SectionTitle>
+                <div className="flex flex-col gap-2.5 text-left w-full">
+                  <SectionTitle>Setters</SectionTitle>
                   <div
                     className={cn(
-                      "flex flex-col gap-6 p-5 rounded-[2rem]",
-                      THEME.BENTO_CARD(theme),
+                      "rounded-2xl border overflow-hidden divide-y",
+                      isDark
+                        ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+                        : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
                     )}
                   >
                     {(meta.leadSetters || meta.setter) && (
-                      <div className="flex flex-col gap-1">
-                        <SectionTitle noPadding className="opacity-40">
-                          LEADS
-                        </SectionTitle>
-                        <div
-                          className={cn(
-                            "text-[15px] font-black tabular-nums tracking-tighter",
-                            "theme-text-base",
-                          )}
-                        >
-                          <SetterDisplay
-                            text={
-                              Array.isArray(meta.leadSetters)
-                                ? meta.leadSetters.join(", ")
-                                : meta.leadSetters || meta.setter || ""
-                            }
-                            dataContext={dataContext}
-                            onSetterClick={onEntityClick}
-                            theme={theme}
-                            isLead={true}
-                          />
-                        </div>
-                      </div>
+                      <SetterDisplay
+                        flat
+                        text={
+                          Array.isArray(meta.leadSetters)
+                            ? meta.leadSetters.join(", ")
+                            : meta.leadSetters || meta.setter || ""
+                        }
+                        dataContext={dataContext}
+                        onSetterClick={onEntityClick}
+                        theme={theme}
+                        isLead={true}
+                      />
                     )}
                     {meta.assistantsetters && (
-                      <div className="flex flex-col gap-1 mt-2">
-                        <SectionTitle noPadding className="opacity-40">
-                          ASSISTS
-                        </SectionTitle>
-                        <div
-                          className={cn(
-                            "text-[15px] font-black tabular-nums tracking-tighter",
-                            "theme-text-base",
-                          )}
-                        >
-                          <SetterDisplay
-                            text={
-                              Array.isArray(meta.assistantsetters)
-                                ? meta.assistantsetters.join(", ")
-                                : meta.assistantsetters
-                            }
-                            dataContext={dataContext}
-                            onSetterClick={onEntityClick}
-                            theme={theme}
-                          />
-                        </div>
-                      </div>
+                      <SetterDisplay
+                        flat
+                        text={
+                          Array.isArray(meta.assistantsetters)
+                            ? meta.assistantsetters.join(", ")
+                            : meta.assistantsetters
+                        }
+                        dataContext={dataContext}
+                        onSetterClick={onEntityClick}
+                        theme={theme}
+                      />
                     )}
                     {safeSetterTipUrl && (
-                      <div className="pt-3 border-t border-current/10 flex items-center justify-between gap-3">
-                        <span className="text-[10px] font-black uppercase tracking-widest opacity-60">
-                          DIRECT SETTER SUPPORT
+                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-bold uppercase tracking-wider opacity-60">
+                          Direct Setter Support
                         </span>
                         <a
                           href={safeSetterTipUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className={cn(
-                            "min-h-[44px] px-4 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                            theme === "dark"
-                              ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-400 hover:bg-emerald-500/25"
-                              : "bg-emerald-50 border-emerald-500/35 text-emerald-700 hover:bg-emerald-100",
+                            "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            isDark
+                              ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20"
+                              : "bg-emerald-50 border-emerald-500/30 text-emerald-700 hover:bg-emerald-100",
                           )}
                         >
                           <Heart size={13} strokeWidth={2.5} />
-                          <span>TIP THE SETTER</span>
+                          <span>Tip Setter</span>
                           <ArrowUpRight size={13} strokeWidth={2.5} />
                         </a>
                       </div>
@@ -1052,70 +1179,83 @@ export const CourseDetails = React.memo(
                 </div>
               )}
 
-              <div className="flex flex-col gap-4 text-left overflow-visible w-full">
-                <SectionTitle>CHAMPIONS</SectionTitle>
-                <CourseChampions runs={allCourseRuns} theme={theme} />
-              </div>
-
-              <div className="pt-4 pb-8">
-                <ASRPromotionBanner
-                  type="sponsor"
+              {/* Collapsed Stat Simulator */}
+              <div ref={simContainerRef}>
+                <ASRTimeSimulator
                   theme={theme}
-                  course={course}
+                  courseRecordM={crTimeM}
+                  courseRecordF={crTimeF}
+                  recordsM={nonInterimRecordsM}
+                  recordsF={nonInterimRecordsF}
+                  dataContext={dataContext}
+                  cName={cName}
+                  openSignal={simOpenSignal}
                 />
               </div>
+
+              {/* Record Progression Timeline */}
+              <div className="flex flex-col gap-2.5 text-left w-full">
+                <SectionTitle>Record History</SectionTitle>
+                {isCourseHydrating && allCourseRuns.length === 0 ? (
+                  <div
+                    className={cn(
+                      "rounded-2xl border overflow-hidden divide-y",
+                      isDark
+                        ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+                        : "bg-zinc-50 border-black/[0.08] divide-black/[0.06]",
+                    )}
+                    aria-label="Loading record history"
+                  >
+                    {[0, 1, 2].map((row) => (
+                      <div
+                        key={row}
+                        className="px-3.5 py-3 flex items-center justify-between gap-3 animate-pulse"
+                      >
+                        <div
+                          className={cn(
+                            "h-3.5 w-36 rounded",
+                            isDark ? "bg-white/10" : "bg-black/10",
+                          )}
+                        />
+                        <div
+                          className={cn(
+                            "h-3.5 w-14 rounded",
+                            isDark ? "bg-white/10" : "bg-black/10",
+                          )}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <CourseChampions runs={allCourseRuns} theme={theme} />
+                )}
+              </div>
+
             </InspectorTabContainer>
           )}
-        </div>
 
-        {isSortOpen && (
-          <ASRBottomSheet
-            snapPoints={[0, 0.55]}
-            activeSnap={isSortOpen ? 0.55 : 0}
-            onSnapChange={(snap) => {
-              if (snap === 0) setIsSortOpen(false);
-            }}
-          >
-            <div className="flex flex-col px-6 py-4 pb-12 gap-1.5">
-              <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500 mb-3 pl-1">
-                SORT RUNS
-              </h3>
-              {[
-                { id: "points", label: "POINTS" },
-                { id: "date", label: "DATE" },
-                { id: "time", label: "TIME" },
-                { id: "player", label: "PLAYER" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => {
-                    const nextDir = (opt.id === "time" || opt.id === "player") ? "asc" : "desc";
-                    setSortState(opt.id, nextDir);
-                    setIsSortOpen(false);
-                  }}
-                  className={cn(
-                    "flex items-center justify-between w-full p-4 rounded-xl transition-all outline-none focus-visible:ring-2",
-                    sortCategory === opt.id
-                      ? (theme === "dark" ? "bg-white/10" : "bg-black/5")
-                      : "hover:bg-zinc-500/10"
-                  )}
-                >
-                  <span className={cn(
-                    "text-sm font-black uppercase tracking-widest",
-                    sortCategory === opt.id
-                      ? (theme === "dark" ? "text-white" : "text-black")
-                      : "text-zinc-500"
-                  )}>
-                    {opt.label}
-                  </span>
-                  {sortCategory === opt.id && (
-                    <Check size={18} className={theme === "dark" ? "text-white" : "text-black"} />
-                  )}
-                </button>
-              ))}
-            </div>
-          </ASRBottomSheet>
-        )}
+          {/* Bottom Course Inventory: slim Adopt strip (unsponsored only) + 1 rotating promo */}
+          <div className="px-4 pt-1 flex flex-col gap-2">
+            {!hasPaidSponsor && (
+              <AdoptCourseStrip
+                courseName={meta.name || course.name || cName}
+                theme={theme}
+              />
+            )}
+            <CompactPromoFooter
+              scope="course"
+              entityKey={`course:${cName}`}
+              entityKind="course"
+              entityName={meta.name || course.name || cName}
+              entitySlug={createSlug(meta.name || course.name || cName)}
+              entityCountry={meta.country}
+              entityState={meta.stateProv}
+              entityLocation={locationLabel}
+              hasPaidSponsor={hasPaidSponsor}
+              theme={theme}
+            />
+          </div>
+        </div>
       </div>
     );
   },

@@ -1,18 +1,20 @@
-import React, { useMemo, useState, useCallback } from "react";
+import React, { useMemo, useState, useCallback, useEffect } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRLocationsCard } from "./ASRLocationsCard";
 import { ASRLqOpportunities } from "./ASRLqOpportunities";
 import {
-  Calendar,
   Instagram,
   ShieldAlert,
   Building2,
   Users,
   MapPin,
-  ArrowDown,
-  Check,
-  ExternalLink,
+  Pin,
+  ArrowLeftRight,
+  Footprints,
+  Map as MapIcon,
+  Zap,
+  Globe,
 } from "lucide-react";
 import {
   cn,
@@ -20,32 +22,36 @@ import {
   createSlug,
   buildSisterAppUrl,
   buildApwEntityPath,
+  buildSkillRunEntityPath,
   formatLocation,
   getCombinedFlags,
   getSetterLevel,
   formatYYYYMMDD,
+  parseCalendarDate,
+  normalizeSocialUrl,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
-import { ASRStatCard } from "../common/ASRStatCard";
 import { BioRow } from "./BioComponents";
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
   ProfileHeader,
+  CompactKpiStrip,
+  CompactPromoFooter,
   SectionTitle,
   InspectorTabContainer,
+  InspectorSegmentedControl,
+  InspectorSpecGrid,
+  InspectorSortMenu,
 } from "./InspectorComponents";
 import { ASRCompareDrawer } from "./ASRRivalryDrawer";
-import { ASRPromotionBanner, PromoType } from "../common/ASRPromotionBanner";
 import { ASRRankList } from "../list/ASRRankList";
-
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ModalScrollContext } from "../common/ASRBaseModal";
-import { ASRBottomSheet } from "../common/ASRBottomSheet";
-
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
 import { useAppStore } from "../../store/useAppStore";
+import { useDataStore } from "../../store/useDataStore";
 
 interface PlayerDetailsProps {
   player: PlayerProfile & Record<string, unknown>;
@@ -54,6 +60,9 @@ interface PlayerDetailsProps {
   theme: "light" | "dark";
   initialTab?: string;
 }
+
+const VALID_PLAYER_TABS = ["runs", "sets", "bio"] as const;
+const VALID_PLAYER_MODES = ["all-time", "2026"] as const;
 
 export const PlayerDetails = React.memo(
   ({
@@ -66,6 +75,7 @@ export const PlayerDetails = React.memo(
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
     const navigate = useNavigate();
+    const isDark = theme === "dark";
 
     const [runLocFilter, setRunLocFilter] = useState<{
       country: string | null;
@@ -77,42 +87,113 @@ export const PlayerDetails = React.memo(
     }>({ country: null, city: null });
 
     const urlTab = searchParams.get("tab");
-    const validTabs = ["runs", "sets", "bio"];
-    
-    // Use local state so modal updates don't trigger global tree re-renders
-    const initialTabSafe = validTabs.includes(urlTab as string) ? (urlTab as string) : initialTab || "runs";
+
+    const initialTabSafe = (VALID_PLAYER_TABS as readonly string[]).includes(
+      urlTab as string,
+    )
+      ? (urlTab as string)
+      : initialTab || "runs";
     const [uiTab, setUiTab] = useState<string>(initialTabSafe);
     const [contentTab, setContentTab] = useState<string>(initialTabSafe);
 
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    const validModes = ["all-time", "2026"];
-    
+
     let initialModeSafe: "all-time" | "2026" = "all-time";
-    if (validModes.includes(urlMode as string)) {
+    if ((VALID_PLAYER_MODES as readonly string[]).includes(urlMode as string)) {
       initialModeSafe = urlMode as "all-time" | "2026";
-    } else if (validModes.includes(eventTypeMode as string)) {
+    } else if (
+      (VALID_PLAYER_MODES as readonly string[]).includes(
+        eventTypeMode as string,
+      )
+    ) {
       initialModeSafe = eventTypeMode as "all-time" | "2026";
     }
+    const defaultTab = initialTab || "runs";
     const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
+
+    useEffect(() => {
+      const nextTab = (VALID_PLAYER_TABS as readonly string[]).includes(
+        urlTab as string,
+      )
+        ? (urlTab as string)
+        : defaultTab;
+      setUiTab((prev) => (prev === nextTab ? prev : nextTab));
+      React.startTransition(() => {
+        setContentTab((prev) => (prev === nextTab ? prev : nextTab));
+      });
+
+      const nextMode: "all-time" | "2026" =
+        urlMode === "2026"
+          ? "2026"
+          : urlMode === "all-time"
+            ? "all-time"
+            : eventTypeMode === "2026"
+              ? "2026"
+              : "all-time";
+      setUiMode((prev) => (prev === nextMode ? prev : nextMode));
+      React.startTransition(() => {
+        setContentMode((prev) => (prev === nextMode ? prev : nextMode));
+      });
+    }, [urlTab, urlMode, eventTypeMode, defaultTab]);
+
+    const syncUrlParams = useCallback(
+      (next: { tab?: string; mode?: "all-time" | "2026" }) => {
+        setSearchParams(
+          (prev) => {
+            const params = new URLSearchParams(prev);
+            const effTab = next.tab ?? uiTab;
+            const effMode = next.mode ?? uiMode;
+
+            if (effTab && effTab !== defaultTab) {
+              params.set("tab", effTab);
+            } else {
+              params.delete("tab");
+            }
+
+            if (effMode === "2026") {
+              params.set("mode", "2026");
+            } else if (params.get("eventType") === "2026") {
+              params.set("mode", "all-time");
+            } else {
+              params.delete("mode");
+            }
+            return params;
+          },
+          { replace: true, state: location.state, preventScrollReset: true },
+        );
+      },
+      [setSearchParams, location.state, uiTab, uiMode, defaultTab],
+    );
 
     const urlSort = searchParams.get("sort");
     const urlDir = searchParams.get("dir");
     const validSorts = ["points", "date", "time", "name"];
     const validDirs = ["desc", "asc"];
-    const sortCategory = validSorts.includes(urlSort as string) ? (urlSort as "points" | "date" | "time" | "name") : "points";
-    const sortDirection = validDirs.includes(urlDir as string) ? (urlDir as "desc" | "asc") : "desc";
+    const sortCategory = validSorts.includes(urlSort as string)
+      ? (urlSort as "points" | "date" | "time" | "name")
+      : "points";
+    const sortDirection = validDirs.includes(urlDir as string)
+      ? (urlDir as "desc" | "asc")
+      : "desc";
 
     const setSortState = (cat: string, dir: string) => {
-      setSearchParams(prev => {
-        prev.set("sort", cat);
-        prev.set("dir", dir);
-        return prev;
-      }, { replace: true, state: location.state, preventScrollReset: true });
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          if (cat === "points" && dir === "desc") {
+            params.delete("sort");
+            params.delete("dir");
+          } else {
+            params.set("sort", cat);
+            params.set("dir", dir);
+          }
+          return params;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
     };
-
-    const [isSortOpen, setIsSortOpen] = useState(false);
 
     const compareParam = searchParams.get("compare");
     const setCompareOpponent = useCallback(
@@ -133,10 +214,19 @@ export const PlayerDetails = React.memo(
       [setSearchParams, location.state],
     );
 
-    React.useEffect(() => {
+    const [setSort, setSetSort] = useState<"impact" | "date" | "name">("impact");
+    const [setSortDir, setSetSortDir] = useState<"asc" | "desc">("desc");
+
+    useEffect(() => {
       setRunLocFilter({ country: null, city: null });
       setSetLocFilter({ country: null, city: null });
+      setSetSort("impact");
+      setSetSortDir("desc");
     }, [player.pKey, player.name]);
+
+    useEffect(() => {
+      setRunLocFilter({ country: null, city: null });
+    }, [contentMode]);
 
     const handleOpenFilteredMap = useCallback(
       (country: string | null, city: string | null, setterName?: string | null) => {
@@ -149,11 +239,6 @@ export const PlayerDetails = React.memo(
       },
       [navigate],
     );
-
-    const randomRunsPromo = useMemo(() => {
-      const types: PromoType[] = ["skool"];
-      return types[Math.floor(Math.random() * types.length)];
-    }, []);
 
     const scrollRef = React.useContext(ModalScrollContext);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
@@ -168,7 +253,10 @@ export const PlayerDetails = React.memo(
 
     const {
       meta,
+      pKey,
       stats,
+      allTimeStats,
+      runs,
       allRuns,
       setterInfo,
       coursesSet,
@@ -179,41 +267,72 @@ export const PlayerDetails = React.memo(
       rankListRuns,
     } = usePlayerDetailsData(player, contentMode, dataContext);
 
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
+    const isPlayerHydrating =
+      snapshotKind === "directory" && !hydratedPlayers[pKey];
+
+    const targetKey = String(meta?.pKey || player.pKey || meta?.name || player.name || "");
+    const isPinned = Boolean(targetKey && pinnedPlayerKey === targetKey);
+    const isCompareOpen = Boolean(compareParam);
+
+    const handleTogglePin = () => {
+      if (!targetKey) return;
+      setPinnedPlayerKey(isPinned ? null : targetKey);
+    };
+
+    const handleToggleCompare = () => {
+      if (isCompareOpen) {
+        setCompareOpponent(null);
+        return;
+      }
+      let defaultCompare = "open";
+      if (pinnedPlayerKey && !isPinned) {
+        const pinnedObj = useDataStore.getState().atMet?.[pinnedPlayerKey];
+        if (pinnedObj?.name) {
+          defaultCompare = createSlug(pinnedObj.name);
+        }
+      }
+      setCompareOpponent(defaultCompare);
+    };
+
     const playerSlug = createSlug(meta?.name || player.name || "");
-    const skillRunProfileUrl = playerSlug
-      ? buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
-          path: `/players/${playerSlug}`,
-          theme,
-        })
-      : buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, { theme });
     const apwEntityKind =
       uiTab === "sets" || (coursesSet.length > 0 && allRuns.length === 0)
         ? "setter"
         : "player";
-    const apwProfileUrl = playerSlug
-      ? buildSisterAppUrl(CONFIG.LINKS.APW, {
-          path: buildApwEntityPath(apwEntityKind, playerSlug),
-          theme,
-        })
-      : buildSisterAppUrl(CONFIG.LINKS.APW, { theme });
+    const skillRunProfileUrl = buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
+      path: buildSkillRunEntityPath(apwEntityKind, playerSlug),
+      theme,
+    });
+    const apwProfileUrl = buildSisterAppUrl(CONFIG.LINKS.APW, {
+      path: buildApwEntityPath(apwEntityKind, playerSlug),
+      theme,
+    });
 
     const handleFindUnrunCourses = useCallback(() => {
-      const targetKey = meta?.pKey || player.pKey;
       if (targetKey && pinnedPlayerKey !== targetKey) {
         setPinnedPlayerKey(targetKey);
       }
       setMapFilterMode("unrun");
-      navigate("/courses?filter=unrun");
-    }, [pinnedPlayerKey, setPinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
+      navigate(
+        contentMode === "2026"
+          ? "/courses?filter=unrun&mode=2026"
+          : "/courses?filter=unrun",
+      );
+    }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, setMapFilterMode, navigate, contentMode]);
 
     const handleFindBoostCourses = useCallback(() => {
-      const targetKey = meta?.pKey || player.pKey;
       if (targetKey && pinnedPlayerKey !== targetKey) {
         setPinnedPlayerKey(targetKey);
       }
       setMapFilterMode("boost");
-      navigate("/courses?filter=boost");
-    }, [pinnedPlayerKey, setPinnedPlayerKey, meta?.pKey, player.pKey, setMapFilterMode, navigate]);
+      navigate(
+        contentMode === "2026"
+          ? "/courses?filter=boost&mode=2026"
+          : "/courses?filter=boost",
+      );
+    }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, setMapFilterMode, navigate, contentMode]);
 
     const sortedRankListRuns = useMemo(() => {
       const cMet = dataContext?.cMet || {};
@@ -269,42 +388,80 @@ export const PlayerDetails = React.memo(
     }, [rankListRuns, sortCategory, sortDirection, runLocFilter, dataContext?.cMet]);
 
     const filteredRankListSets = useMemo(() => {
-      if (!setLocFilter.country && !setLocFilter.city) return rankListSets;
       const cMet = dataContext?.cMet || {};
-      return rankListSets.filter((item) => {
-        const key = String(item.label || item.name || "").toUpperCase();
-        const courseMeta = cMet[key];
-        const itemCountry = String(
-          courseMeta?.country || (item as Record<string, unknown>).country || "",
-        ).trim();
-        const itemCity = String(
-          courseMeta?.city || (item as Record<string, unknown>).city || "",
-        ).trim();
-        if (setLocFilter.country && itemCountry !== setLocFilter.country) {
-          return false;
+      const ranked = rankListSets.map((item, idx) => ({
+        ...item,
+        rank: (item as Record<string, unknown>).rank ?? idx + 1,
+      }));
+      const filtered =
+        !setLocFilter.country && !setLocFilter.city
+          ? ranked
+          : ranked.filter((item) => {
+              const key = String(item.name || item.pKey || "").toUpperCase();
+              const courseMeta = cMet[key];
+              const itemCountry = String(
+                courseMeta?.country || (item as Record<string, unknown>).country || "",
+              ).trim();
+              const itemCity = String(
+                courseMeta?.city || (item as Record<string, unknown>).city || "",
+              ).trim();
+              if (setLocFilter.country && itemCountry !== setLocFilter.country) {
+                return false;
+              }
+              if (setLocFilter.city && itemCity !== setLocFilter.city) {
+                return false;
+              }
+              return true;
+            });
+
+      const dir = setSortDir === "asc" ? 1 : -1;
+      return [...filtered].sort((a, b) => {
+        const aRec = a as Record<string, unknown>;
+        const bRec = b as Record<string, unknown>;
+        const aImpact = Number(aRec.runs ?? aRec.impact ?? aRec.value ?? 0);
+        const bImpact = Number(bRec.runs ?? bRec.impact ?? bRec.value ?? 0);
+        if (setSort === "date") {
+          const aMeta = cMet[String(a.name || a.pKey || "").toUpperCase()];
+          const bMeta = cMet[String(b.name || b.pKey || "").toUpperCase()];
+          const aMs =
+            parseCalendarDate(
+              (aRec.dateSet || aRec.date || aMeta?.dateSet) as
+                | string
+                | number
+                | Date
+                | null
+                | undefined,
+            )?.getTime() || 0;
+          const bMs =
+            parseCalendarDate(
+              (bRec.dateSet || bRec.date || bMeta?.dateSet) as
+                | string
+                | number
+                | Date
+                | null
+                | undefined,
+            )?.getTime() || 0;
+          if (aMs !== bMs) return (aMs - bMs) * dir;
+          return bImpact - aImpact;
         }
-        if (setLocFilter.city && itemCity !== setLocFilter.city) {
-          return false;
+        if (setSort === "name") {
+          const cmp = String(a.name || a.pKey || "").localeCompare(
+            String(b.name || b.pKey || ""),
+          );
+          if (cmp !== 0) return cmp * dir;
+          return bImpact - aImpact;
         }
-        return true;
+        if (aImpact !== bImpact) return (aImpact - bImpact) * dir;
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
-    }, [rankListSets, setLocFilter, dataContext?.cMet]);
+    }, [rankListSets, setLocFilter, dataContext?.cMet, setSort, setSortDir]);
 
     const assignedShoe = useMemo(() => {
       const rawShoe = vitals.shoe;
       const hasShoe = rawShoe && rawShoe !== "-";
-      
-      if (hasShoe) {
-        return {
-          model: rawShoe,
-          hasDetails: true
-        };
-      }
-
-      return {
-        model: "SHOES UNKNOWN",
-        hasDetails: false
-      };
+      return hasShoe
+        ? { model: rawShoe, hasDetails: true }
+        : { model: "Unknown", hasDetails: false };
     }, [vitals.shoe]);
 
     const affiliateLink = useMemo(() => {
@@ -315,20 +472,12 @@ export const PlayerDetails = React.memo(
       return `https://www.amazon.com/s?k=${encodeURIComponent(assignedShoe.model)}&tag=apexspeedrun-20`;
     }, [assignedShoe.model]);
 
+    // Lazy-compute Joined date only when BIO tab is active (avoids full courseRunsHistory scan on mount)
     const memberSince = useMemo(() => {
-      const parseLocalDate = (raw: unknown): Date | null => {
-        if (!raw) return null;
-        if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
-        const s = String(raw).trim();
-        const d = /^\d{4}-\d{1,2}-\d{1,2}$/.test(s)
-          ? new Date(s.replace(/-/g, "/"))
-          : new Date(s);
-        return isNaN(d.getTime()) ? null : d;
-      };
-
+      if (contentTab !== "bio") return "";
       const dates: Date[] = [];
       allRuns.forEach((r: Record<string, unknown>) => {
-        const d = parseLocalDate(r.date);
+        const d = parseCalendarDate(r.date as string | number | Date | null | undefined);
         if (d) dates.push(d);
       });
       const playerKey = meta?.pKey || player.pKey;
@@ -337,36 +486,93 @@ export const PlayerDetails = React.memo(
         Object.values(historyMap).forEach((entries) => {
           entries.forEach((entry) => {
             if (entry.pKey === playerKey && entry.date) {
-              const d = parseLocalDate(entry.date);
+              const d = parseCalendarDate(entry.date);
               if (d) dates.push(d);
             }
           });
         });
       }
       rankListSets.forEach((s: Record<string, unknown>) => {
-        const d = parseLocalDate(s.dateSet || s.date);
+        const d = parseCalendarDate(
+          (s.dateSet || s.date) as string | number | Date | null | undefined,
+        );
         if (d) dates.push(d);
       });
 
-      if (dates.length === 0) {
-        return "2024-03-01"; // fallback for default members
-      }
-
+      if (dates.length === 0) return "";
       dates.sort((a, b) => a.getTime() - b.getTime());
-      const earliestDate = dates[0];
-      return formatYYYYMMDD(earliestDate);
-    }, [allRuns, rankListSets, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
+      return formatYYYYMMDD(dates[0]);
+    }, [contentTab, allRuns, rankListSets, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
+
+    const wrPct =
+      (stats.courses || stats.runs) > 0
+        ? `${((stats.wins / (stats.courses || stats.runs)) * 100).toFixed(2)}%`
+        : "0.00%";
+
+    const allTimeWrPct =
+      (allTimeStats.courses || allTimeStats.runs) > 0
+        ? `${((allTimeStats.wins / (allTimeStats.courses || allTimeStats.runs)) * 100).toFixed(2)}%`
+        : "0.00%";
+
+    const computedSetterLevel = getSetterLevel(
+      setterInfo?.impact || 0,
+      setterInfo?.sets || 0,
+    );
+
+    const leadCount =
+      setterInfo?.leads || coursesSet.filter((c) => c.role === "LEAD").length;
+    const assistCount =
+      setterInfo?.assists || coursesSet.filter((c) => c.role === "ASSIST").length;
+
+    const careerSpecs = useMemo(() => {
+      const rows: Array<{ label: string; value: string }> = [
+        { label: "Total Points", value: allTimeStats.pts.toFixed(2) },
+        { label: "Verified Runs", value: String(allTimeStats.runs) },
+        { label: "WR %", value: allTimeWrPct },
+        { label: "Fire Runs (🔥)", value: String(allTimeStats.fires) },
+      ];
+      if (coursesSet.length > 0 || (meta.films || 0) > 0) {
+        rows.push(
+          { label: "Lead / Assist Sets", value: `${leadCount} / ${assistCount}` },
+          { label: "Films", value: String(meta.films || 0) },
+          { label: "Avg Set Length", value: `${calculatedAvgLength.toFixed(2)}m` },
+          { label: "Coins (🪙)", value: (meta.contributionScore || 0).toFixed(2) },
+        );
+      }
+      if (memberSince) {
+        rows.push({ label: "Joined", value: memberSince });
+      }
+      return rows;
+    }, [
+      allTimeStats.pts,
+      allTimeStats.runs,
+      allTimeStats.fires,
+      allTimeWrPct,
+      coursesSet.length,
+      meta.films,
+      meta.contributionScore,
+      leadCount,
+      assistCount,
+      calculatedAvgLength,
+      memberSince,
+    ]);
+
+    const combinedActivity = useMemo(
+      () => [...allRuns, ...mappedSetsChartData],
+      [allRuns, mappedSetsChartData],
+    );
 
     return (
       <div
         className={cn(
-          "flex flex-col relative pb-32 transition-colors",
-          theme === "dark" ? "bg-[#030303]" : "bg-white",
+          "flex flex-col relative pb-16 transition-colors",
+          isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
         <ProfileHeader
           theme={theme}
-          avatar={<FallbackAvatar name={meta?.name || player.name} sizeCls="text-3xl" />}
+          noBorder
+          avatar={<FallbackAvatar name={meta?.name || player.name} sizeCls="text-xl" />}
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{getCombinedFlags(meta || player)}</span>
@@ -374,46 +580,56 @@ export const PlayerDetails = React.memo(
             </span>
           }
           subtitle={
-            <div className="flex flex-col gap-2 mt-1 w-full min-w-0">
-              <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest w-full min-w-0">
-                <MapPin size={12} className="shrink-0" />
-                <span className="truncate">{formatLocation(meta || player)}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <a
-                  href={apwProfileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(
-                    "inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                    theme === "dark"
-                      ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800 hover:border-white/30"
-                      : "bg-zinc-100 border-black/15 text-zinc-900 hover:bg-zinc-200 hover:border-black/30",
-                  )}
-                >
-                  <span>APW PASSPORT</span>
-                  <ExternalLink size={10} className="opacity-70" />
-                </a>
-                <a
-                  href={skillRunProfileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(
-                    "inline-flex items-center gap-1 min-h-[44px] sm:min-h-[28px] px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded-md border text-[9px] font-black uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                    theme === "dark"
-                      ? "bg-purple-500/12 border-purple-500/35 text-purple-400 hover:bg-purple-500/20"
-                      : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
-                  )}
-                >
-                  <span>SKILL RUN</span>
-                  <ExternalLink size={10} className="opacity-80" />
-                </a>
-              </div>
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 w-full min-w-0">
+              <MapPin size={12} className="shrink-0 opacity-75" />
+              <span className="truncate">{formatLocation(meta || player)}</span>
             </div>
           }
         />
 
-        {compareParam && (
+        {/* Labeled 2-Button Utility Bar (Pin + Head-to-Head) */}
+        <div className="px-4 pb-3 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleTogglePin}
+            aria-pressed={isPinned}
+            className={cn(
+              "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              isPinned
+                ? "bg-blue-600/15 border-blue-500/40 text-blue-500"
+                : isDark
+                  ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+            )}
+          >
+            <Pin
+              size={14}
+              strokeWidth={2.4}
+              className={isPinned ? "fill-blue-500" : ""}
+            />
+            <span>{isPinned ? "Pinned" : "Pin Profile"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleCompare}
+            aria-pressed={isCompareOpen}
+            className={cn(
+              "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              isCompareOpen
+                ? "bg-blue-600 text-white border-blue-500"
+                : isDark
+                  ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+            )}
+          >
+            <ArrowLeftRight size={14} strokeWidth={2.4} />
+            <span>{isCompareOpen ? "Close H2H" : "Head-to-Head"}</span>
+          </button>
+        </div>
+
+        {/* When Head-to-Head is open, let it cleanly own the modal body */}
+        {compareParam ? (
           <ASRCompareDrawer
             basePlayer={meta || player}
             opponentSlug={compareParam}
@@ -422,547 +638,505 @@ export const PlayerDetails = React.memo(
             dataContext={dataContext}
             theme={theme}
           />
-        )}
-
-        <div
-          className={cn(
-            "flex items-center justify-center border-b sticky top-0 z-40 transition-colors py-2",
-            theme === "dark"
-              ? "border-white/5 bg-zinc-950/95 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "border-black/5 bg-white/95 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
-          )}
-        >
-          <div className="flex w-full max-w-2xl px-4">
-            <ASRNeonToggle
-              options={[
-                { label: "RUNS", value: "runs" },
-                { label: "SETS", value: "sets" },
-                { label: "BIO", value: "bio" },
-              ]}
-              activeOption={uiTab}
-              onChange={(t) => {
-                setUiTab(t);
-                React.startTransition(() => {
-                  setContentTab(t);
-                });
-                scrollToTop();
-              }}
-              layoutId="profile-tabs"
-              theme={theme}
-              className="w-full"
-            />
-          </div>
-        </div>
-
-        <div
-          className={cn(
-            "flex flex-col flex-1 transition-colors",
-            theme === "dark" ? "bg-[#050505]" : "bg-[#FAFAFA]",
-          )}
-        >
-          {contentTab === "runs" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex justify-center border-b transition-colors overflow-visible sticky top-[46px] z-30 py-3",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/95"
-                    : "border-black/[0.05] bg-white/95",
-                )}
-              >
-                <ASRNeonToggle
-                  options={[
-                    { label: "ALL-TIME", value: "all-time" },
-                    { label: "2026", value: "2026" },
-                  ]}
-                  activeOption={uiMode}
-                  onChange={(m) => {
-                    const nextMode = m as "all-time" | "2026";
-                    setUiMode(nextMode);
-                    React.startTransition(() => {
-                      setContentMode(nextMode);
-                    });
-                    scrollToTop();
-                  }}
-                  layoutId="player-mode-pill"
-                  theme={theme}
-                  className="w-full max-w-[200px]"
-                />
-              </div>
-
-              <div
-                className={cn(
-                  "flex flex-col border-b transition-colors overflow-visible",
-                  theme === "dark"
-                    ? "border-white/[0.05]"
-                    : "border-black/[0.05]",
-                )}
-              >
-                <div className="grid grid-cols-2 gap-2.5 px-4 pt-6 pb-4 overflow-visible">
-                  {[
-                    {
-                      label: "RANK",
-                      value: stats.rank,
-                      glow: "",
-                    },
-                    { label: "LQ", value: stats.rating.toFixed(2) },
-                    { label: "COURSES", value: stats.courses },
-                    { label: "RUNS", value: stats.runs },
-                    { label: "POINTS", value: stats.pts.toFixed(2) },
-                    { label: "🔥", value: stats.fires },
-                    { label: "WR", value: stats.wins },
-                    {
-                      label: "WR %",
-                      value:
-                        (stats.courses || stats.runs) > 0
-                          ? `${((stats.wins / (stats.courses || stats.runs)) * 100).toFixed(2)}%`
-                          : "0.00%",
-                    },
-                  ].map((s) => (
-                    <div key={s.label} className="flex">
-                      <ASRStatCard
-                        label={s.label}
-                        value={s.value}
-                        glowClass={s.glow}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {contentMode === "all-time" && (
-                <div className="px-6 pb-2">
-                  <ASRWeeklyActivityChart runs={allRuns} themeColor="pink" />
-                </div>
+        ) : (
+          <>
+            {/* Single Sticky Tab Bar */}
+            <div
+              className={cn(
+                "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+                isDark
+                  ? "border-white/[0.06] bg-zinc-950/95"
+                  : "border-black/[0.06] bg-white/95",
               )}
-
-              {rankListRuns.length > 0 && (
-                <div className="px-6 pt-4">
-                  <ASRLocationsCard
-                    items={rankListRuns}
-                    cMet={dataContext?.cMet}
-                    mode="runs"
-                    selectedCountry={runLocFilter.country}
-                    selectedCity={runLocFilter.city}
-                    onSelectFilter={(country, city) =>
-                      setRunLocFilter({ country, city })
-                    }
-                    onOpenMap={handleOpenFilteredMap}
-                    theme={theme}
-                  />
-                </div>
-              )}
-
-              <div className="px-6 pt-4">
-                <ASRLqOpportunities
-                  player={meta || player}
-                  performances={
-                    contentMode === "2026"
-                      ? dataContext.season26Perfs?.[meta?.pKey || player.pKey] || []
-                      : allRuns
-                  }
-                  mode={contentMode}
-                  dataContext={dataContext}
-                  theme={theme}
-                  onEntityClick={onEntityClick}
-                  onFindUnrunCourses={handleFindUnrunCourses}
-                  onFindBoostCourses={handleFindBoostCourses}
-                />
-              </div>
-
-              <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
-                <div className="flex items-center justify-between">
-                  <SectionTitle noPadding>VERIFIED RUNS</SectionTitle>
-                  <div 
-                    className={cn(
-                      "flex items-center rounded-full border text-[10px] font-black uppercase tracking-widest",
-                      theme === "dark" ? "border-white/10 bg-zinc-900/50" : "border-black/10 bg-zinc-100/50"
-                    )}
-                  >
-                    <button
-                      type="button"
-                      aria-label={`Sort runs by ${sortCategory}`}
-                      onClick={() => setIsSortOpen(true)}
-                      className="min-h-[44px] sm:min-h-[32px] px-3.5 sm:px-3 hover:opacity-70 transition-opacity uppercase cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-l-full"
-                    >
-                      {sortCategory}
-                    </button>
-                    <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
-                    <button
-                      type="button"
-                      aria-label={sortDirection === "desc" ? "Sort ascending" : "Sort descending"}
-                      onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                      className="min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] px-2 hover:opacity-70 transition-opacity flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-r-full"
-                    >
-                      <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
-                    </button>
-                  </div>
-                </div>
-                {sortedRankListRuns.length > 0 ? (
-                  <ASRRankList
-                    athletes={sortedRankListRuns}
-                    valueLabel="LQ"
-                    onEntityClick={onEntityClick}
-                    dataContext={dataContext}
-                    hideSubtitle={false}
-                    showDateSubtitle={true}
-                    entityType="course"
-                  />
-                ) : (
-                  <ASREmptyState 
-                    theme={theme}
-                    title="NO VERIFIED RUNS"
-                    message="THIS PLAYER HAS NOT LOGGED ANY OFFICIAL RUNS IN THIS DIVISION."
-                  />
-                )}
-                <div className="pt-8 relative z-10">
-                  <ASRPromotionBanner type={randomRunsPromo} theme={theme} />
-                </div>
-              </div>
+            >
+              <ASRNeonToggle
+                options={[
+                  { label: "RUNS", value: "runs" },
+                  { label: "SETS", value: "sets" },
+                  { label: "BIO", value: "bio" },
+                ]}
+                activeOption={uiTab}
+                onChange={(t) => {
+                  setUiTab(t);
+                  React.startTransition(() => {
+                    setContentTab(t);
+                  });
+                  syncUrlParams({ tab: t });
+                  scrollToTop();
+                }}
+                theme={theme}
+                className="w-full"
+                roleVariant="tablist"
+                ariaLabel="Player sections"
+              />
             </div>
-          )}
 
-          {contentTab === "sets" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex flex-col border-b transition-colors overflow-visible",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/50"
-                    : "border-black/[0.05] bg-white",
-                )}
-              >
-                <div className="grid grid-cols-2 gap-3 px-4 py-6 overflow-visible">
-                  {[
-                    (() => {
-                      const computedLevel = getSetterLevel(setterInfo?.impact || 0, setterInfo?.sets || 0);
-                      return { 
-                        label: "LEVEL", 
-                        value: computedLevel ? (
-                          <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-[4px] px-1.5 py-0.5 min-w-[24px] shadow-[0_0_8px_rgba(220,38,38,0.3)] leading-none border border-red-500/50">
-                            {computedLevel}
-                          </span>
-                        ) : "-"
-                      };
-                    })(),
-                    {
-                      label: "IMPACT",
-                      value: setterInfo?.impact || 0,
-                    },
-                    { label: "SETS", value: coursesSet.length },
-                    {
-                      label: "LEADS",
-                      value:
-                        setterInfo?.leads ||
-                        coursesSet.filter((c) => c.role === "LEAD").length,
-                    },
-                    {
-                      label: "ASSISTS",
-                      value:
-                        setterInfo?.assists ||
-                        coursesSet.filter((c) => c.role === "ASSIST").length,
-                    },
-                    { label: "FILMS", value: meta.films || 0 },
-                    {
-                      label: "AVG LENGTH",
-                      value: calculatedAvgLength.toFixed(2),
-                    },
-                    {
-                      label: "🪙",
-                      value: (meta.contributionScore || 0).toFixed(2),
-                    },
-                  ].map((s) => (
-                    <div key={s.label} className="flex">
-                      <ASRStatCard label={s.label} value={s.value} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="px-6 pb-2">
-                <ASRWeeklyActivityChart runs={mappedSetsChartData} type="set" themeColor="emerald" />
-              </div>
-
-              {rankListSets.length > 0 && (
-                <div className="px-6 pt-4">
-                  <ASRLocationsCard
-                    items={rankListSets}
-                    cMet={dataContext?.cMet}
-                    mode="sets"
-                    selectedCountry={setLocFilter.country}
-                    selectedCity={setLocFilter.city}
-                    onSelectFilter={(country, city) =>
-                      setSetLocFilter({ country, city })
-                    }
-                    onOpenMap={(country, city) =>
-                      handleOpenFilteredMap(country, city, player.name)
-                    }
-                    theme={theme}
-                  />
-                </div>
+            <div
+              className={cn(
+                "flex flex-col flex-1 transition-colors",
+                isDark ? "bg-[#030303]" : "bg-white",
               )}
+            >
+              {contentTab === "runs" && (
+                <div className="asr-fade-in flex flex-col px-4 py-4 gap-3.5">
+                  {/* Inline Season + Sort Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <InspectorSegmentedControl
+                      ariaLabel="Season"
+                      theme={theme}
+                      value={uiMode}
+                      onChange={(nextMode) => {
+                        setUiMode(nextMode);
+                        React.startTransition(() => {
+                          setContentMode(nextMode);
+                        });
+                        syncUrlParams({ mode: nextMode });
+                      }}
+                      options={[
+                        { value: "all-time", label: "All-Time" },
+                        { value: "2026", label: "2026" },
+                      ]}
+                    />
 
-              <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
-                <div className="flex items-center justify-between gap-3">
-                  <SectionTitle>VERIFIED SETS</SectionTitle>
-                  {coursesSet.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleOpenFilteredMap(
-                          setLocFilter.country,
-                          setLocFilter.city,
-                          player.name,
+                    <InspectorSortMenu
+                      ariaLabel="Sort player runs"
+                      theme={theme}
+                      value={sortCategory}
+                      direction={sortDirection}
+                      options={[
+                        { value: "points", label: "LQ", desc: "Locomotive Quotient" },
+                        { value: "date", label: "Date", desc: "Most recent verified" },
+                        { value: "time", label: "Time", desc: "Fastest clock time" },
+                        { value: "name", label: "Course", desc: "Alphabetical" },
+                      ]}
+                      onSelect={(next) => {
+                        const nextDir =
+                          next === "time" || next === "name" ? "asc" : "desc";
+                        setSortState(next, nextDir);
+                      }}
+                      onToggleDirection={() =>
+                        setSortState(
+                          sortCategory,
+                          sortDirection === "desc" ? "asc" : "desc",
                         )
                       }
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-[4px] border text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                        theme === "dark"
-                          ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800 hover:border-blue-500/40"
-                          : "bg-zinc-100 border-black/15 text-zinc-800 hover:bg-zinc-200 hover:border-blue-500/40",
-                      )}
-                    >
-                      <span>VIEW ON MAP</span>
-                      <span className="text-blue-500">({filteredRankListSets.length})</span>
-                    </button>
-                  )}
-                </div>
-                {filteredRankListSets.length > 0 ? (
-                  <ASRRankList
-                    athletes={filteredRankListSets}
-                    valueLabel="RUNS"
-                    onEntityClick={onEntityClick}
-                    dataContext={dataContext}
-                    hideSubtitle={true}
-                    entityType="course"
-                  />
-                ) : (
-                  <ASREmptyState 
-                    theme={theme}
-                    title="NO VERIFIED SETS"
-                    message={
-                      setLocFilter.country || setLocFilter.city
-                        ? "NO COURSES SET IN THIS SELECTED LOCATION."
-                        : "THIS PLAYER HAS NOT SET ANY OFFICIAL COURSES YET."
-                    }
-                  />
-                )}
-                <div className="pt-8 relative z-10">
-                  <ASRPromotionBanner type="setter" theme={theme} />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {contentTab === "bio" && (
-            <InspectorTabContainer>
-              {/* Profile Channels / Networks */}
-              {meta.igHandle ? (
-                <div className="flex flex-col gap-4">
-                  <SectionTitle>SOCIALS</SectionTitle>
-                  <div className="grid grid-cols-1 gap-4">
-                    <BioRow
-                      theme={theme}
-                      icon={<Instagram size={18} />}
-                      label="INSTAGRAM"
-                      value={`@${meta.igHandle}`}
-                      href={`https://instagram.com/${meta.igHandle}`}
                     />
                   </div>
-                </div>
-              ) : null}
 
-              {/* Gym and team affiliations (AFFILIATIONS) */}
-              <div className="flex flex-col gap-4">
-                <SectionTitle>AFFILIATIONS</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {meta.homeGym && meta.homeGym !== "UNAFFILIATED" && (
-                    <BioRow
+                  {/* 4-KPI Hairline Strip */}
+                  <CompactKpiStrip
+                    theme={theme}
+                    items={[
+                      {
+                        label: "Rank",
+                        value: stats.rank,
+                      },
+                      {
+                        label: "LQ",
+                        value: stats.rating.toFixed(2),
+                        hint: "Locomotive Quotient = Points / Courses (100.00 = WR pace)",
+                        accentClass: "text-blue-500",
+                      },
+                      {
+                        label: "WR",
+                        value: stats.wins,
+                        hint:
+                          contentMode === "2026"
+                            ? `2026 course records held (${wrPct} WR rate)`
+                            : `All-time course records held (${wrPct} WR rate)`,
+                      },
+                      {
+                        label: "Courses",
+                        value: stats.courses,
+                      },
+                    ]}
+                  />
+
+                  {/* LQ Opportunities gated strictly to the user's pinned profile */}
+                  {isPinned && (
+                    <ASRLqOpportunities
+                      player={meta || player}
+                      performances={runs}
+                      mode={contentMode}
+                      coursesCount={stats.courses}
+                      isHydrating={isPlayerHydrating}
+                      dataContext={dataContext}
                       theme={theme}
-                      icon={<Building2 size={18} />}
-                      label="GYM"
-                      value={String(meta.homeGym)}
-                      onClick={() => onEntityClick("team", { name: String(meta.homeGym), category: "gyms" })}
+                      onEntityClick={onEntityClick}
+                      onFindUnrunCourses={handleFindUnrunCourses}
+                      onFindBoostCourses={handleFindBoostCourses}
                     />
                   )}
-                  {meta.teams && meta.teams.length > 0
-                    ? meta.teams.map((t, i: number) => {
-                        const teamName = typeof t === "string" ? t : t?.name;
-                        return (
-                          <BioRow
-                            key={i}
-                            theme={theme}
-                            icon={<Users size={18} />}
-                            label={meta.teams && meta.teams.length > 1 ? `TEAM ${i + 1}` : "TEAM"}
-                            value={String(teamName)}
-                            onClick={() => onEntityClick("team", { name: String(teamName), category: "teams" })}
+
+                  {/* Collapsible 1-line Location Filter (auto-hides if <= 1 city) */}
+                  {rankListRuns.length > 0 && (
+                    <ASRLocationsCard
+                      items={rankListRuns}
+                      cMet={dataContext?.cMet}
+                      mode="runs"
+                      selectedCountry={runLocFilter.country}
+                      selectedCity={runLocFilter.city}
+                      onSelectFilter={(country, city) =>
+                        setRunLocFilter({ country, city })
+                      }
+                      onOpenMap={handleOpenFilteredMap}
+                      theme={theme}
+                      collapsible
+                    />
+                  )}
+
+                  {sortedRankListRuns.length > 0 ? (
+                    <ASRRankList
+                      athletes={sortedRankListRuns}
+                      valueLabel="LQ"
+                      onEntityClick={onEntityClick}
+                      dataContext={dataContext}
+                      hideSubtitle={false}
+                      showDateSubtitle={true}
+                      entityType="course"
+                      rowVariant="hairline"
+                      hideMapPin
+                    />
+                  ) : isPlayerHydrating && !runLocFilter.country && !runLocFilter.city ? (
+                    <div
+                      className={cn(
+                        "rounded-2xl border overflow-hidden divide-y",
+                        isDark
+                          ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+                          : "bg-zinc-50 border-black/[0.08] divide-black/[0.06]",
+                      )}
+                      aria-label="Loading player runs"
+                    >
+                      {[0, 1, 2, 3].map((row) => (
+                        <div
+                          key={row}
+                          className="px-3.5 py-3 flex items-center justify-between gap-3 animate-pulse"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div
+                              className={cn(
+                                "w-7 h-5 rounded",
+                                isDark ? "bg-white/10" : "bg-black/10",
+                              )}
+                            />
+                            <div className="flex flex-col gap-1.5 flex-1">
+                              <div
+                                className={cn(
+                                  "h-3.5 w-36 rounded",
+                                  isDark ? "bg-white/10" : "bg-black/10",
+                                )}
+                              />
+                              <div
+                                className={cn(
+                                  "h-2.5 w-20 rounded",
+                                  isDark ? "bg-white/5" : "bg-black/5",
+                                )}
+                              />
+                            </div>
+                          </div>
+                          <div
+                            className={cn(
+                              "h-4 w-16 rounded",
+                              isDark ? "bg-white/10" : "bg-black/10",
+                            )}
                           />
-                        );
-                      })
-                    : (!meta.homeGym || meta.homeGym === "UNAFFILIATED") && (
-                        <BioRow
+                        </div>
+                      ))}
+                    </div>
+                  ) : runLocFilter.country || runLocFilter.city ? (
+                    <ASREmptyState
+                      theme={theme}
+                      title="No runs in this filter"
+                      message="No verified runs match the selected location."
+                      action={
+                        <button
+                          type="button"
+                          onClick={() => setRunLocFilter({ country: null, city: null })}
+                          className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          Clear Filter
+                        </button>
+                      }
+                    />
+                  ) : (
+                    <ASREmptyState
+                      theme={theme}
+                      title={contentMode === "2026" ? "No 2026 runs yet" : "No verified runs"}
+                      message={
+                        contentMode === "2026"
+                          ? "No verified runs logged in the 2026 season."
+                          : "No official runs on the board yet."
+                      }
+                    />
+                  )}
+
+                </div>
+              )}
+
+              {contentTab === "sets" && (
+                <div className="asr-fade-in flex flex-col px-4 py-4 gap-3.5">
+                  <CompactKpiStrip
+                    theme={theme}
+                    items={[
+                      {
+                        label: "Level",
+                        value: computedSetterLevel ? (
+                          <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-md px-1.5 py-0.5 text-xs leading-none">
+                            {computedSetterLevel}
+                          </span>
+                        ) : (
+                          "—"
+                        ),
+                        hint: "Certified setter level based on courses set & total impact",
+                      },
+                      {
+                        label: "Impact",
+                        value: setterInfo?.impact || 0,
+                        hint: "Total verified runs logged across courses set by this athlete",
+                      },
+                      {
+                        label: "Sets",
+                        value: coursesSet.length,
+                        hint: `${leadCount} lead sets · ${assistCount} assist sets`,
+                      },
+                      {
+                        label: "Coins",
+                        value: (meta.contributionScore || 0).toFixed(2),
+                        hint: "Contribution coins earned from sets, courses, and world records",
+                      },
+                    ]}
+                  />
+
+                  {rankListSets.length > 0 && (
+                    <ASRLocationsCard
+                      items={rankListSets}
+                      cMet={dataContext?.cMet}
+                      mode="sets"
+                      selectedCountry={setLocFilter.country}
+                      selectedCity={setLocFilter.city}
+                      onSelectFilter={(country, city) =>
+                        setSetLocFilter({ country, city })
+                      }
+                      onOpenMap={(country, city) =>
+                        handleOpenFilteredMap(
+                          country,
+                          city,
+                          meta?.name || player.name,
+                        )
+                      }
+                      theme={theme}
+                      collapsible
+                    />
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <SectionTitle noPadding>Verified Sets</SectionTitle>
+                    <div className="flex items-center gap-1.5">
+                      {rankListSets.length > 1 && (
+                        <InspectorSortMenu
                           theme={theme}
-                          icon={<ShieldAlert size={18} />}
-                          label="STATUS"
-                          value="UNAFFILIATED"
+                          ariaLabel="Sort verified sets"
+                          value={setSort}
+                          direction={setSortDir}
+                          options={[
+                            { value: "impact", label: "Impact", desc: "Most verified runs" },
+                            { value: "date", label: "Date", desc: "Date course was set" },
+                            { value: "name", label: "Name", desc: "Alphabetical" },
+                          ]}
+                          onSelect={(next) => {
+                            setSetSort(next);
+                            setSetSortDir(next === "name" ? "asc" : "desc");
+                          }}
+                          onToggleDirection={() =>
+                            setSetSortDir((d) => (d === "desc" ? "asc" : "desc"))
+                          }
                         />
                       )}
-                </div>
-              </div>
-
-              {/* Official Footwear Spec Section */}
-              <div className="flex flex-col gap-4">
-                <SectionTitle>FOOTWEAR</SectionTitle>
-                {assignedShoe.hasDetails ? (
-                  <a
-                    href={affiliateLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn(
-                      "p-[1.5rem] rounded-[1.5rem] border relative overflow-hidden transition-all flex flex-col justify-center shadow-sm group hover:scale-[1.01] duration-300 pointer-events-auto",
-                      theme === "dark"
-                        ? "bg-zinc-950/40 border-white/5 hover:border-white/10 hover:bg-zinc-950/60"
-                        : "bg-zinc-50/60 border-black/5 hover:border-black/10 hover:bg-zinc-50/80"
-                    )}
-                  >
-                    <span className={cn(
-                      "text-base font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors",
-                      theme === "dark" ? "text-white" : "text-zinc-900"
-                    )}>
-                      {assignedShoe.model}
-                    </span>
-                  </a>
-                ) : (
-                  <div
-                    className={cn(
-                      "p-[1.5rem] rounded-[1.5rem] border relative overflow-hidden flex flex-col justify-center shadow-sm",
-                      theme === "dark"
-                        ? "bg-zinc-950/10 border-white/5"
-                        : "bg-zinc-50/20 border-black/5"
-                    )}
-                  >
-                    <span className="text-sm font-black uppercase tracking-tight text-zinc-400 dark:text-zinc-600">
-                      {assignedShoe.model}
-                    </span>
+                      {coursesSet.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenFilteredMap(
+                              setLocFilter.country,
+                              setLocFilter.city,
+                              meta?.name || player.name,
+                            )
+                          }
+                          className={cn(
+                            "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            isDark
+                              ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                              : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+                          )}
+                        >
+                          <MapIcon size={12} />
+                          <span>Map ({filteredRankListSets.length})</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
 
-              {/* Membership Registration */}
-              <div className="flex flex-col gap-4">
-                <SectionTitle>JOINED</SectionTitle>
-                <BioRow
+                  {filteredRankListSets.length > 0 ? (
+                    <ASRRankList
+                      athletes={filteredRankListSets}
+                      valueLabel="RUNS"
+                      onEntityClick={onEntityClick}
+                      dataContext={dataContext}
+                      hideSubtitle={true}
+                      entityType="course"
+                      rowVariant="hairline"
+                      hideMapPin
+                      showVideoIcon={false}
+                    />
+                  ) : setLocFilter.country || setLocFilter.city ? (
+                    <ASREmptyState
+                      theme={theme}
+                      title="No sets in this filter"
+                      message="No official courses set in the selected location."
+                      action={
+                        <button
+                          type="button"
+                          onClick={() => setSetLocFilter({ country: null, city: null })}
+                          className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          Clear Filter
+                        </button>
+                      }
+                    />
+                  ) : (
+                    <ASREmptyState
+                      theme={theme}
+                      title="No verified sets"
+                      message="No official courses set by this athlete yet."
+                    />
+                  )}
+
+                </div>
+              )}
+
+              {contentTab === "bio" && (
+                <InspectorTabContainer tight>
+                  {/* Secondary Career Stats */}
+                  <div className="flex flex-col gap-2.5">
+                    <SectionTitle>Career Details</SectionTitle>
+                    <InspectorSpecGrid items={careerSpecs} theme={theme} />
+                  </div>
+
+                  {/* Socials & Affiliations */}
+                  <div className="flex flex-col gap-2.5">
+                    <SectionTitle>Affiliations &amp; Gear</SectionTitle>
+                    <div className="flex flex-col gap-2">
+                      {meta.igHandle && (() => {
+                        const igUrl = normalizeSocialUrl("instagram", meta.igHandle);
+                        const igDisplay = String(meta.igHandle)
+                          .trim()
+                          .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+                          .replace(/^@+/, "")
+                          .replace(/\/+$/, "");
+                        return igUrl ? (
+                          <BioRow
+                            theme={theme}
+                            icon={<Instagram size={16} />}
+                            label="Instagram"
+                            value={`@${igDisplay || meta.igHandle}`}
+                            href={igUrl}
+                          />
+                        ) : null;
+                      })()}
+                      {meta.homeGym && meta.homeGym !== "UNAFFILIATED" && (
+                        <BioRow
+                          theme={theme}
+                          icon={<Building2 size={16} />}
+                          label="Home Gym"
+                          value={String(meta.homeGym)}
+                          onClick={() =>
+                            onEntityClick("team", {
+                              name: String(meta.homeGym),
+                              category: "gyms",
+                            })
+                          }
+                        />
+                      )}
+                      {meta.teams && meta.teams.length > 0
+                        ? meta.teams.map((t, i: number) => {
+                            const teamName = typeof t === "string" ? t : t?.name;
+                            return (
+                              <BioRow
+                                key={i}
+                                theme={theme}
+                                icon={<Users size={16} />}
+                                label={
+                                  meta.teams && meta.teams.length > 1
+                                    ? `Team ${i + 1}`
+                                    : "Team"
+                                }
+                                value={String(teamName)}
+                                onClick={() =>
+                                  onEntityClick("team", {
+                                    name: String(teamName),
+                                    category: "teams",
+                                  })
+                                }
+                              />
+                            );
+                          })
+                        : (!meta.homeGym || meta.homeGym === "UNAFFILIATED") && (
+                            <BioRow
+                              theme={theme}
+                              icon={<ShieldAlert size={16} />}
+                              label="Affiliation"
+                              value="Unaffiliated"
+                            />
+                          )}
+                      <BioRow
+                        theme={theme}
+                        icon={<Footprints size={16} />}
+                        label="Footwear"
+                        value={assignedShoe.model}
+                        href={assignedShoe.hasDetails ? affiliateLink : undefined}
+                      />
+                      <BioRow
+                        theme={theme}
+                        icon={<Zap size={16} className="text-purple-500" />}
+                        label="Apex Skill Run"
+                        value="View Skill Profile"
+                        href={skillRunProfileUrl}
+                      />
+                      <BioRow
+                        theme={theme}
+                        icon={<Globe size={16} />}
+                        label="Apex Parkour World"
+                        value="View Level-Up Passport"
+                        href={apwProfileUrl}
+                      />
+                    </div>
+                  </div>
+
+                  {/* 52-Week Activity (auto-hides if 0 recent activity) */}
+                  <ASRWeeklyActivityChart
+                    runs={combinedActivity}
+                    type="activity"
+                    themeColor="blue"
+                    hideWhenEmpty
+                  />
+
+                </InspectorTabContainer>
+              )}
+
+              {/* Single Rotating Free-Only Bottom Promo (Personal Profile Policy) */}
+              <div className="px-4 pt-1">
+                <CompactPromoFooter
+                  scope="player"
+                  entityKey={`player:${targetKey || playerSlug}`}
+                  entityKind={apwEntityKind}
+                  entityName={meta?.name || player.name}
+                  entitySlug={playerSlug}
+                  isCertifiedSetter={Boolean(computedSetterLevel)}
                   theme={theme}
-                  icon={<Calendar size={18} />}
-                  label=""
-                  value={memberSince}
                 />
               </div>
-
-              {/* Cross-App Apex Passport */}
-              <div className="flex flex-col gap-4">
-                <SectionTitle>APEX PASSPORT</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <a
-                    href={skillRunProfileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn(
-                      "flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] rounded-[1.25rem] border transition-colors",
-                      theme === "dark"
-                        ? "bg-zinc-950/60 border-white/10 hover:border-purple-500/45 hover:bg-purple-500/[0.06]"
-                        : "bg-zinc-50 border-black/10 hover:border-purple-500/45 hover:bg-purple-50/40",
-                    )}
-                  >
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-purple-500">
-                        APEX SKILL RUN
-                      </span>
-                      <span className="text-xs font-bold opacity-75 truncate mt-0.5">
-                        View Skill Profile
-                      </span>
-                    </div>
-                    <ExternalLink size={15} className="text-purple-500/70 shrink-0" />
-                  </a>
-                  <a
-                    href={apwProfileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn(
-                      "flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] rounded-[1.25rem] border transition-colors",
-                      theme === "dark"
-                        ? "bg-zinc-950/60 border-white/15 hover:border-white/35 hover:bg-white/[0.06]"
-                        : "bg-zinc-50 border-black/15 hover:border-black/35 hover:bg-zinc-100",
-                    )}
-                  >
-                    <div className="flex flex-col min-w-0">
-                      <span
-                        className={cn(
-                          "text-[10px] font-black uppercase tracking-widest",
-                          theme === "dark" ? "text-zinc-200" : "text-zinc-900",
-                        )}
-                      >
-                        APEX PARKOUR WORLD
-                      </span>
-                      <span className="text-xs font-bold opacity-75 truncate mt-0.5">
-                        View Unified Profile
-                      </span>
-                    </div>
-                    <ExternalLink size={15} className="opacity-60 shrink-0" />
-                  </a>
-                </div>
-              </div>
-            </InspectorTabContainer>
-          )}
-        </div>
-        
-        {isSortOpen && (
-          <ASRBottomSheet
-            snapPoints={[0, 0.55]}
-            activeSnap={isSortOpen ? 0.55 : 0}
-            onSnapChange={(snap) => {
-              if (snap === 0) setIsSortOpen(false);
-            }}
-          >
-            <div className="flex flex-col px-6 py-4 pb-12 gap-1.5">
-              <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500 mb-3 pl-1">
-                SORT RUNS
-              </h3>
-              {[
-                { id: "points", label: "POINTS" },
-                { id: "date", label: "DATE" },
-                { id: "time", label: "TIME" },
-                { id: "name", label: "COURSE" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => {
-                    const nextDir = (opt.id === "time" || opt.id === "name") ? "asc" : "desc";
-                    setSortState(opt.id, nextDir);
-                    setIsSortOpen(false);
-                  }}
-                  className={cn(
-                    "flex items-center justify-between w-full p-4 rounded-xl transition-all outline-none focus-visible:ring-2",
-                    sortCategory === opt.id
-                      ? (theme === "dark" ? "bg-white/10" : "bg-black/5")
-                      : "hover:bg-zinc-500/10"
-                  )}
-                >
-                  <span className={cn(
-                    "text-sm font-black uppercase tracking-widest",
-                    sortCategory === opt.id
-                      ? (theme === "dark" ? "text-white" : "text-black")
-                      : "text-zinc-500"
-                  )}>
-                    {opt.label}
-                  </span>
-                  {sortCategory === opt.id && (
-                    <Check size={18} className={theme === "dark" ? "text-white" : "text-black"} />
-                  )}
-                </button>
-              ))}
             </div>
-          </ASRBottomSheet>
+          </>
         )}
       </div>
     );

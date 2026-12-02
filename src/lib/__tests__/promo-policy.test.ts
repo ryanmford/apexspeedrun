@@ -1,0 +1,166 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import {
+  appendPromoUtm,
+  getAdoptCourseHref,
+  getEligiblePromos,
+  pickRandomPromo,
+  resetLastShownPromo,
+} from "../promo-policy";
+
+describe("promo-policy", () => {
+  beforeEach(() => {
+    resetLastShownPromo();
+  });
+
+  it("strictly restricts personal player profiles to FREE grassroots promos only", () => {
+    const eligible = getEligiblePromos({
+      scope: "player",
+      theme: "dark",
+      entityKind: "player",
+      entityName: "Olof Wood",
+      entitySlug: "olof-wood",
+      isCertifiedSetter: false,
+    });
+
+    expect(eligible.length).toBe(3);
+    expect(eligible.every((item) => item.tier === "free")).toBe(true);
+
+    const ids = new Set(eligible.map((item) => item.id));
+    expect(ids.has("submit-run")).toBe(true);
+    expect(ids.has("parkour-skool")).toBe(true);
+    expect(ids.has("setter-cert")).toBe(true);
+    // Skill Run & APW live permanently as compact identity rows in Bio
+    expect(ids.has("skill-run")).toBe(false);
+    expect(ids.has("apw")).toBe(false);
+
+    // Paid / commercial promos must NEVER appear on personal profiles
+    expect(ids.has("scaling-skool")).toBe(false);
+    expect(ids.has("apex-denver")).toBe(false);
+    expect(ids.has("apex-merch")).toBe(false);
+    expect(ids.has("apex-co")).toBe(false);
+
+    for (let i = 0; i < 60; i++) {
+      const picked = pickRandomPromo(
+        {
+          scope: "player",
+          theme: "light",
+          entityKind: "player",
+          entityName: "Olof Wood",
+          entitySlug: "olof-wood",
+        },
+        { rng: () => (i % 10) / 10 },
+      );
+      expect(picked.tier).toBe("free");
+    }
+  });
+
+  it("excludes Course Setter Certification on already-certified setter profiles", () => {
+    const eligible = getEligiblePromos({
+      scope: "player",
+      theme: "dark",
+      entityKind: "setter",
+      entityName: "Ryan Ford",
+      entitySlug: "ryan-ford",
+      isCertifiedSetter: true,
+    });
+
+    const ids = new Set(eligible.map((item) => item.id));
+    expect(ids.has("setter-cert")).toBe(false);
+    expect(ids.has("submit-run")).toBe(true);
+    expect(ids.has("parkour-skool")).toBe(true);
+  });
+
+  it("geo-targets Apex Denver to Colorado/US and excludes non-US courses & self-promo", () => {
+    const coloradoCourse = getEligiblePromos({
+      scope: "course",
+      theme: "dark",
+      entityKind: "course",
+      entityName: "C4C",
+      entitySlug: "c4c",
+      entityCountry: "USA",
+      entityState: "Colorado",
+      entityLocation: "Boulder, CO, USA",
+    });
+    const denverCo = coloradoCourse.find((p) => p.id === "apex-denver");
+    expect(denverCo).toBeDefined();
+    expect(denverCo?.weight).toBe(3);
+
+    const londonCourse = getEligiblePromos({
+      scope: "course",
+      theme: "dark",
+      entityKind: "course",
+      entityName: "BFI",
+      entitySlug: "bfi",
+      entityCountry: "England",
+      entityLocation: "London, England",
+    });
+    expect(londonCourse.some((p) => p.id === "apex-denver")).toBe(false);
+
+    // Never advertise Apex Denver on the Apex Denver gym profile itself
+    const apexDenverGym = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      entityKind: "gym",
+      entityName: "Apex Denver",
+      entityCountry: "USA",
+      entityLocation: "Denver, Colorado",
+    });
+    expect(apexDenverGym.some((p) => p.id === "apex-denver")).toBe(false);
+    // Gym profiles weight Scaling Skool highest (weight 3)
+    const scalingOnGym = apexDenverGym.find((p) => p.id === "scaling-skool");
+    expect(scalingOnGym?.weight).toBe(3);
+  });
+
+  it("uses Apex Movement CO branding, links to apexmovement.co, and appends UTM tags", () => {
+    const eligible = getEligiblePromos({
+      scope: "course",
+      theme: "light",
+      entityKind: "course",
+      entityName: "C4C",
+      entitySlug: "c4c",
+      entityCountry: "USA",
+      entityState: "Colorado",
+    });
+
+    // Courses omit redundant Submit a Run
+    expect(eligible.some((p) => p.id === "submit-run")).toBe(false);
+
+    const apexCo = eligible.find((p) => p.id === "apex-co");
+    expect(apexCo?.title).toBe("Apex Movement CO");
+    expect(apexCo?.href).toContain("https://apexmovement.co/");
+    expect(apexCo?.href).toContain("theme=light");
+    expect(apexCo?.href).toContain("utm_source=apexspeedrun");
+    expect(apexCo?.href).toContain("utm_medium=promo_footer");
+    expect(apexCo?.href).toContain("utm_campaign=apex-co");
+    expect(apexCo?.href).toContain("utm_content=course");
+
+    const scaling = eligible.find((p) => p.id === "scaling-skool");
+    expect(scaling?.href).toContain("https://apexmovement.co/coach");
+    expect(scaling?.href).toContain("utm_campaign=scaling-skool");
+
+    const apw = eligible.find((p) => p.id === "apw");
+    expect(apw?.href).toContain("q=C4C");
+    expect(apw?.href).toContain("theme=light");
+    expect(apw?.href).toContain("utm_campaign=apw");
+  });
+
+  it("builds prefilled Adopt This Course mailto links without mutating non-http URLs", () => {
+    const mailto = getAdoptCourseHref("C4C");
+    expect(mailto).toBe(
+      "mailto:apexmovement@gmail.com?subject=Course%20Sponsorship%20Enquiry%3A%20C4C",
+    );
+    expect(appendPromoUtm(mailto, "adopt-course", "course")).toBe(mailto);
+  });
+
+  it("avoids repeating the immediately previous promo across consecutive picks", () => {
+    const ctx = {
+      scope: "course" as const,
+      theme: "dark" as const,
+      entityCountry: "USA",
+      entityState: "Colorado",
+    };
+    const first = pickRandomPromo(ctx, { rng: () => 0 });
+    const second = pickRandomPromo(ctx, { rng: () => 0 });
+    expect(second.id).not.toBe(first.id);
+  });
+});

@@ -124,8 +124,8 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
         nextY,
         highestY,
         highestY + 40,
-        maxSnap >= 0.95 ? 0 : 32,
-        32,
+        maxSnap >= 0.95 ? 0 : 24,
+        24,
       );
       const bgOpacity = mapRange(nextY, H * 0.12, H * 0.78, 0.4, 0);
 
@@ -329,22 +329,23 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     <>
       <div
         ref={backdropRef}
-        className="fixed inset-0 z-40 pointer-events-none backdrop-blur-[2px]"
+        className="fixed inset-0 z-40 pointer-events-none"
         style={{
           opacity: 0,
           display: "none",
-          backgroundColor: "rgba(0,0,0,0.3)",
+          backgroundColor: "rgba(0,0,0,0.34)",
         }}
       />
 
       <div
         ref={sheetRef}
         aria-hidden={isHidden}
+        inert={isHidden || undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-t border-black/10 dark:border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden will-change-transform ${
+        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/98 dark:bg-[#030303]/98 border-t border-black/10 dark:border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.16)] flex flex-col overflow-hidden will-change-transform ${
           isHidden ? "pointer-events-none" : "pointer-events-auto"
         }`}
         style={{
@@ -353,7 +354,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
         }}
       >
         <div className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing">
-          <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/15 shadow-[inset_0_1px_1px_rgba(0,0,0,0.1)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)]" />
+          <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20" />
         </div>
 
         <div className="flex-1 w-full overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">

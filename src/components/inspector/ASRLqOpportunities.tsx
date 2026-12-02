@@ -7,7 +7,7 @@ import {
   Target,
   UploadCloud,
 } from "lucide-react";
-import { cn, formatLocation, THEME } from "../../lib/asr-utils";
+import { cn, formatLocation } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import { useAppStore } from "../../store/useAppStore";
 import {
@@ -25,6 +25,8 @@ interface ASRLqOpportunitiesProps {
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   onFindUnrunCourses: () => void;
   onFindBoostCourses?: () => void;
+  coursesCount?: number;
+  isHydrating?: boolean;
 }
 
 export const ASRLqOpportunities = React.memo(
@@ -37,6 +39,8 @@ export const ASRLqOpportunities = React.memo(
     onEntityClick,
     onFindUnrunCourses,
     onFindBoostCourses,
+    coursesCount,
+    isHydrating = false,
   }: ASRLqOpportunitiesProps) => {
     const [isOpen, setIsOpen] = useState(false);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
@@ -49,8 +53,14 @@ export const ASRLqOpportunities = React.memo(
         performances,
         courseLeaderboards: boards,
         mode,
+        coursesCountFallback: coursesCount,
       });
-    }, [player, performances, mode, dataContext.lbAT_Courses, gender]);
+    }, [player, performances, mode, dataContext.lbAT_Courses, gender, coursesCount]);
+
+    // Avoid flashing false "0/N to qualify" before directory-mode player detail hydration finishes
+    if (isHydrating && performances.length === 0) {
+      return null;
+    }
 
     if (radar.isQualified && radar.sortedBoostTargets.length === 0) {
       return null;
@@ -66,30 +76,27 @@ export const ASRLqOpportunities = React.memo(
     return (
       <div
         className={cn(
-          "w-full rounded-[1.5rem] border overflow-hidden transition-colors",
-          THEME.BENTO_CARD(theme),
+          "w-full rounded-2xl border overflow-hidden transition-colors",
+          isDark
+            ? "bg-zinc-950/70 border-white/[0.08]"
+            : "bg-zinc-50/80 border-black/[0.08]",
         )}
       >
         <button
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
-          className="w-full px-4 py-3.5 min-h-[56px] flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+          className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={cn(
-                "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
-                "bg-amber-500/15 text-amber-500",
-              )}
-            >
-              {!radar.isQualified ? <Target size={17} /> : <TrendingUp size={17} />}
+            <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-amber-500/15 text-amber-500">
+              {!radar.isQualified ? <Target size={16} /> : <TrendingUp size={16} />}
             </div>
             <div className="flex flex-col text-left min-w-0">
-              <span className="font-black tracking-tight text-[13px] uppercase leading-tight truncate">
-                LQ OPPORTUNITIES
+              <span className="font-black tracking-tight text-xs uppercase leading-none truncate">
+                LQ Opportunities
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-60 truncate mt-0.5">
+              <span className="text-[11px] font-medium opacity-60 truncate mt-1 leading-none">
                 {!radar.isQualified
                   ? `${radar.currentCourses}/${radar.requiredCourses} courses to unlock ${mode === "2026" ? "2026" : "All-Time"} rank`
                   : `${radar.sortedBoostTargets.length} course${radar.sortedBoostTargets.length === 1 ? "" : "s"} below ${radar.currentAvgLQ.toFixed(2)} avg LQ`}
@@ -98,7 +105,7 @@ export const ASRLqOpportunities = React.memo(
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {topTargets[0] && (
-              <span className="hidden sm:inline-flex font-mono text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-500 tabular-nums">
+              <span className="hidden sm:inline-flex font-mono text-[10px] font-black uppercase tracking-wider text-amber-500 tabular-nums">
                 +{topTargets[0].lqGainToWr.toFixed(2)} MAX
               </span>
             )}
@@ -113,8 +120,8 @@ export const ASRLqOpportunities = React.memo(
         {isOpen && (
           <div
             className={cn(
-              "px-4 pb-4 pt-2 flex flex-col gap-3 border-t",
-              isDark ? "border-white/5" : "border-black/5",
+              "px-3.5 pb-4 pt-3 flex flex-col gap-3 border-t",
+              isDark ? "border-white/[0.06]" : "border-black/[0.06]",
             )}
           >
             {!radar.isQualified && (
@@ -153,7 +160,7 @@ export const ASRLqOpportunities = React.memo(
                   <button
                     type="button"
                     onClick={onFindUnrunCourses}
-                    className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-lg bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     <MapPin size={12} />
                     <span>FIND UNRUN COURSES</span>
@@ -164,10 +171,17 @@ export const ASRLqOpportunities = React.memo(
 
             {topTargets.length > 0 && (
               <div className="flex flex-col gap-2">
-                <span className="text-[10px] font-black uppercase tracking-[0.18em] opacity-55">
+                <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
                   BIGGEST LQ UPGRADES (RE-RUN TO LIFT AVERAGE)
                 </span>
-                <div className="flex flex-col gap-1.5">
+                <div
+                  className={cn(
+                    "rounded-xl border overflow-hidden divide-y",
+                    isDark
+                      ? "bg-white/[0.02] border-white/[0.08] divide-white/[0.06]"
+                      : "bg-white border-black/[0.08] divide-black/[0.06]",
+                  )}
+                >
                   {topTargets.map((target) => {
                     const courseMeta =
                       dataContext.cMet?.[target.courseKey] ||
@@ -183,7 +197,7 @@ export const ASRLqOpportunities = React.memo(
                     return (
                       <div
                         key={target.courseKey}
-                        className="flex items-center gap-1.5"
+                        className="flex items-center transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
                       >
                         <button
                           type="button"
@@ -196,12 +210,7 @@ export const ASRLqOpportunities = React.memo(
                               courseMeta as Record<string, unknown>,
                             )
                           }
-                          className={cn(
-                            "flex-1 min-w-0 text-left rounded-xl border px-3 py-2.5 min-h-[48px] flex items-center justify-between gap-3 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                            isDark
-                              ? "bg-zinc-950/60 border-white/10 hover:border-amber-500/40 hover:bg-white/5"
-                              : "bg-zinc-50 border-black/10 hover:border-amber-500/40 hover:bg-white",
-                          )}
+                          className="flex-1 min-w-0 text-left px-3 py-2.5 min-h-[52px] flex items-center justify-between gap-3 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
                         >
                           <div className="flex flex-col min-w-0">
                             <span className="text-xs font-black uppercase tracking-tight truncate">
@@ -210,7 +219,7 @@ export const ASRLqOpportunities = React.memo(
                             <span className="text-[10px] font-mono font-bold opacity-60 tabular-nums mt-0.5">
                               PR {target.currentTime.toFixed(2)}s · CR{" "}
                               {target.crTime.toFixed(2)}s ·{" "}
-                              {target.currentPts.toFixed(2)} pts
+                              {target.currentPts.toFixed(2)} LQ
                             </span>
                           </div>
                           <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
@@ -233,13 +242,13 @@ export const ASRLqOpportunities = React.memo(
                           aria-label={`Submit improved run for ${target.courseName}`}
                           title="Submit Run"
                           className={cn(
-                            "min-w-[44px] min-h-[48px] rounded-xl border flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                            "min-w-[44px] min-h-[52px] border-l flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer",
                             isDark
-                              ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
-                              : "bg-blue-50 border-blue-500/25 text-blue-600 hover:bg-blue-100",
+                              ? "border-white/[0.06] text-blue-400 hover:bg-blue-500/15"
+                              : "border-black/[0.06] text-blue-600 hover:bg-blue-50",
                           )}
                         >
-                          <UploadCloud size={16} />
+                          <UploadCloud size={15} />
                         </button>
                       </div>
                     );

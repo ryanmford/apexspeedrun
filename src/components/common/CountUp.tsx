@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { cn } from "../../lib/asr-utils";
+import { cn, prefersReducedMotion } from "../../lib/asr-utils";
 
 interface CountUpProps {
   end: number;
@@ -7,74 +7,75 @@ interface CountUpProps {
   decimals?: number;
 }
 
+const formatCount = (value: number, decimals: number): string => {
+  if (decimals > 0) {
+    return value.toLocaleString(undefined, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  }
+  return Math.round(value).toLocaleString();
+};
+
 export const CountUp = React.memo(
-  ({ end, duration = 2000, decimals = 0 }: CountUpProps) => {
+  ({ end, duration = 550, decimals = 0 }: CountUpProps) => {
     const nodeRef = useRef<HTMLSpanElement>(null);
+    const prevEndRef = useRef<number | null>(null);
     const [hasTriggered, setHasTriggered] = useState(false);
 
     useEffect(() => {
       const node = nodeRef.current;
+      if (!node || typeof IntersectionObserver === "undefined") {
+        setHasTriggered(true);
+        return;
+      }
       const observer = new IntersectionObserver(
         (entries) => {
-          if (entries[0].isIntersecting) {
+          if (entries[0]?.isIntersecting) {
             setHasTriggered(true);
+            observer.disconnect();
           }
         },
         { threshold: 0.1 },
       );
 
-      if (node) {
-        observer.observe(node);
-      }
+      observer.observe(node);
 
       return () => {
-        if (node) {
-          observer.unobserve(node);
-        }
+        observer.disconnect();
       };
     }, []);
 
     useEffect(() => {
       if (!hasTriggered) return;
 
+      const startValue = prevEndRef.current === null ? 0 : prevEndRef.current;
+      prevEndRef.current = end;
+
+      if (prefersReducedMotion() || duration <= 0 || startValue === end) {
+        if (nodeRef.current) {
+          nodeRef.current.textContent = formatCount(end, decimals);
+        }
+        return;
+      }
+
       let startTimestamp: number | null = null;
-      let animationFrame: number;
+      let animationFrame = 0;
 
       const step = (timestamp: number) => {
-        if (!startTimestamp) startTimestamp = timestamp;
-        // Ease out quadratic
+        if (startTimestamp === null) startTimestamp = timestamp;
         const p = Math.min((timestamp - startTimestamp) / duration, 1);
         const progress = p * (2 - p);
-
-        const currentCount = progress * end;
+        const currentCount = startValue + (end - startValue) * progress;
 
         if (nodeRef.current) {
-          if (decimals > 0) {
-            nodeRef.current.textContent = currentCount.toLocaleString(
-              undefined,
-              {
-                minimumFractionDigits: decimals,
-                maximumFractionDigits: decimals,
-              },
-            );
-          } else {
-            nodeRef.current.textContent =
-              Math.floor(currentCount).toLocaleString();
-          }
+          nodeRef.current.textContent = formatCount(currentCount, decimals);
         }
 
-        if (progress < 1 && p < 1) {
+        if (p < 1) {
           animationFrame = window.requestAnimationFrame(step);
         } else if (nodeRef.current) {
-          // Guarantee final value
-          if (decimals > 0) {
-            nodeRef.current.textContent = end.toLocaleString(undefined, {
-              minimumFractionDigits: decimals,
-              maximumFractionDigits: decimals,
-            });
-          } else {
-            nodeRef.current.textContent = end.toLocaleString();
-          }
+          nodeRef.current.textContent = formatCount(end, decimals);
         }
       };
 
@@ -90,8 +91,9 @@ export const CountUp = React.memo(
           "text-current",
         )}
       >
-        {decimals > 0 ? (0).toFixed(decimals) : "0"}
+        {formatCount(end, decimals)}
       </span>
     );
   },
 );
+

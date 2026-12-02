@@ -135,14 +135,14 @@ export const ASRFooter = React.memo(() => {
         className={cn(
           "w-full py-14 px-6 mt-14 border-t flex flex-col items-center gap-7 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] transition-colors duration-300",
           theme === "dark"
-            ? "bg-zinc-950 text-zinc-400 border-zinc-800/60"
-            : "bg-slate-50 text-slate-500 border-slate-200/70",
+            ? "bg-zinc-950 text-zinc-400 border-white/[0.08]"
+            : "bg-zinc-50 text-zinc-500 border-black/[0.08]",
         )}
       >
         <div className="flex flex-col md:flex-row items-center justify-between w-full max-w-7xl gap-6">
           <div className="flex items-center gap-1.5 text-zinc-400">
             <a
-              href="https://www.instagram.com/apexspeedrun/"
+              href={CONFIG.LINKS.INSTAGRAM}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Speed Run Instagram"
@@ -151,7 +151,7 @@ export const ASRFooter = React.memo(() => {
               <Instagram className="w-5 h-5" />
             </a>
             <a
-              href="https://www.youtube.com/apexmovement"
+              href={CONFIG.LINKS.YOUTUBE}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Movement YouTube"
@@ -160,7 +160,7 @@ export const ASRFooter = React.memo(() => {
               <Youtube className="w-5 h-5" />
             </a>
             <a
-              href="https://beacons.ai/apexspeedrun"
+              href={CONFIG.LINKS.BEACONS}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Speed Run Links"
@@ -194,7 +194,7 @@ export const ASRFooter = React.memo(() => {
               rel="noopener noreferrer"
               className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              Apex Movement <ArrowUpRight className="w-3 h-3 opacity-60" />
+              Apex Movement CO <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
           </div>
 

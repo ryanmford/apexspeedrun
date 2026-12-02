@@ -1,0 +1,415 @@
+import {
+  CONFIG,
+  buildApwEntityPath,
+  buildSisterAppUrl,
+  buildSkillRunEntityPath,
+} from "./asr-utils";
+import { computeDistanceKm } from "./geo-utils";
+
+/**
+ * Apex Ecosystem Profile Promo & Commercialization Policy:
+ * - "player": Personal athlete / setter profiles. Strictly FREE-ONLY promos.
+ *   Never render paid programs, course sponsorships, gym ads, or merch on personal profiles.
+ *   Future athlete-level commercialization is permitted ONLY via an explicit per-athlete
+ *   opt-in sponsor field (e.g. athleteSponsorName / athleteSponsorUrl), never from this pool.
+ * - "course": Primary commercial surface. Unsponsored courses display a permanent slim
+ *   "Adopt This Course" sponsorship strip plus 1 randomly rotated commercial/ecosystem card.
+ *   Already-sponsored courses show their top paid Sponsor pill plus 1 rotated card.
+ * - "page": Non-personal views & community profiles (Home, Rankings, HOF, Gyms/Teams, Regions).
+ *   Rotates 1 card across commercial + ecosystem + free promos.
+ */
+export type PromoScope = "player" | "course" | "page";
+
+export type PromoTier = "free" | "paid";
+
+export type PromoIconName =
+  | "upload"
+  | "network"
+  | "map-pin"
+  | "zap"
+  | "globe"
+  | "trending-up"
+  | "dumbbell"
+  | "shopping-bag"
+  | "compass";
+
+export type PromoAccent = "blue" | "purple" | "emerald" | "amber" | "zinc";
+
+export type PromoId =
+  | "submit-run"
+  | "parkour-skool"
+  | "setter-cert"
+  | "skill-run"
+  | "apw"
+  | "scaling-skool"
+  | "apex-denver"
+  | "apex-merch"
+  | "apex-co";
+
+export interface PromoContext {
+  scope: PromoScope;
+  theme: "light" | "dark";
+  entityKind?: "player" | "setter" | "course" | "gym" | "team" | "region";
+  entityName?: string;
+  entitySlug?: string;
+  entityCountry?: string;
+  entityState?: string;
+  entityLocation?: string;
+  userLocation?: [number, number] | null;
+  hasPaidSponsor?: boolean;
+  isCertifiedSetter?: boolean;
+}
+
+export interface ResolvedPromoItem {
+  id: PromoId;
+  tier: PromoTier;
+  title: string;
+  subtitle: string;
+  ctaLabel?: string;
+  href?: string;
+  action?: "submit";
+  icon: PromoIconName;
+  accent: PromoAccent;
+  weight: number;
+  analyticsType: string;
+}
+
+const DENVER_COORDS: [number, number] = [39.7392, -104.9903];
+const DENVER_RADIUS_KM = 150;
+
+const COLORADO_TOKENS = [
+  "colorado",
+  "denver",
+  "boulder",
+  "morrison",
+  "lakewood",
+  "arvada",
+  "westminster",
+  "littleton",
+  "aurora",
+  "fort collins",
+  "colorado springs",
+  "golden",
+  "longmont",
+  "thornton",
+  "broomfield",
+];
+
+const US_COUNTRY_TOKENS = ["usa", "u.s.a", "u.s.", "united states", "america"];
+
+function hasGeoToken(haystack: string, tokens: string[]): boolean {
+  if (!haystack) return false;
+  return tokens.some((tok) => {
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`, "i").test(haystack);
+  });
+}
+
+function isColoradoOrNearDenver(ctx: PromoContext): boolean {
+  if (
+    Array.isArray(ctx.userLocation) &&
+    ctx.userLocation.length === 2 &&
+    Number.isFinite(ctx.userLocation[0]) &&
+    Number.isFinite(ctx.userLocation[1])
+  ) {
+    if (computeDistanceKm(ctx.userLocation, DENVER_COORDS) <= DENVER_RADIUS_KM) {
+      return true;
+    }
+  }
+  const state = String(ctx.entityState || "").trim();
+  if (/^co$/i.test(state) || /^colorado$/i.test(state)) return true;
+
+  const combined = [ctx.entityState, ctx.entityLocation, ctx.entityName]
+    .filter(Boolean)
+    .join(" ");
+  return hasGeoToken(combined, COLORADO_TOKENS);
+}
+
+function isDenverEligible(ctx: PromoContext): boolean {
+  const cleanName = String(ctx.entityName || "").trim().toLowerCase();
+  // Never advertise Apex Denver on the Apex Denver gym profile itself
+  if (cleanName.includes("apex denver")) return false;
+
+  if (isColoradoOrNearDenver(ctx)) return true;
+
+  const geoContext = [ctx.entityCountry, ctx.entityState, ctx.entityLocation]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+
+  // If entity has explicit geographic metadata, restrict Apex Denver to US locations
+  if (geoContext) {
+    return (
+      hasGeoToken(geoContext, US_COUNTRY_TOKENS) ||
+      /\bUS\b/.test(geoContext)
+    );
+  }
+
+  // General non-entity pages (Home, Rankings, HOF): allow unless user GPS is clearly outside US/North America
+  if (
+    Array.isArray(ctx.userLocation) &&
+    ctx.userLocation.length === 2 &&
+    Number.isFinite(ctx.userLocation[0]) &&
+    Number.isFinite(ctx.userLocation[1])
+  ) {
+    const [lat, lng] = ctx.userLocation;
+    const isRoughlyUS = lat >= 24 && lat <= 50 && lng >= -126 && lng <= -66;
+    return isRoughlyUS;
+  }
+
+  return true;
+}
+
+export function appendPromoUtm(
+  rawUrl: string,
+  promoId: string,
+  scope: PromoScope,
+): string {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.searchParams.set("utm_source", "apexspeedrun");
+    parsed.searchParams.set("utm_medium", "promo_footer");
+    parsed.searchParams.set("utm_campaign", promoId);
+    parsed.searchParams.set("utm_content", scope);
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function getAdoptCourseHref(courseName?: string): string {
+  const cleanName = String(courseName || "").trim();
+  return `mailto:apexmovement@gmail.com?subject=${encodeURIComponent(
+    cleanName
+      ? `Course Sponsorship Enquiry: ${cleanName}`
+      : "Course Sponsorship Enquiry",
+  )}`;
+}
+
+export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
+  const { scope, theme, entityKind, entityName, entitySlug, isCertifiedSetter } = ctx;
+  const cleanName = String(entityName || "").trim();
+  const cleanSlug = String(entitySlug || "").trim();
+
+  const skillRunPath =
+    entityKind === "player" || entityKind === "setter"
+      ? buildSkillRunEntityPath(entityKind, cleanSlug)
+      : undefined;
+  const skillRunHref = appendPromoUtm(
+    buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
+      path: skillRunPath,
+      theme,
+    }),
+    "skill-run",
+    scope,
+  );
+
+  const apwPath =
+    entityKind === "course"
+      ? buildApwEntityPath("course", cleanSlug, { name: cleanName || undefined })
+      : entityKind === "player" || entityKind === "setter"
+        ? buildApwEntityPath(entityKind, cleanSlug)
+        : undefined;
+  const apwHref = appendPromoUtm(
+    buildSisterAppUrl(CONFIG.LINKS.APW, {
+      path: apwPath,
+      theme,
+    }),
+    "apw",
+    scope,
+  );
+
+  const coloradoBoost = isColoradoOrNearDenver(ctx);
+  const denverAllowed = isDenverEligible(ctx);
+  const isGymProfile = entityKind === "gym";
+
+  const catalog: ResolvedPromoItem[] = [
+    // --- FREE / GRASSROOTS POOL ---
+    {
+      id: "submit-run",
+      tier: "free",
+      title: "Submit a Run",
+      subtitle: "Clock is open. Log verified video proof.",
+      action: "submit",
+      icon: "upload",
+      accent: "blue",
+      weight: scope === "player" ? 2 : 1,
+      analyticsType: "promo_submit_run",
+    },
+    {
+      id: "parkour-skool",
+      tier: "free",
+      title: "Apex Parkour Skool",
+      subtitle: "Free community, training library & run audits",
+      href: appendPromoUtm(CONFIG.SKOOL_LINK, "parkour-skool", scope),
+      icon: "network",
+      accent: "blue",
+      weight: scope === "player" ? 2 : 1,
+      analyticsType: "promo_parkour_skool",
+    },
+    {
+      id: "setter-cert",
+      tier: "free",
+      title: "Course Setter Certification",
+      subtitle: "Design & validate official courses worldwide",
+      href: appendPromoUtm(CONFIG.SKOOL_LINK, "setter-cert", scope),
+      icon: "map-pin",
+      accent: "emerald",
+      weight: 1,
+      analyticsType: "promo_setter_cert",
+    },
+    {
+      id: "skill-run",
+      tier: "free",
+      title: "Apex Skill Run",
+      subtitle: "Test precision on 100-level skill challenges",
+      href: skillRunHref,
+      icon: "zap",
+      accent: "purple",
+      weight: 1,
+      analyticsType: "promo_skill_run",
+    },
+    {
+      id: "apw",
+      tier: "free",
+      title: "Apex Parkour World",
+      subtitle:
+        scope === "course"
+          ? "Open this spot on Apex Parkour World"
+          : "Unified career levels, spots & coaches",
+      href: apwHref,
+      icon: "globe",
+      accent: "zinc",
+      weight: 1,
+      analyticsType: "promo_apw",
+    },
+
+    // --- PAID / COMMERCIAL POOL (Strictly blocked on personal player profiles) ---
+    {
+      id: "scaling-skool",
+      tier: "paid",
+      title: "Apex Parkour Scaling Skool",
+      subtitle: "Scale your parkour coaching, training & business",
+      href: appendPromoUtm(
+        buildSisterAppUrl(CONFIG.LINKS.SCALING_SKOOL, { theme }),
+        "scaling-skool",
+        scope,
+      ),
+      icon: "trending-up",
+      accent: "amber",
+      weight: isGymProfile ? 3 : 2,
+      analyticsType: "promo_scaling_skool",
+    },
+    {
+      id: "apex-denver",
+      tier: "paid",
+      title: "Apex Denver",
+      subtitle: "Train at the flagship Apex gym in Colorado",
+      href: appendPromoUtm(CONFIG.LINKS.DENVER, "apex-denver", scope),
+      icon: "dumbbell",
+      accent: "emerald",
+      weight: coloradoBoost ? 3 : 1,
+      analyticsType: "promo_apex_denver",
+    },
+    {
+      id: "apex-merch",
+      tier: "paid",
+      title: "Apex Movement Gear",
+      subtitle: "Official Apex apparel & training essentials",
+      href: appendPromoUtm(CONFIG.LINKS.SHOP, "apex-merch", scope),
+      icon: "shopping-bag",
+      accent: "zinc",
+      weight: 1,
+      analyticsType: "promo_apex_merch",
+    },
+    {
+      id: "apex-co",
+      tier: "paid",
+      title: "Apex Movement CO",
+      subtitle: "Coaching mentorship & the full Apex ecosystem",
+      href: appendPromoUtm(
+        buildSisterAppUrl(CONFIG.LINKS.HQ, { theme }),
+        "apex-co",
+        scope,
+      ),
+      icon: "compass",
+      accent: "zinc",
+      weight: 1,
+      analyticsType: "promo_apex_co",
+    },
+  ];
+
+  return catalog.filter((item) => {
+    // Hard policy gate: personal player profiles are strictly FREE-ONLY
+    // (Skill Run & APW live permanently as compact identity rows in Bio)
+    if (scope === "player") {
+      if (item.tier !== "free") return false;
+      if (item.id === "skill-run" || item.id === "apw") return false;
+      if (item.id === "setter-cert" && isCertifiedSetter) return false;
+      return true;
+    }
+
+    // Geo-target & self-exclude Apex Denver
+    if (item.id === "apex-denver" && !denverAllowed) {
+      return false;
+    }
+
+    // Course profiles already have a top primary "Submit" CTA
+    if (scope === "course") {
+      if (item.id === "submit-run") return false;
+      return true;
+    }
+
+    return true;
+  });
+}
+
+let lastShownPromoId: PromoId | null = null;
+
+export function resetLastShownPromo(): void {
+  lastShownPromoId = null;
+}
+
+export function pickRandomPromo(
+  ctx: PromoContext,
+  options?: {
+    excludeId?: PromoId | null;
+    rng?: () => number;
+    rememberSelection?: boolean;
+  },
+): ResolvedPromoItem {
+  const eligible = getEligiblePromos(ctx);
+  if (eligible.length === 0) {
+    throw new Error(`No eligible promos configured for scope "${ctx.scope}"`);
+  }
+
+  const excludeId =
+    options && "excludeId" in options ? options.excludeId : lastShownPromoId;
+  const pool =
+    eligible.length > 1 && excludeId
+      ? eligible.filter((item) => item.id !== excludeId)
+      : eligible;
+
+  const totalWeight = pool.reduce((sum, item) => sum + Math.max(1, item.weight), 0);
+  const rand = options?.rng
+    ? options.rng()
+    : typeof window === "undefined"
+      ? 0
+      : Math.random();
+  let threshold = Math.max(0, Math.min(0.999999, rand)) * totalWeight;
+
+  let chosen = pool[pool.length - 1];
+  for (const item of pool) {
+    threshold -= Math.max(1, item.weight);
+    if (threshold < 0) {
+      chosen = item;
+      break;
+    }
+  }
+
+  if (options?.rememberSelection !== false) {
+    lastShownPromoId = chosen.id;
+  }
+  return chosen;
+}

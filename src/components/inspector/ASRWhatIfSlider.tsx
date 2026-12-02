@@ -11,10 +11,17 @@ import { PlayerProfile, ASRDataContext } from "../../types";
 import { dataWorker } from "../../hooks/useASRData";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import {
+  buildSimulatorContext,
   computeSimulatedPlacement,
   computeOriginalRanks,
-  computeSimulatedGlobalImpact,
+  computeSimulatedGlobalImpactFromContext,
+  computeLiveLadderWindow,
 } from "../../lib/asr-data-compute";
+
+type SimulatedGlobalImpact = ReturnType<typeof computeSimulatedGlobalImpactFromContext>;
+
+const simContextKeyCache = new WeakMap<object, string>();
+let nextSimContextSeq = 1;
 
 interface LiveLadderEntry {
   pKey: string;
@@ -38,7 +45,6 @@ interface ASRWhatIfSliderProps {
   cName?: string;
   athletePool: PlayerProfile[];
   RollingNumber: React.FC<{ value: number; decimals?: number }>;
-  isOpen: boolean;
   pinnedPlayerKey?: string | null;
 }
 
@@ -51,7 +57,6 @@ export const ASRWhatIfSlider = ({
   cName,
   athletePool,
   RollingNumber,
-  isOpen,
   pinnedPlayerKey,
 }: ASRWhatIfSliderProps) => {
   const [rawTargetTime, setRawTargetTime] = useState<number>(() => {
@@ -104,56 +109,58 @@ export const ASRWhatIfSlider = ({
 
   useEffect(() => {
     const isGenderChange = prevGenderRef.current !== gender;
-    
-    if (records.length > 0 && (!isOpen || isGenderChange)) {
-      const times = records.map((r) => r.time).filter((t) => t > 0);
-      times.sort((a, b) => a - b);
-      const median = times[Math.floor(times.length / 2)] || courseRecord;
-      setRawTargetTime(Number(median.toFixed(2)));
-      
-      if (isGenderChange) {
-        setSelectedAthlete(null);
-        userDismissedPinnedRef.current = false;
+    if (isGenderChange) {
+      if (records.length > 0) {
+        const times = records.map((r) => r.time).filter((t) => t > 0);
+        times.sort((a, b) => a - b);
+        const median = times[Math.floor(times.length / 2)] || courseRecord;
+        setRawTargetTime(Number(median.toFixed(2)));
+      } else if (courseRecord > 0) {
+        setRawTargetTime(Number(courseRecord.toFixed(2)));
       }
-    } else if (records.length === 0 && (!isOpen || isGenderChange) && courseRecord > 0) {
-      setRawTargetTime(Number(courseRecord.toFixed(2)));
-      if (isGenderChange) {
-        setSelectedAthlete(null);
-        userDismissedPinnedRef.current = false;
-      }
+      setSelectedAthlete(null);
+      userDismissedPinnedRef.current = false;
     }
-    
     prevGenderRef.current = gender;
-  }, [records, courseRecord, isOpen, gender]);
+  }, [records, courseRecord, gender]);
 
   // Auto-hydrate pinned athlete when opening simulator in their division
   useEffect(() => {
-    if (!isOpen || !pinnedPlayerKey || selectedAthlete || userDismissedPinnedRef.current) {
+    if (!pinnedPlayerKey || selectedAthlete || userDismissedPinnedRef.current) {
       return;
     }
     const pinnedMatch = athletePool.find((p) => p.pKey === pinnedPlayerKey);
     if (!pinnedMatch) return;
     setSelectedAthlete(pinnedMatch);
-    const existingT = (dataContext?.lbAT_Courses?.[gender]?.[cName || ""] || {})[
+    const lbExisting = (dataContext?.lbAT_Courses?.[gender]?.[cName || ""] || {})[
       pinnedMatch.pKey
     ] as number | undefined;
+    const recExisting = records.find((r) => r.pKey === pinnedMatch.pKey)?.time;
+    const existingT =
+      typeof lbExisting === "number" && lbExisting > 0
+        ? lbExisting
+        : typeof recExisting === "number" && recExisting > 0
+          ? recExisting
+          : undefined;
     if (typeof existingT === "number" && existingT > 0) {
       setRawTargetTime(Number(existingT.toFixed(2)));
     }
-  }, [isOpen, pinnedPlayerKey, selectedAthlete, athletePool, dataContext, gender, cName]);
+  }, [pinnedPlayerKey, selectedAthlete, athletePool, dataContext, gender, cName, records]);
 
   const { minTime, maxTime } = useMemo(() => {
     if (!courseRecord) return { minTime: 0, maxTime: 0 };
     const minT = courseRecord * 0.8;
+    const floorMax = courseRecord * 1.6;
     let maxT = courseRecord * 3;
-    if (existingTime) maxT = Math.max(maxT, existingTime * 1.2);
     if (records.length > 0) {
       const absoluteMax = Math.max(...records.map((r) => r.time));
-      maxT = Math.min(maxT, absoluteMax * 1.1);
+      maxT = Math.max(floorMax, Math.min(maxT, absoluteMax * 1.1));
     } else {
-      maxT = Math.max(courseRecord * 2.5, existingTime ? existingTime * 1.2 : 0);
+      maxT = courseRecord * 2.5;
     }
-    if (maxT < courseRecord) maxT = courseRecord * 1.5;
+    if (existingTime && existingTime > 0) {
+      maxT = Math.max(maxT, existingTime * 1.2);
+    }
     return { minTime: minT, maxTime: maxT };
   }, [courseRecord, records, existingTime]);
 
@@ -191,42 +198,170 @@ export const ASRWhatIfSlider = ({
     return computeSimulatedPlacement(deferredTargetTime, records, courseRecord);
   }, [deferredTargetTime, records, courseRecord]);
 
+  const originalRanks = useMemo(() => {
+    return computeOriginalRanks(athletePool);
+  }, [athletePool]);
+
+  const fullLeaderboards = useMemo(
+    () =>
+      (dataContext?.lbAT_Courses?.[gender] || {}) as Record<
+        string,
+        Record<string, number>
+      >,
+    [dataContext?.lbAT_Courses, gender],
+  );
+  const hasFullLeaderboards = useMemo(
+    () => Object.keys(fullLeaderboards).length > 0,
+    [fullLeaderboards],
+  );
+
+  const simContextPayload = useMemo(
+    () => ({
+      courseName: cName || "",
+      records,
+      fullLeaderboards,
+      athletePool,
+      originalRanks,
+    }),
+    [cName, records, fullLeaderboards, athletePool, originalRanks],
+  );
+
+  let simContextKey = simContextKeyCache.get(simContextPayload);
+  if (!simContextKey) {
+    simContextKey = `sim-${nextSimContextSeq++}-${cName || ""}-${gender}`;
+    simContextKeyCache.set(simContextPayload, simContextKey);
+  }
+
+  const localSimContext = useMemo(() => {
+    if (dataWorker) return null;
+    return buildSimulatorContext(
+      simContextPayload.courseName,
+      simContextPayload.records,
+      simContextPayload.fullLeaderboards,
+      simContextPayload.athletePool,
+      simContextPayload.originalRanks,
+    );
+  }, [simContextPayload]);
+
+  const recordTickPercents = useMemo(() => {
+    const range = maxTime - minTime;
+    if (range <= 0 || records.length === 0) return [];
+    const seen = new Set<number>();
+    const out: number[] = [];
+    for (let i = 0; i < records.length; i++) {
+      const raw = Math.min(
+        100,
+        Math.max(0, ((records[i].time - minTime) / range) * 100),
+      );
+      const bucket = Math.round(raw * 2) / 2;
+      if (!seen.has(bucket)) {
+        seen.add(bucket);
+        out.push(bucket);
+      }
+    }
+    return out;
+  }, [records, minTime, maxTime]);
+
   const [liveLadderWindow, setLiveLadderWindow] = useState<LiveLadderEntry[]>([]);
+  const [globalImpact, setGlobalImpact] = useState<SimulatedGlobalImpact | null>(
+    null,
+  );
+
+  // Pre-index course/division context once in the worker so slider ticks send ~120 bytes
+  useEffect(() => {
+    if (!dataWorker) return;
+    dataWorker.postMessage({
+      type: "INIT_SIM_CONTEXT",
+      payload: {
+        contextKey: simContextKey,
+        ...simContextPayload,
+      },
+    });
+  }, [simContextKey, simContextPayload]);
 
   useEffect(() => {
     const myKey = selectedAthlete ? selectedAthlete.pKey : "SIMULATED_USER";
     const myName = selectedAthlete ? selectedAthlete.name : "YOU";
 
+    if (!selectedAthlete || !hasFullLeaderboards) {
+      setGlobalImpact(null);
+    }
+
+    if (!dataWorker) {
+      setLiveLadderWindow(
+        computeLiveLadderWindow(
+          records,
+          myKey,
+          myName,
+          deferredTargetTime,
+          simulatedPts,
+          athletePool,
+          courseRecord,
+        ),
+      );
+      setGlobalImpact(
+        selectedAthlete && cName && hasFullLeaderboards && localSimContext
+          ? computeSimulatedGlobalImpactFromContext(
+              localSimContext,
+              selectedAthlete,
+              deferredTargetTime,
+              courseRecord,
+            )
+          : null,
+      );
+      return;
+    }
+
     const reqId = Date.now() + Math.random().toString();
     const handleMessage = (e: MessageEvent) => {
       if (
-        e.data.type === "LIVE_LADDER_READY" &&
-        e.data.payload.requestId === reqId
+        e.data?.type === "LIVE_LADDER_READY" &&
+        e.data?.payload?.requestId === reqId
       ) {
         setLiveLadderWindow(e.data.payload.result);
+        setGlobalImpact(hasFullLeaderboards ? (e.data.payload.globalImpact ?? null) : null);
+        dataWorker?.removeEventListener("message", handleMessage);
+      } else if (
+        e.data?.type === "LIVE_LADDER_ERROR" &&
+        e.data?.payload?.requestId === reqId
+      ) {
         dataWorker?.removeEventListener("message", handleMessage);
       }
     };
 
-    dataWorker?.addEventListener("message", handleMessage);
-    dataWorker?.postMessage({
+    dataWorker.addEventListener("message", handleMessage);
+    dataWorker.postMessage({
       type: "COMPUTE_LIVE_LADDER",
       payload: {
         requestId: reqId,
-        records,
+        contextKey: simContextKey,
         myKey,
         myName,
         deferredTargetTime,
         simulatedPts,
-        athletePool,
         courseRecord,
+        selectedAthleteKey:
+          selectedAthlete && cName && hasFullLeaderboards
+            ? selectedAthlete.pKey
+            : null,
       },
     });
 
     return () => {
       dataWorker?.removeEventListener("message", handleMessage);
     };
-  }, [records, selectedAthlete, deferredTargetTime, simulatedPts, athletePool, courseRecord]);
+  }, [
+    simContextKey,
+    localSimContext,
+    records,
+    selectedAthlete,
+    deferredTargetTime,
+    simulatedPts,
+    athletePool,
+    courseRecord,
+    cName,
+    hasFullLeaderboards,
+  ]);
 
   const [popEffect, setPopEffect] = useState<"cr" | "pr" | null>(null);
   const prevBeatsCR = useRef(false);
@@ -269,72 +404,57 @@ export const ASRWhatIfSlider = ({
     prevBeatsPR.current = beatsPR;
   }, [deferredTargetTime, courseRecord, existingTime]);
 
-  const originalRanks = useMemo(() => {
-    return computeOriginalRanks(athletePool);
-  }, [athletePool]);
 
-  const globalImpact = useMemo(() => {
-    if (!selectedAthlete || !dataContext || !cName) return null;
-    const fullLeaderboards = (dataContext.lbAT_Courses?.[gender] ||
-      {}) as Record<string, Record<string, number>>;
-    return computeSimulatedGlobalImpact(
-      selectedAthlete,
-      deferredTargetTime,
-      cName,
-      fullLeaderboards,
-      athletePool,
-      courseRecord,
-      originalRanks,
-    );
-  }, [
-    selectedAthlete,
-    deferredTargetTime,
-    dataContext,
-    cName,
-    gender,
-    athletePool,
-    courseRecord,
-    originalRanks,
-  ]);
 
   if (!courseRecord) return null;
+
+  const isDark = theme === "dark";
+  const isWR = targetTime <= courseRecord;
+  const isPR = Boolean(existingTime && targetTime < existingTime);
+  const progressPct = Math.min(
+    100,
+    Math.max(0, ((targetTime - minTime) / Math.max(0.0001, maxTime - minTime)) * 100),
+  );
+  const crPct = Math.min(
+    100,
+    Math.max(0, ((courseRecord - minTime) / Math.max(0.0001, maxTime - minTime)) * 100),
+  );
+  const prPct = existingTime
+    ? Math.min(
+        100,
+        Math.max(0, ((existingTime - minTime) / Math.max(0.0001, maxTime - minTime)) * 100),
+      )
+    : null;
 
   return (
     <div className="flex flex-col gap-4">
       {dataContext && (
         <div className="flex flex-col gap-2 relative z-50">
-          <label className="text-[10px] font-bold uppercase tracking-widest opacity-50 ml-1 hidden">
-            Simulate As...
-          </label>
           {selectedAthlete ? (
             <div
               className={cn(
-                "flex items-center justify-between px-4 py-2.5 rounded-xl border transition-all",
-                theme === "dark"
-                  ? "bg-zinc-900 border-zinc-800"
-                  : "bg-white border-zinc-200",
+                "flex items-center justify-between px-3.5 py-2.5 rounded-xl border transition-colors",
+                isDark
+                  ? "bg-white/[0.02] border-white/[0.08]"
+                  : "bg-white border-black/[0.08]",
               )}
             >
-              <div className="flex items-center gap-3">
-                <div className="flex flex-col">
-                  <span className="text-sm font-black text-blue-500 uppercase">
-                    {selectedAthlete.name}
+              <div className="flex flex-col min-w-0">
+                <span className="text-sm font-black text-blue-500 uppercase truncate">
+                  {selectedAthlete.name}
+                </span>
+                <span className="text-[10px] opacity-60 font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 flex-wrap mt-0.5 tabular-nums">
+                  <span>
+                    {selectedAthlete.currentRank === "UR" ||
+                    !selectedAthlete.currentRank
+                      ? "UR"
+                      : `#${selectedAthlete.currentRank}`}
                   </span>
-                  <span className="text-[10px] opacity-60 font-bold uppercase tracking-widest flex items-center gap-1.5 flex-wrap mt-0.5">
-                    <span>
-                      {selectedAthlete.currentRank === "UR" ||
-                      !selectedAthlete.currentRank
-                        ? "UR"
-                        : `#${selectedAthlete.currentRank}`}
-                    </span>
-                    <span className="opacity-50">|</span>
-                    <span>LQ: {(selectedAthlete.rating || 0).toFixed(2)}</span>
-                    <span className="opacity-50">|</span>
-                    <span>
-                      PTS: {(selectedAthlete.pts || 0).toFixed(2)}
-                    </span>
-                  </span>
-                </div>
+                  <span className="opacity-40">·</span>
+                  <span>LQ {(selectedAthlete.rating || 0).toFixed(2)}</span>
+                  <span className="opacity-40">·</span>
+                  <span>PTS {(selectedAthlete.pts || 0).toFixed(2)}</span>
+                </span>
               </div>
               <button
                 type="button"
@@ -343,9 +463,9 @@ export const ASRWhatIfSlider = ({
                   userDismissedPinnedRef.current = true;
                   setSelectedAthlete(null);
                 }}
-                className="min-w-[44px] min-h-[44px] -mr-2 rounded-full flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                <span className="w-6 h-6 rounded-full bg-black/10 dark:bg-white/10 flex items-center justify-center">
+                <span className="w-6 h-6 rounded-lg bg-black/10 dark:bg-white/10 flex items-center justify-center">
                   <X size={12} className="text-black dark:text-white" />
                 </span>
               </button>
@@ -354,19 +474,21 @@ export const ASRWhatIfSlider = ({
             <div ref={searchRef} className="relative">
               <ASRSearchInput
                 value={searchQuery}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  setSearchQuery(e.target.value)
+                }
                 onFocus={() => setIsSearching(true)}
                 theme={theme}
-                placeholder="search players..."
+                placeholder="Search players..."
               />
 
               {isSearching && (
                 <div
                   className={cn(
-                    "absolute top-full left-0 right-0 mt-2 max-h-48 overflow-y-auto overscroll-none rounded-xl border shadow-xl flex flex-col p-1 asr-fade-in",
-                    theme === "dark"
-                      ? "bg-zinc-900 border-zinc-800"
-                      : "bg-white border-zinc-200",
+                    "absolute top-full left-0 right-0 mt-2 max-h-48 overflow-y-auto overscroll-none rounded-xl border shadow-xl flex flex-col divide-y asr-fade-in",
+                    isDark
+                      ? "bg-zinc-950 border-white/[0.1] divide-white/[0.06]"
+                      : "bg-white border-black/[0.1] divide-black/[0.06]",
                   )}
                 >
                   {filteredAthletes.length > 0 ? (
@@ -378,20 +500,30 @@ export const ASRWhatIfSlider = ({
                           setSelectedAthlete(athlete);
                           setIsSearching(false);
                           setSearchQuery("");
-                          const existingT = (dataContext.lbAT_Courses?.[
+                          const lbExisting = (dataContext.lbAT_Courses?.[
                             gender
                           ]?.[cName || ""] || {})[athlete.pKey] as
-                            number | undefined;
-                          if (typeof existingT === "number") {
-                            setRawTargetTime(existingT);
+                            | number
+                            | undefined;
+                          const recExisting = records.find(
+                            (r) => r.pKey === athlete.pKey,
+                          )?.time;
+                          const existingT =
+                            typeof lbExisting === "number" && lbExisting > 0
+                              ? lbExisting
+                              : typeof recExisting === "number" && recExisting > 0
+                                ? recExisting
+                                : undefined;
+                          if (typeof existingT === "number" && existingT > 0) {
+                            setRawTargetTime(Number(existingT.toFixed(2)));
                           }
                         }}
-                        className="flex items-center justify-between px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-left"
+                        className="flex items-center justify-between px-3 py-2 min-h-[44px] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] text-left cursor-pointer"
                       >
                         <span className="text-sm font-bold truncate">
                           {athlete.name}
                         </span>
-                        <span className="text-xs font-mono opacity-60 font-bold">
+                        <span className="text-xs font-mono opacity-60 font-bold shrink-0">
                           {athlete.runs || 0} run
                           {(athlete.runs || 0) === 1 ? "" : "s"}
                         </span>
@@ -409,49 +541,50 @@ export const ASRWhatIfSlider = ({
         </div>
       )}
 
-      <div className="flex flex-col mb-2">
-        <div className="flex items-start justify-between mb-3 gap-2">
-          <div className="flex flex-col flex-1 relative">
-            <span className="text-[9px] font-bold uppercase tracking-widest opacity-50 mb-1">
+      <div className="flex flex-col gap-3">
+        <div
+          className={cn(
+            "grid grid-cols-3 rounded-xl border divide-x overflow-hidden",
+            isDark
+              ? "bg-white/[0.02] border-white/[0.08] divide-white/[0.06]"
+              : "bg-white border-black/[0.08] divide-black/[0.06]",
+          )}
+        >
+          <div className="flex flex-col px-2.5 py-2.5 min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">
               Time
             </span>
-            <div className="text-3xl sm:text-4xl font-black tabular-nums tracking-tighter leading-none">
+            <div className="text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight leading-tight mt-0.5 truncate">
               <RollingNumber value={targetTime} decimals={2} />s
             </div>
-            <div className="h-3 relative mt-0.5 pointer-events-none">
-              {existingTime && targetTime < existingTime && (
-                <span className="text-[9px] font-bold text-blue-500 uppercase tracking-widest absolute top-0 left-0 whitespace-nowrap asr-fade-in">
-                  -{(existingTime - targetTime).toFixed(2)}s PR!
-                </span>
-              )}
-            </div>
+            {isPR && existingTime ? (
+              <span className="text-[10px] font-mono font-black text-emerald-500 uppercase tracking-wider mt-0.5 tabular-nums truncate">
+                -{(existingTime - targetTime).toFixed(2)}s PR
+              </span>
+            ) : null}
           </div>
 
-          <div className="flex flex-col items-center flex-1">
-            <span className="text-[9px] font-bold uppercase tracking-widest opacity-50 mb-1">
-              Points
+          <div className="flex flex-col items-center px-2.5 py-2.5 min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              LQ
             </span>
-            <div
-              className={cn(
-                "text-2xl sm:text-3xl font-black tabular-nums leading-none tracking-tighter opacity-80",
-              )}
-            >
+            <div className="text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight leading-tight mt-0.5">
               <RollingNumber value={simulatedPts} decimals={2} />
             </div>
           </div>
 
-          <div className="flex flex-col items-end flex-1">
-            <span className="text-[9px] font-bold uppercase tracking-widest opacity-50 mb-1">
+          <div className="flex flex-col items-end px-2.5 py-2.5 min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 truncate">
               Est. {gender === "M" ? "M" : "W"} Rank
             </span>
             <div
               className={cn(
-                "text-3xl sm:text-4xl font-black tabular-nums leading-none tracking-tighter",
-                targetTime <= courseRecord
-                  ? "text-yellow-500"
-                  : existingTime && targetTime < existingTime
-                    ? "text-blue-500"
-                    : "text-red-500",
+                "text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight leading-tight mt-0.5",
+                isWR
+                  ? "text-amber-500"
+                  : isPR
+                    ? "text-emerald-500"
+                    : "text-blue-500",
               )}
             >
               #<RollingNumber value={simulatedPlacement} decimals={0} />
@@ -460,26 +593,35 @@ export const ASRWhatIfSlider = ({
         </div>
 
         {liveLadderWindow.length > 0 && (
-          <div className="flex flex-col gap-1 w-full bg-black/5 dark:bg-white/5 rounded-xl p-1.5 relative overflow-hidden">
+          <div
+            className={cn(
+              "flex flex-col w-full rounded-xl border overflow-hidden divide-y",
+              isDark
+                ? "bg-white/[0.02] border-white/[0.08] divide-white/[0.06]"
+                : "bg-white border-black/[0.08] divide-black/[0.06]",
+            )}
+          >
             {liveLadderWindow.map((r) => (
               <div
                 key={r.pKey}
                 className={cn(
-                  "flex items-center justify-between px-2.5 py-1 rounded-[0.5rem] text-xs transition-colors",
+                  "flex items-center justify-between px-3 py-2 text-xs transition-colors",
                   r.isMe
-                    ? targetTime <= courseRecord
-                      ? "bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 font-bold"
-                      : existingTime && targetTime < existingTime
-                        ? "bg-blue-500/20 text-blue-700 dark:text-blue-400 font-bold"
-                        : "bg-black/10 dark:bg-white/10 font-bold"
-                    : "opacity-60",
+                    ? isWR
+                      ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 font-bold"
+                      : isPR
+                        ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 font-bold"
+                        : "bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold"
+                    : "opacity-65",
                 )}
               >
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs w-5">#{r.rank}</span>
-                  <span className="truncate max-w-[120px]">{r.name}</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="font-mono text-xs w-6 shrink-0 tabular-nums">
+                    #{r.rank}
+                  </span>
+                  <span className="truncate">{r.name}</span>
                 </div>
-                <span className="font-mono tabular-nums">
+                <span className="font-mono tabular-nums shrink-0 ml-2">
                   {r.time.toFixed(2)}s
                 </span>
               </div>
@@ -488,57 +630,50 @@ export const ASRWhatIfSlider = ({
         )}
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col pt-3">
         <div className="h-10 w-full relative group">
-          <div className="absolute top-1/2 -translate-y-1/2 w-full h-3 rounded-full overflow-hidden bg-black/10 dark:bg-zinc-800 shadow-inner">
+          <div
+            className={cn(
+              "absolute top-1/2 -translate-y-1/2 w-full h-2 rounded-full overflow-hidden",
+              isDark ? "bg-white/10" : "bg-black/10",
+            )}
+          >
             <div
               className={cn(
-                "absolute top-0 bottom-0 left-0 transition-colors duration-200 rounded-full",
-                targetTime <= courseRecord
-                  ? "bg-gradient-to-r from-orange-400 via-yellow-400 to-yellow-500 shadow-[0_0_15px_rgba(234,179,8,1)]"
-                  : existingTime && targetTime < existingTime
-                    ? "bg-gradient-to-r from-blue-400 to-blue-500"
-                    : "bg-gradient-to-r from-zinc-400 to-red-400 dark:from-zinc-500 dark:to-red-600",
+                "absolute top-0 bottom-0 left-0 transition-colors duration-150 rounded-full",
+                isWR
+                  ? "bg-amber-500"
+                  : isPR
+                    ? "bg-emerald-500"
+                    : "bg-blue-500",
               )}
-              style={{
-                width: `${Math.min(100, Math.max(0, ((targetTime - minTime) / (maxTime - minTime)) * 100))}%`,
-              }}
+              style={{ width: `${progressPct}%` }}
             />
           </div>
 
-          {records.map((r, i) => {
-            const percent = Math.min(
-              100,
-              Math.max(0, ((r.time - minTime) / (maxTime - minTime)) * 100),
-            );
-            return (
-              <div
-                key={i}
-                className="absolute top-1/2 -translate-y-1/2 w-[2px] h-3 bg-black/20 dark:bg-white/20 transition-all pointer-events-none"
-                style={{ left: `${percent}%` }}
-              />
-            );
-          })}
+          {recordTickPercents.map((percent) => (
+            <div
+              key={percent}
+              className="absolute top-1/2 -translate-y-1/2 w-[1.5px] h-2.5 bg-black/20 dark:bg-white/20 pointer-events-none"
+              style={{ left: `${percent}%` }}
+            />
+          ))}
 
           <div
-            className="absolute top-1/2 -translate-y-1/2 w-[2px] h-4 bg-yellow-500 z-10"
-            style={{
-              left: `${Math.min(100, Math.max(0, ((courseRecord - minTime) / (maxTime - minTime)) * 100))}%`,
-            }}
+            className="absolute top-1/2 -translate-y-1/2 w-[2px] h-4 bg-amber-500 z-10 pointer-events-none"
+            style={{ left: `${crPct}%` }}
           >
-            <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-[9px] font-black text-yellow-600 dark:text-yellow-500">
+            <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] font-mono font-black text-amber-600 dark:text-amber-500 whitespace-nowrap">
               CR
             </div>
           </div>
 
-          {existingTime && (
+          {prPct !== null && (
             <div
-              className="absolute top-1/2 -translate-y-1/2 w-[2px] h-6 bg-blue-500 z-10"
-              style={{
-                left: `${Math.min(100, Math.max(0, ((existingTime - minTime) / (maxTime - minTime)) * 100))}%`,
-              }}
+              className="absolute top-1/2 -translate-y-1/2 w-[2px] h-4 bg-emerald-500 z-10 pointer-events-none"
+              style={{ left: `${prPct}%` }}
             >
-              <div className="absolute top-6 left-1/2 -translate-x-1/2 text-[9px] font-black text-blue-500 bg-blue-500/10 px-1 rounded">
+              <div className="absolute top-5 left-1/2 -translate-x-1/2 text-[10px] font-mono font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                 PR
               </div>
             </div>
@@ -553,33 +688,38 @@ export const ASRWhatIfSlider = ({
             aria-label="Simulate course time"
             aria-valuetext={`${targetTime.toFixed(2)} seconds`}
             onChange={(e) => setRawTargetTime(parseFloat(e.target.value))}
-            className="absolute top-1/2 -translate-y-1/2 w-full h-[60px] opacity-0 cursor-ew-resize z-30 touch-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
+            className="absolute top-1/2 -translate-y-1/2 w-full h-[56px] opacity-0 cursor-ew-resize z-30 touch-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
             style={{ WebkitAppearance: "none" }}
           />
 
           <div
-            style={{
-              left: `${Math.min(100, Math.max(0, ((targetTime - minTime) / (maxTime - minTime)) * 100))}%`,
-            }}
+            style={{ left: `${progressPct}%` }}
             className={cn(
-              "absolute top-1/2 mt-[-16px] ml-[-3px] w-[6px] h-8 rounded-full shadow-lg pointer-events-none z-20 transition-[left,transform,background-color] duration-75 ease-out",
-              targetTime <= courseRecord
-                ? "bg-yellow-500 scale-110"
-                : existingTime && targetTime < existingTime
-                  ? "bg-blue-500 scale-110"
-                  : "bg-white dark:bg-red-500",
+              "absolute top-1/2 -translate-y-1/2 -ml-[3px] w-[6px] h-7 rounded-full shadow-md pointer-events-none z-20 transition-[left,transform,background-color] duration-75 ease-out",
+              isWR
+                ? "bg-amber-500 scale-110"
+                : isPR
+                  ? "bg-emerald-500 scale-110"
+                  : isDark
+                    ? "bg-white"
+                    : "bg-zinc-900",
             )}
           >
             {popEffect === "cr" && (
-              <div className="absolute inset-[-4px] bg-yellow-400 rounded-full asr-pop-ring" />
+              <div className="absolute inset-[-4px] bg-amber-400 rounded-full asr-pop-ring" />
             )}
             {popEffect === "pr" && (
-              <div className="absolute inset-[-4px] bg-blue-400 rounded-full asr-pop-ring" />
+              <div className="absolute inset-[-4px] bg-emerald-400 rounded-full asr-pop-ring" />
             )}
           </div>
         </div>
 
-        <div className="flex justify-between text-[11px] font-black uppercase text-zinc-400 mt-2">
+        <div
+          className={cn(
+            "flex justify-between text-[11px] font-mono font-bold uppercase text-zinc-500 tabular-nums",
+            prPct !== null ? "mt-4" : "mt-1.5",
+          )}
+        >
           <span>{minTime.toFixed(2)}s</span>
           <span>{maxTime.toFixed(2)}s</span>
         </div>
@@ -588,23 +728,23 @@ export const ASRWhatIfSlider = ({
       {selectedAthlete && globalImpact && (
         <div
           className={cn(
-            "flex flex-col gap-2 p-3 rounded-xl border relative overflow-hidden asr-fade-in",
-            theme === "dark"
-              ? "bg-blue-500/10 border-blue-500/20"
-              : "bg-blue-50 border-blue-200",
+            "flex flex-col gap-2.5 p-3.5 rounded-xl border relative overflow-hidden asr-fade-in",
+            isDark
+              ? "bg-blue-500/8 border-blue-500/20"
+              : "bg-blue-50/80 border-blue-500/20",
           )}
         >
-          <div className="text-[11px] font-black uppercase text-blue-500 tracking-wider">
+          <div className="text-[10px] font-black uppercase text-blue-500 tracking-widest">
             All-Time Delta
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex flex-col gap-1">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-0.5">
               <span className="text-[10px] font-bold uppercase tracking-widest opacity-60">
                 LQ
               </span>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-black opacity-50 line-through">
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-xs font-bold opacity-50 line-through tabular-nums">
                   {globalImpact.originalRating.toFixed(3)}
                 </span>
                 <ArrowRight
@@ -617,7 +757,7 @@ export const ASRWhatIfSlider = ({
                 />
                 <div
                   className={cn(
-                    "text-lg font-black tabular-nums",
+                    "text-base sm:text-lg font-black tabular-nums",
                     globalImpact.isImprovement ? "text-blue-500" : "",
                   )}
                 >
@@ -625,12 +765,12 @@ export const ASRWhatIfSlider = ({
                 </div>
               </div>
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-0.5">
               <span className="text-[10px] font-bold uppercase tracking-widest opacity-60">
                 {gender === "M" ? "M " : "W "}Rank
               </span>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-black opacity-50 line-through">
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-xs font-bold opacity-50 line-through tabular-nums">
                   {globalImpact.originalRank === "UR"
                     ? "UR"
                     : `#${globalImpact.originalRank}`}
@@ -645,7 +785,7 @@ export const ASRWhatIfSlider = ({
                 />
                 <div
                   className={cn(
-                    "text-lg font-black tabular-nums",
+                    "text-base sm:text-lg font-black tabular-nums",
                     globalImpact.isImprovement ? "text-blue-500" : "",
                   )}
                 >
@@ -662,57 +802,52 @@ export const ASRWhatIfSlider = ({
           </div>
 
           {globalImpact.beatsCR && globalImpact.pointsDestroyed > 0.1 && (
-            <div className="overflow-hidden mt-3 asr-fade-in">
-              <div
-                className={cn(
-                  "p-2.5 rounded-lg flex flex-col gap-1 relative overflow-hidden",
-                  theme === "dark"
-                    ? "bg-red-500/10 border border-red-500/20"
-                    : "bg-red-50 border border-red-200",
-                )}
-              >
-                <div className="absolute -right-2 -bottom-4 text-red-500/10 dark:text-red-500/20 pointer-events-none">
-                  <Trophy size={64} className="rotate-12" />
+            <div
+              className={cn(
+                "p-3 rounded-xl border flex flex-col gap-1.5 mt-1 asr-fade-in",
+                isDark
+                  ? "bg-red-500/10 border-red-500/20"
+                  : "bg-red-50 border-red-200",
+              )}
+            >
+              <div className="text-[10px] font-black uppercase text-red-500 tracking-wider flex items-center gap-1.5">
+                <Trophy size={11} />
+                <span>Collateral Damage</span>
+              </div>
+              <div className="flex justify-between items-end gap-2">
+                <div className="flex flex-col">
+                  <span
+                    className={cn(
+                      "text-[10px] font-bold uppercase opacity-65",
+                      isDark ? "text-red-100" : "text-red-900",
+                    )}
+                  >
+                    LQ Lost Across Field
+                  </span>
+                  <span className="text-lg font-mono font-black text-red-500 tabular-nums">
+                    -
+                    <RollingNumber
+                      value={globalImpact.pointsDestroyed}
+                      decimals={2}
+                    />{" "}
+                    LQ
+                  </span>
                 </div>
-                <div className="text-[10px] font-black uppercase text-red-500 tracking-wider flex items-center gap-1.5 z-10">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                  Collateral Damage
-                </div>
-                <div className="flex justify-between items-end z-10">
-                  <div className="flex flex-col">
+                {globalImpact.athletesDemoted > 0 && (
+                  <div className="flex flex-col text-right">
                     <span
                       className={cn(
-                        "text-[10px] font-bold uppercase opacity-60",
-                        theme === "dark" ? "text-red-100" : "text-red-900",
+                        "text-[10px] font-bold uppercase opacity-65",
+                        isDark ? "text-red-100" : "text-red-900",
                       )}
                     >
-                      Points Destroyed
+                      Players Demoted
                     </span>
-                    <span className="text-xl font-black text-red-500 tabular-nums">
-                      -
-                      <RollingNumber
-                        value={globalImpact.pointsDestroyed}
-                        decimals={2}
-                      />{" "}
-                      pts
+                    <span className="text-lg font-mono font-black text-red-500 tabular-nums">
+                      {globalImpact.athletesDemoted}
                     </span>
                   </div>
-                  {globalImpact.athletesDemoted > 0 && (
-                    <div className="flex flex-col text-right">
-                      <span
-                        className={cn(
-                          "text-[10px] font-bold uppercase opacity-60",
-                          theme === "dark" ? "text-red-100" : "text-red-900",
-                        )}
-                      >
-                        Players Demoted
-                      </span>
-                      <span className="text-lg font-black text-red-500 tabular-nums">
-                        {globalImpact.athletesDemoted}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
             </div>
           )}

@@ -10,10 +10,6 @@ import React, {
   useRef,
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
-import {
-  ArrowLeftRight,
-  Pin,
-} from "lucide-react";
 import { ASRHeader } from "./components/common/ASRHeader";
 import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
 import { ASRNavDock } from "./components/common/ASRNavDock";
@@ -172,7 +168,6 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
-  const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
 
   // Auto-hydrate pinned athlete's course runs when booting in lean directory mode
   useEffect(() => {
@@ -223,15 +218,6 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [setTheme]);
-
-  const [medalSort, setMedalSort] = useState<{ key: string; direction: "ascending" | "descending" }>({ key: "gold", direction: "descending" });
-
-  const handleReqSort = useCallback((key: string) => {
-    setMedalSort((p) => ({
-      key,
-      direction: p.key === key && p.direction === "descending" ? "ascending" : "descending",
-    }));
-  }, []);
 
   const activeLocation = useLocation();
   const navigate = useNavigate();
@@ -402,11 +388,9 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
-          view === "courses" || view === "admin"
+          view === "courses" || view === "admin" || view === "home"
             ? "max-w-none pt-0"
-            : view === "home"
-              ? "max-w-7xl pt-0"
-              : "max-w-7xl pt-0 sm:pt-4",
+            : "max-w-7xl pt-0 sm:pt-4",
         )}
       >
         <div className="flex-1 flex flex-col">
@@ -464,8 +448,6 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                     <ASRHOF
                       theme={theme}
                       onEntityClick={navigateToEntity}
-                      medalSort={medalSort}
-                      onMedalSort={handleReqSort}
                     />
                   </div>
                 } />
@@ -529,83 +511,6 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           inspectorData?.data?.courseName ||
           inspectorData?.data?.athleteName ||
           "Detail"
-        }
-        headerActions={
-          (inspectorData?.type === "player" || inspectorData?.type === "setter") &&
-          (inspectorData.data?.pKey || inspectorData.data?.name) ? (
-            (() => {
-              const targetKey = String(
-                inspectorData.data?.pKey || inspectorData.data?.name || "",
-              );
-              const isPinned = pinnedPlayerKey === targetKey;
-              const currentParams = new URLSearchParams(activeLocation.search);
-              const isCompareOpen = Boolean(currentParams.get("compare"));
-              const toggleCompare = () => {
-                const next = new URLSearchParams(activeLocation.search);
-                if (next.get("compare")) {
-                  next.delete("compare");
-                } else {
-                  let defaultCompare = "open";
-                  if (pinnedPlayerKey && !isPinned) {
-                    const pinnedObj = useDataStore.getState().atMet?.[pinnedPlayerKey];
-                    if (pinnedObj?.name) {
-                      defaultCompare = createSlug(pinnedObj.name);
-                    }
-                  }
-                  next.set("compare", defaultCompare);
-                }
-                const qs = next.toString();
-                navigate(`${activeLocation.pathname}${qs ? `?${qs}` : ""}`, {
-                  state: activeLocation.state,
-                  replace: true,
-                });
-              };
-              return (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPinnedPlayerKey(isPinned ? null : targetKey)
-                    }
-                    className={cn(
-                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      isPinned
-                        ? "text-blue-500 bg-blue-500/15"
-                        : theme === "dark"
-                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                          : "text-zinc-500 hover:text-black hover:bg-slate-100",
-                    )}
-                    title={isPinned ? "Unpin athlete from Home" : "Pin athlete to Home"}
-                    aria-label={isPinned ? "Unpin athlete from Home" : "Pin athlete to Home"}
-                    aria-pressed={isPinned}
-                  >
-                    <Pin
-                      size={17}
-                      strokeWidth={2.5}
-                      className={isPinned ? "fill-blue-500" : ""}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleCompare}
-                    className={cn(
-                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      isCompareOpen
-                        ? "text-blue-500 bg-blue-500/15"
-                        : theme === "dark"
-                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                          : "text-zinc-500 hover:text-black hover:bg-slate-100",
-                    )}
-                    title={isCompareOpen ? "Close Head-to-Head" : "Compare head-to-head"}
-                    aria-label={isCompareOpen ? "Close Head-to-Head" : "Compare head-to-head"}
-                    aria-pressed={isCompareOpen}
-                  >
-                    <ArrowLeftRight size={17} strokeWidth={2.5} />
-                  </button>
-                </>
-              );
-            })()
-          ) : undefined
         }
       >
         <RouteErrorBoundary

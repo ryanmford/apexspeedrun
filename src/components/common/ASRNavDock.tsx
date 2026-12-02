@@ -192,10 +192,10 @@ export const ASRNavDock = React.memo(
           <nav
             aria-label="Mobile navigation"
             className={cn(
-              "relative grid grid-cols-5 items-center rounded-full border backdrop-blur-2xl p-1",
+              "relative grid grid-cols-5 items-center rounded-full border p-1",
               theme === "dark"
-                ? "bg-zinc-900/75 border-white/10 shadow-[0_20px_40px_rgba(0,0,0,0.55)]"
-                : "bg-white/85 border-black/[0.06] shadow-[0_20px_40px_rgba(0,0,0,0.12)]",
+                ? "bg-zinc-950/95 border-white/12 shadow-[0_16px_32px_rgba(0,0,0,0.55)]"
+                : "bg-white/95 border-black/[0.08] shadow-[0_16px_32px_rgba(0,0,0,0.12)]",
             )}
           >
             {/* Single GPU-composited sliding spring pill (zero motion layoutId) */}
@@ -232,8 +232,11 @@ export const ASRNavDock = React.memo(
                     }
                     if (isActive || (item.id === "hof" && currentView === "hof")) {
                       if (item.id === "courses") {
-                        setIsCompact(false);
-                        triggerRefresh();
+                        if (isCompact) {
+                          setIsCompact(false);
+                        } else {
+                          triggerRefresh();
+                        }
                         return;
                       }
                       scrollToTopSmooth();

@@ -30,6 +30,10 @@ This file (`AGENTS.md`) is automatically read by the AI assistant at the start o
 * **The "Low-Lift" Engineering Rule:** Whenever possible, do not over-engineer. Unless absolutely necessary, avoid complex algorithms and code. As much as possible, rely on external systems and basic caching. Use manual booleans (e.g., `featuredStoryline`), static strings, and direct external links. Do not fix what isn't broken.
 * **Incentive Flywheels:** As many features as possible should align with a user's self-interest (ego, status, money) to organically grow the platform.
 * **Bounties & Tips:** Keep real-world monetary rewards simple. Provide direct `<a>` tag links to personal Venmo/CashApp for course setters ("Tip the Setter"), and central Treasury wallets for course bounties. Minimize friction, bypass App Store fees.
+* **Profile Promo & Commercialization Policy (Cross-App Standard):**
+  * **Slot Discipline:** Render strictly ONE rotating promo card (`CompactPromoFooter`) at the bottom of each player, team/gym, region, or main page. On **unsponsored courses**, pair the single rotating promo card with one visually distinct slim `AdoptCourseStrip` (`Adopt This Course · Inquire →`); already-sponsored courses keep their slim top `Sponsor` pill plus 1 rotating bottom promo (never `Adopt This Course`).
+  * **Personal Profiles Are Strictly Free-Only (`scope="player"`):** Never render paid offers, sponsorships, gym ads, merch, or commercial promotions (`Apex Parkour Scaling Skool`, `Adopt This Course`, `Apex Denver`, `Apex Movement Gear`, `Apex Movement CO`) on personal athlete/setter profiles. Player profiles keep permanent compact identity rows for `Apex Skill Run` & `Apex Parkour World` in `Bio` and rotate strictly from the free grassroots pool (`Submit a Run`, `Apex Parkour Skool`, and `Course Setter Certification` for uncertified setters). Future athlete-level commercialization is permitted ONLY via an explicit per-athlete opt-in sponsor field (`athleteSponsorName`/`athleteSponsorUrl`), never from the global commercial rotation pool.
+  * **Commercialize Courses & Gyms First (`scope="course"` / `scope="page"`):** Courses (and non-personal pages/gyms/regions) are our primary commercial surface. Commercial rotation includes `Apex Parkour Scaling Skool` (weighted `3×` on Gym profiles, `2×` elsewhere, linking to `https://apexmovement.co/coach`), `Apex Denver` (geo-targeted to Colorado/US and nearby GPS, `3×` in Colorado, excluded outside US & on Apex Denver's own profile), `Apex Movement Gear`, `Apex Movement CO` (`https://apexmovement.co`), `Apex Parkour World`, `Apex Skill Run`, `Apex Parkour Skool`, and `Course Setter Certification`—with `utm_source=apexspeedrun&utm_medium=promo_footer&utm_campaign=<id>&utm_content=<scope>` appended to outbound links.
 * **Micro-Narratives & Attribution:** Elevate everyone in the ecosystem. Whenever possible, display names, links, credits, etc for players, setters, filmers, athletes, testers, gyms, teams, etc.
 
 ## Metadata & Course Conventions
@@ -61,7 +65,7 @@ This file (`AGENTS.md`) is automatically read by the AI assistant at the start o
   * `SKILL` — **Apex Skill Run** (`https://github.com/ryanmford/apexskillrun`)
   * `SPEED` — **Apex Speed Run** (`https://github.com/ryanmford/apexspeedrun`) — *This repo*
   * `APW` — **Apex Parkour World** (`https://github.com/ryanmford/apexparkourworld`)
-  * `HQ` — **Apex Movement / HQ** (`https://github.com/ryanmford/APEX-MOVEMENT-CO`)
+  * `HQ` — **Apex Movement CO** (`https://github.com/ryanmford/APEX-MOVEMENT-CO`)
 * **Shared Ecosystem Constitution (Single Anchor):**
   * `https://raw.githubusercontent.com/ryanmford/APEX-MOVEMENT-CO/main/APEX_ECOSYSTEM.md`
 * **How to Read Sister Repos (Fast, Zero Rate-Limit, Zero Stale Cache):**

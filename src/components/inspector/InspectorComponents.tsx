@@ -1,71 +1,74 @@
 import React from "react";
-import { Building2, ArrowRight } from "lucide-react";
-import { cn, trackEvent } from "../../lib/asr-utils";
-import { ASRPremiumButton } from "../common/ASRPremiumButton";
+import { ArrowUpRight, Building2 } from "lucide-react";
+import { cn, sanitizeExternalUrl, trackEvent } from "../../lib/asr-utils";
 import { FittingHeader } from "../common/FittingHeader";
 import type { CourseData } from "../../types";
 
+export {
+  CompactKpiStrip,
+  CompactPromoFooter,
+  AdoptCourseStrip,
+  SectionTitle,
+  InspectorSegmentedControl,
+  InspectorSpecGrid,
+  InspectorSortMenu,
+} from "../common/ASRPrimitives";
+export type {
+  KpiStripItem,
+  CompactPromoFooterProps,
+  SegmentedOption,
+  InspectorSpecItem,
+  InspectorSortOption,
+} from "../common/ASRPrimitives";
+
 interface ProfileHeaderProps {
-  avatar: React.ReactNode;
+  avatar?: React.ReactNode;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   theme: "light" | "dark";
   extra?: React.ReactNode;
+  noBorder?: boolean;
 }
 
 export const ProfileHeader = React.memo(
-  ({ avatar, title, subtitle, extra, theme }: ProfileHeaderProps) => (
+  ({ avatar, title, subtitle, extra, theme, noBorder }: ProfileHeaderProps) => (
     <div
       className={cn(
-        "px-4 py-5 flex flex-col gap-4 relative overflow-hidden transition-colors border-b",
-        theme === "dark"
-          ? "bg-[#030303] border-white/5"
-          : "bg-white border-black/5",
+        "px-4 pt-4 pb-3.5 flex flex-col gap-3 relative overflow-hidden transition-colors",
+        !noBorder &&
+          (theme === "dark"
+            ? "border-b border-white/[0.06]"
+            : "border-b border-black/[0.06]"),
+        theme === "dark" ? "bg-[#030303]" : "bg-white",
       )}
     >
-      {/* Subtle Depth Gradient */}
-      <div
-        className={cn(
-          "absolute inset-0 pointer-events-none opacity-40",
-          theme === "dark"
-            ? "bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.06),transparent_60%)]"
-            : "bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.04),transparent_60%)]",
-        )}
-      />
-
-      {/* Top Row: Avatar + Name/Bio */}
-      <div className="flex items-center gap-5 relative z-10 w-full pl-1">
-        <div className="relative shrink-0 group">
+      <div className="flex items-center gap-3.5 relative z-10 w-full">
+        {avatar && (
           <div
             className={cn(
-              "w-[76px] h-[76px] rounded-full p-[3px] relative z-10 transition-all duration-500 overflow-hidden",
-              theme === "dark" ? "bg-zinc-800" : "bg-zinc-200",
+              "w-[52px] h-[52px] rounded-full p-[2px] shrink-0 overflow-hidden border",
+              theme === "dark"
+                ? "bg-zinc-900 border-white/10"
+                : "bg-zinc-100 border-black/10",
             )}
           >
             <div
               className={cn(
-                "w-full h-full rounded-full overflow-hidden flex items-center justify-center p-0.5",
+                "w-full h-full rounded-full overflow-hidden flex items-center justify-center",
                 theme === "dark" ? "bg-[#030303]" : "bg-white",
               )}
             >
               {avatar}
             </div>
           </div>
-          {/* Subtle ring outline around avatar */}
-          <div
-            className={cn(
-              "absolute -inset-1 rounded-full border opacity-10 pointer-events-none",
-              theme === "dark" ? "border-white" : "border-black",
-            )}
-          />
-        </div>
+        )}
 
-        <div className="flex flex-col items-start justify-center flex-1 min-w-0 pr-2">
+        <div className="flex flex-col items-start justify-center flex-1 min-w-0">
           <FittingHeader
             align="left"
             theme={theme}
             className={cn(
-              "w-full border-none justify-start m-0 p-0 text-left -ml-1 h-auto min-h-0 bg-transparent flex items-center",
+              "w-full border-none justify-start m-0 p-0 text-left h-auto min-h-0 bg-transparent flex items-center",
               theme === "dark" ? "text-white" : "text-zinc-900",
             )}
           >
@@ -73,20 +76,16 @@ export const ProfileHeader = React.memo(
           </FittingHeader>
 
           {subtitle && (
-            <div className="flex flex-wrap items-center w-full">
+            <div className="flex flex-wrap items-center w-full mt-1">
               {typeof subtitle === "string" ? (
-                <FittingHeader
-                  align="left"
-                  theme={theme}
-                  baseSize="0.85rem"
-                  textClassName="font-bold tracking-widest opacity-80"
+                <span
                   className={cn(
-                    "w-full border-none justify-start m-0 p-0 text-left -ml-1 h-auto min-h-0 bg-transparent flex items-center",
-                    theme === "dark" ? "text-zinc-300" : "text-zinc-700",
+                    "text-[11px] font-bold uppercase tracking-wider truncate",
+                    theme === "dark" ? "text-zinc-400" : "text-zinc-600",
                   )}
                 >
                   {subtitle}
-                </FittingHeader>
+                </span>
               ) : (
                 subtitle
               )}
@@ -95,141 +94,114 @@ export const ProfileHeader = React.memo(
         </div>
       </div>
 
-      <div className="flex flex-col relative z-10 w-full">
-        {/* Extra Bottom Tags/Features */}
-        {extra && (
-          <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300 mt-2 pl-1">
-            {extra}
-          </div>
-        )}
-      </div>
+      {extra && <div className="w-full relative z-10">{extra}</div>}
     </div>
   ),
 );
 
+export const ASRPatronPill = React.memo(
+  ({
+    course,
+    theme,
+  }: {
+    course: Partial<CourseData> & { asrPatron?: string };
+    theme: "light" | "dark";
+  }) => {
+    const hasSponsor = Boolean(course.sponsorName);
+    const sponsorName = course.sponsorName || "";
+    const mailtoFallback = `mailto:apexmovement@gmail.com?subject=${encodeURIComponent(
+      `Course Sponsorship Enquiry: ${course.name || ""}`,
+    )}`;
+    const safeSponsorHref = sanitizeExternalUrl(course.sponsorLink);
+    const sponsorLink = safeSponsorHref || mailtoFallback;
+    const isMailto = sponsorLink.startsWith("mailto:");
+    const isDark = theme === "dark";
 
+    const getInitials = (n: string) => {
+      const clean = String(n || "").trim();
+      return clean.length > 0 ? clean[0].toUpperCase() : "A";
+    };
 
-export const ASRPatronPill = React.memo(({ course, theme, isBanner }: { course: CourseData & { asrPatron?: string }; theme: "light" | "dark"; isBanner?: boolean }) => {
-  const hasSponsor = !!course.sponsorName;
-  const sponsorName = course.sponsorName || "";
-  const sponsorLink =
-    course.sponsorLink ||
-    `mailto:apexmovement@gmail.com?subject=Course Sponsorship Enquiry: ${course.name}`;
-
-  const getInitials = (n: string) => {
-    if (!n) return "A";
-    const clean = String(n).trim();
-    return clean.length > 0 ? clean[0].toUpperCase() : "A";
-  };
-
-  if (hasSponsor) {
-    return (
-      <ASRPremiumButton
-        href={sponsorLink}
-        onClick={() => {
-          trackEvent("outbound_click", {
-            link_url: sponsorLink,
-            link_type: "sponsor",
-          });
-        }}
-        target="_blank"
-        rel="noopener noreferrer"
-        variant="solid"
-        color="gold"
-        theme={theme}
-        radius={isBanner ? "none" : "2xl"}
-        effect="metallic"
-        className={cn(
-          "w-full flex items-center px-6 h-[64px]",
-          theme === "dark"
-            ? "shadow-[0_0_30px_rgba(251,191,36,0.15)] group-hover:shadow-[0_0_40px_rgba(251,191,36,0.25)]"
-            : "shadow-[0_10px_30px_rgba(251,191,36,0.15)]",
-        )}
-      >
-        <div className="flex items-center justify-between w-full opacity-90 group-hover:opacity-100 transition-opacity">
-          <div className="flex items-center gap-4">
-            <div
-              className={cn(
-                "w-10 h-10 rounded-full flex items-center justify-center text-[12px] font-black italic shadow-sm uppercase shrink-0 transition-opacity",
-                "bg-amber-500 text-white",
-              )}
-            >
+    if (hasSponsor) {
+      return (
+        <a
+          href={sponsorLink}
+          onClick={() => {
+            trackEvent("outbound_click", {
+              link_url: sponsorLink,
+              link_type: "sponsor",
+            });
+          }}
+          target={isMailto ? undefined : "_blank"}
+          rel={isMailto ? undefined : "noopener noreferrer"}
+          className={cn(
+            "w-full min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+            isDark
+              ? "bg-amber-500/[0.07] border-amber-500/25 hover:bg-amber-500/[0.12] hover:border-amber-500/40"
+              : "bg-amber-50/90 border-amber-500/30 hover:bg-amber-100/70",
+          )}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-6 h-6 rounded-full bg-amber-500 text-zinc-950 text-[11px] font-black uppercase flex items-center justify-center shrink-0">
               {getInitials(sponsorName)}
-            </div>
-            <div className="flex flex-col text-left">
-              <span className="text-[8px] font-black uppercase tracking-widest opacity-80 leading-none">
-                OFFICIAL COURSE SPONSOR
+            </span>
+            <div className="flex items-baseline gap-1.5 min-w-0 truncate">
+              <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 shrink-0">
+                Sponsor
               </span>
               <span
                 className={cn(
-                  "text-[14px] font-black uppercase tracking-widest mt-0.5",
+                  "text-xs font-black uppercase tracking-tight truncate",
+                  isDark ? "text-zinc-100" : "text-zinc-900",
                 )}
               >
                 {sponsorName}
               </span>
             </div>
           </div>
-          <ArrowRight
-            size={16}
-            className="shrink-0 opacity-80 group-hover:opacity-100 transition-all group-hover:translate-x-1"
+          <ArrowUpRight
+            size={15}
+            className="text-amber-500 shrink-0 opacity-80 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
           />
+        </a>
+      );
+    }
+
+    return (
+      <a
+        href={sponsorLink}
+        target={isMailto ? undefined : "_blank"}
+        rel={isMailto ? undefined : "noopener noreferrer"}
+        className={cn(
+          "w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+          isDark
+            ? "bg-zinc-950/70 border-white/[0.08] hover:border-amber-500/35 hover:bg-amber-500/[0.05]"
+            : "bg-zinc-50 border-black/[0.08] hover:border-amber-500/40 hover:bg-amber-50/60",
+        )}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Building2 size={15} className="text-amber-500 shrink-0" />
+          <div className="flex flex-col min-w-0">
+            <span
+              className={cn(
+                "text-xs font-black uppercase tracking-tight truncate",
+                isDark ? "text-zinc-100" : "text-zinc-900",
+              )}
+            >
+              Adopt this course
+            </span>
+            <span className="text-[11px] opacity-60 truncate">
+              Fund upkeep &amp; showcase your brand
+            </span>
+          </div>
         </div>
-      </ASRPremiumButton>
+        <span className="text-[11px] font-black uppercase tracking-wider text-amber-500 inline-flex items-center gap-1 shrink-0">
+          <span>Inquire</span>
+          <ArrowUpRight size={13} />
+        </span>
+      </a>
     );
-  }
-
-  return (
-    <ASRPremiumButton
-      href={sponsorLink}
-      target="_blank"
-      rel="noopener noreferrer"
-      variant="solid"
-      color="gold"
-      theme={theme}
-      radius={isBanner ? "none" : "2xl"}
-      className={cn(
-        "w-full flex items-center px-6 h-[64px]",
-        theme === "dark"
-          ? "shadow-[0_0_20px_rgba(255,255,255,0.05)] hover:shadow-[0_0_30px_rgba(255,255,255,0.1)]"
-          : "shadow-[0_4px_10px_rgba(0,0,0,0.1)]",
-      )}
-    >
-      <div className="flex items-center justify-between w-full opacity-80 group-hover:opacity-100 transition-opacity min-w-0">
-        <div className="flex items-center gap-3 min-w-0 pr-2">
-          <Building2 className="w-5 h-5 shrink-0" />
-          <span className="text-[9px] font-black uppercase tracking-wider transition-colors text-left break-words whitespace-normal leading-tight">
-            ADOPT A COURSE, SUPPORT THE PROJECT
-          </span>
-        </div>
-        <ArrowRight
-          size={16}
-          className="shrink-0 transition-all group-hover:translate-x-1"
-        />
-      </div>
-    </ASRPremiumButton>
-  );
-});
-
-export const SectionTitle = React.memo(
-  ({
-    children,
-    className,
-    noPadding,
-  }: {
-    children: React.ReactNode;
-    className?: string;
-    noPadding?: boolean;
-  }) => (
-    <span
-      className={cn(
-        "text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500",
-        !noPadding && "pl-1",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  ),
+  },
 );
 
 export const InspectorTabContainer = React.memo(
@@ -244,8 +216,8 @@ export const InspectorTabContainer = React.memo(
   }) => (
     <div
       className={cn(
-        "animate-in fade-in duration-300 flex flex-col",
-        tight ? "p-4 gap-6" : "p-6 gap-10",
+        "asr-fade-in flex flex-col px-4",
+        tight ? "py-4 gap-5" : "py-5 gap-6",
         className,
       )}
     >
@@ -253,4 +225,3 @@ export const InspectorTabContainer = React.memo(
     </div>
   ),
 );
-

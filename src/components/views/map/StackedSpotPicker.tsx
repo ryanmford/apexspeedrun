@@ -64,7 +64,7 @@ export const StackedSpotPicker = React.memo(
       >
         <div
           ref={backdropRef}
-          className="absolute inset-0 bg-black/55 backdrop-blur-xs asr-backdrop-in"
+          className="absolute inset-0 bg-black/55 sm:backdrop-blur-xs asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -74,10 +74,10 @@ export const StackedSpotPicker = React.memo(
           tabIndex={-1}
           {...swipeHandlers}
           className={cn(
-            "relative w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[75dvh] outline-none asr-sheet-in pb-[env(safe-area-inset-bottom)]",
+            "relative w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[75dvh] outline-none asr-sheet-in pb-[env(safe-area-inset-bottom)]",
             theme === "dark"
-              ? "bg-zinc-950 text-zinc-100 border-white/12"
-              : "bg-white text-zinc-900 border-black/10",
+              ? "bg-zinc-950 text-zinc-100 border-white/[0.08]"
+              : "bg-white text-zinc-900 border-black/[0.08]",
           )}
         >
           {/* Swipe Handle + Header */}
@@ -85,7 +85,7 @@ export const StackedSpotPicker = React.memo(
             <div className="sm:hidden flex justify-center pt-2.5 pb-0.5" aria-hidden="true">
               <div
                 className={cn(
-                  "w-10 h-1.5 rounded-full",
+                  "w-10 h-1 rounded-full",
                   theme === "dark" ? "bg-white/20" : "bg-black/15",
                 )}
               />
@@ -93,7 +93,7 @@ export const StackedSpotPicker = React.memo(
             <div
               className={cn(
                 "flex items-center justify-between gap-3 px-5 py-3.5 border-b shrink-0",
-                theme === "dark" ? "border-white/10" : "border-black/8",
+                theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
               )}
             >
               <div className="min-w-0">
@@ -124,7 +124,10 @@ export const StackedSpotPicker = React.memo(
           {/* Course Rows */}
           <div
             ref={scrollRef}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1.5"
+            className={cn(
+              "flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y",
+              theme === "dark" ? "divide-white/[0.06]" : "divide-black/[0.06]",
+            )}
           >
             {courses.map((c) => {
               const runs = Number(c.totalAllTimeRuns || c.totalRuns || 0);
@@ -157,27 +160,27 @@ export const StackedSpotPicker = React.memo(
                     onSelect(c);
                   }}
                   className={cn(
-                    "w-full min-h-[56px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "w-full min-h-[60px] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
                     theme === "dark"
-                      ? "bg-white/[0.03] border-white/8 hover:bg-white/[0.07]"
-                      : "bg-zinc-50 border-black/6 hover:bg-zinc-100",
+                      ? "hover:bg-white/[0.04] active:bg-white/[0.07]"
+                      : "hover:bg-black/[0.03] active:bg-black/[0.06]",
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={cn(
-                        "w-10 h-10 rounded-xl flex flex-col items-center justify-center text-white shrink-0 shadow-xs",
+                        "w-11 h-11 rounded-xl flex flex-col items-center justify-center shrink-0",
                         boostTarget
                           ? "bg-amber-500 text-black"
                           : isCleared
-                            ? "bg-emerald-600"
-                            : "bg-blue-600",
+                            ? "bg-emerald-600 text-white"
+                            : "bg-blue-600 text-white",
                       )}
                     >
                       <span className="font-mono text-xs font-black leading-none tabular-nums">
                         {runs}
                       </span>
-                      <span className="text-[7px] font-black uppercase tracking-wider opacity-85 mt-0.5">
+                      <span className="text-[10px] font-black uppercase leading-none opacity-85 mt-0.5">
                         {runs === 1 ? "RUN" : "RUNS"}
                       </span>
                     </div>
@@ -188,13 +191,13 @@ export const StackedSpotPicker = React.memo(
                           {c.name}
                         </span>
                         {boostTarget ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-mono text-[9px] font-black uppercase tabular-nums shrink-0">
-                            <TrendingUp size={9} />
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-mono text-[10px] font-black uppercase tabular-nums shrink-0">
+                            <TrendingUp size={10} />
                             +{boostTarget.lqGainToWr.toFixed(2)} LQ
                           </span>
                         ) : isCleared ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 font-mono text-[9px] font-black uppercase shrink-0">
-                            <CheckCircle2 size={9} />
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 font-mono text-[10px] font-black uppercase shrink-0">
+                            <CheckCircle2 size={10} />
                             RUN
                           </span>
                         ) : null}

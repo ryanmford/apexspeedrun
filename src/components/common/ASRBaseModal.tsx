@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
 import { cn, copyTextWithFallback } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
@@ -49,11 +50,14 @@ export const ASRBaseModal = React.memo(
     onForward,
     canForward,
   }: ASRBaseModalProps) => {
+    const location = useLocation();
+    const routeKey = `${historyIndex}:${location.pathname}`;
     const modalRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
-    const historyScrollPositions = useRef<Record<number, number>>({});
-    const prevIndexRef = useRef(-1);
+    const breadcrumbsRef = useRef<HTMLDivElement>(null);
+    const historyScrollPositions = useRef<Record<string, number>>({});
+    const prevRouteKeyRef = useRef<string | null>(null);
     const [copied, setCopied] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
 
@@ -79,18 +83,25 @@ export const ASRBaseModal = React.memo(
 
     useEffect(() => {
       if (!isOpen) setIsScrolled(false);
-    }, [isOpen, historyIndex]);
+    }, [isOpen, routeKey]);
+
+    useLayoutEffect(() => {
+      const el = breadcrumbsRef.current;
+      if (el && el.scrollWidth > el.clientWidth) {
+        el.scrollLeft = el.scrollWidth;
+      }
+    }, [historyIndex, isScrolled, isOpen]);
 
     // Handle scroll restoration within modal history (cancels immediately on user scroll)
     useLayoutEffect(() => {
       if (!isOpen) {
         historyScrollPositions.current = {};
-        prevIndexRef.current = -1;
+        prevRouteKeyRef.current = null;
         return;
       }
 
-      if (prevIndexRef.current !== -1 && scrollContainerRef.current) {
-        historyScrollPositions.current[prevIndexRef.current] =
+      if (prevRouteKeyRef.current !== null && scrollContainerRef.current) {
+        historyScrollPositions.current[prevRouteKeyRef.current] =
           scrollContainerRef.current.scrollTop;
       }
 
@@ -98,7 +109,7 @@ export const ASRBaseModal = React.memo(
       let timerId: ReturnType<typeof setTimeout> | null = null;
 
       if (scrollContainerRef.current) {
-        const savedPos = historyScrollPositions.current[historyIndex];
+        const savedPos = historyScrollPositions.current[routeKey];
         const targetY = savedPos !== undefined ? savedPos : 0;
 
         const attemptScroll = () => {
@@ -125,6 +136,10 @@ export const ASRBaseModal = React.memo(
           once: true,
           passive: true,
         });
+        el.addEventListener("pointerdown", cancelPendingScroll, {
+          once: true,
+          passive: true,
+        });
 
         attemptScroll();
         rafId = requestAnimationFrame(() => {
@@ -132,17 +147,18 @@ export const ASRBaseModal = React.memo(
           timerId = setTimeout(attemptScroll, 80);
         });
 
-        prevIndexRef.current = historyIndex;
+        prevRouteKeyRef.current = routeKey;
 
         return () => {
           cancelPendingScroll();
           el.removeEventListener("wheel", cancelPendingScroll);
           el.removeEventListener("touchmove", cancelPendingScroll);
+          el.removeEventListener("pointerdown", cancelPendingScroll);
         };
       }
 
-      prevIndexRef.current = historyIndex;
-    }, [historyIndex, isOpen]);
+      prevRouteKeyRef.current = routeKey;
+    }, [routeKey, isOpen]);
 
     const handleShare = async () => {
       const url = window.location.href;
@@ -185,20 +201,20 @@ export const ASRBaseModal = React.memo(
           tabIndex={-1}
           {...swipeHandlers}
           className={cn(
-            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:aspect-[9/19.5] sm:h-auto sm:max-h-[90vh] sm:max-w-[400px] mx-auto sm:rounded-[32px] overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
+            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:h-[86vh] sm:max-h-[840px] sm:max-w-[520px] mx-auto sm:rounded-2xl overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
             theme === "dark"
-              ? "bg-[#030303] sm:bg-zinc-950/95 sm:backdrop-blur-3xl sm:ring-white/10"
-              : "bg-white sm:bg-white/95 sm:backdrop-blur-3xl sm:ring-zinc-200",
+              ? "bg-[#030303] sm:ring-white/[0.08]"
+              : "bg-white sm:ring-black/[0.08]",
           )}
         >
           {/* Mobile Swipe Handle + Sticky Modal Header */}
           <div
             data-swipe-handle="true"
             className={cn(
-              "sticky top-0 z-50 px-3 sm:px-5 pb-3 flex flex-col border-b sm:backdrop-blur-xl pt-[calc(0.5rem+var(--safe-top))] sm:pt-3.5 shrink-0 transition-shadow duration-200",
+              "sticky top-0 z-50 px-3 sm:px-4 pb-2.5 flex flex-col border-b sm:backdrop-blur-sm pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 transition-shadow duration-200",
               theme === "dark"
-                ? "bg-[#030303]/95 sm:bg-zinc-950/85 border-white/10"
-                : "bg-white/95 sm:bg-white/85 border-zinc-200",
+                ? "bg-[#030303]/95 sm:bg-zinc-950/90 border-white/[0.08]"
+                : "bg-white/95 sm:bg-white/90 border-black/[0.08]",
               isScrolled &&
                 (theme === "dark"
                   ? "shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
@@ -206,7 +222,7 @@ export const ASRBaseModal = React.memo(
             )}
           >
             {/* Mobile grab bar */}
-            <div className="sm:hidden flex justify-center pb-2 touch-none">
+            <div className="sm:hidden flex justify-center pb-1.5 touch-none">
               <div
                 className={cn(
                   "w-10 h-1 rounded-full",
@@ -216,95 +232,122 @@ export const ASRBaseModal = React.memo(
             </div>
 
             <div className="flex items-center justify-between gap-1 min-h-[44px]">
-              {/* Back / Forward */}
-              <div className="flex items-center gap-0.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onBack) {
-                      onBack();
-                    } else if (historyIndex > 0) {
-                      onBack?.();
-                    } else {
-                      onClose();
-                    }
-                  }}
-                  className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                    theme === "dark"
-                      ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                      : "text-slate-500 hover:text-black hover:bg-slate-100",
+              {/* Back / Forward (only rendered when modal has stack history or forward target) */}
+              {(historyIndex > 0 || canForward) && (
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {historyIndex > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onBack) {
+                          onBack();
+                        } else {
+                          onClose();
+                        }
+                      }}
+                      className={cn(
+                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                        theme === "dark"
+                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                          : "text-zinc-500 hover:text-black hover:bg-zinc-100",
+                      )}
+                      title="Back"
+                      aria-label="Back"
+                    >
+                      <CornerUpLeft size={19} strokeWidth={2.5} />
+                    </button>
                   )}
-                  title="Back"
-                  aria-label="Back"
+                  {canForward && (
+                    <button
+                      type="button"
+                      onClick={() => onForward?.()}
+                      className={cn(
+                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                        theme === "dark"
+                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                          : "text-zinc-500 hover:text-black hover:bg-zinc-100",
+                      )}
+                      title="Forward"
+                      aria-label="Forward"
+                    >
+                      <CornerUpRight size={19} strokeWidth={2.5} />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Stacked Ancestor Breadcrumbs / Left-Aligned Root Title */}
+              <div className="flex-1 flex items-center justify-start px-1 overflow-hidden min-w-0">
+                <div
+                  ref={breadcrumbsRef}
+                  className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap px-1"
                 >
-                  <CornerUpLeft size={19} strokeWidth={2.5} />
-                </button>
-                {canForward && (
-                  <button
-                    type="button"
-                    onClick={() => onForward?.()}
-                    className={cn(
-                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                        : "text-slate-500 hover:text-black hover:bg-slate-100",
-                    )}
-                    title="Forward"
-                    aria-label="Forward"
-                  >
-                    <CornerUpRight size={19} strokeWidth={2.5} />
-                  </button>
-                )}
-              </div>
+                  {history && historyIndex > 0 ? (
+                    <>
+                      {history.map((item, idx) => {
+                        const isLast = idx === historyIndex;
+                        const isFuture = idx > historyIndex;
 
-              {/* Breadcrumbs */}
-              <div className="flex-1 flex items-center justify-center px-1 overflow-hidden mask-fade-edges min-w-0">
-                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap px-1">
-                  {history && history.length > 0 ? (
-                    history.map((item, idx) => {
-                      const isLast = idx === historyIndex;
-                      const isFuture = idx > historyIndex;
+                        if (isFuture) return null;
+                        if (isLast && !isScrolled) return null;
 
-                      if (isFuture) return null;
+                        const label =
+                          item.data?.name ||
+                          item.data?.courseName ||
+                          item.data?.level ||
+                          item.data?.athleteName ||
+                          "DETAIL";
 
-                      return (
-                        <React.Fragment key={idx}>
-                          {idx > 0 && (
-                            <span className="text-[8px] font-black opacity-25">
-                              /
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => onJump?.(idx)}
-                            disabled={isLast}
-                            className={cn(
-                              "text-[10px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-widest transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
-                              isLast
-                                ? theme === "dark"
-                                  ? "text-white"
-                                  : "text-zinc-900"
-                                : theme === "dark"
-                                  ? "text-zinc-500 hover:text-zinc-300"
-                                  : "text-slate-400 hover:text-slate-600",
+                        return (
+                          <React.Fragment key={idx}>
+                            {idx > 0 && (
+                              <span
+                                aria-hidden="true"
+                                className="text-[10px] font-black opacity-25"
+                              >
+                                /
+                              </span>
                             )}
-                          >
-                            {item.data?.name ||
-                              item.data?.courseName ||
-                              item.data?.level ||
-                              item.data?.athleteName ||
-                              "DETAIL"}
-                          </button>
-                        </React.Fragment>
-                      );
-                    })
-                  ) : isScrolled && title ? (
+                            <button
+                              type="button"
+                              onClick={() => onJump?.(idx)}
+                              disabled={isLast}
+                              className={cn(
+                                "text-[11px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-wider transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
+                                isLast
+                                  ? theme === "dark"
+                                    ? "text-white"
+                                    : "text-zinc-900"
+                                  : cn(
+                                      "cursor-pointer",
+                                      theme === "dark"
+                                        ? "text-zinc-400 hover:text-white"
+                                        : "text-zinc-500 hover:text-zinc-900",
+                                    ),
+                              )}
+                            >
+                              {label}
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                      {!isScrolled && (
+                        <span
+                          aria-hidden="true"
+                          className="text-[10px] font-black opacity-25 pr-1"
+                        >
+                          /
+                        </span>
+                      )}
+                    </>
+                  ) : title ? (
                     <span
                       className={cn(
-                        "text-[10px] font-black uppercase tracking-widest truncate px-1.5",
+                        "text-[11px] font-black uppercase tracking-widest truncate px-1.5 transition-opacity duration-200",
+                        isScrolled ? "opacity-100" : "opacity-0 pointer-events-none",
                         theme === "dark" ? "text-white" : "text-zinc-900",
                       )}
+                      aria-hidden={!isScrolled}
                     >
                       {title}
                     </span>
@@ -324,10 +367,10 @@ export const ASRBaseModal = React.memo(
                   type="button"
                   onClick={handleShare}
                   className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                      : "text-zinc-500 hover:text-black hover:bg-slate-100",
+                      : "text-zinc-500 hover:text-black hover:bg-zinc-100",
                   )}
                   title="Share link"
                   aria-label="Share link"
@@ -346,10 +389,10 @@ export const ASRBaseModal = React.memo(
                   type="button"
                   onClick={onClose}
                   className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                      : "text-zinc-500 hover:text-black hover:bg-slate-100",
+                      : "text-zinc-500 hover:text-black hover:bg-zinc-100",
                   )}
                   title="Close"
                   aria-label="Close modal"
@@ -370,7 +413,7 @@ export const ASRBaseModal = React.memo(
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] touch-pan-y flex flex-col relative pb-[env(safe-area-inset-bottom)]"
           >
             <div
-              key={historyIndex}
+              key={routeKey}
               className="flex-1 shrink-0 w-full flex flex-col h-fit"
             >
               <ModalScrollContext.Provider value={scrollContainerRef}>
@@ -385,8 +428,8 @@ export const ASRBaseModal = React.memo(
               className={cn(
                 "p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] border-t shrink-0",
                 theme === "dark"
-                  ? "bg-zinc-900/20 border-zinc-800"
-                  : "bg-white border-slate-100",
+                  ? "bg-zinc-950/60 border-white/[0.08]"
+                  : "bg-zinc-50/80 border-black/[0.08]",
               )}
             >
               {footer}

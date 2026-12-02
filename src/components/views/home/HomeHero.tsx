@@ -453,7 +453,7 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("rankings")}
               onTouchStart={() => preloadRouteChunk("rankings")}
               onClick={() => navigate("/rankings")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/55 hover:bg-black/75 border border-white/25 hover:border-white/40 text-white backdrop-blur-md text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
+              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
               <Users size={16} strokeWidth={2.5} />
               <span>Leaderboards</span>

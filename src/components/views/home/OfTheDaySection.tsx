@@ -27,7 +27,7 @@ interface OfTheDaySectionProps {
   topPlayer: FeaturedPlayerOfDay | null;
   topCourse: CourseData | null;
   dailyRecord: DailyRecordFeature | null;
-  onPlayVideo: (url: string) => void;
+  onPlayVideo: (url: string, title?: string) => void;
   onNavigateEntity: (type: string, data: Record<string, unknown>) => void;
 }
 
@@ -43,6 +43,7 @@ interface FeaturedCardSpec {
   type: "video" | "player" | "course";
   fallbackType?: string;
   videoUrl?: string;
+  videoTitle?: string;
   entityData: Record<string, unknown>;
   displayName: string;
   label: string;
@@ -81,6 +82,7 @@ export const OfTheDaySection = React.memo(
         type: "video",
         fallbackType: "course",
         videoUrl: dailyRecord.videoUrl,
+        videoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} · ${dailyRecord.course.name} (${dailyRecord.time}s)`,
         entityData: courseEntity,
         displayName: dailyRecord.athleteName,
         label: "Run of the Day",
@@ -110,8 +112,8 @@ export const OfTheDaySection = React.memo(
             ariaLabel: `Inspect course ${dailyRecord.course.name}`,
             prefetchCourseName: dailyRecord.course.name,
           },
-          { label: "Time", value: dailyRecord.time },
-          { label: "POINTS", value: dailyRecord.pts },
+          { label: "Time", value: `${dailyRecord.time}s` },
+          { label: "LQ", value: dailyRecord.pts },
         ],
       });
     }
@@ -130,7 +132,7 @@ export const OfTheDaySection = React.memo(
         hoverText: "group-hover:text-blue-500 dark:group-hover:text-blue-400",
         prefetchPlayerKey: normalizeName(topPlayer.pKey || topPlayer.name),
         metrics: [
-          { label: "Rank", value: topPlayer._gRank },
+          { label: "Rank", value: topPlayer._gRank ? `#${topPlayer._gRank}` : "UR" },
           { label: "LQ", value: Number(topPlayer.rating || 0).toFixed(2) },
           {
             label: "POINTS",
@@ -162,11 +164,15 @@ export const OfTheDaySection = React.memo(
           },
           {
             label: "CR (M)",
-            value: topCourse.mRecord ? Number(topCourse.mRecord).toFixed(2) : "--",
+            value: topCourse.mRecord
+              ? `${Number(topCourse.mRecord).toFixed(2)}s`
+              : "—",
           },
           {
             label: "CR (W)",
-            value: topCourse.fRecord ? Number(topCourse.fRecord).toFixed(2) : "--",
+            value: topCourse.fRecord
+              ? `${Number(topCourse.fRecord).toFixed(2)}s`
+              : "—",
           },
         ],
       });
@@ -175,11 +181,11 @@ export const OfTheDaySection = React.memo(
     return (
       <div className="flex flex-col gap-3 mt-4 sm:mt-8 mb-4 sm:mb-8 w-full max-w-4xl mx-auto">
         <div className="flex flex-col gap-4 px-2">
-          {cards.map((feat, idx) => {
+          {cards.map((feat) => {
             const hasVideo = feat.type === "video" && !!feat.videoUrl;
             const handleActivate = () => {
               if (hasVideo && feat.videoUrl) {
-                onPlayVideo(feat.videoUrl);
+                onPlayVideo(feat.videoUrl, feat.videoTitle);
               } else {
                 onNavigateEntity(feat.fallbackType || feat.type, feat.entityData);
               }
@@ -203,11 +209,10 @@ export const OfTheDaySection = React.memo(
 
             return (
               <div
-                key={idx}
-                style={{ containerType: "inline-size" }}
+                key={feat.label}
                 onPointerEnter={handlePrefetch}
                 onPointerLeave={handleCancelPrefetch}
-                className="relative text-left w-full flex flex-col items-start justify-between rounded-[2rem] p-6 sm:p-8 group overflow-hidden transition-all hover:-translate-y-1 active:scale-[0.99] border border-transparent min-h-[160px] bg-black/5 dark:bg-white/5 focus-within:ring-2 focus-within:ring-blue-500"
+                className="relative text-left w-full flex flex-col items-start justify-between rounded-2xl p-5 sm:p-7 group overflow-hidden transition-colors border min-h-[152px] bg-white dark:bg-zinc-950/70 border-black/[0.08] dark:border-white/[0.08] hover:border-black/[0.16] dark:hover:border-white/[0.16] hover:bg-zinc-50 dark:hover:bg-white/[0.03]"
               >
                 {/* Stretched primary card action (never wraps nested buttons) */}
                 <button
@@ -220,13 +225,13 @@ export const OfTheDaySection = React.memo(
                       ? `Watch ${feat.label}: ${feat.displayName}`
                       : `Open ${feat.label}: ${feat.displayName}`
                   }
-                  className="absolute inset-0 z-10 rounded-[2rem] cursor-pointer outline-none"
+                  className="absolute inset-0 z-10 rounded-2xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
                 />
 
                 <div className="w-full relative flex flex-col gap-2 pointer-events-none">
                   <div
                     className={cn(
-                      "text-[10px] sm:text-xs md:text-[11px] font-bold tracking-widest uppercase flex items-center gap-1.5",
+                      "text-[10px] sm:text-xs font-bold tracking-widest uppercase flex items-center gap-1.5",
                       feat.color,
                     )}
                   >
@@ -238,11 +243,8 @@ export const OfTheDaySection = React.memo(
                       onClick={feat.titleAction.onClick}
                       onFocus={handlePrefetch}
                       aria-label={feat.titleAction.ariaLabel}
-                      style={{
-                        fontSize: `clamp(1rem, ${80 / (Math.max(10, feat.displayName.length || 10) * 0.6)}cqi, 3rem)`,
-                      }}
                       className={cn(
-                        "relative z-20 pointer-events-auto text-left font-black transition-colors uppercase leading-[1.1] text-wrap break-words w-fit max-w-full pr-12 pb-1 text-zinc-900 dark:text-white hover:underline decoration-pink-500/60 underline-offset-4 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "relative z-20 pointer-events-auto text-left font-display text-xl sm:text-2xl md:text-3xl font-black transition-colors uppercase tracking-tight leading-tight text-wrap break-words w-fit max-w-full min-h-[44px] sm:min-h-0 flex items-center pr-12 pb-0.5 text-zinc-900 dark:text-white hover:underline decoration-pink-500/60 underline-offset-4 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                         feat.hoverText,
                       )}
                     >
@@ -250,11 +252,8 @@ export const OfTheDaySection = React.memo(
                     </button>
                   ) : (
                     <div
-                      style={{
-                        fontSize: `clamp(1rem, ${80 / (Math.max(10, feat.displayName.length || 10) * 0.6)}cqi, 3rem)`,
-                      }}
                       className={cn(
-                        "font-black transition-colors uppercase leading-[1.1] text-wrap break-words w-full pr-12 pb-1 text-zinc-900 dark:text-white",
+                        "font-display text-xl sm:text-2xl md:text-3xl font-black transition-colors uppercase tracking-tight leading-tight text-wrap break-words w-full pr-12 pb-0.5 text-zinc-900 dark:text-white",
                         feat.hoverText,
                       )}
                     >
@@ -263,8 +262,8 @@ export const OfTheDaySection = React.memo(
                   )}
                 </div>
 
-                <div className="w-full relative flex items-end justify-between mt-6 sm:mt-8 pointer-events-none">
-                  <div className="flex items-center flex-wrap gap-4 sm:gap-6 shrink-0">
+                <div className="w-full relative flex items-end justify-between gap-3 mt-6 sm:mt-7 pointer-events-none">
+                  <div className="flex items-center flex-wrap gap-4 sm:gap-6 min-w-0 flex-1">
                     {feat.metrics.map((m, i) => {
                       const valStr =
                         typeof m.value === "string" || typeof m.value === "number"
@@ -280,7 +279,7 @@ export const OfTheDaySection = React.memo(
 
                       return (
                         <div key={i} className="flex flex-col min-w-0 flex-shrink">
-                          <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest break-words w-full text-zinc-500">
+                          <span className="text-[10px] font-bold uppercase tracking-widest break-words w-full text-zinc-500">
                             {m.label}
                           </span>
                           {m.onClick ? (
@@ -309,7 +308,7 @@ export const OfTheDaySection = React.memo(
                               }}
                               aria-label={m.ariaLabel || `Open ${valStr}`}
                               className={cn(
-                                "relative z-20 pointer-events-auto text-left font-black flex flex-wrap items-center mt-0.5 leading-none break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-pink-500 dark:hover:text-pink-400 underline decoration-current/30 hover:decoration-pink-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                "relative z-20 pointer-events-auto text-left font-black inline-flex flex-wrap items-center min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 mt-0.5 leading-none break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-pink-500 dark:hover:text-pink-400 underline decoration-current/30 hover:decoration-pink-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                                 valueSizeCls,
                               )}
                             >
@@ -333,7 +332,7 @@ export const OfTheDaySection = React.memo(
                   <div
                     aria-hidden="true"
                     className={cn(
-                      "w-10 h-10 sm:w-12 sm:h-12 rounded-full flex flex-shrink-0 items-center justify-center transition-all transform group-hover:scale-110 shadow-lg shadow-black/5 shrink-0 self-end ml-4",
+                      "w-10 h-10 sm:w-11 sm:h-11 rounded-full flex flex-shrink-0 items-center justify-center transition-colors shrink-0 self-end ml-4",
                       feat.bg,
                       feat.color,
                       feat.hoverBg,

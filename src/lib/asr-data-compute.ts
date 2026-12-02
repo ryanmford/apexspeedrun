@@ -989,12 +989,15 @@ export function computeLiveLadderWindow(
     recordsWithMe.push({ pKey: myKey, time: targetTime, pts: simulatedPts, rank: 0 });
   }
 
+  const nameByKey = new Map<string, string>();
+  for (let i = 0; i < athletePool.length; i++) {
+    const a = athletePool[i];
+    if (a?.pKey) nameByKey.set(a.pKey, a.name);
+  }
+
   const namedRecords = recordsWithMe.map((r) => ({
     ...r,
-    name:
-      r.pKey === myKey
-        ? myName
-        : athletePool.find((a) => a.pKey === r.pKey)?.name || "Unknown",
+    name: r.pKey === myKey ? myName : nameByKey.get(r.pKey) || "Unknown",
     isMe: r.pKey === myKey,
   }));
 
@@ -1027,16 +1030,87 @@ export function computeLiveLadderWindow(
   return namedRecords.slice(finalStart, endIdx);
 }
 
-export function computeSimulatedGlobalImpact(
-  selectedAthlete: PlayerProfile,
-  targetTime: number,
+export interface SimulatorContext {
+  courseName: string;
+  records: Array<{ pKey: string; time: number; pts: number; rank: number | string }>;
+  athletePool: PlayerProfile[];
+  athleteByKey: Map<string, PlayerProfile>;
+  existingTimesList: Record<string, number>;
+  otherCoursePts: Record<string, number>;
+  otherCourseCount: Record<string, number>;
+  originalRanks: Record<string, number>;
+}
+
+export function buildSimulatorContext(
   courseName: string,
+  records: Array<{ pKey: string; time: number; pts: number; rank: number | string }>,
   fullLeaderboards: Record<string, Record<string, number>>,
   athletePool: PlayerProfile[],
-  courseRecord: number,
   originalRanks: Record<string, number>,
-) {
+): SimulatorContext {
   const existingTimesList = fullLeaderboards[courseName] || {};
+  const otherCourseRecords: Record<string, number> = {};
+  const otherCourseNames: string[] = [];
+
+  for (const cName of Object.keys(fullLeaderboards)) {
+    if (cName === courseName) continue;
+    const board = fullLeaderboards[cName];
+    if (!board) continue;
+    let minTime = Infinity;
+    for (const pKey in board) {
+      const t = board[pKey];
+      if (typeof t === "number" && t > 0 && t < minTime) {
+        minTime = t;
+      }
+    }
+    if (minTime !== Infinity) {
+      otherCourseRecords[cName] = minTime;
+      otherCourseNames.push(cName);
+    }
+  }
+
+  const athleteByKey = new Map<string, PlayerProfile>();
+  const otherCoursePts: Record<string, number> = {};
+  const otherCourseCount: Record<string, number> = {};
+
+  for (let i = 0; i < athletePool.length; i++) {
+    const pt = athletePool[i];
+    athleteByKey.set(pt.pKey, pt);
+    let pts = 0;
+    let count = 0;
+    for (let j = 0; j < otherCourseNames.length; j++) {
+      const cName = otherCourseNames[j];
+      const time = fullLeaderboards[cName]?.[pt.pKey];
+      const cr = otherCourseRecords[cName];
+      if (typeof time === "number" && time > 0 && cr > 0) {
+        pts += Math.min(100, (cr / time) * 100);
+        count++;
+      }
+    }
+    otherCoursePts[pt.pKey] = pts;
+    otherCourseCount[pt.pKey] = count;
+  }
+
+  return {
+    courseName,
+    records,
+    athletePool,
+    athleteByKey,
+    existingTimesList,
+    otherCoursePts,
+    otherCourseCount,
+    originalRanks,
+  };
+}
+
+export function computeSimulatedGlobalImpactFromContext(
+  ctx: SimulatorContext,
+  selectedAthlete: PlayerProfile,
+  targetTime: number,
+  courseRecord: number,
+) {
+  const { existingTimesList, athletePool, otherCoursePts, otherCourseCount, originalRanks } = ctx;
+
   let minOtherTime = Infinity;
   for (const pKey in existingTimesList) {
     const t = existingTimesList[pKey];
@@ -1054,54 +1128,27 @@ export function computeSimulatedGlobalImpact(
       : baselineCR;
   const oldCR = courseRecord || 1;
 
-  const allCourseNames = new Set(Object.keys(fullLeaderboards));
-  allCourseNames.add(courseName);
-
-  const courseRecords: Record<string, number> = {};
-  for (const cName of allCourseNames) {
-    if (cName === courseName) {
-      courseRecords[cName] = simulatedCR;
-    } else {
-      const times = Object.values(fullLeaderboards[cName] || {});
-      const validTimes = times.filter((t) => typeof t === "number" && t > 0);
-      courseRecords[cName] = validTimes.length > 0 ? Math.min(...validTimes) : 0;
-    }
-  }
-
   const simulatedRatings: Record<string, number> = {};
   const simulatedCoursesCount: Record<string, number> = {};
   let totalPointsDestroyed = 0;
 
-  for (const pt of athletePool) {
-    let totalPts = 0;
-    let totalRuns = 0;
+  for (let i = 0; i < athletePool.length; i++) {
+    const pt = athletePool[i];
+    const key = pt.pKey;
+    let totalPts = otherCoursePts[key] || 0;
+    let totalRuns = otherCourseCount[key] || 0;
 
-    for (const cName of allCourseNames) {
-      let time = fullLeaderboards[cName]?.[pt.pKey];
-
-      if (cName === courseName) {
-        if (pt.pKey === selectedAthlete.pKey) {
-          time = targetTime;
-        }
-        const cr = courseRecords[cName];
-        if (typeof time === "number" && time > 0 && cr > 0) {
-          totalPts += Math.min(100, (cr / time) * 100);
-          totalRuns++;
-        }
-      } else {
-        const cr = courseRecords[cName];
-        if (typeof time === "number" && time > 0 && cr > 0) {
-          totalPts += Math.min(100, (cr / time) * 100);
-          totalRuns++;
-        }
-      }
+    const time = key === selectedAthlete.pKey ? targetTime : existingTimesList[key];
+    if (typeof time === "number" && time > 0 && simulatedCR > 0) {
+      totalPts += Math.min(100, (simulatedCR / time) * 100);
+      totalRuns++;
     }
 
-    simulatedRatings[pt.pKey] = totalRuns > 0 ? totalPts / totalRuns : 0;
-    simulatedCoursesCount[pt.pKey] = totalRuns;
+    simulatedRatings[key] = totalRuns > 0 ? totalPts / totalRuns : 0;
+    simulatedCoursesCount[key] = totalRuns;
 
-    if (pt.pKey !== selectedAthlete.pKey) {
-      const ptOriginalTime = existingTimesList[pt.pKey];
+    if (key !== selectedAthlete.pKey) {
+      const ptOriginalTime = existingTimesList[key];
       if (typeof ptOriginalTime === "number" && ptOriginalTime > 0) {
         const oldCoursePts = Math.min(100, (oldCR / ptOriginalTime) * 100);
         const newCoursePts = Math.min(100, (simulatedCR / ptOriginalTime) * 100);
@@ -1187,6 +1234,30 @@ export function computeSimulatedGlobalImpact(
   };
 }
 
+export function computeSimulatedGlobalImpact(
+  selectedAthlete: PlayerProfile,
+  targetTime: number,
+  courseName: string,
+  fullLeaderboards: Record<string, Record<string, number>>,
+  athletePool: PlayerProfile[],
+  courseRecord: number,
+  originalRanks: Record<string, number>,
+) {
+  const ctx = buildSimulatorContext(
+    courseName,
+    [],
+    fullLeaderboards,
+    athletePool,
+    originalRanks,
+  );
+  return computeSimulatedGlobalImpactFromContext(
+    ctx,
+    selectedAthlete,
+    targetTime,
+    courseRecord,
+  );
+}
+
 export interface CourseBoostTarget {
   courseName: string;
   courseKey: string;
@@ -1210,22 +1281,30 @@ export interface PinnedAthleteRadar {
   sortedBoostTargets: CourseBoostTarget[];
 }
 
+export function getRequiredCoursesForDivision(
+  gender: "M" | "F",
+  mode: "all-time" | "2026" = "all-time",
+): number {
+  return mode === "2026" ? (gender === "F" ? 3 : 5) : gender === "F" ? 4 : 8;
+}
+
 export function computePinnedAthleteCourseRadar(params: {
   player: PlayerProfile | null | undefined;
   performances: PlayerPerformance[] | undefined;
   courseLeaderboards?: Record<string, Record<string, number>>;
   mode?: "all-time" | "2026";
+  coursesCountFallback?: number;
 }): PinnedAthleteRadar {
   const {
     player,
     performances = [],
     courseLeaderboards = {},
     mode = "all-time",
+    coursesCountFallback,
   } = params;
 
   const gender: "M" | "F" = player?.gender === "F" ? "F" : "M";
-  const requiredCourses =
-    mode === "2026" ? (gender === "F" ? 3 : 5) : gender === "F" ? 4 : 8;
+  const requiredCourses = getRequiredCoursesForDivision(gender, mode);
 
   // Deduplicate by course key keeping the athlete's best (highest-point / fastest) run per course
   const bestByCourse = new Map<
@@ -1245,17 +1324,26 @@ export function computePinnedAthleteCourseRadar(params: {
           ? perf.time
           : 0;
     if (time <= 0) continue;
-    const pts =
+    const rawPts =
       typeof perf?.points === "number" && Number.isFinite(perf.points)
-        ? Math.min(100, Math.max(0, perf.points))
-        : 0;
+        ? perf.points
+        : typeof perf?.pts === "number" && Number.isFinite(perf.pts)
+          ? perf.pts
+          : 0;
+    const pts = Math.min(100, Math.max(0, rawPts));
     const prev = bestByCourse.get(key);
     if (!prev || pts > prev.pts || (pts === prev.pts && time < prev.time)) {
       bestByCourse.set(key, { courseName: rawName, time, pts });
     }
   }
 
-  const currentCourses = bestByCourse.size;
+  const fallbackCourses =
+    typeof coursesCountFallback === "number" &&
+    Number.isFinite(coursesCountFallback) &&
+    coursesCountFallback > 0
+      ? Math.floor(coursesCountFallback)
+      : 0;
+  const currentCourses = Math.max(bestByCourse.size, fallbackCourses);
   const isQualified = currentCourses >= requiredCourses;
   const remainingToQualify = Math.max(0, requiredCourses - currentCourses);
 
@@ -1276,8 +1364,8 @@ export function computePinnedAthleteCourseRadar(params: {
     totalPts += entry.pts;
   }
   const currentAvgLQ =
-    currentCourses > 0
-      ? totalPts / currentCourses
+    bestByCourse.size > 0
+      ? totalPts / bestByCourse.size
       : typeof player?.rating === "number" && Number.isFinite(player.rating)
         ? player.rating
         : 0;

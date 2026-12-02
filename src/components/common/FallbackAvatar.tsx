@@ -53,6 +53,13 @@ const generateAvatarSvg = (name: string, initials: string) => {
   const scale =
     initials.length === 3 ? 0.75 : initials.length === 1 ? 1.1 : 0.9;
 
+  const safeInitials = initials
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
     <defs>
       <linearGradient id="g${hash}" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -70,7 +77,7 @@ const generateAvatarSvg = (name: string, initials: string) => {
     <rect width="100" height="100" fill="url(#g${hash})" />
     <circle cx="20" cy="20" r="120" fill="url(#r${hash})" />
     <text x="50" y="52" filter="url(#shadow${hash})" font-family="system-ui, sans-serif" font-weight="900" font-size="${40 * scale}" fill="#ffffff" text-anchor="middle" dominant-baseline="central" alignment-baseline="central" letter-spacing="2">
-      ${initials}
+      ${safeInitials}
     </text>
   </svg>`;
 
@@ -98,7 +105,7 @@ export const FallbackAvatar = React.memo(
         src={src}
         alt={name || "Avatar"}
         className={cn(
-          "rounded-full object-cover ios-gpu-fix ring-1 ring-inset ring-black/10 dark:ring-white/10",
+          "w-full h-full rounded-full object-cover ios-gpu-fix ring-1 ring-inset ring-black/10 dark:ring-white/10",
           sizeCls,
           className,
         )}
@@ -106,13 +113,6 @@ export const FallbackAvatar = React.memo(
         loading="lazy"
         decoding="async"
       />
-    );
-  },
-  (prev, next) => {
-    return (
-      prev.name === next.name &&
-      prev.initialsOverride === next.initialsOverride &&
-      prev.className === next.className
     );
   },
 );

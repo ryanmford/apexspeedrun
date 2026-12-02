@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -24,6 +24,8 @@ import {
   normalizeForSearch,
   normalizeName,
 } from "../../lib/asr-utils";
+import { InspectorSegmentedControl } from "./InspectorComponents";
+import { ASREmptyState } from "../common/ASREmptyState";
 import type { ASRDataContext, PlayerProfile, PlayerPerformance } from "../../types";
 
 export interface ASRCompareDrawerProps {
@@ -44,6 +46,10 @@ interface CoursePerfSummary {
   rank: number;
 }
 
+interface ExclusiveCourseRow extends CoursePerfSummary {
+  hasCoords: boolean;
+}
+
 interface SharedCourseRow {
   name: string;
   timeA: number;
@@ -52,6 +58,7 @@ interface SharedCourseRow {
   lqB: number;
   delta: number; // timeA - timeB (negative => A is faster)
   winner: "A" | "B" | "TIE";
+  hasCoords: boolean;
 }
 
 function buildPlayerCourseMap(
@@ -109,18 +116,34 @@ export const ASRCompareDrawer = React.memo(
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
     const [copiedLink, setCopiedLink] = useState(false);
+    const copiedTimerRef = useRef<number | null>(null);
 
-    const resolveCourseCoords = (courseName: string): [number, number] | null => {
-      const meta = cMet?.[courseName.toUpperCase()];
-      if (!meta) return null;
-      if (Array.isArray(meta.parsedCoords) && meta.parsedCoords.length === 2) {
-        return [Number(meta.parsedCoords[0]), Number(meta.parsedCoords[1])];
-      }
-      const m = String(meta.coordinates || "").match(
-        /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/,
-      );
-      return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
-    };
+    useEffect(() => {
+      setMatrixTab("shared");
+    }, [opponentSlug]);
+
+    useEffect(() => {
+      return () => {
+        if (copiedTimerRef.current !== null) {
+          window.clearTimeout(copiedTimerRef.current);
+        }
+      };
+    }, []);
+
+    const resolveCourseCoords = useCallback(
+      (courseName: string): [number, number] | null => {
+        const meta = cMet?.[courseName.toUpperCase()];
+        if (!meta) return null;
+        if (Array.isArray(meta.parsedCoords) && meta.parsedCoords.length === 2) {
+          return [Number(meta.parsedCoords[0]), Number(meta.parsedCoords[1])];
+        }
+        const m = String(meta.coordinates || "").match(
+          /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/,
+        );
+        return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
+      },
+      [cMet],
+    );
 
     const handleOpenCourseOnMap = (courseName: string) => {
       const coords = resolveCourseCoords(courseName);
@@ -195,7 +218,7 @@ export const ASRCompareDrawer = React.memo(
         `/players/${createSlug(opponent.name)}?compare=${encodeURIComponent(
           createSlug(baseRecord.name),
         )}`,
-        { state: location.state },
+        { replace: true, state: location.state },
       );
     };
 
@@ -216,13 +239,21 @@ export const ASRCompareDrawer = React.memo(
       const pool = allPlayers.filter(
         (p) => p.pKey !== baseRecord.pKey && p.name !== baseRecord.name,
       );
-      const countShared = (p: PlayerProfile) => {
-        const oppCourses = buildPlayerCourseMap(atPerfs?.[p.pKey]);
-        let sharedCount = 0;
-        baseCourseMap.forEach((_, courseKey) => {
-          if (oppCourses.has(courseKey)) sharedCount += 1;
-        });
-        return sharedCount;
+
+      // Fast shared-course counter reusing a single Set across candidates to avoid per-player allocations
+      const matched = new Set<string>();
+      const countSharedFast = (p: PlayerProfile): number => {
+        if (baseCourseMap.size === 0) return 0;
+        const runs = atPerfs?.[p.pKey];
+        if (!Array.isArray(runs) || runs.length === 0) return 0;
+        matched.clear();
+        for (let i = 0; i < runs.length; i++) {
+          const rawName = String(runs[i]?.label || runs[i]?.course || "").trim();
+          if (!rawName) continue;
+          const upper = rawName.toUpperCase();
+          if (baseCourseMap.has(upper)) matched.add(upper);
+        }
+        return matched.size;
       };
 
       const q = normalizeForSearch(searchQuery);
@@ -235,16 +266,16 @@ export const ASRCompareDrawer = React.memo(
           )
           .sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
           .slice(0, 10)
-          .map((player) => ({ player, sharedCount: countShared(player) }));
+          .map((player) => ({ player, sharedCount: countSharedFast(player) }));
       }
 
       const baseRating = Number(baseRecord.rating || 0);
       const baseGen = baseRecord.gender;
 
-      return [...pool]
+      return pool
         .filter((p) => (p.courses || 0) >= 3)
         .map((p) => {
-          const sharedCount = countShared(p);
+          const sharedCount = countSharedFast(p);
           const lqDiff = Math.abs(Number(p.rating || 0) - baseRating);
           const sameGenderBonus = baseGen && p.gender === baseGen ? 0 : 12;
           const sharedBonus = sharedCount > 0 ? -Math.min(sharedCount, 5) * 1.5 : 4;
@@ -261,8 +292,8 @@ export const ASRCompareDrawer = React.memo(
       const oppCourseMap = buildPlayerCourseMap(atPerfs?.[opponent.pKey]);
 
       const shared: SharedCourseRow[] = [];
-      const onlyBase: CoursePerfSummary[] = [];
-      const onlyOpp: CoursePerfSummary[] = [];
+      const onlyBase: ExclusiveCourseRow[] = [];
+      const onlyOpp: ExclusiveCourseRow[] = [];
 
       let winsA = 0;
       let winsB = 0;
@@ -270,6 +301,7 @@ export const ASRCompareDrawer = React.memo(
 
       baseCourseMap.forEach((aPerf, key) => {
         const bPerf = oppCourseMap.get(key);
+        const hasCoords = Boolean(resolveCourseCoords(aPerf.name));
         if (bPerf) {
           const delta = Number((aPerf.time - bPerf.time).toFixed(2));
           let winner: "A" | "B" | "TIE" = "TIE";
@@ -290,15 +322,19 @@ export const ASRCompareDrawer = React.memo(
             lqB: bPerf.lq,
             delta,
             winner,
+            hasCoords,
           });
         } else {
-          onlyBase.push(aPerf);
+          onlyBase.push({ ...aPerf, hasCoords });
         }
       });
 
       oppCourseMap.forEach((bPerf, key) => {
         if (!baseCourseMap.has(key)) {
-          onlyOpp.push(bPerf);
+          onlyOpp.push({
+            ...bPerf,
+            hasCoords: Boolean(resolveCourseCoords(bPerf.name)),
+          });
         }
       });
 
@@ -348,12 +384,6 @@ export const ASRCompareDrawer = React.memo(
           fmt: (v: number) => v.toFixed(2),
         },
         {
-          label: "Total Points",
-          a: Number(baseRecord.pts || 0),
-          b: Number(opponent.pts || 0),
-          fmt: (v: number) => v.toFixed(2),
-        },
-        {
           label: "World Records",
           a: baseWRs,
           b: oppWRs,
@@ -369,12 +399,6 @@ export const ASRCompareDrawer = React.memo(
           label: "Courses",
           a: baseCourses,
           b: oppCourses,
-          fmt: (v: number) => String(Math.round(v)),
-        },
-        {
-          label: "Verified Runs",
-          a: Number(baseRecord.runs || baseCourseMap.size),
-          b: Number(opponent.runs || oppCourseMap.size),
           fmt: (v: number) => String(Math.round(v)),
         },
         {
@@ -396,13 +420,19 @@ export const ASRCompareDrawer = React.memo(
         lqGap,
         closestLoss,
       };
-    }, [opponent, baseRecord, baseCourseMap, atPerfs, setterMet]);
+    }, [opponent, baseRecord, baseCourseMap, atPerfs, setterMet, resolveCourseCoords]);
 
     const handleCopyMatchup = async () => {
       const ok = await copyTextWithFallback(window.location.href);
       if (ok) {
         setCopiedLink(true);
-        window.setTimeout(() => setCopiedLink(false), 2000);
+        if (copiedTimerRef.current !== null) {
+          window.clearTimeout(copiedTimerRef.current);
+        }
+        copiedTimerRef.current = window.setTimeout(() => {
+          setCopiedLink(false);
+          copiedTimerRef.current = null;
+        }, 2000);
       }
     };
 
@@ -419,56 +449,12 @@ export const ASRCompareDrawer = React.memo(
     return (
       <div
         className={cn(
-          "border-b px-4 py-5 space-y-4",
+          "border-t px-4 py-4 space-y-4 flex-1",
           theme === "dark"
-            ? "bg-zinc-950/90 border-blue-500/25"
-            : "bg-blue-50/40 border-blue-500/20",
+            ? "bg-[#030303] border-white/[0.06]"
+            : "bg-white border-black/[0.06]",
         )}
       >
-        {/* Top Bar */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <ArrowLeftRight size={15} className="text-blue-500 shrink-0" />
-            <span className="text-[11px] font-black uppercase tracking-widest text-blue-500 truncate">
-              Head-to-Head
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {opponent && (
-              <button
-                type="button"
-                onClick={handleCopyMatchup}
-                className={cn(
-                  "min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                  theme === "dark"
-                    ? "border-white/12 text-zinc-200 hover:bg-white/8"
-                    : "border-black/10 text-zinc-700 hover:bg-black/5",
-                )}
-              >
-                {copiedLink ? (
-                  <Check size={12} className="text-emerald-500" />
-                ) : (
-                  <Link2 size={12} />
-                )}
-                <span>{copiedLink ? "Copied" : "Copy Link"}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onSelectOpponent(null)}
-              aria-label="Close head-to-head comparison"
-              className={cn(
-                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                theme === "dark"
-                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                  : "text-zinc-500 hover:text-black hover:bg-black/5",
-              )}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-
         {/* Picker Mode */}
         {!opponent ? (
           <div className="space-y-3">
@@ -524,9 +510,9 @@ export const ASRCompareDrawer = React.memo(
                   type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="Clear rival search"
-                  className="p-1 opacity-60 hover:opacity-100"
+                  className="min-w-[44px] min-h-[44px] -my-2 -mr-2 flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
                 >
-                  <X size={14} />
+                  <X size={15} />
                 </button>
               )}
             </div>
@@ -537,7 +523,7 @@ export const ASRCompareDrawer = React.memo(
                 : "Closest LQ Rivals"}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-60 overflow-y-auto overscroll-contain">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {candidates.map(({ player: cand, sharedCount }) => {
                 const flag = getCombinedFlags(cand).trim();
                 return (
@@ -549,7 +535,7 @@ export const ASRCompareDrawer = React.memo(
                       onSelectOpponent(createSlug(cand.name));
                     }}
                     className={cn(
-                      "min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "bg-zinc-900/60 border-white/8 hover:border-blue-500/50 hover:bg-blue-500/10"
                         : "bg-white border-black/8 hover:border-blue-500/40 hover:bg-blue-50/70",
@@ -565,7 +551,7 @@ export const ASRCompareDrawer = React.memo(
                       {sharedCount > 0 && (
                         <span
                           className={cn(
-                            "px-1.5 py-0.5 rounded-md font-mono text-[9px] font-black uppercase tracking-wider",
+                            "px-1.5 py-0.5 rounded-md font-mono text-[10px] font-black uppercase tracking-wider",
                             theme === "dark"
                               ? "bg-blue-500/15 text-blue-400"
                               : "bg-blue-50 text-blue-700",
@@ -582,8 +568,12 @@ export const ASRCompareDrawer = React.memo(
                 );
               })}
               {candidates.length === 0 && (
-                <div className="col-span-full text-center text-xs opacity-55 py-4">
-                  No matching athletes found.
+                <div className="col-span-full">
+                  <ASREmptyState
+                    theme={theme}
+                    title="No matching athletes"
+                    message="Try another name or clear your search."
+                  />
                 </div>
               )}
             </div>
@@ -609,7 +599,7 @@ export const ASRCompareDrawer = React.memo(
                     title={`Swap to ${opponent.name} vs ${baseRecord.name}`}
                     aria-label={`Swap matchup to ${opponent.name} vs ${baseRecord.name}`}
                     className={cn(
-                      "min-w-[44px] min-h-[44px] sm:min-h-[36px] px-2 rounded-xl border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                      "min-w-[44px] min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                       theme === "dark"
                         ? "border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-blue-500/40"
                         : "border-black/10 bg-white text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40",
@@ -636,13 +626,9 @@ export const ASRCompareDrawer = React.memo(
                 </div>
 
                 <div className="min-w-0 text-right">
-                  <button
-                    type="button"
-                    onClick={() => onSelectOpponent("open")}
-                    className="text-[10px] font-black uppercase tracking-widest opacity-55 hover:text-blue-500 transition-colors"
-                  >
-                    Change
-                  </button>
+                  <div className="text-[10px] font-black uppercase tracking-widest text-emerald-500">
+                    Athlete B
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -651,11 +637,50 @@ export const ASRCompareDrawer = React.memo(
                         opponent as unknown as Record<string, unknown>,
                       )
                     }
-                    className="block w-full text-right text-xs font-black uppercase truncate mt-0.5 hover:text-blue-500 transition-colors"
+                    className="min-h-[44px] sm:min-h-[34px] w-full flex items-center justify-end text-right text-xs font-black uppercase hover:text-blue-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
                   >
-                    {opponent.name}
+                    <span className="truncate">{opponent.name}</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Matchup Quick Actions & All-Time Scope Indicator */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyMatchup}
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      theme === "dark"
+                        ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
+                        : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
+                    )}
+                  >
+                    {copiedLink ? (
+                      <Check size={12} className="text-emerald-500" />
+                    ) : (
+                      <Link2 size={12} />
+                    )}
+                    <span>{copiedLink ? "Link Copied" : "Copy Matchup"}</span>
+                  </button>
+                  <span className="text-[10px] font-black uppercase tracking-widest opacity-45 px-1 whitespace-nowrap">
+                    <span className="sm:hidden">All-Time</span>
+                    <span className="hidden sm:inline">All-Time H2H</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectOpponent("open")}
+                  className={cn(
+                    "min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    theme === "dark"
+                      ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
+                      : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
+                  )}
+                >
+                  <span>Change Rival</span>
+                </button>
               </div>
 
               {/* Pass Target / Gap Readout */}
@@ -704,7 +729,7 @@ export const ASRCompareDrawer = React.memo(
                             onClick={() =>
                               openCourseInspector(comparison.closestLoss!.name)
                             }
-                            className="font-bold underline decoration-blue-500/50 hover:text-blue-500 transition-colors"
+                            className="inline-flex items-center min-h-[44px] sm:min-h-0 -my-2.5 sm:my-0 px-0.5 font-bold underline decoration-blue-500/50 hover:text-blue-500 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >
                             {comparison.closestLoss.name}
                           </button>{" "}
@@ -768,7 +793,9 @@ export const ASRCompareDrawer = React.memo(
                               "h-full rounded-full transition-all duration-300",
                               aWins
                                 ? "bg-blue-500"
-                                : "bg-zinc-400 dark:bg-zinc-600",
+                                : theme === "dark"
+                                  ? "bg-zinc-600"
+                                  : "bg-zinc-400",
                             )}
                             style={{ width: `${pctA}%` }}
                           />
@@ -779,7 +806,9 @@ export const ASRCompareDrawer = React.memo(
                               "h-full rounded-full transition-all duration-300",
                               bWins
                                 ? "bg-emerald-500"
-                                : "bg-zinc-400 dark:bg-zinc-600",
+                                : theme === "dark"
+                                  ? "bg-zinc-600"
+                                  : "bg-zinc-400",
                             )}
                             style={{ width: `${pctB}%` }}
                           />
@@ -792,153 +821,144 @@ export const ASRCompareDrawer = React.memo(
 
               {/* Shared vs. Exclusive Course Matrix */}
               <div className="pt-2 space-y-2.5">
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-current/[0.05]">
-                  {[
+                <InspectorSegmentedControl<MatrixTab>
+                  ariaLabel="Course comparison buckets"
+                  roleVariant="tablist"
+                  theme={theme}
+                  fullWidth
+                  value={matrixTab}
+                  onChange={setMatrixTab}
+                  options={[
                     {
-                      id: "shared" as MatrixTab,
+                      value: "shared" as MatrixTab,
                       label: `Shared (${comparison.shared.length})`,
                     },
                     {
-                      id: "onlyBase" as MatrixTab,
+                      value: "onlyBase" as MatrixTab,
                       label: `Only A (${comparison.onlyBase.length})`,
                     },
                     {
-                      id: "onlyOpp" as MatrixTab,
+                      value: "onlyOpp" as MatrixTab,
                       label: `Only B (${comparison.onlyOpp.length})`,
                     },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setMatrixTab(tab.id)}
-                      className={cn(
-                        "min-h-[44px] sm:min-h-[38px] py-2 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors truncate outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
-                        matrixTab === tab.id
-                          ? theme === "dark"
-                            ? "bg-zinc-800 text-white"
-                            : "bg-white text-zinc-950 shadow-xs"
-                          : "opacity-60 hover:opacity-100",
-                      )}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                  ]}
+                />
 
                 {matrixTab === "shared" ? (
                   comparison.shared.length > 0 ? (
-                    <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
-                      {comparison.shared.map((row) => {
-                        const hasCoords = Boolean(resolveCourseCoords(row.name));
-                        return (
-                          <div
-                            key={row.name}
-                            className="flex items-center gap-1"
+                    <div
+                      className={cn(
+                        "rounded-2xl border overflow-hidden divide-y",
+                        theme === "dark"
+                          ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+                          : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
+                      )}
+                    >
+                      {comparison.shared.map((row) => (
+                        <div
+                          key={row.name}
+                          className="flex items-center transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openCourseInspector(row.name)}
+                            className="flex-1 min-w-0 min-h-[48px] px-3 py-2 sm:py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
                           >
+                            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
+                              <span
+                                className={cn(
+                                  "w-2 h-2 rounded-full shrink-0",
+                                  row.winner === "A"
+                                    ? "bg-blue-500"
+                                    : row.winner === "B"
+                                      ? "bg-emerald-500"
+                                      : "bg-zinc-400",
+                                )}
+                              />
+                              <span className="text-xs font-bold uppercase truncate">
+                                {row.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 pl-4 sm:pl-0 font-mono text-[11px] tabular-nums">
+                              <span
+                                className={cn(
+                                  "font-black",
+                                  row.winner === "A"
+                                    ? "text-blue-500"
+                                    : "opacity-65",
+                                )}
+                              >
+                                {row.timeA.toFixed(2)}s
+                              </span>
+                              <span className="opacity-30">/</span>
+                              <span
+                                className={cn(
+                                  "font-black",
+                                  row.winner === "B"
+                                    ? "text-emerald-500"
+                                    : "opacity-65",
+                                )}
+                              >
+                                {row.timeB.toFixed(2)}s
+                              </span>
+                              <span
+                                className={cn(
+                                  "text-[10px] font-black px-1.5 py-0.5 rounded-md",
+                                  row.winner === "A"
+                                    ? "bg-blue-500/15 text-blue-500"
+                                    : row.winner === "B"
+                                      ? "bg-emerald-500/15 text-emerald-500"
+                                      : "bg-current/10 opacity-60",
+                                )}
+                              >
+                                {row.delta === 0
+                                  ? "0.00s"
+                                  : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)}s`}
+                              </span>
+                              <ChevronRight size={13} className="opacity-35 hidden sm:inline" />
+                            </div>
+                          </button>
+                          {row.winner === "B" && (
                             <button
                               type="button"
-                              onClick={() => openCourseInspector(row.name)}
+                              onClick={() => handleSubmitCourseRun(row.name)}
+                              aria-label={`Submit a faster run on ${row.name}`}
+                              title="Submit Run"
                               className={cn(
-                                "flex-1 min-w-0 min-h-[44px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                                "min-w-[44px] min-h-[48px] border-l flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
                                 theme === "dark"
-                                  ? "hover:bg-white/6"
-                                  : "hover:bg-black/5",
+                                  ? "border-white/[0.06] text-blue-400 hover:bg-blue-500/15"
+                                  : "border-black/[0.06] text-blue-600 hover:bg-blue-50",
                               )}
                             >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className={cn(
-                                    "w-2 h-2 rounded-full shrink-0",
-                                    row.winner === "A"
-                                      ? "bg-blue-500"
-                                      : row.winner === "B"
-                                        ? "bg-emerald-500"
-                                        : "bg-zinc-400",
-                                  )}
-                                />
-                                <span className="text-xs font-bold uppercase truncate">
-                                  {row.name}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
-                                <span
-                                  className={cn(
-                                    "font-black",
-                                    row.winner === "A"
-                                      ? "text-blue-500"
-                                      : "opacity-65",
-                                  )}
-                                >
-                                  {row.timeA.toFixed(2)}s
-                                </span>
-                                <span className="opacity-30">/</span>
-                                <span
-                                  className={cn(
-                                    "font-black",
-                                    row.winner === "B"
-                                      ? "text-emerald-500"
-                                      : "opacity-65",
-                                  )}
-                                >
-                                  {row.timeB.toFixed(2)}s
-                                </span>
-                                <span
-                                  className={cn(
-                                    "text-[10px] font-black px-1.5 py-0.5 rounded-md",
-                                    row.winner === "A"
-                                      ? "bg-blue-500/15 text-blue-500"
-                                      : row.winner === "B"
-                                        ? "bg-emerald-500/15 text-emerald-500"
-                                        : "bg-current/10 opacity-60",
-                                  )}
-                                >
-                                  {row.delta === 0
-                                    ? "0.00s"
-                                    : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)}s`}
-                                </span>
-                                <ChevronRight size={13} className="opacity-35" />
-                              </div>
+                              <UploadCloud size={14} />
                             </button>
-                            {row.winner === "B" && (
-                              <button
-                                type="button"
-                                onClick={() => handleSubmitCourseRun(row.name)}
-                                aria-label={`Submit a faster run on ${row.name}`}
-                                title="Submit Run"
-                                className={cn(
-                                  "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                                  theme === "dark"
-                                    ? "text-blue-400 hover:bg-blue-500/15"
-                                    : "text-blue-600 hover:bg-blue-50",
-                                )}
-                              >
-                                <UploadCloud size={14} />
-                              </button>
-                            )}
-                            {hasCoords && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenCourseOnMap(row.name)}
-                                aria-label={`Show ${row.name} on map`}
-                                title="View on Map"
-                                className={cn(
-                                  "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                                  theme === "dark"
-                                    ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
-                                    : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
-                                )}
-                              >
-                                <MapIcon size={14} />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
+                          )}
+                          {row.hasCoords && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenCourseOnMap(row.name)}
+                              aria-label={`Show ${row.name} on map`}
+                              title="View on Map"
+                              className={cn(
+                                "min-w-[44px] min-h-[48px] border-l flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+                                theme === "dark"
+                                  ? "border-white/[0.06] text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
+                                  : "border-black/[0.06] text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
+                              )}
+                            >
+                              <MapIcon size={14} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   ) : (
-                    <div className="text-center text-xs opacity-50 py-4">
-                      No shared courses logged yet.
-                    </div>
+                    <ASREmptyState
+                      theme={theme}
+                      title="No shared courses"
+                      message="No overlapping courses logged between these two athletes yet."
+                    />
                   )
                 ) : (
                   (() => {
@@ -951,85 +971,86 @@ export const ASRCompareDrawer = React.memo(
                         ? "bg-blue-500"
                         : "bg-emerald-500";
                     return rows.length > 0 ? (
-                      <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
-                        {rows.map((row) => {
-                          const hasCoords = Boolean(resolveCourseCoords(row.name));
-                          return (
-                            <div
-                              key={row.name}
-                              className="flex items-center gap-1"
+                      <div
+                        className={cn(
+                          "rounded-2xl border overflow-hidden divide-y",
+                          theme === "dark"
+                            ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+                            : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
+                        )}
+                      >
+                        {rows.map((row) => (
+                          <div
+                            key={row.name}
+                            className="flex items-center transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openCourseInspector(row.name)}
+                              className="flex-1 min-w-0 min-h-[48px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
                             >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={cn(
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    dotColor,
+                                  )}
+                                />
+                                <span className="text-xs font-bold uppercase truncate">
+                                  {row.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                                <span className="font-black opacity-80">
+                                  {row.time.toFixed(2)}s
+                                </span>
+                                <span className="text-[10px] opacity-55">
+                                  {row.lq.toFixed(2)} LQ
+                                </span>
+                                <ChevronRight size={13} className="opacity-35" />
+                              </div>
+                            </button>
+                            {matrixTab === "onlyOpp" && (
                               <button
                                 type="button"
-                                onClick={() => openCourseInspector(row.name)}
+                                onClick={() => handleSubmitCourseRun(row.name)}
+                                aria-label={`Submit run for ${row.name}`}
+                                title="Submit Run"
                                 className={cn(
-                                  "flex-1 min-w-0 min-h-[44px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                  "min-w-[44px] min-h-[48px] border-l flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
                                   theme === "dark"
-                                    ? "hover:bg-white/6"
-                                    : "hover:bg-black/5",
+                                    ? "border-white/[0.06] text-blue-400 hover:bg-blue-500/15"
+                                    : "border-black/[0.06] text-blue-600 hover:bg-blue-50",
                                 )}
                               >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span
-                                    className={cn(
-                                      "w-2 h-2 rounded-full shrink-0",
-                                      dotColor,
-                                    )}
-                                  />
-                                  <span className="text-xs font-bold uppercase truncate">
-                                    {row.name}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
-                                  <span className="font-black opacity-80">
-                                    {row.time.toFixed(2)}s
-                                  </span>
-                                  <span className="text-[10px] opacity-55">
-                                    {row.lq.toFixed(2)} LQ
-                                  </span>
-                                  <ChevronRight size={13} className="opacity-35" />
-                                </div>
+                                <UploadCloud size={14} />
                               </button>
-                              {matrixTab === "onlyOpp" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSubmitCourseRun(row.name)}
-                                  aria-label={`Submit run for ${row.name}`}
-                                  title="Submit Run"
-                                  className={cn(
-                                    "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                                    theme === "dark"
-                                      ? "text-blue-400 hover:bg-blue-500/15"
-                                      : "text-blue-600 hover:bg-blue-50",
-                                  )}
-                                >
-                                  <UploadCloud size={14} />
-                                </button>
-                              )}
-                              {hasCoords && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenCourseOnMap(row.name)}
-                                  aria-label={`Show ${row.name} on map`}
-                                  title="View on Map"
-                                  className={cn(
-                                    "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                                    theme === "dark"
-                                      ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
-                                      : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
-                                  )}
-                                >
-                                  <MapIcon size={14} />
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
+                            )}
+                            {row.hasCoords && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCourseOnMap(row.name)}
+                                aria-label={`Show ${row.name} on map`}
+                                title="View on Map"
+                                className={cn(
+                                  "min-w-[44px] min-h-[48px] border-l flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+                                  theme === "dark"
+                                    ? "border-white/[0.06] text-zinc-400 hover:text-blue-400 hover:bg-blue-500/10"
+                                    : "border-black/[0.06] text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
+                                )}
+                              >
+                                <MapIcon size={14} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     ) : (
-                      <div className="text-center text-xs opacity-50 py-4">
-                        No courses in this bucket.
-                      </div>
+                      <ASREmptyState
+                        theme={theme}
+                        title="No courses here"
+                        message="No exclusive courses logged in this bucket."
+                      />
                     );
                   })()
                 )}

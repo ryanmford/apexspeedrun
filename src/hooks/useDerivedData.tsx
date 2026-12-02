@@ -1,11 +1,10 @@
-import { useMemo, useCallback, startTransition } from "react";
+import { useMemo, useCallback, startTransition, useSyncExternalStore } from "react";
 import { useDataStore } from "../store/useDataStore";
 import { useAppStore } from "../store/useAppStore";
 import {
   useLocation,
   useNavigate,
   useSearchParams,
-  useNavigationType,
 } from "react-router-dom";
 import {
   normalizeName,
@@ -52,29 +51,71 @@ export function safeDecodeSegment(segment: string): string | null {
   }
 }
 
+interface ForwardStackEntry {
+  pathname: string;
+  search: string;
+  state: unknown;
+}
+
+const modalForwardStack: ForwardStackEntry[] = [];
+const forwardStackListeners = new Set<() => void>();
+let forwardStackVersion = 0;
+
+function notifyForwardStack() {
+  forwardStackVersion += 1;
+  forwardStackListeners.forEach((fn) => fn());
+}
+
+function subscribeForwardStack(listener: () => void) {
+  forwardStackListeners.add(listener);
+  return () => {
+    forwardStackListeners.delete(listener);
+  };
+}
+
+function getForwardStackVersion() {
+  return forwardStackVersion;
+}
+
+function pushForwardEntry(entry: ForwardStackEntry) {
+  modalForwardStack.push(entry);
+  if (modalForwardStack.length > 25) {
+    modalForwardStack.shift();
+  }
+  notifyForwardStack();
+}
+
+function popForwardEntry(): ForwardStackEntry | undefined {
+  const entry = modalForwardStack.pop();
+  notifyForwardStack();
+  return entry;
+}
+
+function clearForwardStack() {
+  if (modalForwardStack.length > 0) {
+    modalForwardStack.length = 0;
+    notifyForwardStack();
+  }
+}
+
 export const useAppNavigation = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const navType = useNavigationType();
-
-  const currentIdx = location.state?.customIdx || 0;
-  let updatedMaxIdx = currentIdx;
-  try {
-    const globalMaxIdx = parseInt(sessionStorage.getItem("maxIdx") || "0", 10);
-    if (navType === "PUSH") {
-      sessionStorage.setItem("maxIdx", currentIdx.toString());
-    } else if (currentIdx > globalMaxIdx) {
-      sessionStorage.setItem("maxIdx", currentIdx.toString());
-    }
-    updatedMaxIdx = parseInt(sessionStorage.getItem("maxIdx") || "0", 10);
-  } catch {
-    // Ignore sessionStorage errors in restricted WebViews/frames
-  }
-  const canGoForward = currentIdx < updatedMaxIdx;
+  const stackVersion = useSyncExternalStore(
+    subscribeForwardStack,
+    getForwardStackVersion,
+    getForwardStackVersion,
+  );
+  const canGoForward = stackVersion >= 0 && modalForwardStack.length > 0;
 
   const goForwardOne = useCallback(() => {
     try {
-      navigate(1);
+      const nextEntry = popForwardEntry();
+      if (!nextEntry) return;
+      navigate(`${nextEntry.pathname}${nextEntry.search}`, {
+        state: nextEntry.state,
+        replace: true,
+      });
     } catch (e) {
       console.error(e);
     }
@@ -98,6 +139,7 @@ export const useAppNavigation = () => {
           (entityData as { label?: string })?.label ||
           (typeof entityData === "string" ? entityData : "");
         if (entityName && typeof entityName === "string") {
+          clearForwardStack();
           const slug = encodeURIComponent(createSlug(entityName));
           const entityCategory =
             typeof entityData === "object" && entityData !== null
@@ -124,8 +166,16 @@ export const useAppNavigation = () => {
             return;
           }
 
-          // We preserve the current search params (like eventType)
-          const search = location.search;
+          // Preserve only global view context (e.g. eventType); strip entity-scoped params
+          // so tabs, sorts, filters, and H2H rivals never leak across inspector modals.
+          const currentParams = new URLSearchParams(location.search);
+          const nextParams = new URLSearchParams();
+          const eventTypeParam = currentParams.get("eventType");
+          if (eventTypeParam) {
+            nextParams.set("eventType", eventTypeParam);
+          }
+          const qs = nextParams.toString();
+          const search = qs ? `?${qs}` : "";
 
           // Navigate to the new path, keeping background state in location.state if possible,
           // or just navigating to the path directly.
@@ -146,6 +196,7 @@ export const useAppNavigation = () => {
 
   const closeModals = useCallback(() => {
     try {
+      clearForwardStack();
       let current = location;
       // Iterate until we find the root location that doesn't have a backgroundLocation
       while (current.state && current.state.backgroundLocation) {
@@ -172,6 +223,11 @@ export const useAppNavigation = () => {
     try {
       const backgroundLocation = location.state?.backgroundLocation;
       if (backgroundLocation) {
+        pushForwardEntry({
+          pathname: location.pathname,
+          search: location.search,
+          state: location.state,
+        });
         // Manually push/replace to the previous state to avoid iframe history.back() bugs
         navigate(`${backgroundLocation.pathname}${backgroundLocation.search}`, {
           state: backgroundLocation.state,

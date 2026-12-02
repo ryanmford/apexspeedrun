@@ -184,7 +184,7 @@ export const ASRLiveTicker = React.memo(
           )}
         >
           <div className="relative z-10 opacity-40 text-[10px] font-black uppercase tracking-[0.2em] animate-pulse ticker-edge-mask px-6">
-            SCANNING LIVE STATS...
+            Loading recent runs...
           </div>
         </div>
       );
@@ -197,7 +197,7 @@ export const ASRLiveTicker = React.memo(
     ) => (
       <div
         key={`${copyPrefix}-${entry.key}`}
-        className="flex items-center h-11 leading-none font-black tracking-[0.02em] text-[11px] sm:text-[12px] group transition-colors select-none italic"
+        className="flex items-center h-11 leading-none font-black tracking-[0.02em] text-[11px] sm:text-[12px] group transition-colors select-none"
       >
         <span
           className={cn(

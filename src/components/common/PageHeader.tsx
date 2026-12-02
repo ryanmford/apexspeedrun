@@ -8,28 +8,24 @@ interface PageHeaderProps {
 }
 
 export const PageHeader = ({ title, theme, children }: PageHeaderProps) => {
+  const isDark = theme === "dark";
   return (
     <>
       {title && (
-        <div className="px-4 mb-4 flex items-center gap-3">
-          <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tighter italic leading-none whitespace-nowrap text-zinc-900 dark:text-white pr-2">
+        <div className="px-4 mb-3 flex items-center gap-3">
+          <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tighter leading-none whitespace-nowrap text-zinc-900 dark:text-white pr-2">
             {title}
           </h1>
         </div>
       )}
       {children && (
-        <div
-          className={cn(
-            "mb-4 sticky z-[50]",
-            "top-[calc(60px+max(12px,var(--safe-top)))] sm:top-[calc(64px+max(16px,var(--safe-top)))]",
-          )}
-        >
+        <div className="mb-3 sm:sticky sm:z-[50] sm:top-[var(--asr-header-h,68px)] w-full">
           <div
             className={cn(
-              "flex flex-col gap-2 w-[100vw] ml-[calc(50%-50vw)] mr-[calc(50%-50vw)] backdrop-blur-xl shadow-sm border-y transition-colors px-4 py-3 sm:px-6 sm:py-3",
-              theme === "dark"
-                ? "border-white/5 bg-[#030303]/95 supports-[backdrop-filter]:bg-zinc-950/70"
-                : "border-black/5 bg-[#FAFAFA]/95 supports-[backdrop-filter]:bg-white/70"
+              "w-full border-b transition-colors px-3 sm:px-4 py-2.5 sm:py-3 sm:backdrop-blur-md",
+              isDark
+                ? "border-white/[0.06] bg-[#030303]/95 sm:bg-[#030303]/88"
+                : "border-black/[0.06] bg-[#FAFAFA]/95 sm:bg-[#FAFAFA]/88",
             )}
           >
             <div className="w-full max-w-5xl mx-auto flex flex-col gap-2">

@@ -147,31 +147,17 @@ video::-webkit-media-controls-start-playback-button {
 }
 
 
-@keyframes border-shift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-.animate-border-shift {
-  animation: border-shift 5s ease-in-out infinite;
-  background-size: 200% 100%;
-}
-.neon-gradient-base {
-  background: linear-gradient(90deg, #52525b, #a1a1aa, #f4f4f5, #a1a1aa, #52525b);
-  background-size: 200% 100%;
+/* Normalize WebKit search input decorations once globally */
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
 }
 
-@keyframes sweep {
-  0% { transform: translateX(-200%); }
-  50% { transform: translateX(400%); }
-  100% { transform: translateX(400%); }
-}
 @keyframes shimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
-}
-.metallic-sweep {
-  animation: sweep 3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .textured-surface::after {
@@ -449,9 +435,7 @@ video::-webkit-media-controls-start-playback-button {
   .asr-marquee-track,
   .asr-location-halo,
   .asr-location-pulse-ring,
-  .asr-location-core,
-  .animate-border-shift,
-  .metallic-sweep {
+  .asr-location-core {
     animation: none !important;
   }
 

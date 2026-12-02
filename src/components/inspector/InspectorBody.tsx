@@ -3,9 +3,8 @@ import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
 import { useLeaderboards } from "../../hooks/useAppCalculations";
 import { DetailsSkeleton } from "../common/Skeletons";
-import { cn } from "../../lib/asr-utils";
+import { ASREmptyState } from "../common/ASREmptyState";
 import { fetchCourseDetail, fetchPlayerDetail } from "../../hooks/useASRData";
-import { SearchX, AlertCircle } from "lucide-react";
 import type { CourseData, PlayerProfile, TeamProfile } from "../../types";
 
 const PlayerDetails = React.lazy(() =>
@@ -69,11 +68,13 @@ export const InspectorBody = React.memo(
     const { settersWithImpact, setterMet } = useSettersDerived();
     const { pRaw, playerLB_AT, playerLB_OP, playerLB_2026 } = useLeaderboards();
     const season26Data = useDataStore((s) => s.season26Data);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
 
     const dataContext = React.useMemo(() => ({
       data: dataCore,
       atPerfs: atPerfs,
       opPerfs: opPerfs,
+      season26Perfs: season26Perfs,
       atMet: atMet,
       openData: openData,
       cMet: cMet,
@@ -98,7 +99,7 @@ export const InspectorBody = React.memo(
       courseRecords_M_2026: courseRecords_M_2026,
       courseRecords_F_2026: courseRecords_F_2026,
     }), [
-      dataCore, atPerfs, opPerfs, atMet, openData, cMet, 
+      dataCore, atPerfs, opPerfs, season26Perfs, atMet, openData, cMet, 
       playerLB_AT, playerLB_OP, playerLB_2026, season26Data, setterMet, pRaw, 
       settersWithImpact, atRawBest, opRawBest, lbAT, 
       lbOpen, teamsAggregated, courseRunsHistory, masterCourseList,
@@ -121,42 +122,28 @@ export const InspectorBody = React.memo(
     }, [type, finalData, isNotFound, snapshotKind]);
 
     if (isNotFound) {
+      const entityTitle =
+        type === "player"
+          ? "Player Not Found"
+          : type === "course"
+            ? "Course Not Found"
+            : type === "setter"
+              ? "Setter Not Found"
+              : type === "gym"
+                ? "Gym Not Found"
+                : type === "team"
+                  ? "Team Not Found"
+                  : type === "region"
+                    ? "Region Not Found"
+                    : "Record Not Found";
       return (
-        <div className="flex flex-col items-center justify-center p-6 sm:p-10 text-center min-h-[60vh]">
-          <div
-            className={cn(
-              "p-8 sm:p-12 w-full max-w-sm rounded-[2rem] border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
-              "theme-panel",
-            )}
-          >
-            <div className={cn("w-16 h-16 rounded-full flex items-center justify-center mb-2", "bg-black/5 dark:bg-white/5")}>
-              <SearchX size={28} className={"theme-text-faint"} />
-            </div>
-            
-            <h2 className={cn("text-lg sm:text-xl font-black uppercase tracking-widest", "theme-text-base")}>
-              {type === "player"
-                ? "Player Not Found"
-                : type === "course"
-                  ? "Course Not Found"
-                  : type === "setter"
-                    ? "Setter Not Found"
-                    : type === "gym"
-                      ? "Gym Not Found"
-                      : type === "team"
-                        ? "Team Not Found"
-                        : type === "region"
-                          ? "Region Not Found"
-                          : "Entity Not Found"}
-            </h2>
-            <p
-              className={cn(
-                "text-[10px] font-bold uppercase tracking-widest opacity-50 px-2 line-clamp-2",
-                "theme-text-muted",
-              )}
-            >
-              ID: {requestedId}
-            </p>
-          </div>
+        <div className="flex flex-col items-center justify-center p-6 sm:p-10 min-h-[55vh]">
+          <ASREmptyState
+            theme={theme}
+            title={entityTitle}
+            message={requestedId ? `No match for "${requestedId}".` : "This entry does not exist in the dataset."}
+            className="w-full max-w-sm"
+          />
         </div>
       );
     }
@@ -217,39 +204,15 @@ export const InspectorBody = React.memo(
           />
         );
         break;
-      case "info":
-        content = (
-          <div className="p-10 text-center flex flex-col gap-4 items-center justify-center min-h-[50vh]">
-            <h2 className="text-2xl font-black uppercase tracking-widest">
-              {String(finalData?.name || "INFORMATION")}
-            </h2>
-            <p
-              className={cn(
-                "max-w-md mx-auto text-sm opacity-60",
-                "theme-text-base",
-              )}
-            >
-              Detailed information will be available soon.
-            </p>
-          </div>
-        );
-        break;
       default:
         content = (
-          <div className="p-10 flex flex-col items-center justify-center min-h-[50vh]">
-            <div
-              className={cn(
-                "p-8 sm:p-12 w-full max-w-sm rounded-[2rem] border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
-                "theme-panel",
-              )}
-            >
-              <div className={cn("w-16 h-16 rounded-full flex items-center justify-center mb-2", "bg-black/5 dark:bg-white/5")}>
-                <AlertCircle size={28} className={"theme-text-faint"} />
-              </div>
-              <h2 className={cn("text-lg sm:text-xl font-black uppercase tracking-widest", "theme-text-base")}>
-                NO DATA FOUND
-              </h2>
-            </div>
+          <div className="p-6 sm:p-10 flex flex-col items-center justify-center min-h-[50vh]">
+            <ASREmptyState
+              theme={theme}
+              title="No Data Found"
+              message="No profile data available for this selection."
+              className="w-full max-w-sm"
+            />
           </div>
         );
         break;

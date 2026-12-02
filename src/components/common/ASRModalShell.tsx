@@ -72,11 +72,11 @@ export const ASRModalShell = ({
         tabIndex={-1}
         {...swipeHandlers}
         className={cn(
-          "relative w-full rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border-t sm:border pb-[env(safe-area-inset-bottom)] sm:pb-0",
+          "relative w-full rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border-t sm:border pb-[env(safe-area-inset-bottom)] sm:pb-0",
           maxWidthClass,
           theme === "dark"
-            ? "bg-zinc-950 text-zinc-100 border-white/10"
-            : "bg-white text-zinc-900 border-black/10",
+            ? "bg-zinc-950 text-zinc-100 border-white/[0.08]"
+            : "bg-white text-zinc-900 border-black/[0.08]",
         )}
       >
         {/* Mobile grab bar */}
@@ -97,7 +97,7 @@ export const ASRModalShell = ({
             data-swipe-handle="true"
             className={cn(
               "flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 border-b shrink-0",
-              theme === "dark" ? "border-white/10" : "border-black/5",
+              theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
             )}
           >
             <div className="min-w-0">

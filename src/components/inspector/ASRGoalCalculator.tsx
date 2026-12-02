@@ -1,5 +1,4 @@
-import React, { useMemo } from "react";
-import { Target } from "lucide-react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { cn } from "../../lib/asr-utils";
 import { computeSimulatedPlacement } from "../../lib/asr-data-compute";
 
@@ -15,6 +14,7 @@ interface ASRGoalCalculatorProps {
   gender: "M" | "F";
   targetPts: number;
   setTargetPts: (v: number) => void;
+  pinnedAvgLq?: number | null;
 }
 
 export const ASRGoalCalculator = ({
@@ -24,78 +24,163 @@ export const ASRGoalCalculator = ({
   gender,
   targetPts,
   setTargetPts,
+  pinnedAvgLq,
 }: ASRGoalCalculatorProps) => {
+  const inputId = useId();
+  const [draft, setDraft] = useState<string>(() =>
+    targetPts > 0 ? String(targetPts) : "",
+  );
+
+  useEffect(() => {
+    const parsed = parseFloat(draft);
+    if (
+      (draft === "" && targetPts > 0) ||
+      (draft !== "" && !Number.isNaN(parsed) && Math.abs(parsed - targetPts) > 1e-6)
+    ) {
+      setDraft(targetPts > 0 ? String(targetPts) : "");
+    }
+  }, [targetPts, draft]);
+
+  const isValidTarget = courseRecord > 0 && targetPts > 0 && targetPts <= 100;
+
   const requiredTimeForPts = useMemo(() => {
-    if (courseRecord && targetPts > 0) {
+    if (isValidTarget) {
       return (courseRecord / targetPts) * 100;
     }
     return 0;
-  }, [courseRecord, targetPts]);
+  }, [courseRecord, targetPts, isValidTarget]);
+
+  const presets = useMemo(() => {
+    const items: Array<{ label: string; value: number }> = [
+      { label: "90.00", value: 90 },
+      { label: "95.00", value: 95 },
+      { label: "100.00 CR", value: 100 },
+    ];
+    if (
+      typeof pinnedAvgLq === "number" &&
+      Number.isFinite(pinnedAvgLq) &&
+      pinnedAvgLq > 0 &&
+      pinnedAvgLq <= 100
+    ) {
+      const rounded = Number(pinnedAvgLq.toFixed(2));
+      items.unshift({ label: `My Avg (${rounded.toFixed(2)})`, value: rounded });
+    }
+    return items;
+  }, [pinnedAvgLq]);
+
+  const isDark = theme === "dark";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="text-sm font-medium leading-relaxed opacity-80 mt-1">
-        What time do I need to achieve a specific{" "}
-        <strong className="font-black">
-          Locomotive Quotient (LQ) / Points
-        </strong>{" "}
-        rating on this course?
+        Find the time you need to hit a target{" "}
+        <strong className="font-black">Locomotive Quotient (LQ)</strong> on this
+        course.
       </div>
 
       <div className="flex flex-col gap-2">
-        <label className="text-[10px] font-bold uppercase tracking-widest opacity-50">
-          Target LQ / Points
+        <label
+          htmlFor={inputId}
+          className="text-[10px] font-bold uppercase tracking-widest opacity-55"
+        >
+          Target LQ
         </label>
         <div className="flex items-center gap-3">
           <input
+            id={inputId}
             type="number"
             inputMode="decimal"
             step="0.01"
-            value={targetPts}
-            min={0}
+            value={draft}
+            placeholder="90.00"
+            min={0.01}
             max={100}
             onChange={(e) => {
-              let val = parseFloat(e.target.value) || 0;
-              if (val > 100) val = 100;
-              if (val < 0) val = 0;
-              setTargetPts(val);
+              const raw = e.target.value;
+              setDraft(raw);
+              if (raw.trim() === "") {
+                setTargetPts(0);
+                return;
+              }
+              const parsed = parseFloat(raw);
+              if (Number.isNaN(parsed)) return;
+              const clamped = Math.min(100, Math.max(0, parsed));
+              if (clamped !== parsed) {
+                setDraft(String(clamped));
+              }
+              setTargetPts(clamped);
             }}
             className={cn(
-              "w-full text-[16px] sm:text-2xl font-black bg-transparent border-b-2 outline-none pb-1 tabular-nums",
-              theme === "dark"
-                ? "border-white/20 focus:border-red-500"
-                : "border-black/20 focus:border-red-500",
+              "w-full text-[16px] sm:text-2xl font-mono font-black bg-transparent border-b-2 outline-none pb-1 tabular-nums",
+              isDark
+                ? "border-white/15 focus:border-blue-500"
+                : "border-black/15 focus:border-blue-500",
             )}
           />
-          <span className="text-xl font-black opacity-30">PTS</span>
+          <span className="text-lg font-mono font-black opacity-35 shrink-0">
+            LQ
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          {presets.map((preset) => {
+            const isSelected = Math.abs(targetPts - preset.value) < 0.005;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setTargetPts(preset.value);
+                  setDraft(String(preset.value));
+                }}
+                className={cn(
+                  "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  isSelected
+                    ? "bg-blue-600 border-blue-500 text-white"
+                    : isDark
+                      ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:border-white/25"
+                      : "bg-zinc-100 border-black/10 text-zinc-700 hover:border-black/25",
+                )}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       <div
         className={cn(
-          "p-5 rounded-[1.25rem] flex flex-col items-center justify-center relative overflow-hidden",
-          theme === "dark"
-            ? "bg-red-500/10 border border-red-500/20 text-red-400"
-            : "bg-red-50 border border-red-200 text-red-600",
+          "p-5 rounded-2xl border flex flex-col items-center justify-center text-center",
+          isDark
+            ? "bg-white/[0.02] border-white/[0.08]"
+            : "bg-white border-black/[0.08]",
         )}
       >
-        <Target className="absolute -right-4 -bottom-4 w-24 h-24 opacity-10" />
-        <span className="text-[10px] font-bold uppercase tracking-widest mb-1 z-10">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-1">
           Required Time
         </span>
-        <div className="text-4xl font-black tabular-nums tracking-tighter drop-shadow-sm z-10">
-          {requiredTimeForPts.toFixed(2)}s
+        <div
+          className={cn(
+            "text-4xl font-mono font-black tabular-nums tracking-tighter",
+            isValidTarget ? "text-blue-500" : "opacity-35",
+          )}
+        >
+          {isValidTarget ? `${requiredTimeForPts.toFixed(2)}s` : "—"}
         </div>
-        <div className="text-xs font-bold mt-2 opacity-80 z-10 text-center">
-          {targetPts >= 100
-            ? "⚠️ This requires tying or breaking the CR!"
-            : `This places you approx #${computeSimulatedPlacement(
-                requiredTimeForPts,
-                records,
-                courseRecord,
-              )} in ${gender === "M" ? "Men's" : "Women's"}`}
+        <div className="text-xs font-bold mt-2 opacity-75">
+          {!isValidTarget
+            ? "Enter a target LQ between 0.01 and 100."
+            : targetPts >= 100
+              ? "Ties or breaks the Course Record."
+              : `Places you approx #${computeSimulatedPlacement(
+                  requiredTimeForPts,
+                  records,
+                  courseRecord,
+                )} in ${gender === "M" ? "Men's" : "Women's"}`}
         </div>
       </div>
     </div>
   );
 };
+

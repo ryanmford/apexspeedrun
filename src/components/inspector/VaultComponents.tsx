@@ -7,89 +7,73 @@ export const TokenChip = React.memo(
     onClick,
     theme = "dark",
   }: {
-    token: { count: number | string; title: string; icon: React.ReactNode };
+    token: { id?: string; count: number | string; title: string; icon: React.ReactNode };
     onClick?: () => void;
     theme?: "light" | "dark";
   }) => {
     const countNum = Number(token.count) || 0;
-    const maxVisual = Math.floor(countNum);
-    const visuals = Array.from({ length: maxVisual });
+    const isInteractive = Boolean(countNum > 0 && onClick);
+    const visualCount = Math.min(3, Math.max(0, Math.floor(countNum)));
+    const isDark = theme === "dark";
 
-    return (
-      <button
-        type="button"
-        onClick={Number(token.count) > 0 ? onClick : undefined}
-        className={cn(
-          "flex flex-row items-center justify-between p-4 px-5 rounded-3xl border transition-all group relative outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 overflow-hidden w-full min-h-[72px] gap-4",
-          "theme-focus",
-          Number(token.count) > 0 && onClick
-            ? theme === "dark"
-              ? "bg-white/5 border-white/10 shadow-md cursor-pointer hover:border-blue-500/50 hover:bg-white/10 active:scale-95"
-              : "bg-black/5 border-black/10 shadow-sm cursor-pointer hover:border-blue-500/50 hover:bg-black/10 active:scale-95"
-            : Number(token.count) > 0
-              ? theme === "dark"
-                ? "bg-white/5 border-white/10 shadow-md cursor-default"
-                : "bg-black/5 border-black/10 shadow-sm cursor-default"
-              : theme === "dark"
-                ? "bg-transparent opacity-30 grayscale border-zinc-800 cursor-default"
-                : "bg-transparent opacity-30 grayscale border-slate-200 cursor-default",
-        )}
-      >
-        <div className="flex flex-col items-start min-w-[60px] shrink-0 z-10">
-          <span
-            className={cn(
-              "text-2xl font-black tabular-nums tracking-tighter leading-none",
-              "theme-text-base",
-            )}
-          >
-            {token.count}
-          </span>
-          <span
-            className={cn(
-              "text-[9px] font-black uppercase tracking-widest mt-1",
-              "theme-text-faint",
-            )}
-          >
+    const containerClass = cn(
+      "flex flex-col items-start justify-between p-3.5 rounded-2xl border transition-colors group relative overflow-hidden w-full min-h-[82px] gap-2 text-left",
+      isInteractive
+        ? isDark
+          ? "bg-zinc-950/70 border-white/10 cursor-pointer hover:border-blue-500/45 hover:bg-white/[0.04] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          : "bg-zinc-50 border-black/10 cursor-pointer hover:border-blue-500/45 hover:bg-white active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        : countNum > 0
+          ? isDark
+            ? "bg-zinc-950/70 border-white/[0.08]"
+            : "bg-zinc-50/80 border-black/[0.08]"
+          : isDark
+            ? "bg-transparent opacity-35 grayscale border-white/[0.06]"
+            : "bg-transparent opacity-35 grayscale border-black/[0.06]",
+    );
+
+    const content = (
+      <>
+        <div className="w-full flex items-center justify-between gap-2">
+          <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 truncate">
             {token.title}
           </span>
+          <div className="flex items-center shrink-0" aria-hidden="true">
+            {visualCount === 0 ? (
+              <span className="text-base leading-none opacity-25">{token.icon}</span>
+            ) : (
+              Array.from({ length: visualCount }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={cn(
+                    "text-base leading-none",
+                    idx > 0 && "-ml-1.5",
+                  )}
+                >
+                  {token.icon}
+                </span>
+              ))
+            )}
+          </div>
         </div>
-
-        <div
+        <span
           className={cn(
-            "flex-1 flex flex-col items-end gap-1 z-10 transition-transform text-2xl justify-center",
-            Number(token.count) > 0 && onClick
-              ? "group-hover:scale-[1.02]"
-              : "",
+            "text-xl sm:text-2xl font-black tabular-nums tracking-tight leading-none",
+            isDark ? "text-white" : "text-zinc-950",
           )}
         >
-          {maxVisual === 0 ? (
-            <div className="text-2xl opacity-20 drop-shadow-none">
-              {token.icon}
-            </div>
-          ) : (
-            Array.from({ length: Math.ceil(maxVisual / 10) }).map(
-              (_, rIndex) => (
-                <div key={rIndex} className="flex items-center justify-end">
-                  {visuals
-                    .slice(rIndex * 10, rIndex * 10 + 10)
-                    .map((_, cIndex) => {
-                      const i = rIndex * 10 + cIndex;
-                      return (
-                        <div
-                          key={i}
-                          className="text-xl leading-none -ml-1 drop-shadow-md"
-                          style={{ zIndex: i }}
-                        >
-                          {token.icon}
-                        </div>
-                      );
-                    })}
-                </div>
-              ),
-            )
-          )}
-        </div>
-      </button>
+          {token.count}
+        </span>
+      </>
     );
+
+    if (isInteractive) {
+      return (
+        <button type="button" onClick={onClick} className={containerClass}>
+          {content}
+        </button>
+      );
+    }
+
+    return <div className={containerClass}>{content}</div>;
   },
 );

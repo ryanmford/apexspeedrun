@@ -14,8 +14,6 @@ interface State {
 }
 
 export class ErrorBoundary extends Component<Props, State> {
-  public declare props: Readonly<Props>;
-  public declare setState: (state: Partial<State>) => void;
   public state: State = {
     hasError: false,
     error: null,
@@ -48,7 +46,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="flex flex-col items-center justify-center p-6 sm:p-10 text-center min-h-[50vh] w-full h-full">
           <div
             className={cn(
-              "p-8 sm:p-12 w-full max-w-sm rounded-[2rem] border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
+              "p-8 sm:p-10 w-full max-w-sm rounded-2xl border flex flex-col items-center justify-center text-center gap-4 transition-colors",
               "theme-panel",
             )}
           >
@@ -56,19 +54,19 @@ export class ErrorBoundary extends Component<Props, State> {
               <AlertTriangle size={24} className="theme-text-faint" />
             </div>
             <h3 className="text-lg sm:text-xl font-black uppercase tracking-widest theme-text-base">
-              {isModuleError ? "CONNECTION INTERRUPTED" : "RECORD NOT FOUND"}
+              {isModuleError ? "CONNECTION INTERRUPTED" : "DISPLAY ERROR"}
             </h3>
-            <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest opacity-50 px-2 theme-text-muted">
+            <p className="text-xs font-medium tracking-wide opacity-65 px-2 theme-text-muted">
               {isModuleError
                 ? "This view failed to load. Reload to reconnect."
-                : this.props.fallbackMessage || "Oops, the data lost its way! Please refresh."}
+                : this.props.fallbackMessage || "This section failed to render. Reload or return home."}
             </p>
-            <div className="mt-4 flex items-center gap-2">
+            <div className="mt-2 flex items-center gap-2">
               {isModuleError && (
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="flex items-center gap-2 px-4 py-2 rounded-full bg-blue-600 text-white hover:bg-blue-500 transition-colors text-xs font-bold uppercase tracking-[0.1em]"
+                  className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-500 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   Reload
                 </button>
@@ -79,9 +77,9 @@ export class ErrorBoundary extends Component<Props, State> {
                   this.setState({ hasError: false, error: null });
                   window.location.href = "/";
                 }}
-                className="flex items-center gap-2 px-4 py-2 rounded-full bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 transition-colors text-xs font-bold uppercase tracking-[0.1em]"
+                className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                <Home size={14} /> Go Home
+                <Home size={14} /> Return Home
               </button>
             </div>
           </div>

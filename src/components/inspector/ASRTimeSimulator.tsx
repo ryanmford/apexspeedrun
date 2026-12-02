@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Calculator, ChevronDown, ChevronUp } from "lucide-react";
-import { cn, prefersReducedMotion, THEME } from "../../lib/asr-utils";
+import { cn, prefersReducedMotion } from "../../lib/asr-utils";
 import { ASRDataContext, type PlayerProfile } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { ASRWhatIfSlider } from "./ASRWhatIfSlider";
 import { ASRGoalCalculator } from "./ASRGoalCalculator";
+import { InspectorSegmentedControl } from "./InspectorComponents";
 
 const RollingNumber = React.memo(
   ({ value, decimals = 2 }: { value: number; decimals?: number }) => {
@@ -71,6 +72,7 @@ interface ASRTimeSimulatorProps {
   }>;
   dataContext?: ASRDataContext;
   cName?: string;
+  openSignal?: number;
 }
 
 const EMPTY_PLAYERS: PlayerProfile[] = [];
@@ -83,8 +85,12 @@ export const ASRTimeSimulator = ({
   recordsF,
   dataContext,
   cName,
+  openSignal = 0,
 }: ASRTimeSimulatorProps) => {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(openSignal > 0);
+  useEffect(() => {
+    if (openSignal > 0) setIsOpen(true);
+  }, [openSignal]);
   const [mode, setMode] = useState<"slider" | "goal">("slider");
   const [targetPts, setTargetPts] = useState<number>(90);
   const rawPlayerListM = useDataStore((s) => s.playerList_M_AT);
@@ -131,131 +137,105 @@ export const ASRTimeSimulator = ({
       : playerList_F_AT.filter((p) => !p.isDivider);
   }, [gender, playerList_M_AT, playerList_F_AT]);
 
+  const pinnedAvgLq = React.useMemo(() => {
+    if (!pinnedPlayerKey) return null;
+    const match = athletePool.find((p) => p.pKey === pinnedPlayerKey);
+    return match && typeof match.rating === "number" && match.rating > 0
+      ? match.rating
+      : null;
+  }, [pinnedPlayerKey, athletePool]);
+
+  const hasBothDivisions = courseRecordM > 0 && courseRecordF > 0;
+
   if (!courseRecordM && !courseRecordF) return null;
 
   return (
     <div
       className={cn(
-        "w-full transition-all duration-300 rounded-[1.5rem] border overflow-hidden mt-4",
-        THEME.BENTO_CARD(theme),
+        "w-full transition-colors rounded-2xl border overflow-hidden",
+        theme === "dark"
+          ? "bg-zinc-950/70 border-white/[0.08]"
+          : "bg-zinc-50/80 border-black/[0.08]",
       )}
     >
-      <div className="w-full px-4 py-3 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          aria-expanded={isOpen}
-          className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={cn(
-                "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
-                theme === "dark"
-                  ? "bg-white/10 text-white"
-                  : "bg-black/5 text-black",
-              )}
-            >
-              <Calculator size={18} />
-            </div>
-            <div className="flex flex-col text-left justify-center min-w-0">
-              <span
-                className={cn(
-                  "font-black tracking-tight text-[15px] leading-[1]",
-                  "theme-text-base",
-                )}
-              >
-                STAT SIMULATOR
-              </span>
-              <span
-                className={cn(
-                  "text-[11px] uppercase tracking-wider font-semibold opacity-60 leading-[1] mt-1",
-                  "theme-text-faint",
-                )}
-              >
-                Predict your stats
-              </span>
-            </div>
-          </div>
-        </button>
-        <div className="flex items-center gap-2 shrink-0">
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
           <div
-            role="group"
-            aria-label="Simulator division"
-            className="flex bg-black/10 dark:bg-white/10 rounded-lg p-0.5"
-          >
-            <button
-              type="button"
-              aria-pressed={simGender === "M"}
-              aria-label="Men's division"
-              onClick={() => setSimGender("M")}
-              className={cn(
-                "min-w-[36px] min-h-[36px] sm:min-w-[28px] sm:min-h-[28px] px-2 text-[10px] font-black rounded-md transition-all cursor-pointer flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                simGender === "M"
-                  ? "bg-white dark:bg-zinc-800 shadow-sm text-black dark:text-white"
-                  : "text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white",
-              )}
-            >
-              M
-            </button>
-            <button
-              type="button"
-              aria-pressed={simGender === "F"}
-              aria-label="Women's division"
-              onClick={() => setSimGender("F")}
-              className={cn(
-                "min-w-[36px] min-h-[36px] sm:min-w-[28px] sm:min-h-[28px] px-2 text-[10px] font-black rounded-md transition-all cursor-pointer flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                simGender === "F"
-                  ? "bg-white dark:bg-zinc-800 shadow-sm text-black dark:text-white"
-                  : "text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white",
-              )}
-            >
-              W
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsOpen(!isOpen)}
-            aria-expanded={isOpen}
-            aria-label={isOpen ? "Collapse stat simulator" : "Expand stat simulator"}
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            {isOpen ? (
-              <ChevronUp size={20} className="opacity-50" />
-            ) : (
-              <ChevronDown size={20} className="opacity-50" />
+            className={cn(
+              "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+              theme === "dark"
+                ? "bg-white/[0.07] text-zinc-200"
+                : "bg-black/[0.05] text-zinc-800",
             )}
-          </button>
+          >
+            <Calculator size={16} />
+          </div>
+          <div className="flex flex-col text-left justify-center min-w-0">
+            <span className="font-black tracking-tight text-xs uppercase leading-none theme-text-base">
+              Stat Simulator
+            </span>
+            <span className="text-[11px] font-medium opacity-60 leading-none mt-1 truncate">
+              Predict LQ &amp; target times
+            </span>
+          </div>
         </div>
-      </div>
+        {isOpen ? (
+          <ChevronUp size={18} className="opacity-50 shrink-0" />
+        ) : (
+          <ChevronDown size={18} className="opacity-50 shrink-0" />
+        )}
+      </button>
 
       {isOpen && (
-        <div className="px-4 pb-4 pt-1 animate-in slide-in-from-top-4 fade-in duration-300">
-          <div className="flex bg-black/5 dark:bg-white/5 rounded-xl p-1 mb-4">
-            <button
-              type="button"
-              onClick={() => setMode("slider")}
-              className={cn(
-                "flex-1 py-1.5 text-xs font-black rounded-lg transition-all",
-                mode === "slider"
-                  ? "bg-white dark:bg-zinc-800 shadow-sm text-black dark:text-white"
-                  : "text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white",
-              )}
-            >
-              WHAT-IF SLIDER
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("goal")}
-              className={cn(
-                "flex-1 py-1.5 text-xs font-black rounded-lg transition-all",
-                mode === "goal"
-                  ? "bg-white dark:bg-zinc-800 shadow-sm text-black dark:text-white"
-                  : "text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white",
-              )}
-            >
-              GOAL CALCULATOR
-            </button>
+        <div
+          className={cn(
+            "px-3.5 pb-4 pt-3 border-t asr-fade-in",
+            theme === "dark" ? "border-white/[0.06]" : "border-black/[0.06]",
+          )}
+        >
+          <div className="flex items-center gap-2 mb-4">
+            <InspectorSegmentedControl<"slider" | "goal">
+              ariaLabel="Simulator mode"
+              roleVariant="tablist"
+              theme={theme}
+              fullWidth
+              className="flex-1"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "slider", label: "What-If" },
+                { value: "goal", label: "Goal" },
+              ]}
+            />
+            {hasBothDivisions ? (
+              <InspectorSegmentedControl<"M" | "F">
+                ariaLabel="Simulator division"
+                theme={theme}
+                className="shrink-0"
+                value={simGender}
+                onChange={setSimGender}
+                options={[
+                  { value: "M", label: "M", ariaLabel: "Men's division" },
+                  { value: "F", label: "W", ariaLabel: "Women's division" },
+                ]}
+              />
+            ) : (
+              <span
+                className={cn(
+                  "shrink-0 px-3 min-h-[38px] rounded-xl border inline-flex items-center justify-center text-[10px] font-mono font-black uppercase tracking-widest",
+                  theme === "dark"
+                    ? "bg-white/[0.04] border-white/[0.08] text-zinc-400"
+                    : "bg-white border-black/[0.08] text-zinc-600",
+                )}
+              >
+                {gender === "M" ? "MEN" : "WOMEN"}
+              </span>
+            )}
           </div>
 
           {mode === "slider" && (
@@ -268,7 +248,6 @@ export const ASRTimeSimulator = ({
               cName={cName}
               athletePool={athletePool}
               RollingNumber={RollingNumber}
-              isOpen={isOpen}
               pinnedPlayerKey={pinnedPlayerKey}
             />
           )}
@@ -281,6 +260,7 @@ export const ASRTimeSimulator = ({
               gender={gender}
               targetPts={targetPts}
               setTargetPts={setTargetPts}
+              pinnedAvgLq={pinnedAvgLq}
             />
           )}
         </div>

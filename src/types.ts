@@ -16,6 +16,11 @@ export interface PlayerPerformance {
   city?: string;
   country?: string;
   location?: string;
+  pKey?: string;
+  time?: number;
+  pts?: number;
+  course?: string;
+  name?: string;
   [key: string]: unknown;
 }
 
@@ -121,6 +126,7 @@ export interface PlayerProfile {
     weight?: string;
     wingspan?: string;
   };
+  [key: string]: unknown;
 }
 
 export interface CourseData {
@@ -178,6 +184,7 @@ export interface CourseData {
   dateSet?: string;
   pKey?: string;
   asrPatron?: string;
+  [key: string]: unknown;
 }
 
 export interface SetterProfile {
@@ -219,6 +226,7 @@ export interface TeamProfile {
   instagram?: string;
   youtube?: string;
   searchKey?: string;
+  [key: string]: unknown;
 }
 
 export interface TeamsAggregated {
@@ -354,8 +362,8 @@ export interface ASRDataContext {
   dnMap?: Record<string, string>;
   cMet?: Record<string, CourseData>;
   pRaw?: Record<string, Record<string, PlayerPerformance[]>>;
-  atRawBest?: Record<string, RawBestRun[]>;
-  opRawBest?: Record<string, RawBestRun[]>;
+  atRawBest?: Record<string, Record<string, RawBestRun>>;
+  opRawBest?: Record<string, Record<string, RawBestRun>>;
   courseRunsHistory?: Record<string, CourseRunEntry[]>;
   setterMet?: Record<string, SetterProfile>;
   lbAT_Courses?: GenderedCourseBoards;
