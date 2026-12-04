@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import { X, ExternalLink, Loader2, AlertTriangle } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
-import { cn, isSafeHttpUrl, resolveVideoEmbed } from "../../lib/asr-utils";
+import { cn, formatMediaTimestamp, isSafeHttpUrl, resolveVideoEmbed } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
@@ -141,7 +141,7 @@ export const ASRVideoModal = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center pointer-events-auto p-3 sm:p-6 lg:p-10"
+      className="fixed inset-0 z-[260] flex items-center justify-center pointer-events-auto p-3 sm:p-6 lg:p-10"
       role="dialog"
       aria-modal="true"
       aria-label={playingVideoTitle || "Video Proof Player"}
@@ -175,9 +175,14 @@ export const ASRVideoModal = () => {
               <div className="font-display text-xs sm:text-sm font-black uppercase tracking-wider truncate text-white">
                 {playingVideoTitle || "Video Proof"}
               </div>
-              {providerLabel && (
+              {providerLabel && embedSpec && (
                 <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
                   {providerLabel}
+                  {embedSpec.startSeconds !== undefined
+                    ? embedSpec.endSeconds !== undefined
+                      ? ` · ${formatMediaTimestamp(embedSpec.startSeconds)}–${formatMediaTimestamp(embedSpec.endSeconds)}`
+                      : ` · STARTS AT ${formatMediaTimestamp(embedSpec.startSeconds)}`
+                    : ""}
                 </div>
               )}
             </div>
@@ -234,6 +239,7 @@ export const ASRVideoModal = () => {
 
             {embedSpec.kind === "video" ? (
               <video
+                key={embedSpec.src}
                 src={embedSpec.src}
                 controls
                 autoPlay
@@ -252,6 +258,7 @@ export const ASRVideoModal = () => {
               />
             ) : (
               <iframe
+                key={embedSpec.src}
                 onLoad={() => {
                   setIsLoading(false);
                   setTimedOut(false);

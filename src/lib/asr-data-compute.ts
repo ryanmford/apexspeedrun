@@ -10,7 +10,7 @@ import type {
   SetterProfile,
   TeamProfile,
   TeamsAggregated,
-} from "../types";
+} from "../types.ts";
 import {
   CONFIG,
   getContinentData,

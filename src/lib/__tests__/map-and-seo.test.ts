@@ -5,6 +5,8 @@ import {
   parseSafeHttpUrl,
   isSafeHttpUrl,
   resolveVideoEmbed,
+  parseMediaTimestampSeconds,
+  formatMediaTimestamp,
   buildApwEntityPath,
   buildSkillRunEntityPath,
   rankSearchMatch,
@@ -28,6 +30,8 @@ import {
 } from "../asr-og";
 import { resolvePageMeta } from "../../meta-injector";
 import {
+  DEFAULT_WORLD_CENTER,
+  SINGLE_PIN_ZOOM,
   coordBucketKey,
   buildCoursesGeoJson,
   computeClusterExtent,
@@ -94,6 +98,31 @@ describe("URL safety & 7-provider video proof resolver", () => {
   it("rejects non-http URLs cleanly", () => {
     expect(resolveVideoEmbed("javascript:void(0)")).toBeNull();
   });
+
+  it("parses and forwards YouTube and Vimeo timestamps accurately", () => {
+    expect(parseMediaTimestampSeconds("90")).toBe(90);
+    expect(parseMediaTimestampSeconds("1m30s")).toBe(90);
+    expect(parseMediaTimestampSeconds("1h02m05s")).toBe(3725);
+    expect(parseMediaTimestampSeconds("0")).toBe(0);
+    expect(parseMediaTimestampSeconds("not-a-time")).toBeNull();
+    expect(formatMediaTimestamp(90)).toBe("1:30");
+    expect(formatMediaTimestamp(3661)).toBe("1:01:01");
+
+    const ytTimed = resolveVideoEmbed("https://youtu.be/abcDEF12345?t=1m30s&end=125");
+    expect(ytTimed?.startSeconds).toBe(90);
+    expect(ytTimed?.endSeconds).toBe(125);
+    expect(ytTimed?.src).toContain("start=90");
+    expect(ytTimed?.src).toContain("end=125");
+
+    const ytHash = resolveVideoEmbed("https://www.youtube.com/watch?v=abcDEF12345#t=42s");
+    expect(ytHash?.startSeconds).toBe(42);
+    expect(ytHash?.src).toContain("start=42");
+
+    const vimeoTimed = resolveVideoEmbed("https://vimeo.com/987654321#t=1m20s");
+    expect(vimeoTimed?.startSeconds).toBe(80);
+    expect(vimeoTimed?.src).toContain("playsinline=1");
+    expect(vimeoTimed?.src).toContain("#t=80s");
+  });
 });
 
 describe("SEO meta injection & Schema.org JSON-LD helpers", () => {
@@ -154,17 +183,22 @@ describe("SEO meta injection & Schema.org JSON-LD helpers", () => {
 });
 
 describe("Mapbox GeoJSON & clustering math utilities", () => {
-  it("groups co-located courses within ~11m buckets and prioritizes highest run count", () => {
+  it("groups co-located courses within ~1.1m buckets, keeps adjacent ~5m pins distinct, and populates cluster metadata", () => {
     const sample: CourseData[] = [
       {
         name: "Spot Alpha",
-        parsedCoords: [39.74501, -105.00501],
+        parsedCoords: [39.745011, -105.005011],
         totalAllTimeRuns: 12,
       },
       {
         name: "Spot Beta",
-        parsedCoords: [39.74502, -105.00502],
+        parsedCoords: [39.745014, -105.005014],
         totalAllTimeRuns: 45,
+      },
+      {
+        name: "Adjacent 5m Course",
+        parsedCoords: [39.74506, -105.00506],
+        totalAllTimeRuns: 5,
       },
       {
         name: "Far Course",
@@ -173,15 +207,25 @@ describe("Mapbox GeoJSON & clustering math utilities", () => {
       },
     ];
 
-    const { geojson, stacksByCoordKey } = buildCoursesGeoJson(sample);
-    expect(geojson.features).toHaveLength(2);
-    const key = coordBucketKey(39.74501, -105.00501);
+    const { geojson, stacksByCoordKey } = buildCoursesGeoJson(sample, {
+      clearedSet: new Set(["SPOT ALPHA"]),
+      boostMap: { "SPOT BETA": true },
+    });
+    expect(geojson.features).toHaveLength(3);
+    const key = coordBucketKey(39.745011, -105.005011);
+    expect(key).toBe("39.74501,-105.00501");
     const stack = stacksByCoordKey.get(key);
     expect(stack?.map((c) => c.name)).toEqual(["Spot Beta", "Spot Alpha"]);
 
     const stackedFeature = geojson.features.find((f) => f.properties.coordKey === key);
     expect(stackedFeature?.properties.stackCount).toBe(2);
     expect(stackedFeature?.properties.name).toBe("Spot Beta");
+    expect(stackedFeature?.properties.spotLabel).toBe("SPOT BETA +1");
+    expect(stackedFeature?.properties.totalBucketRuns).toBe(57);
+    expect(stackedFeature?.properties.clearedCount).toBe(1);
+    expect(stackedFeature?.properties.boostCount).toBe(1);
+    expect(DEFAULT_WORLD_CENTER).toEqual([-104.9903, 39.7392]);
+    expect(SINGLE_PIN_ZOOM).toBe(17.5);
   });
 
   it("computes antimeridian-safe cluster extents across the Pacific", () => {
@@ -375,6 +419,20 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const malformed = getInspectorDataForPath("/players/%E0%A4%A", {}, [], [], {}, teamsAggregated);
     expect(malformed?.type).toBe("player");
     expect(malformed?.isNotFound).toBe(true);
+
+    // cMet fallback + diacritic slug match
+    const cMetFallback = getInspectorDataForPath(
+      "/courses/wroclaw-plaza",
+      {},
+      [],
+      [],
+      {},
+      teamsAggregated,
+      { "WROCŁAW PLAZA": { name: "WROCŁAW PLAZA", city: "Wrocław", country: "Poland" } },
+    );
+    expect(cMetFallback?.type).toBe("course");
+    expect(cMetFallback?.isNotFound).toBe(false);
+    expect((cMetFallback?.data as { name?: string }).name).toBe("WROCŁAW PLAZA");
   });
 
   it("ranks search matches by exact > prefix > word-boundary > substring > secondary", () => {
@@ -446,6 +504,39 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const aliasRegion = resolvePageMeta(state, "/regions/usa", new URLSearchParams());
     expect(aliasRegion.notFound).toBe(false);
     expect(aliasRegion.title).toBe("USA — APEX SPEED RUN");
+  });
+
+  it("resolves metadata-only atMet players and diacritic regions in resolvePageMeta", () => {
+    const state = {
+      data: [],
+      season26Data: [],
+      openData: [],
+      atMet: {
+        sorenolsen: {
+          name: "Søren Olsen",
+          pKey: "sorenolsen",
+          countryName: "Denmark",
+          region: "🇩🇰",
+          runs: 0,
+        },
+      },
+      playerLB_AT: { M: {}, F: {} },
+      masterCourseList: [{ name: "RYNEK", city: "Wrocław", country: "Poland", flag: "🇵🇱" }],
+      cMet: { RYNEK: { name: "RYNEK", city: "Wrocław", country: "Poland", flag: "🇵🇱" } },
+      lbAT: { M: {}, F: {} },
+      settersWithImpact: [],
+      setterMet: {},
+      teamList_teams_AT: [],
+      teamList_gyms_AT: [],
+    } as unknown as Parameters<typeof resolvePageMeta>[0];
+
+    const metaOnlyPlayer = resolvePageMeta(state, "/players/soren-olsen", new URLSearchParams());
+    expect(metaOnlyPlayer.notFound).toBe(false);
+    expect(metaOnlyPlayer.title).toContain("SØREN OLSEN");
+
+    const accentedRegion = resolvePageMeta(state, "/regions/wroclaw", new URLSearchParams());
+    expect(accentedRegion.notFound).toBe(false);
+    expect(accentedRegion.title).toContain("WROCŁAW");
   });
 
   it("ships matching WebP hero posters for every hero clip", () => {

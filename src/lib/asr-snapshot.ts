@@ -9,12 +9,12 @@ import type {
   TeamProfile,
   TeamsAggregated,
   WeeklyActivityPoint,
-} from "../types";
+} from "../types.ts";
 import {
   isPlaceholderPlayer,
   isQualifiedAthlete,
   normalizeName,
-} from "./asr-utils";
+} from "./asr-utils.ts";
 
 const toTimestamp = (d?: Date | string): number => {
   if (!d) return Infinity;

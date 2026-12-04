@@ -6,6 +6,8 @@ import {
   isQualifiedAthlete,
   parseCoords,
   normalizeName,
+  normalizeForSearch,
+  createSlug,
   getSetterLevel,
   matchesRegionTarget,
   splitNameList,
@@ -498,6 +500,15 @@ describe("Stats audit regressions (coins, setter levels, medals, course run coun
     expect(matchesRegionTarget({ name: "USA", flag: "🇺🇸", type: "country" }, denverCourse)).toBe(true);
     expect(matchesRegionTarget({ name: "USA", flag: "🇺🇸", type: "country" }, londonCourse)).toBe(false);
     expect(matchesRegionTarget({ name: "UK", flag: "🇬🇧", type: "country" }, londonCourse)).toBe(true);
+
+    // Special-Latin & accented diacritic folding across search, slugs, names, and regions
+    expect(createSlug("Søren Łukasz")).toBe("soren-lukasz");
+    expect(normalizeName("Søren Łukasz")).toBe("sorenlukasz");
+    expect(normalizeForSearch("Wrocław Straße Cœur Ægir Đorđe")).toBe("wroclaw strasse coeur aegir dorde");
+    const wroclawCourse = { city: "Wrocław", stateProv: "", country: "Poland", flag: "🇵🇱" };
+    const evryCourse = { city: "Évry", stateProv: "", country: "France", flag: "🇫🇷" };
+    expect(matchesRegionTarget({ name: "WROCLAW" }, wroclawCourse)).toBe(true);
+    expect(matchesRegionTarget({ name: "EVRY" }, evryCourse)).toBe(true);
   });
 
   it("splits multi-setter strings consistently across commas, ampersands, slashes, and 'and'", () => {

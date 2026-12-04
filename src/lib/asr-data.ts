@@ -12,7 +12,7 @@ import {
   parseCoords,
   normalizeForSearch,
   sanitizeExternalUrl,
-} from "./asr-utils";
+} from "./asr-utils.ts";
 import type {
   CourseData,
   CourseRunEntry,
@@ -23,7 +23,7 @@ import type {
   RawBestRun,
   RecentFeedItem,
   SetterProfile,
-} from "../types";
+} from "../types.ts";
 
 const parseSafeDate = (dStr: string | null | undefined): Date | null => {
   if (!dStr) return null;
@@ -1092,9 +1092,13 @@ export const calculateWofStats = (
 export const fetchGoogleSheetCSV = async (sheetId: string, gid: string): Promise<string> => {
   const cacheBucket = Math.floor(Date.now() / 300000); // 5 mins cache bucket for gviz
   const directUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${gid}&cb=${cacheBucket}`;
-  const isStaticDeploy =
-    typeof import.meta !== "undefined" &&
-    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_STATIC_DEPLOY === "true";
+  const isStaticDeploy = (() => {
+    try {
+      return String(import.meta.env.VITE_STATIC_DEPLOY || "").toLowerCase() === "true";
+    } catch {
+      return false;
+    }
+  })();
 
   let response = await fetch(directUrl).catch(() => null);
 

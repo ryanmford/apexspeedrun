@@ -10,6 +10,7 @@ import {
   getCombinedFlags,
   formatOgLocation,
   fixCountryEntity,
+  isPlaceholderPlayer,
 } from "../src/lib/asr-utils.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
 import {
@@ -244,10 +245,13 @@ async function run() {
     }),
   );
 
+  // GitHub Pages SPA 404 fallback: keep noindex for crawlers, but emit neutral live-count brand OG tags
+  // so newly added players/courses shared before the next hourly rebuild never cache "Page Not Found".
+  const homeRoute = topLevelRoutes[0];
   const notFoundHtml = injectMetaTags(baseHtml, {
-    title: "PAGE NOT FOUND — APEX SPEED RUN",
-    description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
-    canonicalUrl: `${BASE_URL}/404.html`,
+    title: homeRoute.title,
+    description: homeRoute.description,
+    canonicalUrl: `${BASE_URL}/`,
     ogImageUrl: `${BASE_URL}/og/home.png`,
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
@@ -289,10 +293,18 @@ async function run() {
   ];
 
   // 3. Pre-render Players (HTML + OG PNG + Per-Player Static JSON)
-  const players = [...(data.openData || []), ...(data.season26Data || []), ...(data.data || [])];
+  const players = [
+    ...Object.values(data.atMet || {}),
+    ...(data.openData || []),
+    ...(data.season26Data || []),
+    ...(data.data || []),
+  ];
   const uniquePlayers = new Map<string, PlayerProfile>();
   players.forEach((p) => {
-    if (p.name) uniquePlayers.set(createSlug(p.name), p);
+    if (p?.name && !isPlaceholderPlayer(p.name)) {
+      const slug = createSlug(p.name);
+      if (slug) uniquePlayers.set(slug, p);
+    }
   });
 
   const playerEntries = Array.from(uniquePlayers.entries());

@@ -232,6 +232,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   }
 
   const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
+  const triggerMapReset = useAppStore((s) => s.triggerMapReset);
   const inspectorDataObj = useInspectorData() || { current: null, history: [], historyIndex: -1 };
   const inspectorData = inspectorDataObj.current;
 
@@ -303,6 +304,13 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         backgroundLocation.pathname === targetPath &&
         !backgroundLocation.search &&
         !inspectorData;
+      if (v === "courses" && view === "courses" && !inspectorData) {
+        if (backgroundLocation.search) {
+          navigate(targetPath, { replace: true });
+        }
+        triggerMapReset();
+        return;
+      }
       if (isSameRoot) {
         scrollToTopSmooth();
         return;
@@ -310,7 +318,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       navigate(targetPath);
       window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     },
-    [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData],
+    [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData, view, triggerMapReset],
   );
 
   return (

@@ -278,6 +278,7 @@ export const getInspectorDataForPath = (
   settersWithImpact: SetterProfile[],
   setterMet: Record<string, SetterProfile>,
   teamsAggregated?: Record<string, Record<string, TeamProfile[]>>,
+  cMet?: Record<string, CourseData>,
 ) => {
   const pathSegments = pathname.split("/").filter(Boolean);
   const viewPrefix = pathSegments[0];
@@ -306,6 +307,7 @@ export const getInspectorDataForPath = (
 
   const searchKey = entitySlug.toLowerCase().replace(/-/g, " ");
   const normalizedKey = normalizeName(entitySlug);
+  const rawSlug = createSlug(entitySlug);
 
   if (viewPrefix === "players") {
     // Fast O(1) lookup
@@ -313,7 +315,12 @@ export const getInspectorDataForPath = (
     if (!found) {
       for (const k in atMet) {
         const a = atMet[k];
-        if (a.name?.toLowerCase() === searchKey || a.pKey === normalizedKey || normalizeName(a.name || "") === normalizedKey) {
+        if (
+          a.name?.toLowerCase() === searchKey ||
+          a.pKey === normalizedKey ||
+          normalizeName(a.name || "") === normalizedKey ||
+          (rawSlug && createSlug(a.name || "") === rawSlug)
+        ) {
           found = a;
           break;
         }
@@ -329,14 +336,31 @@ export const getInspectorDataForPath = (
   if (viewPrefix === "courses") {
     const searchKeyUpper = searchKey.toUpperCase();
     const normalizedKeyUpper = normalizedKey.toUpperCase();
-    let found = undefined;
+    let found: CourseData | undefined = undefined;
     for (let i = 0; i < masterCourseList.length; i++) {
       const c = masterCourseList[i];
       const cNameUpper = c.name?.toUpperCase();
       const cNameNormalized = normalizeName(c.name || "").toUpperCase();
-      if (c.pKey === normalizedKeyUpper || cNameUpper === searchKeyUpper || cNameNormalized === normalizedKeyUpper) {
+      if (
+        c.pKey === normalizedKeyUpper ||
+        cNameUpper === searchKeyUpper ||
+        cNameNormalized === normalizedKeyUpper ||
+        (rawSlug && createSlug(c.name || "") === rawSlug)
+      ) {
         found = c;
         break;
+      }
+    }
+    if (!found && cMet) {
+      const fallbackKey = Object.keys(cMet).find(
+        (k) =>
+          k.toUpperCase() === searchKeyUpper ||
+          normalizeName(k).toUpperCase() === normalizedKeyUpper ||
+          (rawSlug && createSlug(k) === rawSlug),
+      );
+      if (fallbackKey) {
+        const meta = cMet[fallbackKey];
+        found = meta ? { ...meta, name: meta.name || fallbackKey } : { name: fallbackKey };
       }
     }
     return {
@@ -351,7 +375,12 @@ export const getInspectorDataForPath = (
     if (!found) {
       for (let i = 0; i < settersWithImpact.length; i++) {
         const s = settersWithImpact[i];
-        if (s.name?.toLowerCase() === searchKey || s.pKey === normalizedKey || normalizeName(s.name || "") === normalizedKey) {
+        if (
+          s.name?.toLowerCase() === searchKey ||
+          s.pKey === normalizedKey ||
+          normalizeName(s.name || "") === normalizedKey ||
+          (rawSlug && createSlug(s.name || "") === rawSlug)
+        ) {
           found = s;
           break;
         }
@@ -369,7 +398,8 @@ export const getInspectorDataForPath = (
       pool?.find(
         (t) =>
           t?.name?.toLowerCase() === searchKey ||
-          normalizeName(t?.name || "") === normalizedKey,
+          normalizeName(t?.name || "") === normalizedKey ||
+          (rawSlug && createSlug(t?.name || "") === rawSlug),
       );
     const gymsAll = teamsAggregated?.gyms?.allTime;
     const teamsAll = teamsAggregated?.teams?.allTime;
@@ -416,6 +446,7 @@ export const useInspectorData = () => {
   const location = useLocation();
 
   const atMet = useDataStore((s) => s.atMet as Record<string, PlayerProfile>);
+  const cMet = useDataStore((s) => s.cMet as Record<string, CourseData>);
   const masterCourseList = useDataStore((s) => s.masterCourseList);
   const settersWithImpact = useDataStore((s) => s.settersWithImpact);
   const setterMet = useDataStore((s) => s.setterMet as Record<string, SetterProfile>);
@@ -442,6 +473,7 @@ export const useInspectorData = () => {
         settersWithImpact,
         setterMet,
         teamsAggregated,
+        cMet,
       );
       if (data) {
         history.unshift(data);
@@ -458,7 +490,7 @@ export const useInspectorData = () => {
       history: history,
       historyIndex: history.length > 0 ? history.length - 1 : -1,
     };
-  }, [locationPathname, locationState, atMet, masterCourseList, settersWithImpact, setterMet, teamsAggregated]);
+  }, [locationPathname, locationState, atMet, cMet, masterCourseList, settersWithImpact, setterMet, teamsAggregated]);
 };
 
 export const useCourseList = () => {

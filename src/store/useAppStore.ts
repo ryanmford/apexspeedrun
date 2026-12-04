@@ -69,6 +69,8 @@ export interface AppState {
   setUserLocationAccuracy: (acc: number | null) => void;
   mapViewport: { center: [number, number]; zoom: number } | null;
   setMapViewport: (vp: { center: [number, number]; zoom: number } | null) => void;
+  mapResetTrigger: number;
+  triggerMapReset: () => void;
   mapLayerMode: "street" | "satellite";
   setMapLayerMode: (mode: "street" | "satellite") => void;
   mapFilterMode: "all" | "boost" | "cleared" | "unrun";
@@ -216,6 +218,8 @@ export const useAppStore = create<AppState>((set) => ({
     set({ userLocationAccuracy }),
   mapViewport: null,
   setMapViewport: (mapViewport) => set({ mapViewport }),
+  mapResetTrigger: 0,
+  triggerMapReset: () => set((s) => ({ mapResetTrigger: s.mapResetTrigger + 1 })),
   mapLayerMode: getInitialMapLayerMode(),
   setMapLayerMode: (mapLayerMode) => {
     try {

@@ -325,20 +325,37 @@ export const MapCoursesView = React.memo(
       [setSearchParams, searchKey, location.state],
     );
 
-    const refreshTrigger = useDataStore((s) => s.refreshTrigger);
-    const prevRefreshTrigger = useRef(refreshTrigger);
+    const mapResetTrigger = useAppStore((s) => s.mapResetTrigger);
+    const prevMapResetTrigger = useRef(mapResetTrigger);
 
     React.useEffect(() => {
-      if (refreshTrigger > prevRefreshTrigger.current) {
-        prevRefreshTrigger.current = refreshTrigger;
+      if (mapResetTrigger > prevMapResetTrigger.current) {
+        prevMapResetTrigger.current = mapResetTrigger;
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
         }
-        setSearch("");
         setActiveCourseId(null);
         setIsNavCompact(false);
+        setStoreMapFilterMode("all");
+        setCourseSortMode("runs");
         setSnap(DEFAULT_MAP_SHEET_SNAP);
         setSnapResetKey((k) => k + 1);
+        startTransition(() => {
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              next.delete("q");
+              next.delete(searchKey);
+              next.delete("country");
+              next.delete("city");
+              next.delete("setter");
+              next.delete("filter");
+              next.delete("sort");
+              return next;
+            },
+            { replace: true, state: location.state },
+          );
+        });
         if (mapRef.current?.resetView) {
           mapRef.current.resetView();
         }
@@ -349,7 +366,16 @@ export const MapCoursesView = React.memo(
           scrollToTopSmooth(scrollContainerRefMobile.current);
         }
       }
-    }, [refreshTrigger, setSearch, setActiveCourseId, setIsNavCompact]);
+    }, [
+      mapResetTrigger,
+      setActiveCourseId,
+      setIsNavCompact,
+      setStoreMapFilterMode,
+      setCourseSortMode,
+      setSearchParams,
+      searchKey,
+      location.state,
+    ]);
 
     const debouncedSearchRaw = useDebounce(search, 300);
     const debouncedSearch = search ? debouncedSearchRaw : "";

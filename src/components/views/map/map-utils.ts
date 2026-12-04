@@ -2,9 +2,9 @@ import type { Feature, FeatureCollection, Point, Polygon } from "geojson";
 import type { CourseData } from "../../../types";
 import { computeDistanceKm } from "../../../lib/geo-utils";
 
-export const DEFAULT_WORLD_CENTER: [number, number] = [-98.5, 39.8]; // [lng, lat]
+export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
-export const SINGLE_PIN_ZOOM = 14.5;
+export const SINGLE_PIN_ZOOM = 17.5;
 
 export function haversineKm(
   lat1: number,
@@ -72,19 +72,24 @@ export function getAtmosphereFog(theme: "light" | "dark", isSatellite: boolean) 
 }
 
 export function coordBucketKey(lat: number, lng: number): string {
-  // ~11m bucket so courses set at the exact same park/spot stack cleanly
-  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  // ~1.1m bucket (5 decimal places) so distinct obstacles 2–15m apart stay separated
+  // while exact duplicate start coordinates still stack cleanly.
+  return `${lat.toFixed(5)},${lng.toFixed(5)}`;
 }
 
 export interface CourseGeoProperties {
   courseKey: string;
   name: string;
   shortName: string;
+  spotLabel: string;
   coordKey: string;
   runs: number;
+  totalBucketRuns: number;
   pinColor: string;
   cleared: boolean;
+  clearedCount: number;
   isBoost: boolean;
+  boostCount: number;
   stackCount: number;
   isStackTop: boolean;
 }
@@ -139,15 +144,40 @@ export function buildCoursesGeoJson(
     const stack = stacksByCoordKey.get(coordKey) || [course];
     const top = stack[0];
     const runs = Number(top.totalAllTimeRuns || top.totalRuns || 0);
+    const totalBucketRuns = stack.reduce(
+      (acc, item) => acc + Number(item.totalAllTimeRuns || item.totalRuns || 0),
+      0,
+    );
     // Electric Blue tier intensity based on course activity
     const pinColor =
       runs >= 50 ? "#2563eb" : runs >= 15 ? "#3b82f6" : "#60a5fa";
-    const allCleared =
-      Boolean(clearedSet && clearedSet.size > 0) &&
-      stack.every((item) => clearedSet!.has((item.name || "").toUpperCase()));
-    const hasBoost =
-      Boolean(boostMap) &&
-      stack.some((item) => Boolean(boostMap![(item.name || "").toUpperCase()]));
+    const clearedCount =
+      clearedSet && clearedSet.size > 0
+        ? stack.reduce(
+            (acc, item) =>
+              acc + (clearedSet.has((item.name || "").toUpperCase()) ? 1 : 0),
+            0,
+          )
+        : 0;
+    const allCleared = clearedCount > 0 && clearedCount === stack.length;
+    const boostCount = boostMap
+      ? stack.reduce(
+          (acc, item) =>
+            acc + (boostMap[(item.name || "").toUpperCase()] ? 1 : 0),
+          0,
+        )
+      : 0;
+    const hasBoost = boostCount > 0;
+    const rawShort = getCourseDisplayName(top.name || "");
+    const upperShort = (rawShort || top.name || "").toUpperCase();
+    const compactShort =
+      upperShort.length > 22
+        ? `${upperShort.slice(0, 21).trimEnd()}…`
+        : upperShort;
+    const spotLabel =
+      stack.length > 1
+        ? `${compactShort} +${stack.length - 1}`
+        : compactShort;
 
     features.push({
       type: "Feature",
@@ -158,12 +188,16 @@ export function buildCoursesGeoJson(
       properties: {
         courseKey: (top.name || "").toUpperCase(),
         name: top.name || "",
-        shortName: getCourseDisplayName(top.name || ""),
+        shortName: rawShort,
+        spotLabel,
         coordKey,
         runs,
+        totalBucketRuns,
         pinColor,
         cleared: allCleared,
+        clearedCount,
         isBoost: hasBoost,
+        boostCount,
         stackCount: stack.length,
         isStackTop: true,
       },

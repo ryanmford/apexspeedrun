@@ -40,6 +40,7 @@ export const ASRNavDock = React.memo(
     const setIsKeyboardOpen = useAppStore((s) => s.setIsKeyboardOpen);
     const isMapInspectorOpen = useAppStore((s) => s.isMapInspectorOpen);
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
+    const triggerMapReset = useAppStore((s) => s.triggerMapReset);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
 
     // Optimistic active tab so the sliding GPU pill responds on frame 0
@@ -232,11 +233,8 @@ export const ASRNavDock = React.memo(
                     }
                     if (isActive || (item.id === "hof" && currentView === "hof")) {
                       if (item.id === "courses") {
-                        if (isCompact) {
-                          setIsCompact(false);
-                        } else {
-                          triggerRefresh();
-                        }
+                        setIsCompact(false);
+                        triggerMapReset();
                         return;
                       }
                       scrollToTopSmooth();

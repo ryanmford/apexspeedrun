@@ -9,6 +9,8 @@ import {
   formatOgLocation,
   fixCountryEntity,
   normalizeCountryName,
+  isPlaceholderPlayer,
+  matchesRegionTarget,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import {
@@ -264,8 +266,9 @@ export async function getDynamicSitemap(
     ...(bundle.state.data || []),
     ...(bundle.state.season26Data || []),
     ...(bundle.state.openData || []),
+    ...Object.values(bundle.state.atMet || {}),
   ]) {
-    if (!p?.name) continue;
+    if (!p?.name || isPlaceholderPlayer(p.name)) continue;
     const slug = createSlug(p.name);
     if (!slug || seenPlayers.has(slug)) continue;
     seenPlayers.add(slug);
@@ -392,6 +395,7 @@ export function resolvePageMeta(
       };
     }
     const slug = normalizeName(decodedSegment);
+    const rawSlug = createSlug(decodedSegment);
 
     if (section === "players") {
       const isAllTime = eventType === "all-time";
@@ -400,9 +404,15 @@ export function resolvePageMeta(
         : eventType === "2026"
           ? state.season26Data || []
           : state.openData || [];
+      const matchPlayer = (p: PlayerProfile) =>
+        Boolean(slug) &&
+        (normalizeName(p.name || "") === slug ||
+          (Boolean(rawSlug) && createSlug(p.name || "") === rawSlug));
       const player =
-        rankData.find((p: PlayerProfile) => normalizeName(p.name || "") === slug) ||
-        (state.data || []).find((p: PlayerProfile) => normalizeName(p.name || "") === slug);
+        rankData.find(matchPlayer) ||
+        (state.data || []).find(matchPlayer) ||
+        (slug ? state.atMet?.[slug] : undefined) ||
+        Object.values(state.atMet || {}).find(matchPlayer);
 
       if (!player) {
         return {
@@ -506,11 +516,17 @@ export function resolvePageMeta(
       });
     } else if (section === "courses") {
       const masterCourse = (state.masterCourseList || []).find(
-        (c) => normalizeName(c.name || "") === slug,
+        (c) =>
+          normalizeName(c.name || "") === slug ||
+          (Boolean(rawSlug) && createSlug(c.name || "") === rawSlug),
       );
       const courseStr =
         masterCourse?.name?.toUpperCase() ||
-        Object.keys(state.cMet || {}).find((c) => normalizeName(c) === slug);
+        Object.keys(state.cMet || {}).find(
+          (c) =>
+            normalizeName(c) === slug ||
+            (Boolean(rawSlug) && createSlug(c) === rawSlug),
+        );
 
       if (!courseStr) {
         return {
@@ -579,7 +595,11 @@ export function resolvePageMeta(
     } else if (section === "setters") {
       const setter =
         state.setterMet?.[slug] ||
-        (state.settersWithImpact || []).find((s) => normalizeName(s.name || "") === slug);
+        (state.settersWithImpact || []).find(
+          (s) =>
+            normalizeName(s.name || "") === slug ||
+            (Boolean(rawSlug) && createSlug(s.name || "") === rawSlug),
+        );
       if (!setter) {
         return {
           title: "SETTER NOT FOUND — APEX SPEED RUN",
@@ -606,7 +626,11 @@ export function resolvePageMeta(
         ...(state.teamList_teams_AT || []),
         ...(state.teamList_gyms_AT || []),
       ];
-      const team = teamPool.find((t) => normalizeName(t.name || "") === slug);
+      const team = teamPool.find(
+        (t) =>
+          normalizeName(t.name || "") === slug ||
+          (Boolean(rawSlug) && createSlug(t.name || "") === rawSlug),
+      );
       if (!team) {
         return {
           title: "TEAM NOT FOUND — APEX SPEED RUN",
@@ -618,9 +642,8 @@ export function resolvePageMeta(
       title = `${team.name.toUpperCase()} — APEX SPEED RUN`;
       description = `MEMBERS: ${team.playersCount || 0} | SCORE: ${(team.pts || 0).toFixed(2)} PTS.`;
     } else if (section === "regions") {
-      const slugCountry = normalizeName(
-        normalizeCountryName(decodedSegment.replace(/-/g, " ")),
-      );
+      const regionQuery = decodedSegment.replace(/-/g, " ").trim();
+      const slugCountry = normalizeName(normalizeCountryName(regionQuery));
       const matchesCountry = (rawCountry: string, flag?: string) => {
         if (!rawCountry) return false;
         const fixedCountry = fixCountryEntity(rawCountry, flag || "").name;
@@ -635,12 +658,24 @@ export function resolvePageMeta(
         const rawCountry = String(c.country || "").trim();
         return (
           matchesCountry(rawCountry, c.flag) ||
-          normalizeName(c.city || "") === slug
+          normalizeName(c.city || "") === slug ||
+          (Boolean(regionQuery) &&
+            matchesRegionTarget(
+              { name: regionQuery },
+              c as unknown as Record<string, unknown>,
+            ))
         );
       });
       const matchedPlayer = (state.data || []).find((p) => {
         const rawCountry = String(p.countryName || "").trim();
-        return matchesCountry(rawCountry, p.flag);
+        return (
+          matchesCountry(rawCountry, p.flag) ||
+          (Boolean(regionQuery) &&
+            matchesRegionTarget(
+              { name: regionQuery },
+              p as unknown as Record<string, unknown>,
+            ))
+        );
       });
       if (!matchedCourse && !matchedPlayer) {
         return {
