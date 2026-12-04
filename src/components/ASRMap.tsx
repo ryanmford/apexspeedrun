@@ -914,7 +914,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       map.addControl(
         new mapboxgl.AttributionControl({ compact: true }),
-        "bottom-right",
+        "bottom-left",
       );
 
       mapRef.current = map;
@@ -1419,6 +1419,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         id="asr-map-container"
         className={cn(
           "relative w-full h-full overflow-hidden shadow-2xl transition-colors duration-500",
+          isSidebarOpen && "asr-map-sidebar-open",
+          mapLayerMode === "satellite" && "asr-map-satellite",
           isDark
             ? "bg-[#05070c] shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
             : "bg-zinc-100",
