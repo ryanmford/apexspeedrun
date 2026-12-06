@@ -170,7 +170,7 @@ function RecentFeedPanel({
                 <button
                   type="button"
                   className={cn(
-                    "group w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.99] text-[10px] font-black tracking-[0.14em] uppercase text-zinc-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "group w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.99] text-[11px] font-black tracking-[0.14em] uppercase text-zinc-600 dark:text-zinc-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     loadMoreHoverClass,
                   )}
                   onClick={onShowMore}

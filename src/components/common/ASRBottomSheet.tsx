@@ -192,11 +192,11 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select")) return;
 
-      // When fully expanded, let scrollable list content scroll natively while keeping handle & header draggable
+      // When half or fully expanded, let scrollable list content scroll natively while keeping handle & header draggable
       if (
         activeSnap !== undefined &&
         activeSnap !== null &&
-        activeSnap >= 0.8 &&
+        activeSnap >= 0.45 &&
         target?.closest("[data-sheet-scrollable='true']")
       ) {
         return;
@@ -353,9 +353,30 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
           touchAction: "none",
         }}
       >
-        <div className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing">
-          <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20" />
-        </div>
+        <button
+          type="button"
+          aria-label={
+            (activeSnap ?? initialSnap) >= maxSnap - 0.05
+              ? "Collapse course list"
+              : "Expand course list"
+          }
+          onClick={() => {
+            if (dragStateRef.current.active) return;
+            const nonZeroMin = sortedSnaps.find((s) => s > 0) ?? minSnap;
+            const current = activeSnap ?? initialSnap;
+            const targetSnap = current >= maxSnap - 0.05 ? nonZeroMin : maxSnap;
+            applyVisualY(getVisualY(targetSnap), true);
+            if (onSnapChange) {
+              if (targetSnap !== activeSnap) {
+                skipEffectSnapRef.current = targetSnap;
+              }
+              onSnapChange(targetSnap);
+            }
+          }}
+          className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+        >
+          <div className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25" />
+        </button>
 
         <div className="flex-1 w-full overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">
           {children}

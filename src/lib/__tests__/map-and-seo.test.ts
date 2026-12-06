@@ -29,6 +29,7 @@ import {
   isValidSvgMarkup,
 } from "../asr-og";
 import { resolvePageMeta } from "../../meta-injector";
+import { buildCanonicalQueryString, buildProductionCsp } from "../server-utils";
 import {
   DEFAULT_WORLD_CENTER,
   SINGLE_PIN_ZOOM,
@@ -546,4 +547,35 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
       expect(fs.existsSync(posterPath)).toBe(true);
     }
   });
+
+  it("strips tracking query parameters from canonical SEO URLs while preserving valid eventType", () => {
+    const noisy = new URLSearchParams(
+      "utm_source=ig&fbclid=abc123&theme=dark&cb=999&eventType=2026",
+    );
+    expect(buildCanonicalQueryString(noisy)).toBe("eventType=2026");
+
+    const openParams = new URLSearchParams("eventType=OPEN&utm_medium=social");
+    expect(buildCanonicalQueryString(openParams)).toBe("eventType=open");
+
+    const invalidOnly = new URLSearchParams("eventType=bogus&utm_campaign=spring");
+    expect(buildCanonicalQueryString(invalidOnly)).toBe("");
+  });
+
+  it("builds a scoped production CSP without wildcard https: connect-src or iframe-breaking frame-ancestors", () => {
+    const csp = buildProductionCsp(["'sha256-testHash='"]);
+    expect(csp).toContain("form-action 'self'");
+    expect(csp).toContain("'sha256-testHash='");
+    expect(csp).toContain("https://api.mapbox.com");
+    expect(csp).toContain("https://www.google-analytics.com");
+    expect(csp).toContain("https://raw.githubusercontent.com");
+    expect(csp).not.toMatch(/connect-src[^;]*\shttps:(?:;|$)/);
+    expect(csp).not.toContain("frame-ancestors");
+  });
+
+  it("defines --safe-bottom in src/index.css so Mapbox mobile bottom-left calc() never fails", () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), "src", "index.css"), "utf-8");
+    expect(css).toContain("--safe-bottom: env(safe-area-inset-bottom, 0px)");
+    expect(css).toContain("bottom: calc(5rem + var(--safe-bottom))");
+  });
 });
+

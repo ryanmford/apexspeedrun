@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpRight, Building2 } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { cn, sanitizeExternalUrl, trackEvent } from "../../lib/asr-utils";
 import { FittingHeader } from "../common/FittingHeader";
 import type { CourseData } from "../../types";
@@ -107,8 +107,8 @@ export const ASRPatronPill = React.memo(
     course: Partial<CourseData> & { asrPatron?: string };
     theme: "light" | "dark";
   }) => {
-    const hasSponsor = Boolean(course.sponsorName);
-    const sponsorName = course.sponsorName || "";
+    if (!course.sponsorName) return null;
+    const sponsorName = course.sponsorName;
     const mailtoFallback = `mailto:apexmovement@gmail.com?subject=${encodeURIComponent(
       `Course Sponsorship Enquiry: ${course.name || ""}`,
     )}`;
@@ -122,83 +122,46 @@ export const ASRPatronPill = React.memo(
       return clean.length > 0 ? clean[0].toUpperCase() : "A";
     };
 
-    if (hasSponsor) {
-      return (
-        <a
-          href={sponsorLink}
-          onClick={() => {
-            trackEvent("outbound_click", {
-              link_url: sponsorLink,
-              link_type: "sponsor",
-            });
-          }}
-          target={isMailto ? undefined : "_blank"}
-          rel={isMailto ? undefined : "noopener noreferrer"}
-          className={cn(
-            "w-full min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
-            isDark
-              ? "bg-amber-500/[0.07] border-amber-500/25 hover:bg-amber-500/[0.12] hover:border-amber-500/40"
-              : "bg-amber-50/90 border-amber-500/30 hover:bg-amber-100/70",
-          )}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-6 h-6 rounded-full bg-amber-500 text-zinc-950 text-[11px] font-black uppercase flex items-center justify-center shrink-0">
-              {getInitials(sponsorName)}
-            </span>
-            <div className="flex items-baseline gap-1.5 min-w-0 truncate">
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 shrink-0">
-                Sponsor
-              </span>
-              <span
-                className={cn(
-                  "text-xs font-black uppercase tracking-tight truncate",
-                  isDark ? "text-zinc-100" : "text-zinc-900",
-                )}
-              >
-                {sponsorName}
-              </span>
-            </div>
-          </div>
-          <ArrowUpRight
-            size={15}
-            className="text-amber-500 shrink-0 opacity-80 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
-          />
-        </a>
-      );
-    }
-
     return (
       <a
         href={sponsorLink}
+        onClick={() => {
+          trackEvent("outbound_click", {
+            link_url: sponsorLink,
+            link_type: "sponsor",
+          });
+        }}
         target={isMailto ? undefined : "_blank"}
         rel={isMailto ? undefined : "noopener noreferrer"}
         className={cn(
-          "w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+          "w-full min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
           isDark
-            ? "bg-zinc-950/70 border-white/[0.08] hover:border-amber-500/35 hover:bg-amber-500/[0.05]"
-            : "bg-zinc-50 border-black/[0.08] hover:border-amber-500/40 hover:bg-amber-50/60",
+            ? "bg-amber-500/[0.07] border-amber-500/25 hover:bg-amber-500/[0.12] hover:border-amber-500/40"
+            : "bg-amber-50/90 border-amber-500/30 hover:bg-amber-100/70",
         )}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <Building2 size={15} className="text-amber-500 shrink-0" />
-          <div className="flex flex-col min-w-0">
+          <span className="w-6 h-6 rounded-full bg-amber-500 text-zinc-950 text-[11px] font-black uppercase flex items-center justify-center shrink-0">
+            {getInitials(sponsorName)}
+          </span>
+          <div className="flex items-baseline gap-1.5 min-w-0 truncate">
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 shrink-0">
+              Sponsor
+            </span>
             <span
               className={cn(
                 "text-xs font-black uppercase tracking-tight truncate",
                 isDark ? "text-zinc-100" : "text-zinc-900",
               )}
             >
-              Adopt this course
-            </span>
-            <span className="text-[11px] opacity-60 truncate">
-              Fund upkeep &amp; showcase your brand
+              {sponsorName}
             </span>
           </div>
         </div>
-        <span className="text-[11px] font-black uppercase tracking-wider text-amber-500 inline-flex items-center gap-1 shrink-0">
-          <span>Inquire</span>
-          <ArrowUpRight size={13} />
-        </span>
+        <ArrowUpRight
+          size={15}
+          className="text-amber-500 shrink-0 opacity-80 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+        />
       </a>
     );
   },

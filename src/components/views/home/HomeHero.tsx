@@ -106,8 +106,17 @@ export const HomeHero = React.memo(
     const isHeroVisibleRef = React.useRef(true);
     const reducedMotionRef = React.useRef(false);
     const isTransitioningRef = React.useRef(false);
+    const pendingTimersRef = React.useRef<Set<number>>(new Set());
     const activeSlotRef = React.useRef<0 | 1>(0);
     activeSlotRef.current = activeSlot;
+
+    React.useEffect(() => {
+      const timers = pendingTimersRef.current;
+      return () => {
+        timers.forEach((id) => window.clearTimeout(id));
+        timers.clear();
+      };
+    }, []);
 
     const getMediaForIdx = React.useCallback(
       (idx: number | null) => {
@@ -180,7 +189,8 @@ export const HomeHero = React.memo(
 
         const commitSwap = () => {
           setActiveSlot(toSlot);
-          window.setTimeout(() => {
+          const swapTimer = window.setTimeout(() => {
+            pendingTimersRef.current.delete(swapTimer);
             if (currentVideo) {
               currentVideo.pause();
               try {
@@ -200,6 +210,7 @@ export const HomeHero = React.memo(
             });
             isTransitioningRef.current = false;
           }, HERO_CROSSFADE_MS + 40);
+          pendingTimersRef.current.add(swapTimer);
         };
 
         if (nextVideo && !reducedMotionRef.current && isHeroVisibleRef.current) {
@@ -218,15 +229,18 @@ export const HomeHero = React.memo(
             if (typeof vWithRvfc.requestVideoFrameCallback === "function") {
               let done = false;
               const fallbackTimer = window.setTimeout(() => {
+                pendingTimersRef.current.delete(fallbackTimer);
                 if (!done) {
                   done = true;
                   commitSwap();
                 }
               }, 140);
+              pendingTimersRef.current.add(fallbackTimer);
               vWithRvfc.requestVideoFrameCallback(() => {
                 if (!done) {
                   done = true;
                   window.clearTimeout(fallbackTimer);
+                  pendingTimersRef.current.delete(fallbackTimer);
                   commitSwap();
                 }
               });

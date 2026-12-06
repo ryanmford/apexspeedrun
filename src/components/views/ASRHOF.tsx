@@ -344,14 +344,11 @@ export const ASRHOF = React.memo(({ onEntityClick, theme }: ASRHOFProps) => {
   );
 
   const isOnline = useOnlineStatus();
-  const isDirectoryOnly =
-    snapshotKind === "directory" &&
-    Object.keys(courseRunsHistory || {}).length === 0 &&
-    Object.keys(atPerfs || {}).length === 0;
+  const isDirectoryOnly = snapshotKind === "directory";
   const isHydratingFullData = isDirectoryOnly && isOnline && !hasError;
 
   const stats = useMemo(() => {
-    if (!data || data.length === 0) return null;
+    if (isDirectoryOnly || !data || data.length === 0) return null;
     return calculateWofStats(
       data,
       atPerfs,
@@ -371,9 +368,19 @@ export const ASRHOF = React.memo(({ onEntityClick, theme }: ASRHOFProps) => {
     settersWithImpact,
     cMet,
     courseRunsHistory,
+    isDirectoryOnly,
   ]);
 
   const activityBoards = useMemo(() => {
+    if (isDirectoryOnly) {
+      return {
+        yearLabel: new Date().getFullYear(),
+        by30d: [],
+        byYear: [],
+        byBestStreak: [],
+        byCurrentStreak: [],
+      };
+    }
     const runsByPlayer = new Map<string, Array<{ date: string }>>();
     const historyEntries = Object.values(courseRunsHistory || {});
     if (historyEntries.length > 0) {
@@ -448,7 +455,7 @@ export const ASRHOF = React.memo(({ onEntityClick, theme }: ASRHOFProps) => {
       byBestStreak,
       byCurrentStreak,
     };
-  }, [courseRunsHistory, atPerfs, atMet]);
+  }, [courseRunsHistory, atPerfs, atMet, isDirectoryOnly]);
 
   const scrollToSection = useCallback((id: string) => {
     const el = document.getElementById(id);
@@ -649,8 +656,8 @@ export const ASRHOF = React.memo(({ onEntityClick, theme }: ASRHOFProps) => {
       >
         <div className="px-3 sm:px-6 pt-2 pb-2 sm:py-0 flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase select-none">
-              Run 10+ courses to qualify for LQ &amp; Win Rate boards
+            <p className="text-[11px] font-bold text-zinc-400 dark:text-zinc-400 tracking-wider uppercase select-none">
+              Career HOF minimum: 10+ courses for Top LQ &amp; WR % boards
             </p>
           </div>
           <nav

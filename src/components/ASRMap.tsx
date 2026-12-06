@@ -17,7 +17,7 @@ import {
   Crosshair,
   Compass,
   Navigation,
-  RotateCcw,
+  Globe,
   AlertCircle,
   X,
 } from "lucide-react";
@@ -1653,12 +1653,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               <Layers size={18} strokeWidth={2.3} />
             </button>
 
-            {/* Reset Map View to Denver */}
+            {/* Reset Map to World View */}
             <button
               type="button"
               onClick={resetViewToDefault}
-              aria-label="Reset map view to Denver"
-              title="Reset map view"
+              aria-label="Reset to world view"
+              title="Reset to world view"
               className={cn(
                 "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
                 isDarkControl
@@ -1666,7 +1666,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
               )}
             >
-              <RotateCcw size={17} strokeWidth={2.3} />
+              <Globe size={17} strokeWidth={2.2} />
             </button>
 
             {/* Zoom Controls (Desktop Only) */}

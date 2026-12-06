@@ -31,6 +31,7 @@
   /* Safe Area Insets for modern mobile browsers (PWA/Mobile Notch support) */
   --pwa-top-clear: 0px;
   --safe-top: calc(env(safe-area-inset-top, 0px) + var(--pwa-top-clear));
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Shift top bars slightly (~10px) in iOS standalone PWA mode to ease out of the heaviest OS top-edge blur

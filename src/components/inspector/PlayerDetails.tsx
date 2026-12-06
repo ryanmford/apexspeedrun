@@ -459,18 +459,8 @@ export const PlayerDetails = React.memo(
     const assignedShoe = useMemo(() => {
       const rawShoe = vitals.shoe;
       const hasShoe = rawShoe && rawShoe !== "-";
-      return hasShoe
-        ? { model: rawShoe, hasDetails: true }
-        : { model: "Unknown", hasDetails: false };
+      return hasShoe ? rawShoe : "Unknown";
     }, [vitals.shoe]);
-
-    const affiliateLink = useMemo(() => {
-      const modelLower = (assignedShoe.model || "").toLowerCase();
-      if (modelLower.includes("strike movement") || modelLower.includes("strike mvmnt")) {
-        return "https://strike-mvmnt.com/";
-      }
-      return `https://www.amazon.com/s?k=${encodeURIComponent(assignedShoe.model)}&tag=apexspeedrun-20`;
-    }, [assignedShoe.model]);
 
     // Lazy-compute Joined date only when BIO tab is active (avoids full courseRunsHistory scan on mount)
     const memberSince = useMemo(() => {
@@ -1092,8 +1082,7 @@ export const PlayerDetails = React.memo(
                         theme={theme}
                         icon={<Footprints size={16} />}
                         label="Footwear"
-                        value={assignedShoe.model}
-                        href={assignedShoe.hasDetails ? affiliateLink : undefined}
+                        value={assignedShoe}
                       />
                       <BioRow
                         theme={theme}

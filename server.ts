@@ -14,7 +14,12 @@ import {
   getPlayerDetailBySlug,
   getCourseDetailBySlug,
 } from "./src/meta-injector.ts";
-import { getSafeHostFromHeaders, isValidSheetGid } from "./src/lib/server-utils.ts";
+import {
+  getSafeHostFromHeaders,
+  isValidSheetGid,
+  buildCanonicalQueryString,
+  buildProductionCsp,
+} from "./src/lib/server-utils.ts";
 import { injectMetaTags, buildRobotsTxt } from "./src/lib/asr-seo.ts";
 import {
   OgImageCache,
@@ -225,30 +230,6 @@ function extractInlineScriptHashes(html: string): string[] {
   return Array.from(hashes);
 }
 
-function buildProductionCsp(inlineScriptHashes: string[]): string {
-  const scriptTokens = [
-    "'self'",
-    "'wasm-unsafe-eval'",
-    ...inlineScriptHashes,
-    "https://www.googletagmanager.com",
-    "https://api.mapbox.com",
-    "blob:",
-  ].join(" ");
-  return [
-    "default-src 'self'",
-    "base-uri 'self'",
-    "object-src 'none'",
-    `script-src ${scriptTokens}`,
-    "worker-src 'self' blob:",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.mapbox.com",
-    "font-src 'self' data: https://fonts.gstatic.com https://api.mapbox.com",
-    "img-src 'self' data: blob: https:",
-    "media-src 'self' blob: https:",
-    "connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com https://cdnjs.cloudflare.com https:",
-    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com https://www.tiktok.com https://drive.google.com",
-  ].join("; ");
-}
-
 function createCompressedStaticMiddleware(distPath: string) {
   const resolvedBase = path.resolve(distPath);
   const contentTypes: Record<string, string> = {
@@ -293,8 +274,21 @@ function createCompressedStaticMiddleware(distPath: string) {
         res.setHeader("Content-Encoding", candidate.encoding);
         res.setHeader("Content-Type", mime);
         res.setHeader("Vary", "Accept-Encoding");
-        if (req.path.startsWith("/assets/")) {
+        if (
+          req.path.endsWith("service-worker.js") ||
+          req.path.endsWith("sw.js") ||
+          req.path.endsWith("manifest.json")
+        ) {
+          res.setHeader("Cache-Control", "no-store");
+        } else if (req.path.startsWith("/assets/")) {
           res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        } else if (ext === ".json") {
+          res.setHeader(
+            "Cache-Control",
+            "public, max-age=300, stale-while-revalidate=600",
+          );
+        } else {
+          res.setHeader("Cache-Control", "public, max-age=3600");
         }
         return res.sendFile(encodedPath);
       } catch {
@@ -499,40 +493,71 @@ async function startServer() {
     }
   });
 
-  // Proxy route for Google Sheets to avoid CORS (rate-limited per IP)
+  // Proxy route for Google Sheets to avoid CORS (rate-limited + coalesced 30s TTL cache per gid)
+  const SHEET_PROXY_TTL_MS = 30_000;
+  const SHEET_PROXY_MAX_KEYS = 64;
+  const sheetProxyCache = new Map<string, { csv: string; expiresAt: number }>();
+  const sheetProxyInflight = new Map<string, Promise<string>>();
+
   app.get("/api/proxy-sheet", sheetProxyRateLimit, async (req, res) => {
     const gid = typeof req.query.gid === "string" ? req.query.gid.trim() : "";
-    const cb = typeof req.query.cb === "string" ? req.query.cb.replace(/[^\d]/g, "") : "";
     if (!isValidSheetGid(gid)) {
       return res.status(400).send("Invalid gid");
     }
 
+    const now = Date.now();
+    const cached = sheetProxyCache.get(gid);
+    if (cached && cached.expiresAt > now) {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+      return res.send(cached.csv);
+    }
+
     try {
-      const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}&cb=${cb || Date.now()}`;
+      let pending = sheetProxyInflight.get(gid);
+      if (!pending) {
+        pending = (async () => {
+          const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}&cb=${Math.floor(Date.now() / SHEET_PROXY_TTL_MS)}`;
+          let response: Response | undefined;
+          let retries = 3;
+          while (retries > 0) {
+            response = await fetch(url, {
+              headers: {
+                "User-Agent":
+                  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (response.ok) break;
+            retries--;
+            if (retries > 0) await new Promise((r) => setTimeout(r, 1000));
+          }
 
-      let response: Response | undefined;
-      let retries = 3;
-      while (retries > 0) {
-        response = await fetch(url, {
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          },
-          signal: AbortSignal.timeout(15000),
+          if (!response || !response.ok) {
+            const status = response ? response.status : "Unknown";
+            console.error(`Google Sheets final response: ${status}`);
+            throw new Error(`Google Sheets responded with ${status}`);
+          }
+
+          const csv = await response.text();
+          sheetProxyCache.set(gid, {
+            csv,
+            expiresAt: Date.now() + SHEET_PROXY_TTL_MS,
+          });
+          if (sheetProxyCache.size > SHEET_PROXY_MAX_KEYS) {
+            const oldestKey = sheetProxyCache.keys().next().value;
+            if (oldestKey) sheetProxyCache.delete(oldestKey);
+          }
+          return csv;
+        })().finally(() => {
+          sheetProxyInflight.delete(gid);
         });
-        if (response.ok) break;
-        retries--;
-        if (retries > 0) await new Promise((r) => setTimeout(r, 1000));
+        sheetProxyInflight.set(gid, pending);
       }
 
-      if (!response || !response.ok) {
-        const status = response ? response.status : "Unknown";
-        console.error(`Google Sheets final response: ${status}`);
-        throw new Error(`Google Sheets responded with ${status}`);
-      }
-
-      const data = await response.text();
-      res.header("Content-Type", "text/csv; charset=utf-8");
+      const data = await pending;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
       return res.send(data);
     } catch (error) {
       console.error("Proxy Fetch Error:", error);
@@ -550,8 +575,11 @@ async function startServer() {
         (typeof req.query.desc === "string" && req.query.desc.slice(0, 220)) ||
         "Global Parkour Leaderboards and Course Directory";
 
-      const reqPath = typeof req.query.path === "string" ? req.query.path : "";
-      const reqQuery = typeof req.query.query === "string" ? req.query.query : "";
+      const rawPath = typeof req.query.path === "string" ? req.query.path.trim() : "";
+      const reqPath =
+        rawPath.startsWith("/") && rawPath.length <= 240 ? rawPath : "";
+      const reqQuery =
+        typeof req.query.query === "string" ? req.query.query.slice(0, 240) : "";
 
       let type: "player" | "course" | undefined;
       let stats: { value: string; label: string }[] | undefined;
@@ -559,7 +587,8 @@ async function startServer() {
       let mapImageDataUri: string | null = null;
 
       if (reqPath) {
-        const searchParams = new URLSearchParams(reqQuery || "");
+        const cleanQuery = buildCanonicalQueryString(new URLSearchParams(reqQuery));
+        const searchParams = new URLSearchParams(cleanQuery);
         const meta = await getPageMeta(reqPath, searchParams, getRequestOrigin(req));
         title = meta.title?.toUpperCase() || title;
         desc = meta.description || desc;
@@ -626,14 +655,16 @@ async function startServer() {
 
         const origin = getRequestOrigin(req);
         const searchParams = getRequestSearchParams(req.query);
-        const meta = await getPageMeta(req.path, searchParams, origin);
-        const currentUrl = `${origin}${req.originalUrl}`;
-        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}&query=${encodeURIComponent(searchParams.toString())}`;
+        const canonQuery = buildCanonicalQueryString(searchParams);
+        const canonicalParams = new URLSearchParams(canonQuery);
+        const meta = await getPageMeta(req.path, canonicalParams, origin);
+        const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
+        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
 
         template = injectMetaTags(template, {
           title: meta.title,
           description: meta.description,
-          canonicalUrl: currentUrl,
+          canonicalUrl,
           ogImageUrl,
           ogImageWidth: MAPBOX_OG_WIDTH,
           ogImageHeight: MAPBOX_OG_HEIGHT,
@@ -670,14 +701,16 @@ async function startServer() {
       try {
         const origin = getRequestOrigin(req);
         const searchParams = getRequestSearchParams(req.query);
-        const meta = await getPageMeta(req.path, searchParams, origin);
-        const currentUrl = `${origin}${req.originalUrl}`;
-        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}&query=${encodeURIComponent(searchParams.toString())}`;
+        const canonQuery = buildCanonicalQueryString(searchParams);
+        const canonicalParams = new URLSearchParams(canonQuery);
+        const meta = await getPageMeta(req.path, canonicalParams, origin);
+        const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
+        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
 
         const template = injectMetaTags(cachedIndexHtml, {
           title: meta.title,
           description: meta.description,
-          canonicalUrl: currentUrl,
+          canonicalUrl,
           ogImageUrl,
           ogImageWidth: MAPBOX_OG_WIDTH,
           ogImageHeight: MAPBOX_OG_HEIGHT,

@@ -112,22 +112,9 @@ function LegacyMapRedirect() {
 }
 
 function getInitialTheme(): "light" | "dark" {
-  if (typeof window !== "undefined") {
-    try {
-      const url = new URL(window.location.href);
-      const handoff = url.searchParams.get("theme");
-      if (handoff === "light" || handoff === "dark") {
-        url.searchParams.delete("theme");
-        window.history.replaceState(
-          window.history.state,
-          "",
-          `${url.pathname}${url.search}${url.hash}`,
-        );
-        return handoff;
-      }
-    } catch {
-      // Ignore malformed URLs in restricted iframes
-    }
+  if (typeof document !== "undefined" && document.documentElement) {
+    if (document.documentElement.classList.contains("dark")) return "dark";
+    if (document.documentElement.style.backgroundColor) return "light";
   }
   try {
     if (typeof localStorage !== "undefined") {

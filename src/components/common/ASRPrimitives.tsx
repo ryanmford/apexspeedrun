@@ -89,8 +89,8 @@ export const CompactKpiStrip = React.memo(
                         : "text-zinc-500",
                     hasHintOnly &&
                       (isDark
-                        ? "underline decoration-dotted decoration-zinc-700 underline-offset-4"
-                        : "underline decoration-dotted decoration-zinc-300 underline-offset-4"),
+                        ? "underline decoration-dotted decoration-zinc-500 underline-offset-4"
+                        : "underline decoration-dotted decoration-zinc-400 underline-offset-4"),
                   )}
                 >
                   {item.label}
@@ -121,8 +121,14 @@ export const CompactKpiStrip = React.memo(
                   title={item.hint}
                   onClick={() => {
                     if (item.onClick) {
-                      setActiveHint(null);
-                      item.onClick();
+                      if (item.active && item.hint) {
+                        setActiveHint((prev) =>
+                          prev === item.label ? null : item.label,
+                        );
+                      } else {
+                        setActiveHint(null);
+                        item.onClick();
+                      }
                     } else if (item.hint) {
                       setActiveHint((prev) =>
                         prev === item.label ? null : item.label,
@@ -131,7 +137,7 @@ export const CompactKpiStrip = React.memo(
                   }}
                   aria-pressed={hasAction ? Boolean(item.active) : undefined}
                   aria-expanded={
-                    hasHintOnly ? activeHint === item.label : undefined
+                    item.hint ? activeHint === item.label : undefined
                   }
                   className={cn(
                     "group relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer",

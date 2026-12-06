@@ -245,7 +245,7 @@ export const ASRGlobalSearch = React.memo(
       const trimmed = deferredQuery.trim();
       const out: CommandItem[] = [];
 
-      if (trimmed.length < 2) {
+      if (!trimmed) {
         // 1. Pinned Athlete + Quick Actions
         if (pinnedPlayer) {
           const pinnedNormKey = normalizeName(
@@ -505,10 +505,21 @@ export const ASRGlobalSearch = React.memo(
       const q = normalizeForSearch(trimmed);
       const searchTerms = q.split(/[\s,]+/).filter(Boolean);
       if (searchTerms.length === 0) return out;
+      const isSingleChar = q.length === 1;
+      const matchesSingleCharPrefix = (primary?: string, alt?: string) => {
+        const p = normalizeForSearch(primary || "");
+        const a = alt ? normalizeForSearch(alt) : "";
+        return (
+          p.startsWith(q) ||
+          p.split(/\s+/).some((w) => w.startsWith(q)) ||
+          a.startsWith(q)
+        );
+      };
 
       // Locations (ranked by match tier, then course count)
       indexedLocations
         .filter((l) => {
+          if (isSingleChar) return matchesSingleCharPrefix(l.city || l.name, l.name);
           const key = l.searchKey || normalizeForSearch(l.name);
           return searchTerms.every((term) => key.includes(term));
         })
@@ -555,6 +566,7 @@ export const ASRGlobalSearch = React.memo(
       // Courses (ranked by match tier, then runs)
       const matchedCourses = masterCourseList
         .filter((c) => {
+          if (isSingleChar) return matchesSingleCharPrefix(c.name, c.city);
           const key =
             c.searchKey ||
             normalizeForSearch(
@@ -605,6 +617,7 @@ export const ASRGlobalSearch = React.memo(
       // Players (ranked by match tier, then LQ rating)
       const matchedPlayers = allPlayers
         .filter((p) => {
+          if (isSingleChar) return matchesSingleCharPrefix(p.name, p.igHandle);
           const key =
             p.searchKey ||
             normalizeForSearch(
@@ -658,6 +671,7 @@ export const ASRGlobalSearch = React.memo(
       // Setters (ranked by match tier, then impact)
       settersList
         .filter((s) => {
+          if (isSingleChar) return matchesSingleCharPrefix(s.name);
           const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
           return searchTerms.every((term) => key.includes(term));
         })

@@ -66,8 +66,8 @@ interface MapBounds {
   west: number;
 }
 
-const DEFAULT_MAP_SHEET_SNAP = 0.2;
-const MAP_SHEET_SNAP_POINTS = [0, 0.2, 0.5, 0.85];
+const DEFAULT_MAP_SHEET_SNAP = 0.23;
+const MAP_SHEET_SNAP_POINTS = [0, 0.23, 0.5, 0.85];
 const VALID_MAP_FILTERS = new Set(["all", "boost", "unrun", "cleared"]);
 
 function useIsDesktop(): boolean {
@@ -909,8 +909,14 @@ export const MapCoursesView = React.memo(
                 );
               }
             }}
-            className="flex-1 px-3 sm:px-4 pb-4 pt-0 overflow-y-auto overscroll-none"
-            style={{ touchAction: currentSnap >= 0.8 ? "pan-y" : "none" }}
+            className="flex-1 px-3 sm:px-4 pt-0 overflow-y-auto overscroll-none"
+            style={{
+              touchAction: currentSnap >= 0.45 ? "pan-y" : "none",
+              paddingBottom:
+                currentSnap < 1
+                  ? `calc(${Math.max(0, (1 - currentSnap) * 100).toFixed(1)}dvh + 5.5rem + var(--safe-bottom, 0px))`
+                  : "1rem",
+            }}
           >
             {(pinnedRadar && !pinnedRadar.isQualified) || (hasPinnedFilter && bestNextBoost) ? (
               <div className="flex flex-col gap-2 pb-2">
@@ -1120,8 +1126,8 @@ export const MapCoursesView = React.memo(
                   ? "w-[400px] lg:w-[440px]"
                   : "w-[0px] opacity-0 -translate-x-full pointer-events-none",
                 theme === "dark"
-                  ? "bg-zinc-950/92 border-white/[0.1] backdrop-blur-md"
-                  : "bg-white/92 border-black/[0.1] backdrop-blur-md",
+                  ? "bg-zinc-950/96 border-white/[0.1]"
+                  : "bg-white/96 border-black/[0.1]",
               )}
             >
               <div className="flex-1 overflow-hidden h-full">
@@ -1135,11 +1141,11 @@ export const MapCoursesView = React.memo(
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               aria-label={isSidebarOpen ? "Collapse course list" : "Expand course list"}
               className={cn(
-                "flex absolute top-6 z-20 items-center justify-center min-w-[36px] h-12 rounded-r-xl border border-l-0 shadow-lg transition-all duration-200 ease-out backdrop-blur-md cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "flex absolute top-6 z-20 items-center justify-center min-w-[44px] h-12 rounded-r-xl border border-l-0 shadow-lg transition-all duration-200 ease-out cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isSidebarOpen ? "left-[416px] lg:left-[456px]" : "left-0",
                 theme === "dark"
-                  ? "bg-zinc-950/90 border-white/[0.1] text-white hover:bg-zinc-800"
-                  : "bg-white/92 border-black/[0.1] text-zinc-900 hover:bg-zinc-100",
+                  ? "bg-zinc-950/96 border-white/[0.1] text-white hover:bg-zinc-800"
+                  : "bg-white/96 border-black/[0.1] text-zinc-900 hover:bg-zinc-100",
               )}
             >
               {isSidebarOpen ? (

@@ -69,24 +69,25 @@ export const HomeView = React.memo(() => {
   const hasError = useDataStore((s) => s.hasError);
   const isOnline = useOnlineStatus();
   const isHydratingDetails =
-    snapshotKind === "directory" &&
-    Object.keys(atPerfs || {}).length === 0 &&
-    isOnline &&
-    !hasError;
+    snapshotKind === "directory" && isOnline && !hasError;
 
   const allRunsWithDates = useMemo(() => {
-    if (courseRunsHistory && Object.keys(courseRunsHistory).length > 0) {
+    if (Array.isArray(weeklyRunActivity) && weeklyRunActivity.length > 0) {
+      return weeklyRunActivity;
+    }
+    if (
+      snapshotKind === "full" &&
+      courseRunsHistory &&
+      Object.keys(courseRunsHistory).length > 0
+    ) {
       return Object.values(courseRunsHistory).flatMap((runs) =>
         runs
           .filter((r): r is typeof r & { date: string } => Boolean(r.date))
           .map((r) => ({ date: r.date })),
       );
     }
-    if (Array.isArray(weeklyRunActivity) && weeklyRunActivity.length > 0) {
-      return weeklyRunActivity;
-    }
     return [];
-  }, [courseRunsHistory, weeklyRunActivity]);
+  }, [weeklyRunActivity, snapshotKind, courseRunsHistory]);
 
   const allSetsWithDates = useMemo(() => {
     if (!masterCourseList) return [];
@@ -300,7 +301,7 @@ export const HomeView = React.memo(() => {
     const tGyms = teamList_gyms_AT?.length || 0;
     const tTeams = teamList_teams_AT?.length || 0;
     let tMedals = 0;
-    if (atPerfs) {
+    if (atPerfs && snapshotKind !== "directory") {
       Object.values(atPerfs).forEach((runs) => {
         if (Array.isArray(runs)) {
           runs.forEach((r) => {
@@ -328,7 +329,7 @@ export const HomeView = React.memo(() => {
     });
 
     let tFires = 0;
-    if (atPerfs) {
+    if (atPerfs && snapshotKind !== "directory") {
       Object.values(atPerfs).forEach((runs) => {
         if (Array.isArray(runs)) {
           runs.forEach((r) => {
@@ -361,6 +362,7 @@ export const HomeView = React.memo(() => {
     playerList_F_AT,
     atPerfs,
     atMet,
+    snapshotKind,
   ]);
 
   const handleGetStarted = useCallback(
