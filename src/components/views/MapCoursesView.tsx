@@ -20,6 +20,7 @@ import {
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { computeDistanceKm } from "../../lib/geo-utils";
+import { ensureMapboxPreconnect } from "../../lib/route-preload";
 import { filterCoursesByLocationAndSetter } from "../../lib/asr-snapshot";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import {
@@ -88,7 +89,13 @@ function useIsDesktop(): boolean {
 }
 
 export const MapCoursesView = React.memo(
-  ({ theme }: { theme: "light" | "dark" }) => {
+  ({
+    theme,
+    isActive = true,
+  }: {
+    theme: "light" | "dark";
+    isActive?: boolean;
+  }) => {
     const isLoading = useDataStore((s) => s.isLoading);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
@@ -105,11 +112,39 @@ export const MapCoursesView = React.memo(
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
     const searchKey = `q_COURSES`;
-    const search = searchParams.get("q") || searchParams.get(searchKey) || "";
-    const urlCountry = (searchParams.get("country") || "").trim();
-    const urlCity = (searchParams.get("city") || "").trim();
-    const urlSetter = (searchParams.get("setter") || "").trim();
-    const rawSort = searchParams.get("sort");
+
+    const lastActiveParamsRef = useRef({
+      search: "",
+      urlCountry: "",
+      urlCity: "",
+      urlSetter: "",
+      rawSort: null as string | null,
+      urlFilterRaw: "",
+      mode: null as string | null,
+    });
+
+    if (isActive) {
+      lastActiveParamsRef.current = {
+        search: searchParams.get("q") || searchParams.get(searchKey) || "",
+        urlCountry: (searchParams.get("country") || "").trim(),
+        urlCity: (searchParams.get("city") || "").trim(),
+        urlSetter: (searchParams.get("setter") || "").trim(),
+        rawSort: searchParams.get("sort"),
+        urlFilterRaw: (searchParams.get("filter") || "").trim().toLowerCase(),
+        mode: searchParams.get("mode"),
+      };
+    }
+
+    const {
+      search,
+      urlCountry,
+      urlCity,
+      urlSetter,
+      rawSort,
+      urlFilterRaw,
+      mode: activeUrlMode,
+    } = lastActiveParamsRef.current;
+
     const [stackedCourses, setStackedCourses] = React.useState<
       StackedCourseItem[]
     >([]);
@@ -136,7 +171,26 @@ export const MapCoursesView = React.memo(
     const setStoreMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const isDesktop = useIsDesktop();
 
-    const urlFilterRaw = (searchParams.get("filter") || "").trim().toLowerCase();
+    React.useEffect(() => {
+      ensureMapboxPreconnect();
+    }, []);
+
+    React.useLayoutEffect(() => {
+      if (!isActive) return;
+      mapRef.current?.resize();
+      const raf = window.requestAnimationFrame(() => {
+        mapRef.current?.resize();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }, [isActive]);
+
+    React.useEffect(() => {
+      if (!isActive) {
+        setStackedCourses((prev) => (prev.length > 0 ? [] : prev));
+        setIsNavCompact(false);
+      }
+    }, [isActive, setIsNavCompact]);
+
     const mapFilterMode: "all" | "boost" | "unrun" | "cleared" =
       VALID_MAP_FILTERS.has(urlFilterRaw)
         ? (urlFilterRaw as "all" | "boost" | "unrun" | "cleared")
@@ -144,6 +198,7 @@ export const MapCoursesView = React.memo(
 
     // Keep store synchronized if navigated via URL (?filter=boost|unrun|cleared)
     React.useEffect(() => {
+      if (!isActive) return;
       if (
         VALID_MAP_FILTERS.has(urlFilterRaw) &&
         urlFilterRaw !== storeMapFilterMode
@@ -152,7 +207,7 @@ export const MapCoursesView = React.memo(
           urlFilterRaw as "all" | "boost" | "unrun" | "cleared",
         );
       }
-    }, [urlFilterRaw, storeMapFilterMode, setStoreMapFilterMode]);
+    }, [isActive, urlFilterRaw, storeMapFilterMode, setStoreMapFilterMode]);
 
     const setMapFilterMode = React.useCallback(
       (nextMode: "all" | "boost" | "unrun" | "cleared") => {
@@ -245,7 +300,7 @@ export const MapCoursesView = React.memo(
     );
 
     const radarMode: "all-time" | "2026" =
-      searchParams.get("mode") === "2026" || eventType === "2026"
+      activeUrlMode === "2026" || eventType === "2026"
         ? "2026"
         : "all-time";
 
@@ -541,6 +596,7 @@ export const MapCoursesView = React.memo(
     const lastAutoOpenedQueryRef = useRef("");
 
     React.useEffect(() => {
+      if (!isActive) return;
       if (debouncedSearch && debouncedSearch !== lastAutoOpenedQueryRef.current) {
         const activeCourses = searchedData.filter((c) => c && !c.isDivider);
         if (activeCourses.length === 1) {
@@ -551,7 +607,7 @@ export const MapCoursesView = React.memo(
       } else if (!debouncedSearch) {
         lastAutoOpenedQueryRef.current = "";
       }
-    }, [debouncedSearch, searchedData, setActiveCourseId, setSnap]);
+    }, [isActive, debouncedSearch, searchedData, setActiveCourseId, setSnap]);
 
     const visibleData = useMemo(() => {
       const filtered = !visibleBounds

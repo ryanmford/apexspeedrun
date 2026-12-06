@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -86,6 +87,17 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
+              urlPattern: ({ url }) =>
+                /^\/api\/(players|courses)\//.test(url.pathname) ||
+                /\/data\/(players|courses)\/.*\.json$/i.test(url.pathname),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'asr-entity-detail-cache',
+                expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
               urlPattern: /^https:\/\/api\.mapbox\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
@@ -154,6 +166,9 @@ export default defineConfig(({ mode }) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: !hmrDisabled,
+    },
+    test: {
+      isolate: false,
     },
   };
 });

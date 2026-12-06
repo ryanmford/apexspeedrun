@@ -8,7 +8,7 @@ import React, {
 import { Trophy, ArrowRight, X } from "lucide-react";
 import { cn, normalizeForSearch } from "../../lib/asr-utils";
 import { PlayerProfile, ASRDataContext } from "../../types";
-import { dataWorker } from "../../hooks/useASRData";
+import { getDataWorker } from "../../hooks/useASRData";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import {
   buildSimulatorContext,
@@ -232,8 +232,10 @@ export const ASRWhatIfSlider = ({
     simContextKeyCache.set(simContextPayload, simContextKey);
   }
 
+  const worker = useMemo(() => getDataWorker(), []);
+
   const localSimContext = useMemo(() => {
-    if (dataWorker) return null;
+    if (worker) return null;
     return buildSimulatorContext(
       simContextPayload.courseName,
       simContextPayload.records,
@@ -241,7 +243,7 @@ export const ASRWhatIfSlider = ({
       simContextPayload.athletePool,
       simContextPayload.originalRanks,
     );
-  }, [simContextPayload]);
+  }, [simContextPayload, worker]);
 
   const recordTickPercents = useMemo(() => {
     const range = maxTime - minTime;
@@ -269,15 +271,15 @@ export const ASRWhatIfSlider = ({
 
   // Pre-index course/division context once in the worker so slider ticks send ~120 bytes
   useEffect(() => {
-    if (!dataWorker) return;
-    dataWorker.postMessage({
+    if (!worker) return;
+    worker.postMessage({
       type: "INIT_SIM_CONTEXT",
       payload: {
         contextKey: simContextKey,
         ...simContextPayload,
       },
     });
-  }, [simContextKey, simContextPayload]);
+  }, [simContextKey, simContextPayload, worker]);
 
   useEffect(() => {
     const myKey = selectedAthlete ? selectedAthlete.pKey : "SIMULATED_USER";
@@ -287,7 +289,7 @@ export const ASRWhatIfSlider = ({
       setGlobalImpact(null);
     }
 
-    if (!dataWorker) {
+    if (!worker) {
       setLiveLadderWindow(
         computeLiveLadderWindow(
           records,
@@ -320,17 +322,17 @@ export const ASRWhatIfSlider = ({
       ) {
         setLiveLadderWindow(e.data.payload.result);
         setGlobalImpact(hasFullLeaderboards ? (e.data.payload.globalImpact ?? null) : null);
-        dataWorker?.removeEventListener("message", handleMessage);
+        worker.removeEventListener("message", handleMessage);
       } else if (
         e.data?.type === "LIVE_LADDER_ERROR" &&
         e.data?.payload?.requestId === reqId
       ) {
-        dataWorker?.removeEventListener("message", handleMessage);
+        worker.removeEventListener("message", handleMessage);
       }
     };
 
-    dataWorker.addEventListener("message", handleMessage);
-    dataWorker.postMessage({
+    worker.addEventListener("message", handleMessage);
+    worker.postMessage({
       type: "COMPUTE_LIVE_LADDER",
       payload: {
         requestId: reqId,
@@ -348,9 +350,10 @@ export const ASRWhatIfSlider = ({
     });
 
     return () => {
-      dataWorker?.removeEventListener("message", handleMessage);
+      worker.removeEventListener("message", handleMessage);
     };
   }, [
+    worker,
     simContextKey,
     localSimContext,
     records,

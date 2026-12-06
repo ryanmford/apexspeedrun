@@ -53,6 +53,7 @@ export interface ASRMapHandle {
   frameCourseAndUser: (courseCoords: [number, number]) => void;
   fitToCourses: () => void;
   flyToCoords: (coords: [number, number], zoom?: number) => void;
+  resize: () => void;
 }
 
 export interface ASRMapProps {
@@ -865,6 +866,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             duration: 700,
           });
         },
+        resize: () => {
+          mapRef.current?.resize();
+        },
       }),
       [
         locateUser,
@@ -949,6 +953,19 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         emitBounds(map);
       });
 
+      const sortStackedCourses = (items: CourseData[]): CourseData[] => {
+        const boostMap = pinnedBoostMapRef.current;
+        return [...items].sort((a, b) => {
+          const aBoost = boostMap?.[(a.name || "").toUpperCase()] ? 1 : 0;
+          const bBoost = boostMap?.[(b.name || "").toUpperCase()] ? 1 : 0;
+          if (aBoost !== bBoost) return bBoost - aBoost;
+          return (
+            Number(b.totalAllTimeRuns || b.totalRuns || 0) -
+            Number(a.totalAllTimeRuns || a.totalRuns || 0)
+          );
+        });
+      };
+
       // Cluster click -> padded fitBounds across ALL leaves (or StackedSpotPicker for tight stacks)
       map.on("click", LAYER_CLUSTERS, (e) => {
         e.originalEvent.stopPropagation();
@@ -1001,7 +1018,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               leafCourses.length > 1 &&
               callbacksRef.current.onStackedClusterClick
             ) {
-              callbacksRef.current.onStackedClusterClick(leafCourses);
+              callbacksRef.current.onStackedClusterClick(
+                sortStackedCourses(leafCourses),
+              );
               return;
             }
 
@@ -1031,8 +1050,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         });
       });
 
+      let lastHandledClickEvent: Event | null = null;
+
       // Unclustered pin or high-zoom label click -> StackedSpotPicker if co-located or coarse-touch overlap
       const handleUnclusteredClick = (e: mapboxgl.MapLayerMouseEvent) => {
+        if (lastHandledClickEvent === e.originalEvent) return;
+        lastHandledClickEvent = e.originalEvent;
         e.originalEvent.stopPropagation();
         const isCoarsePointer =
           typeof window !== "undefined" &&
@@ -1064,17 +1087,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         }
 
         if (collected.length > 1 && callbacksRef.current.onStackedClusterClick) {
-          const boostMap = pinnedBoostMapRef.current;
-          const sorted = [...collected].sort((a, b) => {
-            const aBoost = boostMap?.[(a.name || "").toUpperCase()] ? 1 : 0;
-            const bBoost = boostMap?.[(b.name || "").toUpperCase()] ? 1 : 0;
-            if (aBoost !== bBoost) return bBoost - aBoost;
-            return (
-              Number(b.totalAllTimeRuns || b.totalRuns || 0) -
-              Number(a.totalAllTimeRuns || a.totalRuns || 0)
-            );
-          });
-          callbacksRef.current.onStackedClusterClick(sorted);
+          callbacksRef.current.onStackedClusterClick(
+            sortStackedCourses(collected),
+          );
           return;
         }
 

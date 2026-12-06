@@ -557,9 +557,10 @@ export const CourseDetails = React.memo(
         contentMode === "2026"
           ? storeLbSeason26?.[gender]
           : dataContext.lbAT_Courses?.[gender];
+      const season26PlayerLb = dataContext.lbSeason26 ?? dataContext.playerLB_2026;
       const coursesCountFallback =
         contentMode === "2026"
-          ? dataContext.playerLB_2026?.[gender]?.[pinnedPlayerKey]?.courses
+          ? season26PlayerLb?.[gender]?.[pinnedPlayerKey]?.courses
           : player.courses;
       const radar = computePinnedAthleteCourseRadar({
         player,
@@ -594,6 +595,7 @@ export const CourseDetails = React.memo(
       atPerfs,
       dataContext.season26Perfs,
       dataContext.lbAT_Courses,
+      dataContext.lbSeason26,
       dataContext.playerLB_2026,
       storeLbSeason26,
       recordsM,

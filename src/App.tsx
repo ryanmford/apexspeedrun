@@ -261,6 +261,13 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
 
+  const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
+  useEffect(() => {
+    if (view === "courses" && !hasVisitedCourses) {
+      setHasVisitedCourses(true);
+    }
+  }, [view, hasVisitedCourses]);
+
   const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
   useEffect(() => {
     if (view !== "home") {
@@ -357,7 +364,9 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       <div
         className={cn(
           "w-full flex flex-col pointer-events-auto z-[70]",
-          view === "home" ? "fixed top-0 inset-x-0" : "sticky top-0",
+          view === "home"
+            ? "fixed top-0 inset-x-0 pr-[var(--asr-scrollbar-comp,0px)]"
+            : "sticky top-0",
         )}
       >
         <OfflineIndicator theme={theme} />
@@ -389,6 +398,29 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         )}
       >
         <div className="flex-1 flex flex-col">
+          {hasVisitedCourses && (
+            <RouteErrorBoundary resetKey="courses-keep-alive">
+              <React.Suspense
+                fallback={
+                  view === "courses" ? (
+                    <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
+                      <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                    </div>
+                  ) : null
+                }
+              >
+                <div
+                  aria-hidden={view !== "courses"}
+                  className={cn(
+                    "flex-1 flex flex-col",
+                    view === "courses" ? "asr-fade-in" : "hidden",
+                  )}
+                >
+                  <MapCoursesView theme={theme} isActive={view === "courses"} />
+                </div>
+              </React.Suspense>
+            </RouteErrorBoundary>
+          )}
             <RouteErrorBoundary resetKey={backgroundLocation.pathname}>
             <React.Suspense fallback={
               <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
@@ -433,11 +465,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 } />
                 <Route path="/home" element={<Navigate to="/" replace />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
-                <Route path="/courses/:id?" element={
-                  <div className="flex-1 flex flex-col asr-fade-in">
-                    <MapCoursesView theme={theme} />
-                  </div>
-                } />
+                <Route path="/courses/:id?" element={null} />
                 <Route path="/hof" element={
                   <div className="flex flex-col asr-fade-in">
                     <ASRHOF

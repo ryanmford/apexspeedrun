@@ -16,12 +16,42 @@ import {
 import { useDataStore, type ASRDataState } from "../store/useDataStore";
 import type { ComputedASRState } from "../types";
 
-export let dataWorker: Worker | null = null;
-if (typeof Worker !== "undefined") {
-  dataWorker = new Worker(new URL("../workers/dataWorker", import.meta.url), {
-    type: "module",
+let dataWorkerInstance: Worker | null = null;
+let dataWorkerUnsupported = false;
+
+export function getDataWorker(): Worker | null {
+  if (dataWorkerInstance) return dataWorkerInstance;
+  if (dataWorkerUnsupported || typeof Worker === "undefined") return null;
+  try {
+    dataWorkerInstance = new Worker(
+      new URL("../workers/dataWorker", import.meta.url),
+      { type: "module" },
+    );
+    return dataWorkerInstance;
+  } catch {
+    dataWorkerUnsupported = true;
+    return null;
+  }
+}
+
+function waitForIdleSlot(timeoutMs = 1200): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  return new Promise((resolve) => {
+    const win = window as Window & {
+      requestIdleCallback?: (
+        cb: () => void,
+        opts?: { timeout: number },
+      ) => number;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      win.requestIdleCallback(() => resolve(), { timeout: timeoutMs });
+    } else {
+      window.setTimeout(resolve, Math.min(timeoutMs, 350));
+    }
   });
 }
+
+const STATIC_SNAPSHOT_FRESH_MS = 10 * 60 * 1000;
 
 let workerRequestSeq = 0;
 
@@ -36,7 +66,8 @@ function runComputeInWorker(
   },
   timeoutMs = 15000,
 ): Promise<Partial<ASRDataState>> {
-  if (!dataWorker) {
+  const worker = getDataWorker();
+  if (!worker) {
     return import("../lib/asr-data-compute").then(
       ({ computeAllState }) =>
         computeAllState(payload) as unknown as Partial<ASRDataState>,
@@ -45,7 +76,6 @@ function runComputeInWorker(
 
   const requestId = ++workerRequestSeq;
   return new Promise<Partial<ASRDataState>>((resolve, reject) => {
-    const worker = dataWorker!;
     let settled = false;
 
     const cleanup = () => {
@@ -457,6 +487,7 @@ export const useFetchASRData = () => {
         let snapshotHandled = false;
         if (!snapshotEndpointUnavailable) {
           try {
+            let hydratedDirectoryThisTurn = false;
             if (!restored && isInitialFetch) {
               const dirRes = await fetch(
                 `/api/snapshot?mode=directory&v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`,
@@ -473,6 +504,7 @@ export const useFetchASRData = () => {
                     isLoading: false,
                   });
                   restored = true;
+                  hydratedDirectoryThisTurn = true;
                 }
               } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
                 snapshotEndpointUnavailable = true;
@@ -480,6 +512,9 @@ export const useFetchASRData = () => {
             }
 
             if (!snapshotEndpointUnavailable) {
+              if (hydratedDirectoryThisTurn) {
+                await waitForIdleSlot(1200);
+              }
               const savedEtag =
                 (restored && useDataStore.getState().snapshotKind === "full") ||
                 !isInitialFetch
@@ -544,14 +579,20 @@ export const useFetchASRData = () => {
         }
 
         // Stage 3b: Prebuilt static snapshot-directory.json -> snapshot.json fast-path (GitHub Pages / static builds)
+        let staticFullGeneratedAt = 0;
+        let hydratedStaticFull = false;
         if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
           const normalizedBase = getNormalizedBaseUrl();
+          let hydratedStaticDir = false;
           for (const filename of ["snapshot-directory.json", "snapshot.json"]) {
             if (
               filename === "snapshot-directory.json" &&
               (restored || useDataStore.getState().snapshotKind === "full")
             ) {
               continue;
+            }
+            if (filename === "snapshot.json" && hydratedStaticDir) {
+              await waitForIdleSlot(1200);
             }
             try {
               const staticRes = await fetch(`${normalizedBase}${filename}`, {
@@ -574,11 +615,16 @@ export const useFetchASRData = () => {
                     hasError: false,
                   });
                   restored = true;
+                  hydratedStaticDir = true;
                 } else if (
                   staticPayload &&
                   Array.isArray(staticPayload.masterCourseList)
                 ) {
                   const hydrated = hydrateSnapshot(staticPayload);
+                  staticFullGeneratedAt = Number(
+                    (staticPayload as { generatedAt?: number }).generatedAt || 0,
+                  );
+                  hydratedStaticFull = true;
                   setData({
                     ...hydrated,
                     snapshotKind: "full",
@@ -586,9 +632,10 @@ export const useFetchASRData = () => {
                   });
                   setFetchStatus({
                     isLoading: false,
-                    isSyncing: !isInitialFetch,
+                    isSyncing: false,
                     hasError: false,
                   });
+                  lastSyncAtRef.current = Date.now();
                   restored = true;
                   try {
                     await localforage.setItem(CONFIG.SNAPSHOT_KEY, staticPayload);
@@ -601,6 +648,17 @@ export const useFetchASRData = () => {
               // Static snapshot unavailable; continue to next source
             }
           }
+        }
+
+        if (hydratedStaticFull && isInitialFetch) {
+          const isFreshStatic =
+            staticFullGeneratedAt > 0 &&
+            Date.now() - staticFullGeneratedAt < STATIC_SNAPSHOT_FRESH_MS;
+          if (isFreshStatic) {
+            return;
+          }
+          // Static snapshot is older than 10m: yield to browser idle before checking live CSVs
+          await waitForIdleSlot(2500);
         }
 
         // Stage 4: Direct 4-CSV fetch + Web Worker compute (live sheet freshness)

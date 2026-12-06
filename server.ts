@@ -1,5 +1,4 @@
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs/promises";
 import crypto from "crypto";
@@ -638,6 +637,7 @@ async function startServer() {
   const STATIC_EXT_REGEX = /\.(png|jpe?g|gif|webp|svg|ico|css|js|json|xml|txt|map|woff2?|ttf|eot|mp4|webm)$/i;
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "custom",
@@ -668,7 +668,7 @@ async function startServer() {
           ogImageUrl,
           ogImageWidth: MAPBOX_OG_WIDTH,
           ogImageHeight: MAPBOX_OG_HEIGHT,
-          noIndex: Boolean(meta.notFound),
+          noIndex: Boolean(meta.notFound || meta.noIndex),
           jsonLd: meta.jsonLd || null,
         });
         return res
@@ -714,7 +714,7 @@ async function startServer() {
           ogImageUrl,
           ogImageWidth: MAPBOX_OG_WIDTH,
           ogImageHeight: MAPBOX_OG_HEIGHT,
-          noIndex: Boolean(meta.notFound),
+          noIndex: Boolean(meta.notFound || meta.noIndex),
           jsonLd: meta.jsonLd || null,
         });
         return await sendCompressedPayload(req, res, {

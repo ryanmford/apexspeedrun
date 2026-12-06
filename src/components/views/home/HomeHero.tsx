@@ -99,12 +99,22 @@ export const HomeHero = React.memo(
       null,
     ]);
     const [hasFirstFrame, setHasFirstFrame] = React.useState(false);
+    const [shouldSuppressVideo, setShouldSuppressVideo] = React.useState<boolean>(() => {
+      if (typeof window === "undefined") return false;
+      const reduced = Boolean(
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+      );
+      const nav = navigator as Navigator & {
+        connection?: { saveData?: boolean };
+      };
+      return reduced || Boolean(nav?.connection?.saveData);
+    });
 
     const slot0Ref = React.useRef<HTMLVideoElement>(null);
     const slot1Ref = React.useRef<HTMLVideoElement>(null);
     const heroContainerRef = React.useRef<HTMLDivElement>(null);
     const isHeroVisibleRef = React.useRef(true);
-    const reducedMotionRef = React.useRef(false);
+    const reducedMotionRef = React.useRef(shouldSuppressVideo);
     const isTransitioningRef = React.useRef(false);
     const pendingTimersRef = React.useRef<Set<number>>(new Set());
     const activeSlotRef = React.useRef<0 | 1>(0);
@@ -309,7 +319,15 @@ export const HomeHero = React.memo(
       };
 
       const onMotionChange = (e: MediaQueryListEvent) => {
-        reducedMotionRef.current = e.matches;
+        const nav = navigator as Navigator & {
+          connection?: { saveData?: boolean };
+        };
+        const suppressed = e.matches || Boolean(nav?.connection?.saveData);
+        reducedMotionRef.current = suppressed;
+        setShouldSuppressVideo(suppressed);
+        if (suppressed) {
+          setHasFirstFrame(false);
+        }
         syncPlayback();
       };
       mq?.addEventListener?.("change", onMotionChange);
@@ -391,43 +409,48 @@ export const HomeHero = React.memo(
             fetchPriority="high"
             className={cn(
               "absolute inset-0 w-full h-full object-cover transition-opacity duration-500 pointer-events-none",
-              hasFirstFrame && activeMedia?.src ? "opacity-0" : "opacity-80",
+              !shouldSuppressVideo && hasFirstFrame && activeMedia?.src
+                ? "opacity-0"
+                : "opacity-80",
             )}
           />
-          {([0, 1] as const).map((slot) => {
-            const media = slot === 0 ? slot0Media : slot1Media;
-            const refObj = slot === 0 ? slot0Ref : slot1Ref;
-            const isActive = activeSlot === slot;
-            if (!media?.src) return null;
-            return (
-              <video
-                key={`hero-slot-${slot}`}
-                ref={refObj}
-                src={media.src}
-                preload={isActive ? "auto" : "metadata"}
-                autoPlay={isActive}
-                playsInline
-                muted
-                loop={workingEntries.length <= 1}
-                onPlaying={() => handleSlotPlaying(slot, media.idx)}
-                onLoadedData={() => {
-                  if (isActive) setHasFirstFrame(true);
-                }}
-                onTimeUpdate={(e) => handleSlotTimeUpdate(slot, e)}
-                onEnded={() => {
-                  if (isActive && workingEntries.length > 1) {
-                    triggerCrossfade(slot);
-                  }
-                }}
-                onError={() => handleSlotError(media.src)}
-                style={{ transitionDuration: `${HERO_CROSSFADE_MS}ms` }}
-                className={cn(
-                  "absolute inset-0 w-full h-full object-cover transition-opacity ease-out pointer-events-none",
-                  isActive ? "opacity-80 z-[2]" : "opacity-0 z-[1]",
-                )}
-              />
-            );
-          })}
+          {!shouldSuppressVideo &&
+            ([0, 1] as const).map((slot) => {
+              const media = slot === 0 ? slot0Media : slot1Media;
+              const refObj = slot === 0 ? slot0Ref : slot1Ref;
+              const isActive = activeSlot === slot;
+              if (!media?.src) return null;
+              return (
+                <video
+                  key={`hero-slot-${slot}`}
+                  ref={refObj}
+                  src={media.src}
+                  preload={isActive ? "auto" : "metadata"}
+                  autoPlay={isActive}
+                  playsInline
+                  muted
+                  loop={workingEntries.length <= 1}
+                  onPlaying={() => handleSlotPlaying(slot, media.idx)}
+                  onLoadedData={() => {
+                    if (isActive && !reducedMotionRef.current) {
+                      setHasFirstFrame(true);
+                    }
+                  }}
+                  onTimeUpdate={(e) => handleSlotTimeUpdate(slot, e)}
+                  onEnded={() => {
+                    if (isActive && workingEntries.length > 1) {
+                      triggerCrossfade(slot);
+                    }
+                  }}
+                  onError={() => handleSlotError(media.src)}
+                  style={{ transitionDuration: `${HERO_CROSSFADE_MS}ms` }}
+                  className={cn(
+                    "absolute inset-0 w-full h-full object-cover transition-opacity ease-out pointer-events-none",
+                    isActive ? "opacity-80 z-[2]" : "opacity-0 z-[1]",
+                  )}
+                />
+              );
+            })}
           <div className="absolute inset-0 z-[3] bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none" />
           <div className="absolute inset-0 z-[3] bg-gradient-to-b from-black/75 via-black/25 to-black/85 pointer-events-none" />
         </div>

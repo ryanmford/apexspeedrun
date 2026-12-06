@@ -62,12 +62,16 @@ export const cn = (...classes: (string | undefined | null | false)[]) => classes
 
 export const foldSpecialLatin = (s: string): string =>
   s
-    .replace(/ø/g, "o")
-    .replace(/ł/g, "l")
-    .replace(/đ/g, "d")
-    .replace(/æ/g, "ae")
-    .replace(/œ/g, "oe")
-    .replace(/ß/g, "ss");
+    .replace(/[øØ]/g, "o")
+    .replace(/[łŁŀĿ]/g, "l")
+    .replace(/[đĐðÐ]/g, "d")
+    .replace(/[ħĦ]/g, "h")
+    .replace(/[ŧŦ]/g, "t")
+    .replace(/[ıİ]/g, "i")
+    .replace(/æ/gi, "ae")
+    .replace(/œ/gi, "oe")
+    .replace(/[ßẞ]/g, "ss")
+    .replace(/[þÞ]/g, "th");
 
 export const normalizeForSearch = (str: string | null | undefined): string => {
   if (!str) return "";
@@ -1433,12 +1437,14 @@ export const buildSisterAppUrl = (
 ): string => {
   const trimmedBase = baseUrl.replace(/\/+$/, "");
   const cleanPath = options?.path ? `/${options.path.replace(/^\/+/, "")}` : "";
-  const url = `${trimmedBase}${cleanPath}`;
-  if (options?.theme) {
-    const sep = url.includes("?") ? "&" : "?";
-    return `${url}${sep}theme=${options.theme}`;
-  }
-  return url;
+  const full = `${trimmedBase}${cleanPath}`;
+  if (!options?.theme) return full;
+
+  const hashIdx = full.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? full.slice(0, hashIdx) : full;
+  const hash = hashIdx >= 0 ? full.slice(hashIdx) : "";
+  const sep = withoutHash.includes("?") ? "&" : "?";
+  return `${withoutHash}${sep}theme=${options.theme}${hash}`;
 };
 
 export const getSearchShortcutLabel = (): string => {

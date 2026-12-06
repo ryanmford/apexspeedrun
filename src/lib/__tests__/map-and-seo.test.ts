@@ -9,6 +9,8 @@ import {
   formatMediaTimestamp,
   buildApwEntityPath,
   buildSkillRunEntityPath,
+  buildSisterAppUrl,
+  foldSpecialLatin,
   rankSearchMatch,
   trackPageview,
 } from "../asr-utils";
@@ -315,6 +317,10 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
 
     const validRegion = resolvePageMeta(minimalState, "/regions/denver", new URLSearchParams());
     expect(validRegion.notFound).toBe(false);
+
+    const annotatorMeta = resolvePageMeta(minimalState, "/admin/annotator", new URLSearchParams());
+    expect(annotatorMeta.notFound).toBe(false);
+    expect(annotatorMeta.noIndex).toBe(true);
   });
 
   it("enforces byte-bounded LRU eviction on OgImageCache", () => {
@@ -576,6 +582,26 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const css = fs.readFileSync(path.resolve(process.cwd(), "src", "index.css"), "utf-8");
     expect(css).toContain("--safe-bottom: env(safe-area-inset-bottom, 0px)");
     expect(css).toContain("bottom: calc(5rem + var(--safe-bottom))");
+  });
+
+  it("folds extended Special-Latin characters and preserves #hash fragments in sister-app URLs", () => {
+    expect(foldSpecialLatin("İstanbul Işıklı Ħamrun Ŧor Ŀleida Þór Ðorđe GROẞ")).toBe(
+      "istanbul Işikli hamrun tor lleida thór dorde GROss",
+    );
+
+    expect(
+      buildSisterAppUrl("https://apexparkourworld.com/", {
+        path: "/players/joey-adrian#stats",
+        theme: "dark",
+      }),
+    ).toBe("https://apexparkourworld.com/players/joey-adrian?theme=dark#stats");
+
+    expect(
+      buildSisterAppUrl("https://apexparkourworld.com", {
+        path: "/map?track=speed&q=Tivoli#spot",
+        theme: "light",
+      }),
+    ).toBe("https://apexparkourworld.com/map?track=speed&q=Tivoli&theme=light#spot");
   });
 });
 

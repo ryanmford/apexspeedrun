@@ -11,12 +11,31 @@ interface ModalEntry {
 
 const modalStack: ModalEntry[] = [];
 let savedBodyOverflow: string | null = null;
+let savedBodyPaddingRight: string | null = null;
+
+function isElementVisible(el: HTMLElement): boolean {
+  return el.offsetParent !== null || el.getClientRects().length > 0;
+}
 
 function pushModal(id: string, allowGlobalSearch: boolean) {
   const existingIdx = modalStack.findIndex((m) => m.id === id);
   if (existingIdx !== -1) modalStack.splice(existingIdx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
     savedBodyOverflow = document.body.style.overflow;
+    savedBodyPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth =
+      typeof window !== "undefined"
+        ? Math.max(0, window.innerWidth - document.documentElement.clientWidth)
+        : 0;
+    if (scrollbarWidth > 0) {
+      const computedPadding =
+        parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
+      document.body.style.paddingRight = `${computedPadding + scrollbarWidth}px`;
+      document.documentElement.style.setProperty(
+        "--asr-scrollbar-comp",
+        `${scrollbarWidth}px`,
+      );
+    }
     document.body.style.overflow = "hidden";
   }
   modalStack.push({ id, allowGlobalSearch });
@@ -27,7 +46,10 @@ function popModal(id: string) {
   if (idx !== -1) modalStack.splice(idx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
     document.body.style.overflow = savedBodyOverflow ?? "";
+    document.body.style.paddingRight = savedBodyPaddingRight ?? "";
+    document.documentElement.style.removeProperty("--asr-scrollbar-comp");
     savedBodyOverflow = null;
+    savedBodyPaddingRight = null;
   }
 }
 
@@ -46,16 +68,19 @@ export function hasBlockingModalForSearch(): boolean {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+let modalTokenSeq = 0;
+
 export function useModalBehavior(
   isOpen: boolean,
   onClose: () => void,
   containerRef?: RefObject<HTMLElement | null>,
-  options?: { allowGlobalSearch?: boolean },
+  options?: { allowGlobalSearch?: boolean; enableBackClose?: boolean },
 ) {
   const id = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const allowGlobalSearch = Boolean(options?.allowGlobalSearch);
+  const enableBackClose = Boolean(options?.enableBackClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -67,12 +92,50 @@ export function useModalBehavior(
 
     pushModal(id, allowGlobalSearch);
 
+    let stateToken: string | null = null;
+    let closedViaPopState = false;
+    if (
+      enableBackClose &&
+      typeof window !== "undefined" &&
+      typeof window.history?.pushState === "function"
+    ) {
+      stateToken = `asr-modal-${++modalTokenSeq}`;
+      try {
+        const currentState =
+          window.history.state && typeof window.history.state === "object"
+            ? (window.history.state as Record<string, unknown>)
+            : {};
+        window.history.pushState(
+          { ...currentState, __asrModalToken: stateToken },
+          "",
+        );
+      } catch {
+        stateToken = null;
+      }
+    }
+
+    const handlePopState = () => {
+      if (!stateToken) return;
+      const activeToken = (
+        window.history.state as { __asrModalToken?: string } | null
+      )?.__asrModalToken;
+      if (activeToken !== stateToken && isTopModal(id)) {
+        closedViaPopState = true;
+        onCloseRef.current();
+      }
+    };
+
+    if (stateToken) {
+      window.addEventListener("popstate", handlePopState);
+    }
+
     const focusTimer = window.setTimeout(() => {
       const container = containerRef?.current;
       if (!container) return;
       if (!container.contains(document.activeElement)) {
-        const firstFocusable =
-          container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+        const firstFocusable = Array.from<HTMLElement>(
+          container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).find(isElementVisible);
         if (firstFocusable) {
           firstFocusable.focus({ preventScroll: true });
         } else {
@@ -94,7 +157,7 @@ export function useModalBehavior(
       if (e.key === "Tab" && containerRef?.current) {
         const focusables = Array.from<HTMLElement>(
           containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        ).filter((el) => el.offsetParent !== null);
+        ).filter(isElementVisible);
 
         if (focusables.length === 0) {
           e.preventDefault();
@@ -132,12 +195,26 @@ export function useModalBehavior(
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", handleKeyDown);
+      if (stateToken) {
+        window.removeEventListener("popstate", handlePopState);
+      }
       popModal(id);
+      if (stateToken && !closedViaPopState && typeof window !== "undefined") {
+        const tokenToClean = stateToken;
+        window.setTimeout(() => {
+          const activeToken = (
+            window.history.state as { __asrModalToken?: string } | null
+          )?.__asrModalToken;
+          if (!hasOpenModal() && activeToken === tokenToClean) {
+            window.history.back();
+          }
+        }, 60);
+      }
       if (previouslyFocused && typeof previouslyFocused.focus === "function") {
         if (previouslyFocused.isConnected) {
           previouslyFocused.focus({ preventScroll: true });
         }
       }
     };
-  }, [isOpen, id, containerRef, allowGlobalSearch]);
+  }, [isOpen, id, containerRef, allowGlobalSearch, enableBackClose]);
 }

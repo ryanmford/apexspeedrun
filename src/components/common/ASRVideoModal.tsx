@@ -1,12 +1,27 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { X, ExternalLink, Loader2, AlertTriangle } from "lucide-react";
+import {
+  X,
+  ExternalLink,
+  Loader2,
+  AlertTriangle,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
-import { cn, formatMediaTimestamp, isSafeHttpUrl, resolveVideoEmbed } from "../../lib/asr-utils";
+import {
+  cn,
+  formatMediaTimestamp,
+  isSafeHttpUrl,
+  resolveVideoEmbed,
+} from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 const IFRAME_LOAD_TIMEOUT_MS = 6000;
+const FRAME_STEP_SECONDS = 1 / 30;
+const PLAYBACK_RATES = [0.25, 0.5, 1] as const;
 
 const PROVIDER_LABELS: Record<string, string> = {
   youtube: "YouTube",
@@ -26,11 +41,15 @@ export const ASRVideoModal = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [timedOut, setTimedOut] = useState(false);
   const [hasMediaError, setHasMediaError] = useState(false);
+  const [replayNonce, setReplayNonce] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [playheadSec, setPlayheadSec] = useState<number>(0);
   const location = useLocation();
   const navigate = useNavigate();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const closingExplicitlyRef = useRef(false);
   const lastState = useRef(
     Boolean((location.state as Record<string, unknown>)?.videoModal),
@@ -48,6 +67,9 @@ export const ASRVideoModal = () => {
       setIsLoading(true);
       setTimedOut(false);
       setHasMediaError(false);
+      setReplayNonce(0);
+      setPlaybackRate(1);
+      setPlayheadSec(0);
     }
   }, [playingVideoUrl]);
 
@@ -59,7 +81,7 @@ export const ASRVideoModal = () => {
       setTimedOut(true);
     }, IFRAME_LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [isOpen, embedSpec, isLoading]);
+  }, [isOpen, embedSpec, isLoading, replayNonce]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -111,6 +133,66 @@ export const ASRVideoModal = () => {
     }
   }, [location.pathname, location.search, location.state, navigate, closeVideo]);
 
+  const handleReplayFromTimestamp = useCallback(() => {
+    if (!embedSpec) return;
+    if (embedSpec.kind === "video") {
+      const v = videoRef.current;
+      if (!v) return;
+      const startAt = embedSpec.startSeconds ?? 0;
+      v.currentTime = startAt;
+      setPlayheadSec(startAt);
+      void v.play().catch(() => {});
+      return;
+    }
+    setIsLoading(true);
+    setTimedOut(false);
+    setReplayNonce((n) => n + 1);
+  }, [embedSpec]);
+
+  const stepFrame = useCallback((direction: -1 | 1) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.pause();
+    const duration = Number.isFinite(v.duration) ? v.duration : Infinity;
+    const next = Math.max(
+      0,
+      Math.min(duration, v.currentTime + direction * FRAME_STEP_SECONDS),
+    );
+    v.currentTime = next;
+    setPlayheadSec(next);
+  }, []);
+
+  const handleSelectRate = useCallback((rate: number) => {
+    setPlaybackRate(rate);
+    if (videoRef.current) {
+      videoRef.current.playbackRate = rate;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || embedSpec?.kind !== "video") return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === ",") {
+        e.preventDefault();
+        stepFrame(-1);
+      } else if (e.key === ".") {
+        e.preventDefault();
+        stepFrame(1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, embedSpec?.kind, stepFrame]);
+
   useModalBehavior(isOpen, handleClose, containerRef);
 
   const swipeHandlers = useSwipeSheet({
@@ -130,6 +212,8 @@ export const ASRVideoModal = () => {
   const providerLabel = embedSpec
     ? PROVIDER_LABELS[embedSpec.provider] || embedSpec.provider
     : null;
+  const hasTimestampCue =
+    Boolean(embedSpec) && embedSpec?.startSeconds !== undefined;
 
   const frameSizeClass = !showEmbed
     ? "w-full max-w-md min-h-[320px]"
@@ -167,7 +251,10 @@ export const ASRVideoModal = () => {
           data-swipe-handle="true"
           className="shrink-0 touch-none border-b border-white/10 bg-zinc-950/95"
         >
-          <div className="md:hidden flex justify-center pt-2 pb-0.5" aria-hidden="true">
+          <div
+            className="md:hidden flex justify-center pt-2 pb-0.5"
+            aria-hidden="true"
+          >
             <div className="w-10 h-1 rounded-full bg-white/20" />
           </div>
           <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:py-3">
@@ -187,6 +274,19 @@ export const ASRVideoModal = () => {
               )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {showEmbed && hasTimestampCue && embedSpec?.startSeconds !== undefined && (
+                <button
+                  type="button"
+                  onClick={handleReplayFromTimestamp}
+                  title={`Replay clip from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
+                  className="min-h-[44px] px-3 rounded-xl border border-blue-500/35 bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 hover:text-white text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                >
+                  <RotateCcw size={13} />
+                  <span>
+                    {formatMediaTimestamp(embedSpec.startSeconds)}
+                  </span>
+                </button>
+              )}
               {safeExternalUrl && (
                 <a
                   href={safeExternalUrl}
@@ -212,73 +312,133 @@ export const ASRVideoModal = () => {
 
         {/* Media Viewport */}
         {showEmbed && embedSpec ? (
-          <div
-            className={cn(
-              "relative w-full bg-black flex items-center justify-center overflow-hidden",
-              layout === "landscape" ? "aspect-video" : "flex-1 min-h-0",
-            )}
-          >
-            {isLoading && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
-                <Loader2 className="w-7 h-7 animate-spin text-blue-400" />
-                <span className="text-xs font-bold uppercase tracking-widest text-zinc-300">
-                  {timedOut ? "Taking longer than expected" : "Loading video"}
-                </span>
-                {timedOut && safeExternalUrl && (
-                  <a
-                    href={safeExternalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 px-4 py-2 rounded-xl bg-white text-black text-xs font-black uppercase tracking-wider hover:bg-zinc-200 transition-colors inline-flex items-center gap-1.5"
+          <>
+            <div
+              className={cn(
+                "relative w-full bg-black flex items-center justify-center overflow-hidden",
+                layout === "landscape" ? "aspect-video" : "flex-1 min-h-0",
+              )}
+            >
+              {isLoading && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
+                  <Loader2 className="w-7 h-7 animate-spin text-blue-400" />
+                  <span className="text-xs font-bold uppercase tracking-widest text-zinc-300">
+                    {timedOut ? "Taking longer than expected" : "Loading video"}
+                  </span>
+                  {timedOut && safeExternalUrl && (
+                    <a
+                      href={safeExternalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 px-4 py-2 rounded-xl bg-white text-black text-xs font-black uppercase tracking-wider hover:bg-zinc-200 transition-colors inline-flex items-center gap-1.5"
+                    >
+                      Open source directly <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {embedSpec.kind === "video" ? (
+                <video
+                  key={embedSpec.src}
+                  ref={videoRef}
+                  src={embedSpec.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  onLoadedData={(e) => {
+                    setIsLoading(false);
+                    e.currentTarget.playbackRate = playbackRate;
+                  }}
+                  onCanPlay={() => setIsLoading(false)}
+                  onTimeUpdate={(e) => {
+                    setPlayheadSec(e.currentTarget.currentTime);
+                  }}
+                  onError={() => {
+                    setIsLoading(false);
+                    setHasMediaError(true);
+                  }}
+                  className={cn(
+                    "w-full h-full object-contain bg-black transition-opacity duration-300",
+                    isLoading ? "opacity-0" : "opacity-100",
+                  )}
+                />
+              ) : (
+                <iframe
+                  key={`${embedSpec.src}#r=${replayNonce}`}
+                  onLoad={() => {
+                    setIsLoading(false);
+                    setTimedOut(false);
+                  }}
+                  onError={() => {
+                    setIsLoading(false);
+                    setHasMediaError(true);
+                  }}
+                  className={cn(
+                    "w-full h-full border-0 transition-opacity duration-300",
+                    isLoading ? "opacity-0" : "opacity-100",
+                  )}
+                  src={embedSpec.src}
+                  title={playingVideoTitle || `${providerLabel || "Video"} player`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+              )}
+            </div>
+
+            {embedSpec.kind === "video" && (
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-white/10 bg-zinc-950/95">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => stepFrame(-1)}
+                    title="Previous frame (,)"
+                    aria-label="Step back 1 frame"
+                    className="min-h-[36px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
                   >
-                    Open source directly <ExternalLink size={13} />
-                  </a>
-                )}
+                    <ChevronLeft size={14} />
+                    <span>1F</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepFrame(1)}
+                    title="Next frame (.)"
+                    aria-label="Step forward 1 frame"
+                    className="min-h-[36px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <span>1F</span>
+                    <ChevronRight size={14} />
+                  </button>
+                  <span className="ml-1.5 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
+                    {playheadSec.toFixed(2)}s
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {PLAYBACK_RATES.map((rate) => {
+                    const active = playbackRate === rate;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => handleSelectRate(rate)}
+                        className={cn(
+                          "min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
+                          active
+                            ? "bg-blue-600 text-white border-blue-500"
+                            : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
+                        )}
+                      >
+                        {rate}x
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
-
-            {embedSpec.kind === "video" ? (
-              <video
-                key={embedSpec.src}
-                src={embedSpec.src}
-                controls
-                autoPlay
-                playsInline
-                preload="metadata"
-                onLoadedData={() => setIsLoading(false)}
-                onCanPlay={() => setIsLoading(false)}
-                onError={() => {
-                  setIsLoading(false);
-                  setHasMediaError(true);
-                }}
-                className={cn(
-                  "w-full h-full object-contain bg-black transition-opacity duration-300",
-                  isLoading ? "opacity-0" : "opacity-100",
-                )}
-              />
-            ) : (
-              <iframe
-                key={embedSpec.src}
-                onLoad={() => {
-                  setIsLoading(false);
-                  setTimedOut(false);
-                }}
-                onError={() => {
-                  setIsLoading(false);
-                  setHasMediaError(true);
-                }}
-                className={cn(
-                  "w-full h-full border-0 transition-opacity duration-300",
-                  isLoading ? "opacity-0" : "opacity-100",
-                )}
-                src={embedSpec.src}
-                title={playingVideoTitle || `${providerLabel || "Video"} player`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-                referrerPolicy="strict-origin-when-cross-origin"
-              />
-            )}
-          </div>
+          </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-8 sm:p-10 bg-zinc-950">
             <div className="w-14 h-14 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center text-zinc-300 mb-5">

@@ -2,10 +2,10 @@ import React from "react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
 import { useLeaderboards } from "../../hooks/useAppCalculations";
-import { DetailsSkeleton } from "../common/Skeletons";
+import { fetchPlayerDetail, fetchCourseDetail } from "../../hooks/useASRData";
 import { ASREmptyState } from "../common/ASREmptyState";
-import { fetchCourseDetail, fetchPlayerDetail } from "../../hooks/useASRData";
-import type { CourseData, PlayerProfile, TeamProfile } from "../../types";
+import { DetailsSkeleton } from "../common/Skeletons";
+import { CourseData, PlayerProfile, TeamProfile } from "../../types";
 
 const PlayerDetails = React.lazy(() =>
   import("./PlayerDetails").then((m) => ({ default: m.PlayerDetails })),
@@ -20,10 +20,10 @@ const RegionDetails = React.lazy(() =>
   import("./RegionDetails").then((m) => ({ default: m.RegionDetails })),
 );
 
-interface InspectorBodyProps {
-  type: string;
+export interface InspectorBodyProps {
   data?: Record<string, unknown>;
   item?: Record<string, unknown>;
+  type?: string;
   options?: Record<string, unknown>;
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
@@ -32,11 +32,236 @@ interface InspectorBodyProps {
   requestedId?: string;
 }
 
+const PlayerInspectorContainer = React.memo(
+  ({
+    player,
+    onEntityClick,
+    theme,
+    initialTab,
+  }: {
+    player: PlayerProfile;
+    onEntityClick: (type: string, data: Record<string, unknown>) => void;
+    theme: "light" | "dark";
+    initialTab: "runs" | "sets";
+  }) => {
+    const atMet = useDataStore((s) => s.atMet);
+    const cMet = useDataStore((s) => s.cMet);
+    const lbAT = useDataStore((s) => s.lbAT);
+    const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
+    const { setterMet } = useSettersDerived();
+    const { pRaw, playerLB_AT, playerLB_OP, playerLB_2026 } = useLeaderboards();
+
+    const dataContext = React.useMemo(
+      () => ({
+        atMet,
+        cMet,
+        lbAT: playerLB_AT,
+        lbOP: playerLB_OP,
+        lbSeason26: playerLB_2026,
+        playerLB_2026,
+        pRaw,
+        setterMet,
+        lbAT_Courses: lbAT,
+        courseRunsHistory,
+      }),
+      [
+        atMet,
+        cMet,
+        playerLB_AT,
+        playerLB_OP,
+        playerLB_2026,
+        pRaw,
+        setterMet,
+        lbAT,
+        courseRunsHistory,
+      ],
+    );
+
+    return (
+      <PlayerDetails
+        player={player as PlayerProfile & Record<string, unknown>}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+        initialTab={initialTab}
+      />
+    );
+  },
+);
+
+const CourseInspectorContainer = React.memo(
+  ({
+    course,
+    onEntityClick,
+    theme,
+  }: {
+    course: CourseData;
+    onEntityClick: (type: string, data: Record<string, unknown>) => void;
+    theme: "light" | "dark";
+  }) => {
+    const dataCore = useDataStore((s) => s.data);
+    const atMet = useDataStore((s) => s.atMet);
+    const cMet = useDataStore((s) => s.cMet);
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
+    const lbAT = useDataStore((s) => s.lbAT);
+    const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
+    const courseRecords_M_AT = useDataStore((s) => s.courseRecords_M_AT);
+    const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
+    const courseRecords_M_2026 = useDataStore((s) => s.courseRecords_M_2026);
+    const courseRecords_F_2026 = useDataStore((s) => s.courseRecords_F_2026);
+    const { setterMet } = useSettersDerived();
+
+    const dataContext = React.useMemo(
+      () => ({
+        data: dataCore,
+        atMet,
+        cMet,
+        atPerfs,
+        season26Perfs,
+        lbAT_Courses: lbAT,
+        lbSeason26: playerLB_2026,
+        playerLB_2026,
+        setterMet,
+        courseRecords_M_AT,
+        courseRecords_F_AT,
+        courseRecords_M_2026,
+        courseRecords_F_2026,
+      }),
+      [
+        dataCore,
+        atMet,
+        cMet,
+        atPerfs,
+        season26Perfs,
+        lbAT,
+        playerLB_2026,
+        setterMet,
+        courseRecords_M_AT,
+        courseRecords_F_AT,
+        courseRecords_M_2026,
+        courseRecords_F_2026,
+      ],
+    );
+
+    return (
+      <CourseDetails
+        course={course}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+      />
+    );
+  },
+);
+
+const TeamInspectorContainer = React.memo(
+  ({
+    team,
+    onEntityClick,
+    theme,
+    initialMode,
+  }: {
+    team: TeamProfile;
+    onEntityClick: (type: string, data: Record<string, unknown>) => void;
+    theme: "light" | "dark";
+    initialMode?: "all-time" | "2026";
+  }) => {
+    const dataCore = useDataStore((s) => s.data);
+    const openData = useDataStore((s) => s.openData);
+    const season26Data = useDataStore((s) => s.season26Data);
+    const atMet = useDataStore((s) => s.atMet);
+    const cMet = useDataStore((s) => s.cMet);
+    const teamsAggregated = useDataStore((s) => s.teamsAggregated);
+    const { settersWithImpact, setterMet } = useSettersDerived();
+    const { pRaw, playerLB_AT, playerLB_2026 } = useLeaderboards();
+
+    const dataContext = React.useMemo(
+      () => ({
+        data: dataCore,
+        openData,
+        season26Data,
+        atMet,
+        cMet,
+        teamsAggregated,
+        settersWithImpact,
+        setterMet,
+        pRaw,
+        lbAT: playerLB_AT,
+        lbSeason26: playerLB_2026,
+        playerLB_2026,
+      }),
+      [
+        dataCore,
+        openData,
+        season26Data,
+        atMet,
+        cMet,
+        teamsAggregated,
+        settersWithImpact,
+        setterMet,
+        pRaw,
+        playerLB_AT,
+        playerLB_2026,
+      ],
+    );
+
+    return (
+      <TeamDetails
+        team={team as TeamProfile & Record<string, unknown>}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+        initialMode={initialMode}
+      />
+    );
+  },
+);
+
+const RegionInspectorContainer = React.memo(
+  ({
+    region,
+    onEntityClick,
+    theme,
+  }: {
+    region: { name: string; flag?: string; type?: string };
+    onEntityClick: (
+      type: string,
+      data: Record<string, unknown> | string | { name?: string; pKey?: string },
+    ) => void;
+    theme: "light" | "dark";
+  }) => {
+    const dataCore = useDataStore((s) => s.data);
+    const atMet = useDataStore((s) => s.atMet);
+    const cMet = useDataStore((s) => s.cMet);
+    const masterCourseList = useDataStore((s) => s.masterCourseList);
+
+    const dataContext = React.useMemo(
+      () => ({
+        data: dataCore,
+        atMet,
+        cMet,
+        masterCourseList,
+      }),
+      [dataCore, atMet, cMet, masterCourseList],
+    );
+
+    return (
+      <RegionDetails
+        region={region}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+      />
+    );
+  },
+);
+
 export const InspectorBody = React.memo(
   ({
-    type,
     data,
     item,
+    type,
     options,
     onEntityClick,
     theme,
@@ -44,80 +269,21 @@ export const InspectorBody = React.memo(
     isNotFound,
     requestedId,
   }: InspectorBodyProps) => {
-    const dataCore = useDataStore((s) => s.data);
-    const atPerfs = useDataStore((s) => s.atPerfs);
-    const opPerfs = useDataStore((s) => s.opPerfs);
-    const atMet = useDataStore((s) => s.atMet);
-    const openData = useDataStore((s) => s.openData);
-    const cMet = useDataStore((s) => s.cMet);
-    const atRawBest = useDataStore((s) => s.atRawBest);
-    const opRawBest = useDataStore((s) => s.opRawBest);
-    const lbAT = useDataStore((s) => s.lbAT);
-    const lbOpen = useDataStore((s) => s.lbOpen);
-    const teamsAggregated = useDataStore((s) => s.teamsAggregated);
-    const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
-    const masterCourseList = useDataStore((s) => s.masterCourseList);
-
-    const courseRecords_M_AT = useDataStore((s) => s.courseRecords_M_AT);
-    const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
-    const courseRecords_M_OP = useDataStore((s) => s.courseRecords_M_OP);
-    const courseRecords_F_OP = useDataStore((s) => s.courseRecords_F_OP);
-    const courseRecords_M_2026 = useDataStore((s) => s.courseRecords_M_2026);
-    const courseRecords_F_2026 = useDataStore((s) => s.courseRecords_F_2026);
-
-    const { settersWithImpact, setterMet } = useSettersDerived();
-    const { pRaw, playerLB_AT, playerLB_OP, playerLB_2026 } = useLeaderboards();
-    const season26Data = useDataStore((s) => s.season26Data);
-    const season26Perfs = useDataStore((s) => s.season26Perfs);
-
-    const dataContext = React.useMemo(() => ({
-      data: dataCore,
-      atPerfs: atPerfs,
-      opPerfs: opPerfs,
-      season26Perfs: season26Perfs,
-      atMet: atMet,
-      openData: openData,
-      cMet: cMet,
-      lbAT: playerLB_AT,
-      lbOP: playerLB_OP,
-      lbSeason26: playerLB_2026,
-      season26Data: season26Data,
-      setterMet: setterMet,
-      pRaw: pRaw,
-      settersWithImpact: settersWithImpact,
-      atRawBest: atRawBest,
-      opRawBest: opRawBest,
-      lbAT_Courses: lbAT,
-      lbOP_Courses: lbOpen,
-      teamsAggregated: teamsAggregated,
-      courseRunsHistory: courseRunsHistory,
-      masterCourseList: masterCourseList,
-      courseRecords_M_AT: courseRecords_M_AT,
-      courseRecords_F_AT: courseRecords_F_AT,
-      courseRecords_M_OP: courseRecords_M_OP,
-      courseRecords_F_OP: courseRecords_F_OP,
-      courseRecords_M_2026: courseRecords_M_2026,
-      courseRecords_F_2026: courseRecords_F_2026,
-    }), [
-      dataCore, atPerfs, opPerfs, season26Perfs, atMet, openData, cMet, 
-      playerLB_AT, playerLB_OP, playerLB_2026, season26Data, setterMet, pRaw, 
-      settersWithImpact, atRawBest, opRawBest, lbAT, 
-      lbOpen, teamsAggregated, courseRunsHistory, masterCourseList,
-      courseRecords_M_AT, courseRecords_F_AT, courseRecords_M_OP, courseRecords_F_OP, courseRecords_M_2026, courseRecords_F_2026
-    ]);
-
     const finalData = data || item;
-    const finalMode = (initialMode || options?.initialMode) as "all-time" | "2026" | undefined;
+    const finalMode = (initialMode || options?.initialMode) as
+      | "all-time"
+      | "2026"
+      | undefined;
     const snapshotKind = useDataStore((s) => s.snapshotKind);
 
     React.useEffect(() => {
       if (isNotFound || snapshotKind !== "directory" || !finalData) return;
       if (type === "player" || type === "setter") {
         const key = String(finalData.pKey || finalData.name || "");
-        if (key) fetchPlayerDetail(key);
+        if (key) void fetchPlayerDetail(key);
       } else if (type === "course") {
         const key = String(finalData.name || "");
-        if (key) fetchCourseDetail(key);
+        if (key) void fetchCourseDetail(key);
       }
     }, [type, finalData, isNotFound, snapshotKind]);
 
@@ -141,7 +307,11 @@ export const InspectorBody = React.memo(
           <ASREmptyState
             theme={theme}
             title={entityTitle}
-            message={requestedId ? `No match for "${requestedId}".` : "This entry does not exist in the dataset."}
+            message={
+              requestedId
+                ? `No match for "${requestedId}".`
+                : "This entry does not exist in the dataset."
+            }
             className="w-full max-w-sm"
           />
         </div>
@@ -152,9 +322,8 @@ export const InspectorBody = React.memo(
     switch (type) {
       case "player":
         content = (
-          <PlayerDetails
+          <PlayerInspectorContainer
             player={(finalData || {}) as unknown as PlayerProfile}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
             initialTab="runs"
@@ -163,9 +332,8 @@ export const InspectorBody = React.memo(
         break;
       case "setter":
         content = (
-          <PlayerDetails
+          <PlayerInspectorContainer
             player={(finalData || {}) as unknown as PlayerProfile}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
             initialTab="sets"
@@ -174,9 +342,8 @@ export const InspectorBody = React.memo(
         break;
       case "course":
         content = (
-          <CourseDetails
+          <CourseInspectorContainer
             course={(finalData || {}) as unknown as CourseData}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
           />
@@ -185,9 +352,8 @@ export const InspectorBody = React.memo(
       case "team":
       case "gym":
         content = (
-          <TeamDetails
+          <TeamInspectorContainer
             team={(finalData || {}) as unknown as TeamProfile}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
             initialMode={finalMode}
@@ -196,10 +362,17 @@ export const InspectorBody = React.memo(
         break;
       case "region":
         content = (
-          <RegionDetails
+          <RegionInspectorContainer
             region={(finalData || {}) as { name: string }}
-            dataContext={dataContext}
-            onEntityClick={onEntityClick}
+            onEntityClick={
+              onEntityClick as (
+                type: string,
+                data:
+                  | Record<string, unknown>
+                  | string
+                  | { name?: string; pKey?: string },
+              ) => void
+            }
             theme={theme}
           />
         );
@@ -219,9 +392,7 @@ export const InspectorBody = React.memo(
     }
 
     return (
-      <React.Suspense fallback={<DetailsSkeleton />}>
-        {content}
-      </React.Suspense>
+      <React.Suspense fallback={<DetailsSkeleton />}>{content}</React.Suspense>
     );
   },
 );

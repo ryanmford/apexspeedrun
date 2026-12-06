@@ -42,6 +42,7 @@ export interface MetaData {
   ogMapCoords?: [number, number] | null;
   jsonLd?: Record<string, unknown>;
   notFound?: boolean;
+  noIndex?: boolean;
 }
 
 export interface SnapshotBundle {
@@ -359,12 +360,27 @@ export function resolvePageMeta(
     const rawEvent = searchParams.get("eventType");
     const eventType = rawEvent === "2026" ? "2026" : rawEvent === "open" ? "open" : "all-time";
 
+    if (
+      cleanedPath === "admin/annotator" ||
+      (parts.length === 1 && section === "annotator")
+    ) {
+      return {
+        title: "VIDEO ANNOTATOR — APEX SPEED RUN",
+        description:
+          "PRECISION FRAME TIMING AND OVERLAY TOOL FOR SPEED RUN SUBMISSIONS.",
+        jsonLd: defaultJsonLd,
+        notFound: false,
+        noIndex: true,
+      };
+    }
+
     if (!KNOWN_STATIC_ROUTES.has(section) || parts.length > 2) {
       return {
         title: "PAGE NOT FOUND — APEX SPEED RUN",
         description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
         jsonLd: defaultJsonLd,
         notFound: true,
+        noIndex: true,
       };
     }
 
@@ -378,9 +394,6 @@ export function resolvePageMeta(
       } else if (section === "hof") {
         title = "HALL OF FAME — APEX SPEED RUN";
         description = "ALL-TIME SPEED PARKOUR RECORDS, STREAKS & MILESTONES.";
-      } else if (section === "annotator") {
-        title = "VIDEO ANNOTATOR — APEX SPEED RUN";
-        description = "PRECISION FRAME TIMING AND OVERLAY TOOL FOR SPEED RUN SUBMISSIONS.";
       }
       return { title, description, ogType, ogStats, ogMapCoords, jsonLd, notFound };
     }

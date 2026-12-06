@@ -36,7 +36,10 @@ export const ASRModalShell = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
-  useModalBehavior(isOpen, onClose, containerRef, { allowGlobalSearch });
+  useModalBehavior(isOpen, onClose, containerRef, {
+    allowGlobalSearch,
+    enableBackClose: true,
+  });
 
   const swipeHandlers = useSwipeSheet({
     panelRef: containerRef,

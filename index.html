@@ -113,16 +113,36 @@
       gtag('config', 'G-B4W7YVST8N', { send_page_view: false });
     </script>
 
-    <!-- Preconnect to external domains -->
+    <!-- Preconnect to font origins -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preconnect" href="https://api.mapbox.com">
 
-    <!-- Parallel Google Fonts stylesheet (trimmed to active weights; CSP-safe without inline handlers) -->
+    <!-- Non-render-blocking Google Fonts stylesheet (CSP-safe via hashed script listener) -->
     <link
+      id="asr-google-fonts"
       rel="stylesheet"
+      media="print"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
     />
+    <script>
+      (function () {
+        var fontLink = document.getElementById("asr-google-fonts");
+        if (!fontLink) return;
+        if (fontLink.sheet) {
+          fontLink.media = "all";
+        } else {
+          fontLink.addEventListener("load", function () {
+            fontLink.media = "all";
+          });
+        }
+      })();
+    </script>
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      />
+    </noscript>
 
     <style>
         /* Theme-Matched Pre-Hydration Splash */

@@ -37,7 +37,7 @@ export const StackedSpotPicker = React.memo(
     const scrollRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
 
-    useModalBehavior(isOpen, onClose, containerRef);
+    useModalBehavior(isOpen, onClose, containerRef, { enableBackClose: true });
 
     const swipeHandlers = useSwipeSheet({
       panelRef: containerRef,

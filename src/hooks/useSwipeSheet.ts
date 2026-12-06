@@ -59,6 +59,14 @@ export function useSwipeSheet({
     startedOnHandle: boolean;
   } | null>(null);
   const dismissTimerRef = useRef<number | null>(null);
+  const snapTimerRef = useRef<number | null>(null);
+
+  const clearSnapTimer = useCallback(() => {
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+  }, []);
 
   const clearInlineStyles = useCallback(() => {
     const panel = panelRef.current;
@@ -81,6 +89,7 @@ export function useSwipeSheet({
         window.clearTimeout(dismissTimerRef.current);
         dismissTimerRef.current = null;
       }
+      clearSnapTimer();
       clearInlineStyles();
     }
     return () => {
@@ -88,12 +97,13 @@ export function useSwipeSheet({
         window.clearTimeout(dismissTimerRef.current);
         dismissTimerRef.current = null;
       }
+      clearSnapTimer();
     };
-  }, [clearInlineStyles, enabled]);
+  }, [clearInlineStyles, clearSnapTimer, enabled]);
 
   const onPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLElement>) => {
-      if (!enabled) return;
+      if (!enabled || dismissTimerRef.current !== null) return;
       if (typeof window === "undefined" || window.innerWidth >= maxWidthPx) return;
       // Only track primary touch/pen pointers on mobile sheets (never hijack desktop mouse selection)
       if (e.pointerType === "mouse" || !e.isPrimary) return;
@@ -107,6 +117,7 @@ export function useSwipeSheet({
       const scrollEl = scrollRef?.current;
       if (!startedOnHandle && scrollEl && scrollEl.scrollTop > 2) return;
 
+      clearSnapTimer();
       const now = performance.now();
       dragRef.current = {
         pointerId: e.pointerId,
@@ -121,7 +132,7 @@ export function useSwipeSheet({
         startedOnHandle,
       };
     },
-    [enabled, maxWidthPx, scrollRef],
+    [clearSnapTimer, enabled, maxWidthPx, scrollRef],
   );
 
   const onPointerMove = useCallback(
@@ -240,7 +251,9 @@ export function useSwipeSheet({
           : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
         panel.style.transform = "translate3d(0, 0, 0)";
         if (!reduced) {
-          window.setTimeout(() => {
+          clearSnapTimer();
+          snapTimerRef.current = window.setTimeout(() => {
+            snapTimerRef.current = null;
             if (!dragRef.current && panelRef.current === panel) {
               panel.style.transition = "";
               panel.style.transform = "";
@@ -261,6 +274,7 @@ export function useSwipeSheet({
     [
       backdropRef,
       clearInlineStyles,
+      clearSnapTimer,
       dismissDistancePx,
       dismissVelocityPxPerMs,
       onDismiss,
