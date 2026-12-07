@@ -44,8 +44,8 @@ export const HomeView = React.memo(() => {
   const masterCourseList = useDataStore((s) => s.masterCourseList);
   const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
   const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
-  const playerList_M_OP = useDataStore((s) => s.playerList_M_OP);
-  const playerList_F_OP = useDataStore((s) => s.playerList_F_OP);
+  const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
+  const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
   const kpiStats = useDataStore((s) => s.kpiStats);
   const recentFeed = useDataStore((s) => s.recentFeed);
   const isLoading = useDataStore((s) => s.isLoading);
@@ -138,8 +138,8 @@ export const HomeView = React.memo(() => {
     const combinedP = [
       ...(playerList_M_AT || []),
       ...(playerList_F_AT || []),
-      ...(playerList_M_OP || []),
-      ...(playerList_F_OP || []),
+      ...(playerList_M_2026 || []),
+      ...(playerList_F_2026 || []),
     ].filter((p) => p && !p.isDivider && (p.isQualified || p.currentRank !== "UR"));
 
     const uniquePlayersMap = new Map<string, PlayerProfile>();
@@ -162,14 +162,14 @@ export const HomeView = React.memo(() => {
         uniquePlayers[seededRandomIndex(seedStr + "feature_player", uniquePlayers.length)];
 
       const atList = chosenPlayer.gender === "F" ? playerList_F_AT : playerList_M_AT;
-      const opList = chosenPlayer.gender === "F" ? playerList_F_OP : playerList_M_OP;
+      const s26List = chosenPlayer.gender === "F" ? playerList_F_2026 : playerList_M_2026;
       const atPlayer = atList?.find((p) => !p.isDivider && p.pKey === chosenPlayer.pKey);
-      const opPlayer = opList?.find((p) => !p.isDivider && p.pKey === chosenPlayer.pKey);
+      const s26Player = s26List?.find((p) => !p.isDivider && p.pKey === chosenPlayer.pKey);
       const resolvedRank =
         typeof atPlayer?.currentRank === "number"
           ? atPlayer.currentRank
-          : typeof opPlayer?.currentRank === "number"
-            ? opPlayer.currentRank
+          : typeof s26Player?.currentRank === "number"
+            ? s26Player.currentRank
             : typeof chosenPlayer.currentRank === "number"
               ? chosenPlayer.currentRank
               : 1;
@@ -284,8 +284,8 @@ export const HomeView = React.memo(() => {
   }, [
     playerList_M_AT,
     playerList_F_AT,
-    playerList_M_OP,
-    playerList_F_OP,
+    playerList_M_2026,
+    playerList_F_2026,
     courseList_AT,
     dnMap,
   ]);

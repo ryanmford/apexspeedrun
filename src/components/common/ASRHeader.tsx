@@ -16,7 +16,6 @@ import {
   cn,
   getSearchShortcutLabel,
 } from "../../lib/asr-utils";
-import { InspectorSegmentedControl } from "./ASRPrimitives";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
 import { preloadRouteChunk } from "../../lib/route-preload";
@@ -24,8 +23,8 @@ import { preloadRouteChunk } from "../../lib/route-preload";
 interface ASRHeaderProps {
   theme: "light" | "dark";
   setTheme: (theme: "light" | "dark") => void;
-  eventType: "all-time" | "2026";
-  setEventType: (type: "all-time" | "2026") => void;
+  eventType?: "all-time" | "2026";
+  setEventType?: (type: "all-time" | "2026") => void;
   currentView: string;
   onNavigateView: (view: string) => void;
   hideTabs?: boolean;
@@ -50,8 +49,6 @@ export const ASRHeader = React.memo(
   ({
     theme,
     setTheme,
-    eventType,
-    setEventType,
     currentView,
     onNavigateView,
     hideTabs,
@@ -96,10 +93,6 @@ export const ASRHeader = React.memo(
       typeof overDarkHero === "boolean" ? overDarkHero : internalOverDarkHero;
 
     const shortcutLabel = getSearchShortcutLabel();
-    const isMapOrRankings =
-      currentView === "courses" ||
-      currentView === "rankings" ||
-      ["players", "teams", "gyms", "regions", "setters"].includes(currentView);
 
     // Fallback scroll tracking if parent does not pass overDarkHero
     useEffect(() => {
@@ -554,25 +547,6 @@ export const ASRHeader = React.memo(
             </button>
           </div>
         </div>
-
-        {/* Secondary Compact Row: Season Toggle (only on Rankings / Courses) */}
-        {!hideTabs && isMapOrRankings && (
-          <div className="w-full max-w-6xl mx-auto flex items-center justify-center">
-            <InspectorSegmentedControl
-              options={[
-                { label: "ALL-TIME", value: "all-time" },
-                { label: "2026", value: "2026" },
-              ]}
-              value={eventType}
-              onChange={(t) => setEventType(t)}
-              theme={theme}
-              ariaLabel="Season filter"
-              roleVariant="tablist"
-              fullWidth
-              className="w-full max-w-[260px] sm:max-w-[300px]"
-            />
-          </div>
-        )}
 
         {hideTabs && centerSlot && (
           <div className="w-full max-w-6xl mx-auto flex items-center justify-center">

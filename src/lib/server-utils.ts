@@ -33,7 +33,7 @@ export function isValidSheetGid(gid: unknown): gid is string {
 export function buildCanonicalQueryString(params: URLSearchParams): string {
   const clean = new URLSearchParams();
   const eventType = params.get("eventType")?.trim().toLowerCase();
-  if (eventType === "2026" || eventType === "open") {
+  if (eventType === "2026") {
     clean.set("eventType", eventType);
   }
   return clean.toString();

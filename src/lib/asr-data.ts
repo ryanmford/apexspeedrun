@@ -199,22 +199,17 @@ const LIVE_FEED_MAPPING = {
 
 export interface ProcessLiveFeedResult {
   allTimePerformances: Record<string, PlayerPerformance[]>;
-  openPerformances: Record<string, PlayerPerformance[]>;
   season26Performances: Record<string, PlayerPerformance[]>;
   allTimeRankings: PlayerProfile[];
-  openRankings: PlayerProfile[];
   season26Rankings: PlayerProfile[];
   allTimeLeaderboards: GenderedCourseBoards;
-  openLeaderboards: GenderedCourseBoards;
   season26Leaderboards: GenderedCourseBoards;
   athleteMetadata: Record<string, PlayerProfile>;
   athleteDisplayNameMap: Record<string, string>;
   courseMetadata: Record<string, CourseData>;
   courseRunsHistory: Record<string, CourseRunEntry[]>;
-  openCourseRunsCount: Record<string, number>;
   season26CourseRunsCount: Record<string, number>;
   atRawBest: Record<string, Record<string, RawBestRun>>;
-  opRawBest: Record<string, Record<string, RawBestRun>>;
   season26RawBest: Record<string, Record<string, RawBestRun>>;
   filmerCredits: Record<string, number>;
   recentFeed: RecentFeedItem[];
@@ -408,22 +403,17 @@ export const processLiveFeedData = (
 ): ProcessLiveFeedResult => {
   const result: ProcessLiveFeedResult = {
     allTimePerformances: {},
-    openPerformances: {},
     season26Performances: {},
     allTimeRankings: [],
-    openRankings: [],
     season26Rankings: [],
     allTimeLeaderboards: { M: {}, F: {} },
-    openLeaderboards: { M: {}, F: {} },
     season26Leaderboards: { M: {}, F: {} },
     athleteMetadata,
     athleteDisplayNameMap: {},
     courseMetadata: courseSetMap,
     courseRunsHistory: {},
-    openCourseRunsCount: {},
     season26CourseRunsCount: {},
     atRawBest: {},
-    opRawBest: {},
     season26RawBest: {},
     filmerCredits: {},
     recentFeed: [],
@@ -443,21 +433,15 @@ export const processLiveFeedData = (
   if (hIdx === -1) return result;
 
   const dataRows = csvToObjects(csv, LIVE_FEED_MAPPING, hIdx);
-  const OPEN_START = new Date(CONFIG.DATES.OPEN_START);
-  const OPEN_END = new Date(CONFIG.DATES.OPEN_END);
   const allTimeAthleteBestTimes: Record<string, Record<string, RawBestRun>> = {};
   const allTimeCourseLeaderboards: GenderedCourseBoards = { M: {}, F: {} };
   const allTimeAthleteTotalSubmissions: Record<string, number> = {};
-  const openAthleteBestTimes: Record<string, Record<string, RawBestRun>> = {};
-  const openCourseLeaderboards: GenderedCourseBoards = { M: {}, F: {} };
-  const openAthleteTotalSubmissions: Record<string, number> = {};
   const season26AthleteBestTimes: Record<string, Record<string, RawBestRun>> = {};
   const season26CourseLeaderboards: GenderedCourseBoards = { M: {}, F: {} };
   const season26AthleteTotalSubmissions: Record<string, number> = {};
   const athleteDisplayNameMap: Record<string, string> = {};
   const filmerCreditsCount: Record<string, number> = {};
   const courseRunsHistory: Record<string, CourseRunEntry[]> = {};
-  const openCourseRunsCount: Record<string, number> = {};
   const season26CourseRunsCount: Record<string, number> = {};
 
   dataRows.forEach((vals) => {
@@ -481,7 +465,6 @@ export const processLiveFeedData = (
     }
 
     const normC = rawCourse.toUpperCase();
-    const isCourseOpen = Boolean(courseSetMap[normC]?.isOpenCourse);
     const isPlaceholder = isPlaceholderPlayer(pName);
     const parsedDateIso = vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null;
     const proofUrl = (vals.proof || "").trim();
@@ -555,44 +538,6 @@ export const processLiveFeedData = (
       allTimeCourseLeaderboards[pGender][normC][pKey] = numericValue;
     }
 
-    const runDate = vals.date ? parseSafeDate(vals.date) : null;
-    const isASROpenTag = (vals.tag || "").toUpperCase().includes("OPEN");
-    const isInOpenWindow =
-      runDate &&
-      !isNaN(runDate.getTime()) &&
-      runDate >= OPEN_START &&
-      runDate <= OPEN_END;
-
-    if ((isASROpenTag || isInOpenWindow) && isCourseOpen) {
-      if (!isPlaceholder) {
-        if (!openAthleteBestTimes[pKey]) openAthleteBestTimes[pKey] = {};
-        if (
-          !openAthleteBestTimes[pKey][normC] ||
-          numericValue < openAthleteBestTimes[pKey][normC].num
-        ) {
-          openAthleteBestTimes[pKey][normC] = {
-            label: rawCourse,
-            value: vals.result,
-            num: numericValue,
-            videoUrl: proofUrl,
-            date: parsedDateIso,
-          };
-        }
-        openAthleteTotalSubmissions[pKey] =
-          (openAthleteTotalSubmissions[pKey] || 0) + 1;
-        openCourseRunsCount[normC] = (openCourseRunsCount[normC] || 0) + 1;
-      }
-      if (!openCourseLeaderboards[pGender][normC]) {
-        openCourseLeaderboards[pGender][normC] = {};
-      }
-      if (
-        !openCourseLeaderboards[pGender][normC][pKey] ||
-        numericValue < openCourseLeaderboards[pGender][normC][pKey]
-      ) {
-        openCourseLeaderboards[pGender][normC][pKey] = numericValue;
-      }
-    }
-
     const tagString = (vals.tag || "").toUpperCase();
     let is2026 = false;
     if (tagString.includes("2026")) {
@@ -640,7 +585,7 @@ export const processLiveFeedData = (
 
   const buildPerfs = (
     source: Record<string, Record<string, RawBestRun>>,
-    mode: "all-time" | "open" | "2026" = "all-time",
+    mode: "all-time" | "2026" = "all-time",
   ): Record<string, PlayerPerformance[]> => {
     const res: Record<string, PlayerPerformance[]> = {};
     const memoizedBoards: Record<
@@ -658,9 +603,7 @@ export const processLiveFeedData = (
           const contextBoard =
             mode === "2026"
               ? (season26CourseLeaderboards[pGender] || {})[normL] || {}
-              : mode === "open"
-                ? (openCourseLeaderboards[pGender] || {})[normL] || {}
-                : allTimeBoard;
+              : allTimeBoard;
           const vals = Object.values(allTimeBoard);
           const record = vals.length ? Math.min(...vals) : 0;
           const sorted = Object.entries(contextBoard).sort((a, b) => a[1] - b[1]);
@@ -701,8 +644,6 @@ export const processLiveFeedData = (
       if (athleteMetadata[pKey]) {
         if (mode === "all-time") {
           athleteMetadata[pKey].allTimeFireCount = fireTotal;
-        } else if (mode === "open") {
-          athleteMetadata[pKey].openFireCount = fireTotal;
         } else if (mode === "2026") {
           athleteMetadata[pKey].season26FireCount = fireTotal;
         }
@@ -714,20 +655,16 @@ export const processLiveFeedData = (
 
   result.allTimePerformances = buildPerfs(allTimeAthleteBestTimes, "all-time");
   result.season26Performances = buildPerfs(season26AthleteBestTimes, "2026");
-  result.openPerformances = buildPerfs(openAthleteBestTimes, "open");
   Object.keys(athleteMetadata).forEach((pKey) => {
     athleteMetadata[pKey].films = filmerCreditsCount[pKey] || 0;
   });
   result.allTimeLeaderboards = allTimeCourseLeaderboards;
-  result.openLeaderboards = openCourseLeaderboards;
   result.season26Leaderboards = season26CourseLeaderboards;
   result.season26RawBest = season26AthleteBestTimes;
   result.athleteDisplayNameMap = athleteDisplayNameMap;
   result.courseRunsHistory = courseRunsHistory;
-  result.openCourseRunsCount = openCourseRunsCount;
   result.season26CourseRunsCount = season26CourseRunsCount;
   result.atRawBest = allTimeAthleteBestTimes;
-  result.opRawBest = openAthleteBestTimes;
   result.filmerCredits = filmerCreditsCount;
 
   const chronologicalRuns = [...dataRows]
@@ -812,31 +749,6 @@ export const processLiveFeedData = (
         pts: totalPts,
         sets: meta.sets || 0,
         season26FireCount: perfs.reduce((sum, p) => sum + (p.fireCount || 0), 0),
-      };
-    })
-    .sort(comparePlayersByTiebreaker);
-
-  result.openRankings = Object.keys(athleteMetadata)
-    .filter((k) => {
-      const meta = athleteMetadata[k];
-      const perfs = result.openPerformances[k] || [];
-      return !isPlaceholderPlayer(meta.name) && perfs.length > 0;
-    })
-    .map((pKey): PlayerProfile => {
-      const meta = athleteMetadata[pKey];
-      const perfs = result.openPerformances[pKey] || [];
-      const totalPts = perfs.reduce((sum, p) => sum + (p.points || 0), 0);
-      return {
-        ...meta,
-        id: `open-${pKey}`,
-        rating: perfs.length > 0 ? totalPts / perfs.length : 0,
-        courses: perfs.length,
-        runs: Math.max(openAthleteTotalSubmissions[pKey] || 0, perfs.length),
-        latestRunDate: getLatestRunDate(perfs),
-        wins: perfs.filter((p) => p.rank === 1).length,
-        pts: totalPts,
-        sets: meta.sets || 0,
-        openFireCount: perfs.reduce((sum, p) => sum + (p.fireCount || 0), 0),
       };
     })
     .sort(comparePlayersByTiebreaker);

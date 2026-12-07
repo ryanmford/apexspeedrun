@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import path from "path";
 import fs from "fs/promises";
 import zlib from "zlib";
@@ -167,6 +168,7 @@ async function getOrCompressEntity(
 
 interface CachedSsrHtmlEntry extends CompressedEntityEntry {
   statusCode: number;
+  etag: string;
 }
 
 const SSR_HTML_LRU_MAX = 256;
@@ -190,11 +192,18 @@ async function getOrBuildSsrHtml(
   }
   const { html, statusCode } = await buildHtml();
   const buf = Buffer.from(html, "utf8");
+  const digest = crypto
+    .createHash("sha1")
+    .update(`${snapTag}|${cacheKey}`)
+    .update(buf)
+    .digest("base64url")
+    .slice(0, 24);
+  const etag = `W/"ssr-${digest}"`;
   const [gzip, brotli] = await Promise.all([
     gzipAsync(buf, { level: 6 }),
     brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }),
   ]);
-  const entry: CachedSsrHtmlEntry = { raw: html, gzip, brotli, statusCode };
+  const entry: CachedSsrHtmlEntry = { raw: html, gzip, brotli, statusCode, etag };
   if (ssrHtmlCache.size >= SSR_HTML_LRU_MAX) {
     const oldestKey = ssrHtmlCache.keys().next().value;
     if (oldestKey) ssrHtmlCache.delete(oldestKey);
@@ -747,7 +756,7 @@ async function startServer() {
           const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
           const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
 
-          const html = injectMetaTags(cachedIndexHtml, {
+          let html = injectMetaTags(cachedIndexHtml, {
             title: meta.title,
             description: meta.description,
             canonicalUrl,
@@ -757,6 +766,12 @@ async function startServer() {
             noIndex: Boolean(meta.notFound || meta.noIndex),
             jsonLd: meta.jsonLd || null,
           });
+          if (req.path === "/") {
+            html = html.replace(
+              "</head>",
+              '    <link rel="preload" href="/posters/ben-tivoli.webp" as="image" type="image/webp" data-asr-hero-preload="1">\n  </head>',
+            );
+          }
           return { html, statusCode: meta.notFound ? 404 : 200 };
         });
 
@@ -765,6 +780,7 @@ async function startServer() {
           gzip: cachedSsr.gzip,
           brotli: cachedSsr.brotli,
           contentType: "text/html; charset=utf-8",
+          etag: cachedSsr.etag,
           cacheControl: "no-cache",
           statusCode: cachedSsr.statusCode,
         });

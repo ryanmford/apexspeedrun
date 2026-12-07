@@ -29,13 +29,20 @@ function getInitialDismissed(): boolean {
 }
 
 export const HomePinPromptCard = React.memo(
-  ({ theme }: { theme: "light" | "dark" }) => {
+  ({
+    theme,
+    compact = false,
+  }: {
+    theme: "light" | "dark";
+    compact?: boolean;
+  }) => {
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const isLoading = useDataStore((s) => s.isLoading);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const [dismissed, setDismissed] = useState<boolean>(getInitialDismissed);
+    const [isExpanded, setIsExpanded] = useState<boolean>(!compact);
     const [query, setQuery] = useState("");
     const isDark = theme === "dark";
 
@@ -94,14 +101,53 @@ export const HomePinPromptCard = React.memo(
       setQuery("");
     };
 
+    if (compact && !isExpanded) {
+      return (
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border",
+            isDark
+              ? "bg-zinc-900/70 border-orange-500/20 text-zinc-200"
+              : "bg-orange-50/70 border-orange-500/20 text-zinc-800",
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => setIsExpanded(true)}
+            className="flex items-center gap-1.5 min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+          >
+            <Pin size={12} className="shrink-0" />
+            <span>Pin Your Profile — Unlock LQ Boosts &amp; H2H</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Dismiss pin athlete prompt"
+            className={cn(
+              "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              isDark
+                ? "text-zinc-500 hover:text-white hover:bg-white/10"
+                : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
+            )}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      );
+    }
+
     return (
       <section
         aria-label="Pin your athlete profile"
-        className="w-full max-w-4xl mx-auto mt-3 mb-1 px-1"
+        className={cn(
+          "w-full",
+          compact ? "mt-1" : "max-w-4xl mx-auto mt-3 mb-1 px-1",
+        )}
       >
         <div
           className={cn(
-            "relative rounded-2xl border p-4 sm:p-5 transition-colors",
+            "relative rounded-2xl border transition-colors",
+            compact ? "p-3" : "p-4 sm:p-5",
             isDark
               ? "bg-zinc-950/80 border-white/[0.08]"
               : "bg-white border-black/[0.08]",

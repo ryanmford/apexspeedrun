@@ -268,7 +268,6 @@ export async function getDynamicSitemap(
   for (const p of [
     ...(bundle.state.data || []),
     ...(bundle.state.season26Data || []),
-    ...(bundle.state.openData || []),
     ...Object.values(bundle.state.atMet || {}),
   ]) {
     if (!p?.name || isPlaceholderPlayer(p.name)) continue;
@@ -360,7 +359,7 @@ export function resolvePageMeta(
     const parts = cleanedPath ? cleanedPath.split("/") : [""];
     const section = parts[0] || "";
     const rawEvent = searchParams.get("eventType");
-    const eventType = rawEvent === "2026" ? "2026" : rawEvent === "open" ? "open" : "all-time";
+    const eventType: "all-time" | "2026" = rawEvent === "2026" ? "2026" : "all-time";
 
     if (
       cleanedPath === "admin/annotator" ||
@@ -419,9 +418,7 @@ export function resolvePageMeta(
       const isAllTime = eventType === "all-time";
       const rankData = isAllTime
         ? state.data || []
-        : eventType === "2026"
-          ? state.season26Data || []
-          : state.openData || [];
+        : state.season26Data || [];
       const matchPlayer = (p: PlayerProfile) =>
         Boolean(slug) &&
         (normalizeName(p.name || "") === slug ||
@@ -446,9 +443,7 @@ export function resolvePageMeta(
       title = `${titlePrefix}${player.name.toUpperCase()}`;
       const leaderboards = isAllTime
         ? state.playerLB_AT
-        : eventType === "2026"
-          ? state.playerLB_2026
-          : state.playerLB_OP;
+        : state.playerLB_2026;
       const gender = player.gender || "M";
       const pKey = player.pKey || normalizeName(player.name || "");
       const lbRank = leaderboards?.[gender]?.[pKey]?.rank;
@@ -466,9 +461,7 @@ export function resolvePageMeta(
       const winsCount = player.wins || 0;
       const firesCount = isAllTime
         ? player.allTimeFireCount || 0
-        : eventType === "2026"
-          ? player.season26FireCount || 0
-          : player.openFireCount || 0;
+        : player.season26FireCount || 0;
 
       let newDesc = `COURSES: ${coursesCount} | RUNS: ${runsCount}`;
       if (winsCount > 0) newDesc += ` | WR: ${winsCount}`;
@@ -476,10 +469,8 @@ export function resolvePageMeta(
 
       if (isAllTime) {
         description = newDesc.toUpperCase();
-      } else if (eventType === "2026") {
-        description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
       } else {
-        description = `OPEN SEASON STATS: ${rating} RATING | OPEN RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
+        description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
       }
 
       const setterData = (state.settersWithImpact || []).find(
@@ -566,11 +557,7 @@ export function resolvePageMeta(
       title = `${titlePrefix}${courseStr.toUpperCase()} SPEED RUN`;
 
       const isAllTime = eventType === "all-time";
-      const leaderboards = isAllTime
-        ? state.lbAT
-        : eventType === "2026"
-          ? state.lbSeason26
-          : state.lbOpen;
+      const leaderboards = isAllTime ? state.lbAT : state.lbSeason26;
 
       let mBest = Infinity;
       let fBest = Infinity;
@@ -589,8 +576,8 @@ export function resolvePageMeta(
       const locStr = formatOgLocation(courseInfo);
       description = `📍 ${locStr}`;
       ogType = "course";
-      const mLabel = isAllTime ? "MEN'S WR" : eventType === "2026" ? "2026 (M)" : "OPEN (M)";
-      const fLabel = isAllTime ? "WOMEN'S WR" : eventType === "2026" ? "2026 (W)" : "OPEN (W)";
+      const mLabel = isAllTime ? "MEN'S WR" : "2026 (M)";
+      const fLabel = isAllTime ? "WOMEN'S WR" : "2026 (W)";
       ogStats = [
         { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: mLabel },
         { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: fLabel },

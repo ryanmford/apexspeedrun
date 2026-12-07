@@ -262,12 +262,11 @@ export const useSettersDerived = () => {
 };
 
 export const usePlayerList = () => {
-  const { isAllTimeContext, eventType } = useURLState();
+  const { isAllTimeContext } = useURLState();
   const gen = useAppStore((s) => s.gen);
   return useDataStore((s) => {
-    if (isAllTimeContext) return gen === 'M' ? s.playerList_M_AT : s.playerList_F_AT;
-    if (eventType === "2026") return gen === "M" ? s.playerList_M_2026 : s.playerList_F_2026;
-    return gen === 'M' ? s.playerList_M_OP : s.playerList_F_OP;
+    if (isAllTimeContext) return gen === "M" ? s.playerList_M_AT : s.playerList_F_AT;
+    return gen === "M" ? s.playerList_M_2026 : s.playerList_F_2026;
   }) || [];
 };
 
@@ -494,28 +493,21 @@ export const useInspectorData = () => {
 };
 
 export const useCourseList = () => {
-  const { isAllTimeContext, eventType } = useURLState();
-  return useDataStore((s) => isAllTimeContext ? s.courseList_AT : (eventType === "2026" ? s.courseList_2026 : s.courseList_OP)) || [];
+  const { isAllTimeContext } = useURLState();
+  return useDataStore((s) => (isAllTimeContext ? s.courseList_AT : s.courseList_2026)) || [];
 };
-
-
 
 export const useTeamList = (): TeamProfile[] => {
   const teamCategory = useAppStore((s) => s.teamCategory);
-  const { isAllTimeContext, eventType } = useURLState();
+  const { isAllTimeContext } = useURLState();
   return useDataStore((s) => {
     if (isAllTimeContext) {
       if (teamCategory === "gyms") return s.teamList_gyms_AT;
       if (teamCategory === "teams") return s.teamList_teams_AT;
       return null;
-    } else {
-      if (eventType === "2026") {
-        if (teamCategory === "gyms") return s.teamList_gyms_2026;
-        if (teamCategory === "teams") return s.teamList_teams_2026;
-      }
-      if (teamCategory === "gyms") return s.teamList_gyms_OP;
-      if (teamCategory === "teams") return s.teamList_teams_OP;
-      return null;
     }
+    if (teamCategory === "gyms") return s.teamList_gyms_2026;
+    if (teamCategory === "teams") return s.teamList_teams_2026;
+    return null;
   }) || [];
 };

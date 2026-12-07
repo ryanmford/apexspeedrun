@@ -58,7 +58,11 @@ import {
   normalizeHeading,
   shortestAngleDelta,
   getCourseDisplayName,
+  getCourseDifficultyTier,
+  matchesCourseDnaFilter,
+  buildSessionRouteGeoJson,
 } from "../../components/views/map/map-utils";
+import { renderRivalryStoryCardBlob } from "../asr-story-card";
 import type { CourseData } from "../../types";
 
 describe("URL safety & 7-provider video proof resolver", () => {
@@ -304,7 +308,6 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const minimalState = {
       data: [{ name: "Joey Adrian", pKey: "joeyadrian", gender: "M", rating: 99.1 }],
       season26Data: [],
-      openData: [],
       masterCourseList: [{ name: "TIVOLI", city: "Denver", country: "United States" }],
       cMet: { TIVOLI: { name: "TIVOLI", city: "Denver", country: "United States" } },
       settersWithImpact: [{ name: "Joey Adrian", sets: 3, impact: 40 }],
@@ -499,7 +502,6 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const state = {
       data: [{ name: "Joey Adrian", pKey: "joeyadrian", gender: "M", rating: 99.1, countryName: "USA" }],
       season26Data: [],
-      openData: [],
       playerLB_AT: { M: { joeyadrian: { rank: 2 } }, F: {} },
       masterCourseList: [{ name: "TIVOLI", city: "Denver", country: "USA", flag: "🇺🇸" }],
       cMet: { TIVOLI: { name: "TIVOLI", city: "Denver", country: "USA", flag: "🇺🇸" } },
@@ -532,7 +534,6 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const state = {
       data: [],
       season26Data: [],
-      openData: [],
       atMet: {
         sorenolsen: {
           name: "Søren Olsen",
@@ -576,7 +577,7 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     expect(buildCanonicalQueryString(noisy)).toBe("eventType=2026");
 
     const openParams = new URLSearchParams("eventType=OPEN&utm_medium=social");
-    expect(buildCanonicalQueryString(openParams)).toBe("eventType=open");
+    expect(buildCanonicalQueryString(openParams)).toBe("");
 
     const invalidOnly = new URLSearchParams("eventType=bogus&utm_campaign=spring");
     expect(buildCanonicalQueryString(invalidOnly)).toBe("");
@@ -737,7 +738,6 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     const state = {
       data: [],
       season26Data: [],
-      openData: [],
       masterCourseList: [],
       cMet: {},
       settersWithImpact: [
@@ -846,7 +846,103 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(geojson.features[1]?.properties?.pinColor).toBe("#fe732c");
     expect(geojson.features[2]?.properties?.pinColor).toBe("#cf4108");
   });
+
+  it("enables YouTube JS postMessage API, filters courses by DNA/Bounty, builds Session Queue route polylines, and modularizes Rules Studio [SPEED-040]", () => {
+    const yt = resolveVideoEmbed("https://www.youtube.com/watch?v=abcDEF12345");
+    expect(yt?.src).toContain("enablejsapi=1");
+
+    // Numeric 1..9 difficulty mapping from parseCourseDifficulty + raw label fallbacks
+    expect(getCourseDifficultyTier("2")).toBe("green");
+    expect(getCourseDifficultyTier("5")).toBe("blue");
+    expect(getCourseDifficultyTier("8")).toBe("black");
+    expect(getCourseDifficultyTier("Blue+")).toBe("blue");
+
+    const bountySprint: CourseData = {
+      name: "TIVOLI SPRINT",
+      difficulty: "5",
+      length: "24 m",
+      demoVideo: "https://youtu.be/abcDEF12345",
+      bountyAmount: "$250",
+      parsedCoords: [39.745, -105.005],
+    };
+    const marathonUnsponsored: CourseData = {
+      name: "RED ROCKS TRAVERSE",
+      difficulty: "8",
+      length: "92m",
+      demoVideo: "",
+      bountyAmount: "",
+      parsedCoords: [39.665, -105.205],
+    };
+
+    expect(
+      matchesCourseDnaFilter(bountySprint, {
+        difficulty: "blue",
+        distance: "short",
+        hasVideo: true,
+        hasBounty: true,
+      }),
+    ).toBe(true);
+    expect(
+      matchesCourseDnaFilter(marathonUnsponsored, {
+        difficulty: "blue",
+        distance: "all",
+        hasVideo: false,
+        hasBounty: false,
+      }),
+    ).toBe(false);
+    expect(
+      matchesCourseDnaFilter(marathonUnsponsored, {
+        difficulty: "black",
+        distance: "long",
+        hasVideo: false,
+        hasBounty: false,
+      }),
+    ).toBe(true);
+
+    const routeGeo = buildSessionRouteGeoJson([
+      { name: "TIVOLI SPRINT", order: 1, coords: [39.745, -105.005] },
+      { name: "RED ROCKS TRAVERSE", order: 2, coords: [39.665, -105.205] },
+    ]);
+    expect(routeGeo.lineGeoJson.features).toHaveLength(1);
+    expect(routeGeo.lineGeoJson.features[0]?.geometry.type).toBe("LineString");
+    expect(routeGeo.stopsGeoJson.features).toHaveLength(2);
+    expect(routeGeo.stopsGeoJson.features[0]?.geometry.type).toBe("Point");
+    expect(routeGeo.stopsGeoJson.features[0]?.properties).toMatchObject({
+      order: 1,
+      label: "1",
+      name: "TIVOLI SPRINT",
+    });
+
+    // Single stop produces badge Point without degenerate LineString
+    const singleStopGeo = buildSessionRouteGeoJson([
+      { name: "TIVOLI SPRINT", order: 1, coords: [39.745, -105.005] },
+    ]);
+    expect(singleStopGeo.lineGeoJson.features).toHaveLength(0);
+    expect(singleStopGeo.stopsGeoJson.features).toHaveLength(1);
+    expect(singleStopGeo.stopsGeoJson.features[0]?.geometry.type).toBe("Point");
+
+    expect(typeof renderRivalryStoryCardBlob).toBe("function");
+
+    // Verify ASRVideoAnnotator modularization
+    const annotatorLines = fs
+      .readFileSync(
+        path.join(process.cwd(), "src", "components", "views", "ASRVideoAnnotator.tsx"),
+        "utf-8",
+      )
+      .split("\n").length;
+    expect(annotatorLines).toBeLessThan(3500);
+    for (const sub of [
+      "ASRDecimalInput.tsx",
+      "AnnotatorStageToolbar.tsx",
+      "AnnotatorTransportBar.tsx",
+      "AnnotatorSidebar.tsx",
+      "AnnotatorExportModal.tsx",
+    ]) {
+      expect(
+        fs.existsSync(
+          path.join(process.cwd(), "src", "components", "views", "annotator", sub),
+        ),
+      ).toBe(true);
+    }
+  });
 });
-
-
-

@@ -120,14 +120,35 @@
       }
     </script>
     
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-B4W7YVST8N"></script>
+    <!-- Google tag (gtag.js) — queue synchronously, defer third-party network script to idle -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
-
       gtag('config', 'G-B4W7YVST8N', { send_page_view: false });
+      (function () {
+        var loaded = false;
+        function loadGtag() {
+          if (loaded) return;
+          loaded = true;
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=G-B4W7YVST8N';
+          document.head.appendChild(s);
+        }
+        function scheduleGtag() {
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(loadGtag, { timeout: 3500 });
+          } else {
+            window.setTimeout(loadGtag, 1800);
+          }
+        }
+        if (document.readyState === 'complete') {
+          scheduleGtag();
+        } else {
+          window.addEventListener('load', scheduleGtag, { once: true });
+        }
+      })();
     </script>
 
     <!-- Self-hosted subsetted variable WOFF2 preloads (zero external font round-trips) -->
@@ -135,8 +156,39 @@
     <link rel="preload" href="/fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/fonts/jetbrains-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <!-- Deterministic cold-session Hero LCP poster preload -->
-    <link rel="preload" href="/posters/ben-tivoli.webp" as="image" type="image/webp">
+    <!-- Route-scoped & session-rotation-matched Hero LCP poster preload (zero wasted bandwidth on deep links) -->
+    <script>
+      (function () {
+        try {
+          var p = window.location.pathname;
+          if (p !== '/' && p !== '' && p !== '/index.html') return;
+          var slugs = ['ben-tivoli', 'joey-harbourfront1', 'leon-iron-works', 'olof-c4c', 'taylor-navfac'];
+          var idx = 0;
+          try {
+            var saved = sessionStorage.getItem('asr_hero_video_index');
+            if (saved !== null) {
+              var parsed = parseInt(saved, 10);
+              if (!isNaN(parsed) && parsed >= 0 && parsed < slugs.length) {
+                idx = (parsed + 1) % slugs.length;
+              }
+            }
+          } catch (e) {}
+          var href = '/posters/' + slugs[idx] + '.webp';
+          var existing = document.querySelector('link[data-asr-hero-preload]');
+          if (existing) {
+            if (existing.getAttribute('href') !== href) existing.setAttribute('href', href);
+            return;
+          }
+          var link = document.createElement('link');
+          link.rel = 'preload';
+          link.as = 'image';
+          link.type = 'image/webp';
+          link.href = href;
+          link.setAttribute('data-asr-hero-preload', '1');
+          document.head.appendChild(link);
+        } catch (e) {}
+      })();
+    </script>
 
     <style>
         /* Theme-Matched Pre-Hydration Splash */

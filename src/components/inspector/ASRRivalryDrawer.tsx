@@ -11,6 +11,8 @@ import {
   Map as MapIcon,
   Pin,
   UploadCloud,
+  Share2,
+  Loader2,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
@@ -26,6 +28,7 @@ import {
 } from "../../lib/asr-utils";
 import { InspectorSegmentedControl } from "./InspectorComponents";
 import { ASREmptyState } from "../common/ASREmptyState";
+import { shareOrDownloadRivalryStoryCard } from "../../lib/asr-story-card";
 import type { ASRDataContext, PlayerProfile, PlayerPerformance } from "../../types";
 
 export interface ASRCompareDrawerProps {
@@ -116,6 +119,7 @@ export const ASRCompareDrawer = React.memo(
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
     const [copiedLink, setCopiedLink] = useState(false);
+    const [isGeneratingCard, setIsGeneratingCard] = useState(false);
     const copiedTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
@@ -436,6 +440,40 @@ export const ASRCompareDrawer = React.memo(
       }
     };
 
+    const handleShareRivalryCard = async () => {
+      if (!opponent || !comparison || isGeneratingCard) return;
+      setIsGeneratingCard(true);
+      try {
+        await shareOrDownloadRivalryStoryCard({
+          playerA: baseRecord,
+          playerB: opponent,
+          lqA: comparison.metrics[0]?.a ?? Number(baseRecord.rating || 0),
+          lqB: comparison.metrics[0]?.b ?? Number(opponent.rating || 0),
+          wrsA: comparison.metrics[1]?.a ?? Number(baseRecord.wins || 0),
+          wrsB: comparison.metrics[1]?.b ?? Number(opponent.wins || 0),
+          wrPctA: comparison.metrics[2]?.a ?? 0,
+          wrPctB: comparison.metrics[2]?.b ?? 0,
+          coursesA: comparison.metrics[3]?.a ?? Number(baseRecord.courses || 0),
+          coursesB: comparison.metrics[3]?.b ?? Number(opponent.courses || 0),
+          winsA: comparison.winsA,
+          winsB: comparison.winsB,
+          ties: comparison.ties,
+          totalShared: comparison.shared.length,
+          sharedCourses: comparison.shared.slice(0, 4).map((s) => ({
+            name: s.name,
+            timeA: s.timeA,
+            timeB: s.timeB,
+            delta: s.delta,
+            winner: s.winner,
+          })),
+        });
+      } catch (err) {
+        console.error("Failed to generate VS story card:", err);
+      } finally {
+        setIsGeneratingCard(false);
+      }
+    };
+
     const openCourseInspector = (courseName: string) => {
       const upper = courseName.toUpperCase();
       const courseObj =
@@ -646,7 +684,20 @@ export const ASRCompareDrawer = React.memo(
 
               {/* Matchup Quick Actions & All-Time Scope Indicator */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleShareRivalryCard}
+                    disabled={isGeneratingCard}
+                    className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border border-orange-500/40 bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {isGeneratingCard ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Share2 size={12} />
+                    )}
+                    <span>{isGeneratingCard ? "Rendering..." : "Share VS Card"}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleCopyMatchup}

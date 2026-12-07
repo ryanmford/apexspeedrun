@@ -190,9 +190,10 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
     // Alice: 8 courses (0.8) + 8 wins (0.8) + 2 leads (0.4) + 1 assist (0.1) = 2.10
     expect(state.atMet[normalizeName("Alice Alpha")].contributionScore).toBeCloseTo(2.1, 2);
 
-    // Open team aggregation uses opPerfs cleanly without throwing
-    expect(state.teamsAggregated.gyms.open.length).toBeGreaterThan(0);
-    expect(state.teamsAggregated.gyms.open[0].name).toBe("Apex Denver");
+    // Team aggregation builds All-Time & 2026 slices cleanly without throwing
+    expect(state.teamsAggregated.gyms.allTime.length).toBeGreaterThan(0);
+    expect(state.teamsAggregated.gyms.allTime[0].name).toBe("Apex Denver");
+    expect(state.teamsAggregated.gyms.season26.length).toBeGreaterThan(0);
 
     // Precomputed searchLocations index populated
     expect(state.searchLocations.length).toBeGreaterThanOrEqual(3);
@@ -442,11 +443,9 @@ describe("Stats audit regressions (coins, setter levels, medals, course run coun
     // Coins: 1 unique course (0.1) + 0 wins (0.0, Interim holds #1) + 1 lead (0.2) = 0.30 (rerun does NOT add 0.1)
     expect(state.atMet[tKey].contributionScore).toBeCloseTo(0.3, 4);
 
-    // 2026 & Open course run counts: 3 real runs (Taylor x2 + Sam x1), excluding INTERIM TOP TIME
+    // 2026 course run counts: 3 real runs (Taylor x2 + Sam x1), excluding INTERIM TOP TIME
     const alpha2026 = state.courseList_2026.find((c) => c.name === "ALPHA COURSE");
-    const alphaOpen = state.courseList_OP.find((c) => c.name === "ALPHA COURSE");
     expect(alpha2026?.season26Runs).toBe(3);
-    expect(alphaOpen?.openRuns).toBe(3);
 
     // RecentFeed ignores blank-time row and assigns rank >= 1 (never 0) for Taylor's slower 11.00s rerun
     expect(state.recentFeed).toHaveLength(3);

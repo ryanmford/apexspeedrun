@@ -7,6 +7,7 @@ import {
   RotateCcw,
   ChevronLeft,
   ChevronRight,
+  Timer,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
@@ -22,6 +23,16 @@ import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 const IFRAME_LOAD_TIMEOUT_MS = 6000;
 const FRAME_STEP_SECONDS = 1 / 30;
 const PLAYBACK_RATES = [0.25, 0.5, 1] as const;
+
+const YOUTUBE_POSTMESSAGE_ORIGINS = new Set([
+  "https://www.youtube-nocookie.com",
+  "https://www.youtube.com",
+]);
+
+type SplitAuditState =
+  | { kind: "idle" }
+  | { kind: "timeline"; startSec: number; stopSec: number | null }
+  | { kind: "wall"; startMs: number; stopMs: number | null };
 
 const PROVIDER_LABELS: Record<string, string> = {
   youtube: "YouTube",
@@ -44,12 +55,18 @@ export const ASRVideoModal = () => {
   const [replayNonce, setReplayNonce] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
+  const [hasYtTelemetry, setHasYtTelemetry] = useState(false);
+  const [splitAudit, setSplitAudit] = useState<SplitAuditState>({ kind: "idle" });
+  const [wallNowMs, setWallNowMs] = useState<number>(0);
   const location = useLocation();
   const navigate = useNavigate();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const ytTimeRef = useRef<number>(0);
+  const ytDurationRef = useRef<number>(Infinity);
   const closingExplicitlyRef = useRef(false);
   const lastState = useRef(
     Boolean((location.state as Record<string, unknown>)?.videoModal),
@@ -60,6 +77,44 @@ export const ASRVideoModal = () => {
     ? internalUrl!.trim()
     : null;
   const embedSpec = resolveVideoEmbed(safeExternalUrl);
+  const isYouTubeEmbed =
+    embedSpec?.kind === "iframe" && embedSpec.provider === "youtube";
+  const supportsFrameControls =
+    embedSpec?.kind === "video" || isYouTubeEmbed;
+
+  const sendYouTubeCommand = useCallback((func: string, args: unknown[] = []) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(
+        JSON.stringify({
+          event: "command",
+          func,
+          args,
+          id: 1,
+          channel: "widget",
+        }),
+        "*",
+      );
+    } catch {
+      // Ignore cross-origin postMessage errors
+    }
+  }, []);
+
+  const initiateYouTubeHandshake = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(
+        JSON.stringify({ event: "listening", id: 1, channel: "widget" }),
+        "*",
+      );
+      sendYouTubeCommand("addEventListener", ["onStateChange"]);
+      sendYouTubeCommand("addEventListener", ["onPlaybackRateChange"]);
+    } catch {
+      // Ignore cross-origin postMessage errors
+    }
+  }, [sendYouTubeCommand]);
 
   useEffect(() => {
     if (playingVideoUrl) {
@@ -70,8 +125,80 @@ export const ASRVideoModal = () => {
       setReplayNonce(0);
       setPlaybackRate(1);
       setPlayheadSec(0);
+      setHasYtTelemetry(false);
+      setSplitAudit({ kind: "idle" });
+      ytTimeRef.current = 0;
+      ytDurationRef.current = Infinity;
     }
   }, [playingVideoUrl]);
+
+  // Listen for YouTube IFrame API infoDelivery telemetry
+  useEffect(() => {
+    if (!isOpen || !isYouTubeEmbed) return;
+    const onMessage = (e: MessageEvent) => {
+      if (!YOUTUBE_POSTMESSAGE_ORIGINS.has(e.origin)) return;
+      if (
+        iframeRef.current?.contentWindow &&
+        e.source &&
+        e.source !== iframeRef.current.contentWindow
+      ) {
+        return;
+      }
+      if (typeof e.data !== "string") return;
+      try {
+        const payload = JSON.parse(e.data) as {
+          event?: string;
+          info?: {
+            currentTime?: number;
+            duration?: number;
+            playbackRate?: number;
+          };
+        };
+        if (payload.event === "onReady") {
+          setHasYtTelemetry(true);
+        }
+        if (payload.info && typeof payload.info === "object") {
+          if (
+            typeof payload.info.duration === "number" &&
+            Number.isFinite(payload.info.duration) &&
+            payload.info.duration > 0
+          ) {
+            ytDurationRef.current = payload.info.duration;
+          }
+          if (
+            typeof payload.info.currentTime === "number" &&
+            Number.isFinite(payload.info.currentTime)
+          ) {
+            ytTimeRef.current = payload.info.currentTime;
+            setPlayheadSec(payload.info.currentTime);
+            setHasYtTelemetry(true);
+          }
+          if (
+            typeof payload.info.playbackRate === "number" &&
+            Number.isFinite(payload.info.playbackRate)
+          ) {
+            setPlaybackRate(payload.info.playbackRate);
+          }
+        }
+      } catch {
+        // Ignore non-JSON postMessage frames
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [isOpen, isYouTubeEmbed]);
+
+  // Tick wall-clock split audit timer while active on non-telemetry embeds
+  useEffect(() => {
+    if (splitAudit.kind !== "wall" || splitAudit.stopMs !== null) return;
+    let rafId = 0;
+    const tick = () => {
+      setWallNowMs(performance.now());
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [splitAudit]);
 
   useEffect(() => {
     if (!isOpen || !embedSpec || embedSpec.kind !== "iframe" || !isLoading) {
@@ -135,42 +262,128 @@ export const ASRVideoModal = () => {
 
   const handleReplayFromTimestamp = useCallback(() => {
     if (!embedSpec) return;
+    const startAt = embedSpec.startSeconds ?? 0;
     if (embedSpec.kind === "video") {
       const v = videoRef.current;
       if (!v) return;
-      const startAt = embedSpec.startSeconds ?? 0;
       v.currentTime = startAt;
       setPlayheadSec(startAt);
       void v.play().catch(() => {});
       return;
     }
+    if (isYouTubeEmbed && !isLoading) {
+      ytTimeRef.current = startAt;
+      setPlayheadSec(startAt);
+      sendYouTubeCommand("seekTo", [startAt, true]);
+      sendYouTubeCommand("playVideo");
+      return;
+    }
     setIsLoading(true);
     setTimedOut(false);
     setReplayNonce((n) => n + 1);
-  }, [embedSpec]);
+  }, [embedSpec, isYouTubeEmbed, isLoading, sendYouTubeCommand]);
 
-  const stepFrame = useCallback((direction: -1 | 1) => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.pause();
-    const duration = Number.isFinite(v.duration) ? v.duration : Infinity;
-    const next = Math.max(
-      0,
-      Math.min(duration, v.currentTime + direction * FRAME_STEP_SECONDS),
-    );
-    v.currentTime = next;
-    setPlayheadSec(next);
-  }, []);
-
-  const handleSelectRate = useCallback((rate: number) => {
-    setPlaybackRate(rate);
-    if (videoRef.current) {
-      videoRef.current.playbackRate = rate;
+  const getCurrentMediaTime = useCallback((): number => {
+    if (embedSpec?.kind === "video" && videoRef.current) {
+      return videoRef.current.currentTime;
     }
+    if (isYouTubeEmbed) {
+      return ytTimeRef.current;
+    }
+    return playheadSec;
+  }, [embedSpec?.kind, isYouTubeEmbed, playheadSec]);
+
+  const stepFrame = useCallback(
+    (direction: -1 | 1) => {
+      if (embedSpec?.kind === "video") {
+        const v = videoRef.current;
+        if (!v) return;
+        v.pause();
+        const duration = Number.isFinite(v.duration) ? v.duration : Infinity;
+        const next = Math.max(
+          0,
+          Math.min(duration, v.currentTime + direction * FRAME_STEP_SECONDS),
+        );
+        v.currentTime = next;
+        setPlayheadSec(next);
+        return;
+      }
+      if (isYouTubeEmbed) {
+        sendYouTubeCommand("pauseVideo");
+        const next = Math.max(
+          0,
+          Math.min(
+            ytDurationRef.current,
+            ytTimeRef.current + direction * FRAME_STEP_SECONDS,
+          ),
+        );
+        ytTimeRef.current = next;
+        setPlayheadSec(next);
+        sendYouTubeCommand("seekTo", [next, true]);
+      }
+    },
+    [embedSpec?.kind, isYouTubeEmbed, sendYouTubeCommand],
+  );
+
+  const handleSelectRate = useCallback(
+    (rate: number) => {
+      setPlaybackRate(rate);
+      if (videoRef.current) {
+        videoRef.current.playbackRate = rate;
+      } else if (isYouTubeEmbed) {
+        sendYouTubeCommand("setPlaybackRate", [rate]);
+      }
+    },
+    [isYouTubeEmbed, sendYouTubeCommand],
+  );
+
+  const useTimelineSplit =
+    embedSpec?.kind === "video" || (isYouTubeEmbed && hasYtTelemetry);
+
+  const handleMarkStart = useCallback(() => {
+    if (useTimelineSplit) {
+      setSplitAudit({
+        kind: "timeline",
+        startSec: getCurrentMediaTime(),
+        stopSec: null,
+      });
+    } else {
+      const now = performance.now();
+      setWallNowMs(now);
+      setSplitAudit({
+        kind: "wall",
+        startMs: now,
+        stopMs: null,
+      });
+    }
+  }, [useTimelineSplit, getCurrentMediaTime]);
+
+  const handleMarkStop = useCallback(() => {
+    setSplitAudit((prev) => {
+      if (prev.kind === "timeline") {
+        const stop = getCurrentMediaTime();
+        return {
+          ...prev,
+          stopSec: Math.max(prev.startSec, stop),
+        };
+      }
+      if (prev.kind === "wall") {
+        const now = performance.now();
+        return {
+          ...prev,
+          stopMs: Math.max(prev.startMs, now),
+        };
+      }
+      return prev;
+    });
+  }, [getCurrentMediaTime]);
+
+  const handleResetSplit = useCallback(() => {
+    setSplitAudit({ kind: "idle" });
   }, []);
 
   useEffect(() => {
-    if (!isOpen || embedSpec?.kind !== "video") return;
+    if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -181,17 +394,33 @@ export const ASRVideoModal = () => {
       ) {
         return;
       }
-      if (e.key === ",") {
+      if (supportsFrameControls && e.key === ",") {
         e.preventDefault();
         stepFrame(-1);
-      } else if (e.key === ".") {
+      } else if (supportsFrameControls && e.key === ".") {
         e.preventDefault();
         stepFrame(1);
+      } else if (e.key === "[" || e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        handleMarkStart();
+      } else if (
+        (e.key === "]" || e.key === "e" || e.key === "E") &&
+        splitAudit.kind !== "idle"
+      ) {
+        e.preventDefault();
+        handleMarkStop();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, embedSpec?.kind, stepFrame]);
+  }, [
+    isOpen,
+    supportsFrameControls,
+    stepFrame,
+    handleMarkStart,
+    handleMarkStop,
+    splitAudit.kind,
+  ]);
 
   useModalBehavior(isOpen, handleClose, containerRef);
 
@@ -215,12 +444,27 @@ export const ASRVideoModal = () => {
   const hasTimestampCue =
     Boolean(embedSpec) && embedSpec?.startSeconds !== undefined;
 
+  let splitElapsedSec = 0;
+  let isSplitRunning = false;
+  let isSplitLocked = false;
+  if (splitAudit.kind === "timeline") {
+    const endSec = splitAudit.stopSec ?? playheadSec;
+    splitElapsedSec = Math.max(0, endSec - splitAudit.startSec);
+    isSplitRunning = splitAudit.stopSec === null;
+    isSplitLocked = splitAudit.stopSec !== null;
+  } else if (splitAudit.kind === "wall") {
+    const endMs = splitAudit.stopMs ?? wallNowMs;
+    splitElapsedSec = Math.max(0, (endMs - splitAudit.startMs) / 1000);
+    isSplitRunning = splitAudit.stopMs === null;
+    isSplitLocked = splitAudit.stopMs !== null;
+  }
+
   const frameSizeClass = !showEmbed
     ? "w-full max-w-md min-h-[320px]"
     : layout === "portrait"
-      ? "w-full max-w-[420px] h-[82dvh] max-h-[820px]"
+      ? "w-full max-w-[420px] h-[85dvh] max-h-[850px]"
       : layout === "card"
-        ? "w-full max-w-[520px] h-[80dvh] max-h-[760px]"
+        ? "w-full max-w-[520px] h-[83dvh] max-h-[790px]"
         : "w-full max-w-4xl";
 
   return (
@@ -366,10 +610,15 @@ export const ASRVideoModal = () => {
                 />
               ) : (
                 <iframe
+                  ref={iframeRef}
                   key={`${embedSpec.src}#r=${replayNonce}`}
                   onLoad={() => {
                     setIsLoading(false);
                     setTimedOut(false);
+                    if (isYouTubeEmbed) {
+                      initiateYouTubeHandshake();
+                      window.setTimeout(initiateYouTubeHandshake, 350);
+                    }
                   }}
                   onError={() => {
                     setIsLoading(false);
@@ -388,8 +637,9 @@ export const ASRVideoModal = () => {
               )}
             </div>
 
-            {embedSpec.kind === "video" && (
-              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-white/10 bg-zinc-950/95">
+            {/* Audit Bay Footer: Frame Step + Slow-Mo (Direct & YouTube) + Universal Split Stopwatch */}
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-t border-white/10 bg-zinc-950/95">
+              {supportsFrameControls && (
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -411,33 +661,88 @@ export const ASRVideoModal = () => {
                     <span>1F</span>
                     <ChevronRight size={14} />
                   </button>
-                  <span className="ml-1.5 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
-                    {playheadSec.toFixed(2)}s
-                  </span>
+                  <div className="flex items-center gap-1 ml-1">
+                    {PLAYBACK_RATES.map((rate) => {
+                      const active = playbackRate === rate;
+                      return (
+                        <button
+                          key={rate}
+                          type="button"
+                          onClick={() => handleSelectRate(rate)}
+                          className={cn(
+                            "min-h-[36px] px-2 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
+                            active
+                              ? "bg-orange-600 text-white border-orange-500"
+                              : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
+                          )}
+                        >
+                          {rate}x
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {(embedSpec.kind === "video" || hasYtTelemetry) && (
+                    <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
+                      {playheadSec.toFixed(2)}s
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Universal Split Stopwatch Audit Strip (works across YouTube, Direct MP4, Google Drive, IG, etc.) */}
+              <div className="flex items-center gap-1.5 ml-auto">
+                <div
+                  className={cn(
+                    "min-h-[36px] px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
+                    isSplitLocked
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                      : isSplitRunning
+                        ? "bg-orange-500/15 border-orange-500/40 text-orange-300"
+                        : "bg-white/[0.03] border-white/10 text-zinc-400",
+                  )}
+                  title={
+                    useTimelineSplit
+                      ? "Frame-accurate video timeline split"
+                      : "Live audit stopwatch split"
+                  }
+                >
+                  <Timer size={12} className="shrink-0" />
+                  <span>{splitElapsedSec.toFixed(2)}s</span>
                 </div>
 
-                <div className="flex items-center gap-1">
-                  {PLAYBACK_RATES.map((rate) => {
-                    const active = playbackRate === rate;
-                    return (
-                      <button
-                        key={rate}
-                        type="button"
-                        onClick={() => handleSelectRate(rate)}
-                        className={cn(
-                          "min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
-                          active
-                            ? "bg-orange-600 text-white border-orange-500"
-                            : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
-                        )}
-                      >
-                        {rate}x
-                      </button>
-                    );
-                  })}
-                </div>
+                {!isSplitRunning ? (
+                  <button
+                    type="button"
+                    onClick={handleMarkStart}
+                    title="Mark start touch (S or [)"
+                    className="min-h-[36px] px-2.5 rounded-lg border border-white/15 bg-white/8 hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    {isSplitLocked ? "RE-START" : "MARK START"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleMarkStop}
+                    title="Mark stop touch (E or ])"
+                    className="min-h-[36px] px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    MARK STOP
+                  </button>
+                )}
+
+                {splitAudit.kind !== "idle" && (
+                  <button
+                    type="button"
+                    onClick={handleResetSplit}
+                    title="Reset split timer"
+                    aria-label="Reset split timer"
+                    className="min-h-[36px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    RESET
+                  </button>
+                )}
               </div>
-            )}
+            </div>
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-8 sm:p-10 bg-zinc-950">

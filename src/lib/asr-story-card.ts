@@ -954,3 +954,372 @@ export async function shareOrDownloadCourseStoryCard(
     url: `https://apexspeedrun.com/courses/${slug}`,
   });
 }
+
+export interface RivalryStorySharedCourseItem {
+  name: string;
+  timeA: number;
+  timeB: number;
+  delta: number;
+  winner: "A" | "B" | "TIE";
+}
+
+export interface RivalryStoryCardInput {
+  playerA: PlayerProfile;
+  playerB: PlayerProfile;
+  lqA: number;
+  lqB: number;
+  wrsA: number;
+  wrsB: number;
+  wrPctA: number;
+  wrPctB: number;
+  coursesA: number;
+  coursesB: number;
+  winsA: number;
+  winsB: number;
+  ties: number;
+  totalShared: number;
+  sharedCourses: RivalryStorySharedCourseItem[];
+}
+
+export async function renderRivalryStoryCardBlob(
+  input: RivalryStoryCardInput,
+): Promise<Blob> {
+  await waitForStoryFonts();
+
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("2D canvas context unavailable");
+
+  drawObsidianStoryBase(ctx, width, height, "ALL-TIME HEAD-TO-HEAD");
+
+  // Dual emerald glow on right side to balance orange left side
+  const rightGlow = ctx.createRadialGradient(840, 380, 30, 840, 380, 520);
+  rightGlow.addColorStop(0, "rgba(16, 185, 129, 0.16)");
+  rightGlow.addColorStop(1, "rgba(3, 3, 3, 0)");
+  ctx.fillStyle = rightGlow;
+  ctx.fillRect(0, 0, width, height);
+
+  // Duel Hero Cards (Left = Athlete A Orange, Right = Athlete B Emerald)
+  const cardY = 204;
+  const cardH = 336;
+  const cardGap = 28;
+  const cardW = (width - 192 - cardGap) / 2;
+  const leftX = 96;
+  const rightX = 96 + cardW + cardGap;
+
+  // Left Athlete A Card
+  drawRoundedRect(ctx, leftX, cardY, cardW, cardH, 28);
+  ctx.fillStyle = "rgba(254, 115, 44, 0.09)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(254, 115, 44, 0.38)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const flagsA = getCombinedFlags(input.playerA).trim();
+  const rankA =
+    input.playerA.currentRank && input.playerA.currentRank !== "UR"
+      ? `#${input.playerA.currentRank}`
+      : input.playerA.rank && input.playerA.rank !== "UR"
+        ? `#${input.playerA.rank}`
+        : "ATHLETE A";
+  ctx.font = `800 20px ${MONO_FONT}`;
+  ctx.fillStyle = "#ff9840";
+  ctx.fillText(
+    fitText(ctx, flagsA ? `${flagsA}  ${rankA}` : String(rankA), cardW - 56),
+    leftX + 28,
+    cardY + 52,
+  );
+
+  const nameA = (input.playerA.name || "Athlete A").toUpperCase();
+  let nameAPx = 40;
+  ctx.font = `800 ${nameAPx}px ${DISPLAY_FONT}`;
+  while (nameAPx > 26 && ctx.measureText(nameA).width > cardW - 56) {
+    nameAPx -= 2;
+    ctx.font = `800 ${nameAPx}px ${DISPLAY_FONT}`;
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(fitText(ctx, nameA, cardW - 56), leftX + 28, cardY + 118);
+
+  ctx.font = `800 18px ${SANS_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText("LOCOMOTIVE QUOTIENT", leftX + 28, cardY + 196);
+
+  ctx.font = `800 64px ${MONO_FONT}`;
+  ctx.fillStyle = "#fe732c";
+  ctx.fillText(Number(input.lqA || 0).toFixed(2), leftX + 28, cardY + 278);
+
+  // Right Athlete B Card
+  drawRoundedRect(ctx, rightX, cardY, cardW, cardH, 28);
+  ctx.fillStyle = "rgba(16, 185, 129, 0.09)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(16, 185, 129, 0.38)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const flagsB = getCombinedFlags(input.playerB).trim();
+  const rankB =
+    input.playerB.currentRank && input.playerB.currentRank !== "UR"
+      ? `#${input.playerB.currentRank}`
+      : input.playerB.rank && input.playerB.rank !== "UR"
+        ? `#${input.playerB.rank}`
+        : "ATHLETE B";
+  ctx.textAlign = "right";
+  ctx.font = `800 20px ${MONO_FONT}`;
+  ctx.fillStyle = "#34d399";
+  ctx.fillText(
+    fitText(ctx, flagsB ? `${rankB}  ${flagsB}` : String(rankB), cardW - 56),
+    rightX + cardW - 28,
+    cardY + 52,
+  );
+
+  const nameB = (input.playerB.name || "Athlete B").toUpperCase();
+  let nameBPx = 40;
+  ctx.font = `800 ${nameBPx}px ${DISPLAY_FONT}`;
+  while (nameBPx > 26 && ctx.measureText(nameB).width > cardW - 56) {
+    nameBPx -= 2;
+    ctx.font = `800 ${nameBPx}px ${DISPLAY_FONT}`;
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(
+    fitText(ctx, nameB, cardW - 56),
+    rightX + cardW - 28,
+    cardY + 118,
+  );
+
+  ctx.font = `800 18px ${SANS_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText("LOCOMOTIVE QUOTIENT", rightX + cardW - 28, cardY + 196);
+
+  ctx.font = `800 64px ${MONO_FONT}`;
+  ctx.fillStyle = "#10b981";
+  ctx.fillText(
+    Number(input.lqB || 0).toFixed(2),
+    rightX + cardW - 28,
+    cardY + 278,
+  );
+  ctx.textAlign = "left";
+
+  // Center VS Pill & H2H Record Banner
+  const vsPillW = 92;
+  const vsPillH = 54;
+  drawRoundedRect(
+    ctx,
+    width / 2 - vsPillW / 2,
+    cardY + cardH / 2 - vsPillH / 2,
+    vsPillW,
+    vsPillH,
+    18,
+  );
+  ctx.fillStyle = "#09090b";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.font = `800 24px ${DISPLAY_FONT}`;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("VS", width / 2, cardY + cardH / 2 + 9);
+
+  // Shared H2H Record Strip
+  const bannerY = 566;
+  drawRoundedRect(ctx, 96, bannerY, width - 192, 88, 22);
+  ctx.fillStyle = "rgba(24, 24, 27, 0.85)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const tallyText =
+    input.totalShared > 0
+      ? `SHARED COURSE RECORD:  ${input.winsA}W – ${input.winsB}L${input.ties > 0 ? ` – ${input.ties}T` : ""}  (${input.totalShared} COURSES)`
+      : `LQ DELTA: ${Math.abs(input.lqA - input.lqB).toFixed(2)} LQ`;
+  ctx.font = `800 24px ${MONO_FONT}`;
+  ctx.fillStyle = "#e4e4e7";
+  ctx.fillText(fitText(ctx, tallyText, width - 240), width / 2, bannerY + 53);
+  ctx.textAlign = "left";
+
+  // Opposing Dual Stat Comparison Bars
+  const statsStartY = 696;
+  const statRows = [
+    {
+      label: "LQ RATING",
+      a: Number(input.lqA || 0),
+      b: Number(input.lqB || 0),
+      fmtA: Number(input.lqA || 0).toFixed(2),
+      fmtB: Number(input.lqB || 0).toFixed(2),
+    },
+    {
+      label: "WORLD RECORDS",
+      a: Number(input.wrsA || 0),
+      b: Number(input.wrsB || 0),
+      fmtA: String(Math.round(Number(input.wrsA || 0))),
+      fmtB: String(Math.round(Number(input.wrsB || 0))),
+    },
+    {
+      label: "WIN RATE",
+      a: Number(input.wrPctA || 0),
+      b: Number(input.wrPctB || 0),
+      fmtA: `${Number(input.wrPctA || 0).toFixed(2)}%`,
+      fmtB: `${Number(input.wrPctB || 0).toFixed(2)}%`,
+    },
+    {
+      label: "COURSES RUN",
+      a: Number(input.coursesA || 0),
+      b: Number(input.coursesB || 0),
+      fmtA: String(Math.round(Number(input.coursesA || 0))),
+      fmtB: String(Math.round(Number(input.coursesB || 0))),
+    },
+  ];
+
+  const halfBarW = (width - 192 - 20) / 2;
+  statRows.forEach((m, idx) => {
+    const y = statsStartY + idx * 76;
+    const aWins = m.a > m.b;
+    const bWins = m.b > m.a;
+    const maxVal = Math.max(m.a, m.b, 1);
+    const wA = Math.max(8, Math.min(halfBarW, (m.a / maxVal) * halfBarW));
+    const wB = Math.max(8, Math.min(halfBarW, (m.b / maxVal) * halfBarW));
+
+    ctx.font = `800 24px ${MONO_FONT}`;
+    ctx.fillStyle = aWins ? "#fe732c" : "#a1a1aa";
+    ctx.fillText(m.fmtA, 96, y);
+
+    ctx.textAlign = "center";
+    ctx.font = `800 18px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText(m.label, width / 2, y);
+
+    ctx.textAlign = "right";
+    ctx.font = `800 24px ${MONO_FONT}`;
+    ctx.fillStyle = bWins ? "#10b981" : "#a1a1aa";
+    ctx.fillText(m.fmtB, width - 96, y);
+    ctx.textAlign = "left";
+
+    const trackY = y + 16;
+    drawRoundedRect(ctx, 96, trackY, halfBarW, 12, 6);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.fill();
+
+    drawRoundedRect(ctx, 96 + halfBarW - wA, trackY, wA, 12, 6);
+    ctx.fillStyle = aWins ? "#fe732c" : "#52525b";
+    ctx.fill();
+
+    const rightTrackX = 96 + halfBarW + 20;
+    drawRoundedRect(ctx, rightTrackX, trackY, halfBarW, 12, 6);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.fill();
+
+    drawRoundedRect(ctx, rightTrackX, trackY, wB, 12, 6);
+    ctx.fillStyle = bWins ? "#10b981" : "#52525b";
+    ctx.fill();
+  });
+
+  // Closest Shared Courses Section (up to 4)
+  const listHeaderY = 1044;
+  ctx.font = `800 24px ${SANS_FONT}`;
+  ctx.fillStyle = "#71717a";
+  ctx.fillText("CLOSEST SHARED COURSES", 96, listHeaderY);
+
+  ctx.textAlign = "right";
+  ctx.font = `700 22px ${MONO_FONT}`;
+  ctx.fillStyle = "#52525b";
+  ctx.fillText(
+    `${Math.round(Number(input.totalShared || 0))} OVERLAPPING`,
+    width - 96,
+    listHeaderY,
+  );
+  ctx.textAlign = "left";
+
+  const topShared = input.sharedCourses.slice(0, 4);
+  if (topShared.length === 0) {
+    drawRoundedRect(ctx, 96, 1076, width - 192, 168, 24);
+    ctx.fillStyle = "rgba(24, 24, 27, 0.55)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+    ctx.stroke();
+    ctx.font = `700 26px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText("NO SHARED COURSES YET — MEET ON THE CLOCK", 136, 1170);
+  } else {
+    topShared.forEach((row, idx) => {
+      const rowY = 1074 + idx * 158;
+      const isA = row.winner === "A";
+      const isB = row.winner === "B";
+      drawRoundedRect(ctx, 96, rowY, width - 192, 138, 24);
+      ctx.fillStyle = isA
+        ? "rgba(254, 115, 44, 0.08)"
+        : isB
+          ? "rgba(16, 185, 129, 0.08)"
+          : "rgba(24, 24, 27, 0.68)";
+      ctx.fill();
+      ctx.strokeStyle = isA
+        ? "rgba(254, 115, 44, 0.3)"
+        : isB
+          ? "rgba(16, 185, 129, 0.3)"
+          : "rgba(255, 255, 255, 0.08)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.font = `800 30px ${DISPLAY_FONT}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(
+        fitText(ctx, row.name.toUpperCase(), 480),
+        132,
+        rowY + 58,
+      );
+
+      ctx.font = `700 24px ${MONO_FONT}`;
+      ctx.fillStyle = isA ? "#ff9840" : "#a1a1aa";
+      const timeAText = `${Number(row.timeA || 0).toFixed(2)}s`;
+      ctx.fillText(timeAText, 132, rowY + 106);
+
+      const slashX = 132 + ctx.measureText(timeAText).width + 16;
+      ctx.fillStyle = "#52525b";
+      ctx.fillText("vs", slashX, rowY + 106);
+
+      const timeBX = slashX + ctx.measureText("vs").width + 16;
+      ctx.fillStyle = isB ? "#34d399" : "#a1a1aa";
+      ctx.fillText(`${Number(row.timeB || 0).toFixed(2)}s`, timeBX, rowY + 106);
+
+      const deltaStr =
+        row.delta === 0
+          ? "0.00s"
+          : `${row.delta > 0 ? "+" : ""}${Number(row.delta).toFixed(2)}s`;
+      ctx.textAlign = "right";
+      ctx.font = `800 36px ${MONO_FONT}`;
+      ctx.fillStyle = isA ? "#fe732c" : isB ? "#10b981" : "#a1a1aa";
+      ctx.fillText(deltaStr, width - 132, rowY + 84);
+      ctx.textAlign = "left";
+    });
+  }
+
+  const slugA = createSlug(input.playerA.name || "athlete") || "athlete";
+  const slugB = createSlug(input.playerB.name || "rival") || "rival";
+  drawStoryFooter(
+    ctx,
+    width,
+    height,
+    `apexspeedrun.com/players/${slugA}?compare=${slugB}`,
+  );
+
+  return encodeCanvasPng(canvas);
+}
+
+export async function shareOrDownloadRivalryStoryCard(
+  input: RivalryStoryCardInput,
+): Promise<"shared" | "downloaded" | "cancelled"> {
+  const blob = await renderRivalryStoryCardBlob(input);
+  const slugA = createSlug(input.playerA.name || "athlete") || "athlete";
+  const slugB = createSlug(input.playerB.name || "rival") || "rival";
+  return shareOrDownloadPngBlob({
+    blob,
+    filename: `apex-speed-run-vs-${slugA}-${slugB}.png`,
+    title: `${input.playerA.name} vs ${input.playerB.name} · Apex Speed Run`,
+    text: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ) on Apex Speed Run`,
+    url: `https://apexspeedrun.com/players/${slugA}?compare=${encodeURIComponent(slugB)}`,
+  });
+}

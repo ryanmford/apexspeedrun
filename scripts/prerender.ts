@@ -255,9 +255,13 @@ async function run() {
         jsonLd: webAppJsonLd,
       });
       if (route.segments.length === 0) {
+        const homeHtml = html.replace(
+          "</head>",
+          '    <link rel="preload" href="/posters/ben-tivoli.webp" as="image" type="image/webp" data-asr-hero-preload="1">\n  </head>',
+        );
         await fs.writeFile(
           baseHtmlPath,
-          injectStaticCspMeta(html, STATIC_CSP_OPTIONS),
+          injectStaticCspMeta(homeHtml, STATIC_CSP_OPTIONS),
           "utf8",
         );
       } else {
@@ -321,7 +325,6 @@ async function run() {
   // 3. Pre-render Players (HTML + OG PNG + Per-Player Static JSON)
   const players = [
     ...Object.values(data.atMet || {}),
-    ...(data.openData || []),
     ...(data.season26Data || []),
     ...(data.data || []),
   ];

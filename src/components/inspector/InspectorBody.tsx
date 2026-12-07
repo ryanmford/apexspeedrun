@@ -49,14 +49,13 @@ const PlayerInspectorContainer = React.memo(
     const lbAT = useDataStore((s) => s.lbAT);
     const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
     const { setterMet } = useSettersDerived();
-    const { pRaw, playerLB_AT, playerLB_OP, playerLB_2026 } = useLeaderboards();
+    const { pRaw, playerLB_AT, playerLB_2026 } = useLeaderboards();
 
     const dataContext = React.useMemo(
       () => ({
         atMet,
         cMet,
         lbAT: playerLB_AT,
-        lbOP: playerLB_OP,
         lbSeason26: playerLB_2026,
         playerLB_2026,
         pRaw,
@@ -68,7 +67,6 @@ const PlayerInspectorContainer = React.memo(
         atMet,
         cMet,
         playerLB_AT,
-        playerLB_OP,
         playerLB_2026,
         pRaw,
         setterMet,
@@ -168,7 +166,6 @@ const TeamInspectorContainer = React.memo(
     initialMode?: "all-time" | "2026";
   }) => {
     const dataCore = useDataStore((s) => s.data);
-    const openData = useDataStore((s) => s.openData);
     const season26Data = useDataStore((s) => s.season26Data);
     const atMet = useDataStore((s) => s.atMet);
     const cMet = useDataStore((s) => s.cMet);
@@ -179,7 +176,6 @@ const TeamInspectorContainer = React.memo(
     const dataContext = React.useMemo(
       () => ({
         data: dataCore,
-        openData,
         season26Data,
         atMet,
         cMet,
@@ -193,7 +189,6 @@ const TeamInspectorContainer = React.memo(
       }),
       [
         dataCore,
-        openData,
         season26Data,
         atMet,
         cMet,

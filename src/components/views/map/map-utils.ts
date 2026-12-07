@@ -1,6 +1,13 @@
-import type { Feature, FeatureCollection, Point, Polygon } from "geojson";
+import type {
+  Feature,
+  FeatureCollection,
+  LineString,
+  Point,
+  Polygon,
+} from "geojson";
 import type { CourseData } from "../../../types";
 import { computeDistanceKm } from "../../../lib/geo-utils";
+import { parseCourseDifficulty } from "../../../lib/asr-utils";
 
 export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
@@ -361,5 +368,178 @@ export function resolveClusterClickCamera(
   return {
     center: extent ? extent.center : clusterCenter,
     zoom: Math.min(16.5, baseTarget),
+  };
+}
+
+export type CourseDifficultyTier = "all" | "green" | "blue" | "black";
+export type CourseDistanceTier = "all" | "short" | "mid" | "long";
+
+export interface CourseDnaFilterState {
+  difficulty: CourseDifficultyTier;
+  distance: CourseDistanceTier;
+  hasVideo: boolean;
+  hasBounty: boolean;
+}
+
+export const DEFAULT_COURSE_DNA_FILTER: CourseDnaFilterState = {
+  difficulty: "all",
+  distance: "all",
+  hasVideo: false,
+  hasBounty: false,
+};
+
+export function hasActiveCourseDnaFilter(
+  filter: CourseDnaFilterState,
+): boolean {
+  return (
+    filter.difficulty !== "all" ||
+    filter.distance !== "all" ||
+    filter.hasVideo ||
+    filter.hasBounty
+  );
+}
+
+export function parseCourseMeters(raw?: string | number | null): number {
+  if (raw === null || raw === undefined) return 0;
+  const match = String(raw).match(/(\d+(?:\.\d+)?)/);
+  if (!match) return 0;
+  const val = parseFloat(match[1]);
+  return Number.isFinite(val) && val > 0 ? val : 0;
+}
+
+export function getCourseDifficultyTier(
+  raw?: string | null,
+): Exclude<CourseDifficultyTier, "all"> | null {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed || trimmed === "-" || trimmed.toUpperCase() === "N/A") {
+    return null;
+  }
+  const normalized = parseCourseDifficulty(trimmed);
+  const numeric = parseFloat(normalized);
+  if (Number.isFinite(numeric) && numeric > 0) {
+    if (numeric < 4) return "green";
+    if (numeric < 7) return "blue";
+    return "black";
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("green") || lower.includes("🟢")) return "green";
+  if (lower.includes("blue") || lower.includes("🔵")) return "blue";
+  if (
+    lower.includes("black") ||
+    lower.includes("⚫") ||
+    lower.includes("red")
+  ) {
+    return "black";
+  }
+  return null;
+}
+
+export function courseHasRulesVideo(course: Partial<CourseData>): boolean {
+  const demo = String(course.demoVideo || "").trim();
+  if (demo && demo !== "-" && demo.toUpperCase() !== "N/A") return true;
+  const vid = String(course.videoUrl || "").trim();
+  return Boolean(vid && vid !== "-" && vid.toUpperCase() !== "N/A");
+}
+
+export function courseHasActiveBounty(course: Partial<CourseData>): boolean {
+  const amt = String(course.bountyAmount || "").trim();
+  if (amt && amt !== "-" && amt !== "0" && amt.toUpperCase() !== "N/A") {
+    return true;
+  }
+  const url = String(course.bountyUrl || "").trim();
+  return Boolean(url && url !== "-");
+}
+
+export function matchesCourseDnaFilter(
+  course: Partial<CourseData>,
+  filter: CourseDnaFilterState,
+): boolean {
+  if (filter.hasBounty && !courseHasActiveBounty(course)) {
+    return false;
+  }
+  if (filter.hasVideo && !courseHasRulesVideo(course)) {
+    return false;
+  }
+  if (filter.difficulty !== "all") {
+    if (getCourseDifficultyTier(course.difficulty) !== filter.difficulty) {
+      return false;
+    }
+  }
+  if (filter.distance !== "all") {
+    const meters = parseCourseMeters(course.length);
+    if (meters <= 0) return false;
+    if (filter.distance === "short" && meters >= 30) return false;
+    if (filter.distance === "mid" && (meters < 30 || meters > 75)) return false;
+    if (filter.distance === "long" && meters <= 75) return false;
+  }
+  return true;
+}
+
+export interface SessionRouteStop {
+  name: string;
+  order: number;
+  coords: [number, number]; // [lat, lng]
+}
+
+export interface SessionRouteStopProperties {
+  name: string;
+  order: number;
+  label: string;
+}
+
+export function buildSessionRouteGeoJson(stops: SessionRouteStop[] = []): {
+  lineGeoJson: FeatureCollection<LineString>;
+  stopsGeoJson: FeatureCollection<Point, SessionRouteStopProperties>;
+} {
+  const validStops = stops.filter(
+    (s) =>
+      s &&
+      Array.isArray(s.coords) &&
+      s.coords.length === 2 &&
+      Number.isFinite(s.coords[0]) &&
+      Number.isFinite(s.coords[1]),
+  );
+
+  const stopFeatures: Array<Feature<Point, SessionRouteStopProperties>> =
+    validStops.map((stop, idx) => {
+      const order = idx + 1;
+      return {
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [stop.coords[1], stop.coords[0]],
+        },
+        properties: {
+          name: stop.name,
+          order,
+          label: String(order),
+        },
+      };
+    });
+
+  const lineFeatures: Array<Feature<LineString>> =
+    validStops.length >= 2
+      ? [
+          {
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: validStops.map((s) => [s.coords[1], s.coords[0]]),
+            },
+            properties: {},
+          },
+        ]
+      : [];
+
+  return {
+    lineGeoJson: {
+      type: "FeatureCollection",
+      features: lineFeatures,
+    },
+    stopsGeoJson: {
+      type: "FeatureCollection",
+      features: stopFeatures,
+    },
   };
 }

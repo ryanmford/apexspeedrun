@@ -5,47 +5,14 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
-  Play,
-  Pause,
+  ArrowLeft,
   Download,
   Video,
-  Trash2,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  ChevronsLeft,
-  ChevronsRight,
   Undo2,
   Redo2,
-  Plus,
-  X,
-  Image as ImageIcon,
-  FileJson,
-  Upload,
-  Check,
   AlertTriangle,
-  Volume2,
-  VolumeX,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-  Crosshair,
-  Eye,
-  EyeOff,
-  SkipBack,
-  SkipForward,
-  Palette,
-  Eraser,
-  Hand,
-  Zap,
-  Scissors,
-  ArrowLeftRight,
-  ScanSearch,
-  Timer,
-  Sparkles,
-  Pentagon,
-  Brush,
 } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import {
@@ -57,10 +24,7 @@ import {
   type AnnotatorToolId,
   type Point2D,
   type VertexHit,
-  COLOR_SWATCHES,
   DEFAULT_FREEZE_DURATION,
-  ERASER_BRUSH_PRESETS,
-  QUICK_RULE_CAPTIONS,
   SHAPE_PRESETS,
   TOOL_ORDER,
   TOOL_PRESETS,
@@ -73,9 +37,7 @@ import {
   findCrossedKeyframe,
   findNearbyKeyframe,
   flipLaserShapeAndNote,
-  formatAnnotatorTimer,
   getDefaultCaptionForTool,
-  getKeyframeAccentColor,
   getShapeDisplayName,
   hitTestArrowCurveMidpoint,
   hitTestKeyframeShapeBody,
@@ -117,10 +79,17 @@ import {
   triggerBlobDownload,
 } from "../../lib/annotator-export";
 import { useDataStore } from "../../store/useDataStore";
+import {
+  AnnotatorStageToolbar,
+  ZOOM_LEVELS,
+  type ZoomLevel,
+  type AnnotatorDrawingState,
+} from "./annotator/AnnotatorStageToolbar";
+import { AnnotatorTransportBar } from "./annotator/AnnotatorTransportBar";
+import { AnnotatorSidebar } from "./annotator/AnnotatorSidebar";
+import { AnnotatorExportModal } from "./annotator/AnnotatorExportModal";
 
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
-const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
-type ZoomLevel = (typeof ZOOM_LEVELS)[number];
 const MAX_HISTORY = 35;
 
 interface HistorySnapshot {
@@ -129,82 +98,13 @@ interface HistorySnapshot {
   trimEnd: number | null;
 }
 
-interface DecimalInputProps {
-  value: number;
-  min?: number;
-  max?: number;
-  onChange: (val: number) => void;
-  className?: string;
-  ariaLabel?: string;
-}
-
-const ASRDecimalInput = ({
-  value,
-  min = 0,
-  max,
-  onChange,
-  className,
-  ariaLabel,
-}: DecimalInputProps) => {
-  const [localVal, setLocalVal] = useState(value.toFixed(2));
-  const [isFocused, setIsFocused] = useState(false);
-
-  useEffect(() => {
-    if (!isFocused) {
-      setLocalVal(value.toFixed(2));
-    }
-  }, [value, isFocused]);
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawVal = e.target.value;
-    setLocalVal(rawVal);
-    const parsed = parseFloat(rawVal);
-    if (!Number.isNaN(parsed)) {
-      onChange(parsed);
-    }
-  };
-
-  const handleBlur = () => {
-    setIsFocused(false);
-    const parsed = parseFloat(localVal);
-    if (!Number.isNaN(parsed)) {
-      let clamped = parsed;
-      if (min !== undefined && clamped < min) clamped = min;
-      if (max !== undefined && clamped > max) clamped = max;
-      setLocalVal(clamped.toFixed(2));
-      onChange(clamped);
-    } else {
-      setLocalVal(value.toFixed(2));
-    }
-  };
-
-  return (
-    <input
-      type="text"
-      inputMode="decimal"
-      aria-label={ariaLabel}
-      value={localVal}
-      onChange={handleInputChange}
-      onFocus={() => setIsFocused(true)}
-      onBlur={handleBlur}
-      className={cn("text-base font-mono tabular-nums", className)}
-    />
-  );
-};
-
-interface DrawingState {
-  active: boolean;
-  toolId: AnnotatorToolId;
-  shapeType: AnnotatorShapeType;
-  points: Point2D[];
-  color: string;
-  strokeScale: number;
-  targetKeyframeId: string | null;
-}
+type DrawingState = AnnotatorDrawingState;
 
 export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const isDark = theme === "dark";
   const cMet = useDataStore((s) => s.cMet);
+  const [searchParams] = useSearchParams();
+  const initialCourseParam = searchParams.get("course")?.trim() || "";
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -244,7 +144,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   } | null>(null);
 
   // Project state (v2 keyframe-grouped)
-  const [courseName, setCourseName] = useState<string>("");
+  const [courseName, setCourseName] = useState<string>(initialCourseParam);
   const [showHudOverlay, setShowHudOverlay] = useState<boolean>(true);
   const [autoCaptions, setAutoCaptions] = useState<boolean>(true);
   const [showLiveTimer, setShowLiveTimer] = useState<boolean>(false);
@@ -2855,6 +2755,21 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         )}
       >
         <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
+          <Link
+            to="/"
+            title="Back to APEX SPEED RUN"
+            aria-label="Back to APEX SPEED RUN"
+            className={cn(
+              "inline-flex items-center gap-1 px-2.5 min-h-[38px] rounded-lg border text-xs font-bold transition-colors shrink-0",
+              isDark
+                ? "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600"
+                : "border-zinc-300 bg-zinc-50 text-zinc-700 hover:text-zinc-950 hover:border-zinc-500",
+            )}
+          >
+            <ArrowLeft size={14} />
+            <span className="hidden sm:inline">App</span>
+          </Link>
+
           <div className="min-w-0">
             <h1 className="text-base sm:text-lg font-black tracking-tight leading-none whitespace-nowrap">
               Rules Video Studio
@@ -3224,2001 +3139,201 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
           {/* Docked Stage Action Bar (100% OUTSIDE the video canvas — never blocks drawing!) */}
           {videoSrc && (
-            <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2 shrink-0 flex flex-wrap items-center justify-between gap-2 text-white">
-              {/* Left/Center Contextual Controls */}
-              {drawingState.active ? (
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-100 whitespace-nowrap">
-                    <span
-                      className="w-2.5 h-2.5 rounded-sm border border-black/40"
-                      style={{ backgroundColor: drawingState.color }}
-                    />
-                    {activeToolPreset.shortLabel} ({drawingState.points.length})
-                  </span>
-
-                  {/* Live Color Switcher */}
-                  <div className="flex items-center gap-1 px-2 border-x border-zinc-800">
-                    {COLOR_SWATCHES.slice(0, 6).map((sw) => (
-                      <button
-                        key={sw.hex}
-                        type="button"
-                        title={sw.label}
-                        aria-label={`Color ${sw.label}`}
-                        onClick={() =>
-                          setDrawingState((prev) => ({
-                            ...prev,
-                            color: sw.hex,
-                          }))
-                        }
-                        style={{ backgroundColor: sw.hex }}
-                        className={cn(
-                          "w-5 h-5 rounded-sm border cursor-pointer transition-transform",
-                          drawingState.color.toLowerCase() === sw.hex
-                            ? "border-white scale-110 ring-1 ring-white"
-                            : "border-black/60 opacity-75 hover:opacity-100",
-                        )}
-                      />
-                    ))}
-                    <input
-                      type="color"
-                      aria-label="Custom drawing color"
-                      value={drawingState.color}
-                      onChange={(e) =>
-                        setDrawingState((prev) => ({
-                          ...prev,
-                          color: e.target.value,
-                        }))
-                      }
-                      className="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer text-base"
-                    />
-                  </div>
-
-                  {/* 2-Pt Fast Laser Toggle */}
-                  {drawingState.shapeType === "laser" && (
-                    <button
-                      type="button"
-                      onClick={() => setFastTwoPointLaser((v) => !v)}
-                      title="2-Pt Fast auto-finishes straight lasers on drag or 2nd click (Key M)"
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
-                        fastTwoPointLaser
-                          ? "border-amber-400/50 bg-amber-400/15 text-amber-200"
-                          : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500",
-                      )}
-                    >
-                      <Zap size={12} />
-                      <span>{fastTwoPointLaser ? "2-Pt Fast" : "Multi-Pt"}</span>
-                    </button>
-                  )}
-
-                  {/* 4-Pt Auto Quad Toggle for Start/Stop/No-Go Blocks */}
-                  {isPolygonDrawing && (
-                    <button
-                      type="button"
-                      onClick={() => setFastFourPointQuad((v) => !v)}
-                      title="4-Pt Auto closes rectangular blocks automatically on the 4th corner click (Key M)"
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
-                        fastFourPointQuad
-                          ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200"
-                          : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500",
-                      )}
-                    >
-                      <Zap size={12} />
-                      <span>{fastFourPointQuad ? "4-Pt Auto" : "Free Poly"}</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={undoLastPoint}
-                    disabled={drawingState.points.length === 0}
-                    className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 text-xs font-semibold cursor-pointer"
-                  >
-                    <Undo2 size={12} /> Undo
-                  </button>
-                  {!(
-                    fastTwoPointLaser && drawingState.shapeType === "laser"
-                  ) && (
-                    <button
-                      type="button"
-                      onClick={finalizeDraftShape}
-                      disabled={
-                        drawingState.points.length < activeToolPreset.minPoints
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-35 text-xs font-bold cursor-pointer"
-                    >
-                      <Check size={12} /> Finish
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={cancelDrawing}
-                    className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600 text-xs font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : eraserActive ? (
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap",
-                      altKeyHeld ? "text-sky-300" : "text-amber-300",
-                    )}
-                  >
-                    <Eraser size={13} />
-                    {altKeyHeld ? "Restore (Alt)" : "Mask Behind Body"}
-                  </span>
-
-                  {/* Brush vs Polygon Cutout Switch */}
-                  <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEraserMode("brush");
-                        setDraftMaskPolyPoints([]);
-                      }}
-                      title="Freehand brush mask (Key M to switch)"
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2 min-h-[32px] cursor-pointer",
-                        eraserMode === "brush"
-                          ? "bg-white text-zinc-950 font-bold"
-                          : "text-zinc-400 hover:text-white",
-                      )}
-                    >
-                      <Brush size={12} /> Brush
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEraserMode("polygon")}
-                      title="Sharp polygon mask cutout for walls, pillars, or limbs (Key M to switch)"
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2 min-h-[32px] cursor-pointer",
-                        eraserMode === "polygon"
-                          ? "bg-white text-zinc-950 font-bold"
-                          : "text-zinc-400 hover:text-white",
-                      )}
-                    >
-                      <Pentagon size={12} /> Poly
-                    </button>
-                  </div>
-
-                  {/* Brush Size Presets (when Brush active) */}
-                  {eraserMode === "brush" ? (
-                    <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
-                      {ERASER_BRUSH_PRESETS.map((b) => (
-                        <button
-                          key={b.label}
-                          type="button"
-                          onClick={() => setEraserRadiusScale(b.scale)}
-                          className={cn(
-                            "px-2.5 min-h-[32px] transition-colors cursor-pointer",
-                            eraserRadiusScale === b.scale
-                              ? "bg-white text-zinc-950 font-bold"
-                              : "text-zinc-400 hover:text-white",
-                          )}
-                        >
-                          {b.label}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={draftMaskPolyPoints.length < 3 || !nearbyKeyframe}
-                      onClick={() =>
-                        nearbyKeyframe &&
-                        commitPolygonMask(
-                          nearbyKeyframe.id,
-                          draftMaskPolyPoints,
-                          altKeyHeld,
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md bg-amber-400 text-zinc-950 disabled:opacity-35 text-xs font-bold cursor-pointer"
-                    >
-                      <Check size={12} /> Cut ({draftMaskPolyPoints.length})
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={
-                      eraserMode === "polygon" && draftMaskPolyPoints.length > 0
-                        ? false
-                        : !nearbyKeyframe?.masks?.length
-                    }
-                    onClick={() => {
-                      if (
-                        eraserMode === "polygon" &&
-                        draftMaskPolyPoints.length > 0
-                      ) {
-                        setDraftMaskPolyPoints((pts) => pts.slice(0, -1));
-                      } else if (nearbyKeyframe) {
-                        undoLastMask(nearbyKeyframe.id);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 text-xs font-semibold cursor-pointer"
-                  >
-                    <Undo2 size={12} /> Undo
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!nearbyKeyframe?.masks?.length}
-                    onClick={() =>
-                      nearbyKeyframe && clearKeyframeMasks(nearbyKeyframe.id)
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-800 text-zinc-300 hover:text-red-400 hover:border-red-500/40 disabled:opacity-35 text-xs font-semibold cursor-pointer"
-                  >
-                    Clear ({nearbyKeyframe?.masks?.length || 0})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEraserActive(false);
-                      setDraftMaskPolyPoints([]);
-                    }}
-                    className="inline-flex items-center gap-1 px-3 min-h-[32px] rounded-md bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold cursor-pointer"
-                  >
-                    <Check size={12} /> Done
-                  </button>
-                </div>
-              ) : selectedCanvasShape && nearbyKeyframe ? (
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-100 whitespace-nowrap">
-                    <span
-                      className="w-2.5 h-2.5 rounded-sm border border-black/40"
-                      style={{ backgroundColor: selectedCanvasShape.color }}
-                    />
-                    {getShapeDisplayName(selectedCanvasShape)}
-                  </span>
-
-                  {/* Instant Off-Canvas Recolor Bar for Clicked Shape */}
-                  <div className="flex items-center gap-1 px-2 border-x border-zinc-800">
-                    {COLOR_SWATCHES.slice(0, 6).map((sw) => (
-                      <button
-                        key={sw.hex}
-                        type="button"
-                        title={sw.label}
-                        aria-label={`Recolor to ${sw.label}`}
-                        onClick={() =>
-                          updateShape(
-                            nearbyKeyframe.id,
-                            selectedCanvasShape.id,
-                            { color: sw.hex },
-                          )
-                        }
-                        style={{ backgroundColor: sw.hex }}
-                        className={cn(
-                          "w-5 h-5 rounded-sm border cursor-pointer transition-transform",
-                          selectedCanvasShape.color.toLowerCase() === sw.hex
-                            ? "border-white scale-110 ring-1 ring-white"
-                            : "border-black/60 opacity-75 hover:opacity-100",
-                        )}
-                      />
-                    ))}
-                    <input
-                      type="color"
-                      aria-label="Custom shape color"
-                      value={selectedCanvasShape.color}
-                      onChange={(e) =>
-                        updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
-                          color: e.target.value,
-                        })
-                      }
-                      className="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer text-base"
-                    />
-                  </div>
-
-                  {/* Quick Flip L <-> R for Lasers */}
-                  {selectedCanvasShape.type === "laser" && (
-                    <button
-                      type="button"
-                      onClick={handleFlipSelectedLaser}
-                      title="Flip Yellow (Left) ↔ Red (Right) & caption (Key X)"
-                      className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
-                    >
-                      <ArrowLeftRight size={12} /> Flip L/R
-                    </button>
-                  )}
-
-                  {/* Stroke Width Stepper */}
-                  <div className="flex items-center gap-1 text-xs font-mono">
-                    <span className="text-zinc-400">W</span>
-                    <button
-                      type="button"
-                      aria-label="Decrease stroke width"
-                      onClick={() =>
-                        updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
-                          strokeScale: Math.max(
-                            1,
-                            selectedCanvasShape.strokeScale - 1,
-                          ),
-                        })
-                      }
-                      className="w-6 h-6 rounded border border-zinc-700 hover:bg-zinc-800 cursor-pointer"
-                    >
-                      -
-                    </button>
-                    <span className="w-4 text-center tabular-nums">
-                      {selectedCanvasShape.strokeScale}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Increase stroke width"
-                      onClick={() =>
-                        updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
-                          strokeScale: Math.min(
-                            10,
-                            selectedCanvasShape.strokeScale + 1,
-                          ),
-                        })
-                      }
-                      className="w-6 h-6 rounded border border-zinc-700 hover:bg-zinc-800 cursor-pointer"
-                    >
-                      +
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => startEraser(nearbyKeyframe.id)}
-                    title="Erase parts of this line behind a runner's body (Key E)"
-                    className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:border-amber-400/50 hover:text-amber-300 text-xs font-semibold cursor-pointer"
-                  >
-                    <Eraser size={12} /> Mask
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      deleteShape(nearbyKeyframe.id, selectedCanvasShape.id)
-                    }
-                    title="Delete selected shape (Delete / Backspace)"
-                    className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-red-500/35 text-red-400 hover:bg-red-500/10 text-xs font-semibold cursor-pointer"
-                  >
-                    <Trash2 size={12} /> Delete
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Deselect shape"
-                    onClick={() => setSelectedShapeId(null)}
-                    className="p-1.5 min-h-[32px] rounded-md border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ) : (
-                <div className="text-xs text-zinc-400 truncate min-w-0 flex-1">
-                  {nearbyKeyframe ? (
-                    <span>
-                      <strong className="text-zinc-200">
-                        {nearbyKeyframe.label}
-                      </strong>{" "}
-                      · Dbl-click edge to add corner ·{" "}
-                      <span className="text-zinc-300 font-mono">X</span> flip L/R
-                      · <span className="text-zinc-300 font-mono">,/.</span> slip
-                      1F · <span className="text-zinc-300 font-mono">P</span>{" "}
-                      preview
-                    </span>
-                  ) : (
-                    <span>
-                      <span className="text-zinc-300 font-mono">1–6</span> draw ·{" "}
-                      <span className="text-zinc-300 font-mono">I/O</span> trim ·{" "}
-                      <span className="text-zinc-300 font-mono">J/K/L</span>{" "}
-                      scrub ·{" "}
-                      <span className="text-zinc-300 font-mono">Shift</span> snap
-                      45°
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {/* Right Docked Loupe + Pan + Zoom Controls */}
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                {zoom === 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setLoupeEnabled((v) => !v)}
-                    title="3× precision corner loupe while drawing or dragging corners (Key G)"
-                    className={cn(
-                      "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
-                      loupeEnabled
-                        ? "border-sky-400/45 bg-sky-400/15 text-sky-200"
-                        : "border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600",
-                    )}
-                  >
-                    <ScanSearch size={13} />
-                    <span className="hidden sm:inline">Loupe</span>
-                  </button>
-                )}
-                {zoom > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setPanMode((v) => !v)}
-                    title="Pan zoomed video (or hold Alt + Drag)"
-                    className={cn(
-                      "inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer",
-                      panMode
-                        ? "bg-white text-zinc-950 border-white"
-                        : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
-                    )}
-                  >
-                    <Hand size={13} />
-                    <span className="hidden sm:inline">Pan</span>
-                  </button>
-                )}
-                <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-white">
-                  <button
-                    type="button"
-                    aria-label="Zoom out"
-                    disabled={zoom === 1}
-                    onClick={() => stepZoom(-1)}
-                    title="Zoom out (-)"
-                    className="px-2 min-h-[32px] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-                  >
-                    <ZoomOut size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => changeZoom(1)}
-                    className="px-2 min-h-[32px] text-xs font-mono tabular-nums hover:bg-white/10 cursor-pointer"
-                    title="Fit full video to screen (0)"
-                  >
-                    {zoom === 1 ? "FIT" : `${zoom}x`}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Zoom in"
-                    disabled={zoom === 4}
-                    onClick={() => stepZoom(1)}
-                    title="Zoom in (+ or Ctrl+Scroll)"
-                    className="px-2 min-h-[32px] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-                  >
-                    <ZoomIn size={13} />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <AnnotatorStageToolbar
+              drawingState={drawingState}
+              setDrawingState={setDrawingState}
+              activeToolPreset={activeToolPreset}
+              isPolygonDrawing={isPolygonDrawing}
+              fastTwoPointLaser={fastTwoPointLaser}
+              setFastTwoPointLaser={setFastTwoPointLaser}
+              fastFourPointQuad={fastFourPointQuad}
+              setFastFourPointQuad={setFastFourPointQuad}
+              undoLastPoint={undoLastPoint}
+              finalizeDraftShape={finalizeDraftShape}
+              cancelDrawing={cancelDrawing}
+              eraserActive={eraserActive}
+              setEraserActive={setEraserActive}
+              eraserMode={eraserMode}
+              setEraserMode={setEraserMode}
+              eraserRadiusScale={eraserRadiusScale}
+              setEraserRadiusScale={setEraserRadiusScale}
+              altKeyHeld={altKeyHeld}
+              draftMaskPolyPoints={draftMaskPolyPoints}
+              setDraftMaskPolyPoints={setDraftMaskPolyPoints}
+              nearbyKeyframe={nearbyKeyframe}
+              commitPolygonMask={commitPolygonMask}
+              undoLastMask={undoLastMask}
+              clearKeyframeMasks={clearKeyframeMasks}
+              selectedCanvasShape={selectedCanvasShape}
+              setSelectedShapeId={setSelectedShapeId}
+              updateShape={updateShape}
+              handleFlipSelectedLaser={handleFlipSelectedLaser}
+              startEraser={startEraser}
+              deleteShape={deleteShape}
+              zoom={zoom}
+              loupeEnabled={loupeEnabled}
+              setLoupeEnabled={setLoupeEnabled}
+              panMode={panMode}
+              setPanMode={setPanMode}
+              stepZoom={stepZoom}
+              changeZoom={changeZoom}
+            />
           )}
 
           {/* Transport Bar with Trim Range & Draggable Checkpoint Markers */}
           {videoSrc && (
-            <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2.5 shrink-0 flex flex-col gap-2.5 text-white">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handlePlayPause}
-                  aria-label={isPlaying ? "Pause video" : "Play video"}
-                  className="w-11 h-11 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                >
-                  {isPlaying ? (
-                    <Pause size={20} />
-                  ) : (
-                    <Play size={20} className="ml-0.5" />
-                  )}
-                </button>
-
-                <div className="flex-1 flex flex-col gap-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-zinc-300">
-                    <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                      <span>
-                        {formatAnnotatorTimer(currentTime)}s · F
-                        {Math.round(currentTime * fps)}
-                      </span>
-                      {sourceWidth > 0 && (
-                        <span className="hidden sm:inline text-zinc-400">
-                          · {sourceResTag} · {fps}fps
-                        </span>
-                      )}
-                      {isTrimmed && (
-                        <span className="hidden md:inline text-emerald-400">
-                          · Trim {resolvedTrim.startSec.toFixed(2)}–
-                          {resolvedTrim.endSec.toFixed(2)}s
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-zinc-400 shrink-0">
-                      Src {formatAnnotatorTimer(duration)}s · Out{" "}
-                      {formatAnnotatorTimer(qa.outputDurationSec)}s
-                    </span>
-                  </div>
-
-                  {/* Interactive Timeline Track */}
-                  <div
-                    ref={scrubberTrackRef}
-                    onPointerMove={(e) => {
-                      const res = clientXToTimelineSec(e.clientX);
-                      setScrubberHoverTime(res);
-                    }}
-                    onPointerLeave={() => setScrubberHoverTime(null)}
-                    className="relative flex items-center h-7 select-none"
-                  >
-                    {/* Hover timecode tooltip */}
-                    {scrubberHoverTime && (
-                      <div
-                        style={{ left: `${scrubberHoverTime.pct}%` }}
-                        className="pointer-events-none absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-mono tabular-nums text-zinc-200 whitespace-nowrap z-30"
-                      >
-                        {formatAnnotatorTimer(scrubberHoverTime.time)}s · F
-                        {Math.round(scrubberHoverTime.time * fps)}
-                      </div>
-                    )}
-
-                    {/* Active Trim Window Highlight */}
-                    {duration > 0 && isTrimmed && (
-                      <div
-                        style={{
-                          left: `${trimInPct}%`,
-                          width: `${Math.max(0, trimOutPct - trimInPct)}%`,
-                        }}
-                        className="pointer-events-none absolute bottom-1.5 h-1.5 bg-emerald-500/50 rounded-full z-[1]"
-                      />
-                    )}
-
-                    {/* Draggable Trim In & Out Brackets */}
-                    {duration > 0 && isTrimmed && (
-                      <>
-                        <button
-                          type="button"
-                          title={`Trim In (${resolvedTrim.startSec.toFixed(2)}s) — drag to adjust`}
-                          aria-label="Drag trim start"
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            pushHistory();
-                            draggingTrimHandleRef.current = "in";
-                          }}
-                          style={{ left: `${trimInPct}%` }}
-                          className="absolute bottom-0.5 -translate-x-1/2 w-2 h-4 rounded-sm bg-emerald-400 border border-black z-20 cursor-ew-resize"
-                        />
-                        <button
-                          type="button"
-                          title={`Trim Out (${resolvedTrim.endSec.toFixed(2)}s) — drag to adjust`}
-                          aria-label="Drag trim end"
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            pushHistory();
-                            draggingTrimHandleRef.current = "out";
-                          }}
-                          style={{ left: `${trimOutPct}%` }}
-                          className="absolute bottom-0.5 -translate-x-1/2 w-2 h-4 rounded-sm bg-emerald-400 border border-black z-20 cursor-ew-resize"
-                        />
-                      </>
-                    )}
-
-                    {/* Draggable Checkpoint Markers */}
-                    {duration > 0 &&
-                      keyframes.map((kf) => {
-                        const pct = Math.max(
-                          0,
-                          Math.min(100, (kf.time / duration) * 100),
-                        );
-                        const accent = getKeyframeAccentColor(kf);
-                        const isSel = selectedKeyframeId === kf.id;
-                        return (
-                          <button
-                            key={kf.id}
-                            type="button"
-                            title={`${kf.label} (${kf.time.toFixed(2)}s) — click to jump, drag to re-time`}
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                              pushHistory();
-                              setSelectedKeyframeId(kf.id);
-                              seekToTime(kf.time, true);
-                              draggingMarkerKfIdRef.current = kf.id;
-                            }}
-                            style={{
-                              left: `${pct}%`,
-                              backgroundColor: accent,
-                            }}
-                            className={cn(
-                              "absolute top-0 -translate-x-1/2 w-2.5 h-2.5 rounded-sm z-20 border border-black transition-transform hover:scale-125 cursor-ew-resize",
-                              isSel && "ring-2 ring-white scale-125",
-                            )}
-                          />
-                        );
-                      })}
-
-                    <input
-                      type="range"
-                      aria-label="Video timeline scrubber"
-                      min={0}
-                      max={duration || 0}
-                      step={Number((1 / fps).toFixed(4))}
-                      value={currentTime}
-                      onChange={(e) =>
-                        seekToTime(parseFloat(e.target.value), true)
-                      }
-                      className="w-full mt-2.5 h-1.5 cursor-pointer appearance-none bg-zinc-700 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Frame Step, Trim, Prev/Next CP Jump, Context Preview, Speed, Mute & FPS */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => stepFrames(-10)}
-                    title="Back 10 frames (Shift+Left)"
-                    className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <ChevronsLeft size={13} /> 10F
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepFrames(-1)}
-                    title="Back 1 frame (Left Arrow)"
-                    className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <ChevronLeft size={13} /> 1F
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepFrames(1)}
-                    title="Forward 1 frame (Right Arrow)"
-                    className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    1F <ChevronRight size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepFrames(10)}
-                    title="Forward 10 frames (Shift+Right)"
-                    className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    10F <ChevronsRight size={13} />
-                  </button>
-
-                  {/* In / Out / Auto-Trim Controls */}
-                  <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-zinc-800">
-                    <button
-                      type="button"
-                      onClick={handleSetTrimIn}
-                      title="Set clip start In point at playhead (Key I)"
-                      className={cn(
-                        "px-2 min-h-[34px] rounded-md border text-xs font-mono cursor-pointer whitespace-nowrap",
-                        resolvedTrim.startSec > 0.05
-                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300 font-bold"
-                          : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
-                      )}
-                    >
-                      In
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSetTrimOut}
-                      title="Set clip end Out point at playhead (Key O)"
-                      className={cn(
-                        "px-2 min-h-[34px] rounded-md border text-xs font-mono cursor-pointer whitespace-nowrap",
-                        duration > 0 && resolvedTrim.endSec < duration - 0.05
-                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300 font-bold"
-                          : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
-                      )}
-                    >
-                      Out
-                    </button>
-                    {keyframes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleAutoTrim}
-                        title="Auto-trim clip to 1.00s before first checkpoint and 1.00s after last checkpoint"
-                        className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-emerald-500/50 hover:text-emerald-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        <Scissors size={12} />
-                        <span className="hidden xl:inline">Auto-Trim</span>
-                      </button>
-                    )}
-                    {isTrimmed && (
-                      <button
-                        type="button"
-                        onClick={handleResetTrim}
-                        title="Reset clip trim to full duration"
-                        className="px-1.5 min-h-[34px] rounded-md border border-zinc-800 text-zinc-400 hover:text-white text-xs cursor-pointer"
-                      >
-                        <X size={12} />
-                      </button>
-                    )}
-                  </div>
-
-                  {keyframes.length > 0 && (
-                    <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-zinc-800">
-                      <button
-                        type="button"
-                        onClick={() => jumpRelativeKeyframe(-1)}
-                        title="Previous freeze frame ([)"
-                        aria-label="Previous freeze frame"
-                        className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <SkipBack size={12} />
-                        <span className="hidden sm:inline">Prev</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => jumpRelativeKeyframe(1)}
-                        title="Next freeze frame (])"
-                        aria-label="Next freeze frame"
-                        className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <span className="hidden sm:inline">Next</span>
-                        <SkipForward size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handlePreviewCheckpointContext}
-                        title="Play from 1.00s before selected checkpoint (Key P or Shift+Space)"
-                        className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        <Play size={11} />
-                        <span className="hidden xl:inline">Check</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsMuted((m) => !m)}
-                    aria-label={isMuted ? "Unmute preview" : "Mute preview"}
-                    className="p-2 min-h-[34px] min-w-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 inline-flex items-center justify-center cursor-pointer"
-                    title={isMuted ? "Unmute preview" : "Mute preview"}
-                  >
-                    {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                  </button>
-
-                  <div className="flex rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
-                    {([0.5, 1] as const).map((spd) => (
-                      <button
-                        key={spd}
-                        type="button"
-                        onClick={() => setPlaybackRate(spd)}
-                        className={cn(
-                          "px-2 min-h-[34px] transition-colors cursor-pointer",
-                          playbackRate === spd
-                            ? "bg-white text-zinc-950 font-bold"
-                            : "text-zinc-400 hover:text-white",
-                        )}
-                      >
-                        {spd}x
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
-                    {([24, 30, 60] as const).map((rate) => (
-                      <button
-                        key={rate}
-                        type="button"
-                        onClick={() => setFps(rate)}
-                        className={cn(
-                          "px-2 min-h-[34px] transition-colors cursor-pointer",
-                          fps === rate
-                            ? "bg-white text-zinc-950 font-bold"
-                            : "text-zinc-400 hover:text-white",
-                        )}
-                      >
-                        {rate}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <AnnotatorTransportBar
+              scrubberTrackRef={scrubberTrackRef}
+              isPlaying={isPlaying}
+              handlePlayPause={handlePlayPause}
+              currentTime={currentTime}
+              duration={duration}
+              fps={fps}
+              setFps={setFps}
+              sourceWidth={sourceWidth}
+              sourceResTag={sourceResTag}
+              isTrimmed={isTrimmed}
+              resolvedTrim={resolvedTrim}
+              trimInPct={trimInPct}
+              trimOutPct={trimOutPct}
+              qa={qa}
+              scrubberHoverTime={scrubberHoverTime}
+              setScrubberHoverTime={setScrubberHoverTime}
+              clientXToTimelineSec={clientXToTimelineSec}
+              pushHistory={pushHistory}
+              onStartDragTrim={(handle) => {
+                draggingTrimHandleRef.current = handle;
+              }}
+              onStartDragMarker={(kfId, time) => {
+                setSelectedKeyframeId(kfId);
+                seekToTime(time, true);
+                draggingMarkerKfIdRef.current = kfId;
+              }}
+              keyframes={keyframes}
+              selectedKeyframeId={selectedKeyframeId}
+              seekToTime={seekToTime}
+              stepFrames={stepFrames}
+              handleSetTrimIn={handleSetTrimIn}
+              handleSetTrimOut={handleSetTrimOut}
+              handleAutoTrim={handleAutoTrim}
+              handleResetTrim={handleResetTrim}
+              jumpRelativeKeyframe={jumpRelativeKeyframe}
+              handlePreviewCheckpointContext={handlePreviewCheckpointContext}
+              isMuted={isMuted}
+              setIsMuted={setIsMuted}
+              playbackRate={playbackRate}
+              setPlaybackRate={setPlaybackRate}
+            />
           )}
         </div>
 
         {/* Right Sidebar: Drawing Tools + Freeze Frames List + Pre-Flight QA */}
-        <div
-          className={cn(
-            "w-full lg:w-[400px] xl:w-[420px] shrink-0 flex flex-col min-h-0 border-t lg:border-t-0",
-            panelCls,
-          )}
-        >
-          {/* Tool Palette */}
-          <div
-            className={cn(
-              "p-4 flex flex-col gap-3 shrink-0 border-b",
-              isDark ? "border-zinc-800" : "border-zinc-200",
-            )}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-bold tracking-wide">
-                Draw Checkpoint
-              </h2>
-              <span
-                className={cn("text-xs font-mono tabular-nums", subtleTextCls)}
-              >
-                {nearbyKeyframe
-                  ? `Adding to ${nearbyKeyframe.label} (${nearbyKeyframe.time.toFixed(2)}s)`
-                  : `New frame at ${currentTime.toFixed(2)}s`}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {TOOL_ORDER.map((toolId) => {
-                const preset = TOOL_PRESETS[toolId];
-                const isActive =
-                  drawingState.active && drawingState.toolId === toolId;
-                return (
-                  <button
-                    key={toolId}
-                    type="button"
-                    disabled={!videoSrc}
-                    onClick={() => startTool(toolId)}
-                    title={`${preset.fullLabel} (Key ${preset.hotkey})`}
-                    className={cn(
-                      "px-2 min-h-[42px] rounded-lg border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-40 cursor-pointer relative",
-                      isActive
-                        ? isDark
-                          ? "bg-zinc-800 border-white text-white"
-                          : "bg-zinc-900 border-zinc-900 text-white"
-                        : isDark
-                          ? "bg-zinc-900/70 border-zinc-800 text-zinc-200 hover:border-zinc-600"
-                          : "bg-zinc-50 border-zinc-200 text-zinc-800 hover:border-zinc-400",
-                    )}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-sm shrink-0 border border-black/30"
-                      style={{ backgroundColor: preset.color }}
-                    />
-                    <span>{preset.shortLabel}</span>
-                    <span className="hidden xl:inline text-[10px] font-mono opacity-40">
-                      {preset.hotkey}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Non-destructive Occlusion Eraser Trigger */}
-            <button
-              type="button"
-              disabled={
-                !videoSrc ||
-                !nearbyKeyframe ||
-                nearbyKeyframe.shapes.length === 0
-              }
-              onClick={() => {
-                if (eraserActive) {
-                  setEraserActive(false);
-                  setDraftMaskPolyPoints([]);
-                } else {
-                  startEraser();
-                }
-              }}
-              title="Mask behind an athlete's body with Brush or Polygon cutout. Hold Alt to restore. (Key E)"
-              className={cn(
-                "w-full px-3 min-h-[38px] rounded-lg border text-xs font-semibold transition-colors flex items-center justify-between gap-2 disabled:opacity-40 cursor-pointer",
-                eraserActive
-                  ? "bg-amber-400 text-zinc-950 border-amber-300 font-bold"
-                  : isDark
-                    ? "bg-zinc-900/70 border-zinc-800 text-zinc-200 hover:border-zinc-600"
-                    : "bg-zinc-50 border-zinc-200 text-zinc-800 hover:border-zinc-400",
-              )}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Eraser size={14} />
-                <span>
-                  {eraserActive
-                    ? "Masking Behind Body (Click Done or Esc)"
-                    : "Mask Behind Body (Brush / Poly)"}
-                </span>
-              </span>
-              <span className="text-[11px] font-mono opacity-60">E</span>
-            </button>
-
-            {drawingState.active ? (
-              <p className={cn("text-xs leading-snug", subtleTextCls)}>
-                {activeToolPreset.hint}
-              </p>
-            ) : eraserActive ? (
-              <p className={cn("text-xs leading-snug", subtleTextCls)}>
-                Brush or switch to Poly cutout (M) for sharp wall/limb edges.
-                Scroll wheel resizes brush. Hold Alt to restore erased pixels.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2 pt-0.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-xs">
-                    <span className={subtleTextCls}>Stroke</span>
-                    <input
-                      type="range"
-                      min={2}
-                      max={8}
-                      value={drawingState.strokeScale}
-                      onChange={(e) =>
-                        setDrawingState((prev) => ({
-                          ...prev,
-                          strokeScale: parseInt(e.target.value, 10),
-                        }))
-                      }
-                      className="w-16 accent-emerald-500 text-base"
-                    />
-                    <span className="font-mono tabular-nums w-3">
-                      {drawingState.strokeScale}
-                    </span>
-                  </label>
-
-                  <select
-                    aria-label="Default freeze duration"
-                    value={defaultFreezeDuration}
-                    onChange={(e) =>
-                      applyDefaultFreezeToAll(parseFloat(e.target.value))
-                    }
-                    className={cn(
-                      "min-h-[34px] px-2 rounded-md border text-base font-mono cursor-pointer",
-                      isDark
-                        ? "bg-zinc-900 border-zinc-800 text-zinc-200"
-                        : "bg-white border-zinc-300 text-zinc-800",
-                    )}
-                    title="Set freeze duration for all checkpoints (default 0.66s)"
-                  >
-                    <option value={0.5}>0.50s</option>
-                    <option value={0.66}>0.66s</option>
-                    <option value={0.85}>0.85s</option>
-                    <option value={1.0}>1.00s</option>
-                    <option value={1.25}>1.25s</option>
-                    <option value={1.5}>1.50s</option>
-                  </select>
-                </div>
-
-                {/* Compact Studio Overlay & Automation Toggles */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowHudOverlay((v) => !v)}
-                    title="Show checkpoint HUD banner & progress rail"
-                    className={cn(
-                      "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
-                      showHudOverlay
-                        ? isDark
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
-                        : isDark
-                          ? "border-zinc-800 text-zinc-400"
-                          : "border-zinc-200 text-zinc-500",
-                    )}
-                  >
-                    {showHudOverlay ? <Eye size={12} /> : <EyeOff size={12} />}
-                    <span>HUD</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowLiveTimer((v) => !v)}
-                    title="Burn in live running split clock from START to STOP"
-                    className={cn(
-                      "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
-                      showLiveTimer
-                        ? isDark
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
-                        : isDark
-                          ? "border-zinc-800 text-zinc-400"
-                          : "border-zinc-200 text-zinc-500",
-                    )}
-                  >
-                    <Timer size={12} />
-                    <span>Clock</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setAutoCaptions((v) => !v)}
-                    title="Auto-fill PASS LEFT / PASS RIGHT / INITIAL TOUCH / STOP CLOCK from tool choice"
-                    className={cn(
-                      "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
-                      autoCaptions
-                        ? isDark
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
-                        : isDark
-                          ? "border-zinc-800 text-zinc-400"
-                          : "border-zinc-200 text-zinc-500",
-                    )}
-                  >
-                    <Sparkles size={12} />
-                    <span>Auto-Caption</span>
-                  </button>
-
-                  {isPortraitVideo && (
-                    <button
-                      type="button"
-                      onClick={() => setVerticalSafeHud((v) => !v)}
-                      title="Lift HUD into 9:16 Reels / TikTok / Shorts safe zone"
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
-                        verticalSafeHud
-                          ? isDark
-                            ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
-                            : "border-sky-600/30 bg-sky-50 text-sky-800"
-                          : isDark
-                            ? "border-zinc-800 text-zinc-400"
-                            : "border-zinc-200 text-zinc-500",
-                      )}
-                    >
-                      <span>9:16 Safe</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Freeze Frames List with Visual Thumbnails */}
-          <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            <div
-              className={cn(
-                "px-4 py-2.5 border-b flex items-center justify-between shrink-0",
-                isDark ? "border-zinc-800" : "border-zinc-200",
-              )}
-            >
-              <span className="text-xs font-bold">
-                Freeze Frames ({keyframes.length})
-              </span>
-              {keyframes.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!confirmClearAll) {
-                      setConfirmClearAll(true);
-                      return;
-                    }
-                    pushHistory();
-                    setKeyframes([]);
-                    setSelectedKeyframeId(null);
-                    setEditingShapeColor(null);
-                    setThumbnails({});
-                    setConfirmClearAll(false);
-                    handleDismissDraft();
-                    showToast("Cleared all freeze frames (Cmd+Z to undo).");
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1 text-xs cursor-pointer font-medium",
-                    confirmClearAll
-                      ? "text-red-400 font-bold"
-                      : cn(subtleTextCls, "hover:text-red-400"),
-                  )}
-                >
-                  <RotateCcw size={12} />{" "}
-                  {confirmClearAll ? "Confirm Clear?" : "Clear All"}
-                </button>
-              )}
-            </div>
-
-            <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/40">
-              {keyframes.length === 0 ? (
-                <div className={cn("p-6 text-center space-y-2", subtleTextCls)}>
-                  <p className="text-xs font-semibold">No freeze frames yet</p>
-                  <p className="text-xs leading-relaxed">
-                    Yellow laser = pass on your left. Red laser = pass on your
-                    right. Press 1–6 to draw (drag or 2-click lasers), press I/O
-                    to trim head/tail, and press E to mask behind the athlete.
-                  </p>
-                </div>
-              ) : (
-                keyframes.map((kf) => {
-                  const accent = getKeyframeAccentColor(kf);
-                  const isSelected = selectedKeyframeId === kf.id;
-                  const isAtPlayhead = Math.abs(currentTime - kf.time) <= 0.05;
-                  const isExpanded = isSelected || isAtPlayhead;
-                  const thumbUrl = thumbnails[kf.id];
-                  const activeColorShape =
-                    editingShapeColor?.keyframeId === kf.id
-                      ? kf.shapes.find(
-                          (s) => s.id === editingShapeColor.shapeId,
-                        )
-                      : undefined;
-
-                  if (!isExpanded) {
-                    const summaryText =
-                      kf.note.trim() ||
-                      (kf.shapes.length === 1
-                        ? getShapeDisplayName(kf.shapes[0])
-                        : `${kf.shapes.length} shapes`);
-                    return (
-                      <div
-                        key={kf.id}
-                        onClick={() => {
-                          setSelectedKeyframeId(kf.id);
-                          seekToTime(kf.time, true);
-                        }}
-                        className={cn(
-                          "px-3.5 py-2 flex items-center gap-2.5 transition-colors cursor-pointer",
-                          isDark
-                            ? "hover:bg-zinc-900/50"
-                            : "hover:bg-zinc-50",
-                        )}
-                      >
-                        {thumbUrl ? (
-                          <img
-                            src={thumbUrl}
-                            alt={kf.label}
-                            className="w-11 h-7 rounded object-cover border border-white/10 shrink-0 bg-black"
-                          />
-                        ) : (
-                          <span
-                            className="w-2.5 h-2.5 rounded-sm shrink-0"
-                            style={{ backgroundColor: accent }}
-                          />
-                        )}
-                        <span className="text-xs font-bold uppercase tracking-wide shrink-0">
-                          {kf.label}
-                        </span>
-                        <span
-                          className={cn(
-                            "text-xs truncate min-w-0 flex-1",
-                            subtleTextCls,
-                          )}
-                        >
-                          {summaryText}
-                        </span>
-                        {(kf.masks?.length ?? 0) > 0 && (
-                          <span
-                            title={`${kf.masks?.length} occlusion mask(s)`}
-                            className="inline-flex items-center text-amber-400 shrink-0"
-                          >
-                            <Eraser size={11} />
-                          </span>
-                        )}
-                        <span
-                          className={cn(
-                            "text-xs font-mono tabular-nums shrink-0",
-                            subtleTextCls,
-                          )}
-                        >
-                          {kf.time.toFixed(2)}s
-                        </span>
-                        <button
-                          type="button"
-                          title="Delete freeze frame"
-                          aria-label="Delete freeze frame"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteKeyframe(kf.id);
-                          }}
-                          className="p-1 rounded text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer shrink-0"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={kf.id}
-                      onClick={() => {
-                        setSelectedKeyframeId(kf.id);
-                        seekToTime(kf.time, true);
-                      }}
-                      className={cn(
-                        "p-3.5 flex flex-col gap-2.5 transition-colors cursor-pointer",
-                        isDark ? "bg-zinc-900/90" : "bg-zinc-100/90",
-                      )}
-                    >
-                      {/* Row 1: Thumb + Badge + Label + Quick Actions */}
-                      <div className="flex items-center gap-2">
-                        {thumbUrl ? (
-                          <img
-                            src={thumbUrl}
-                            alt={kf.label}
-                            className="w-12 h-8 rounded object-cover border border-white/15 shrink-0 bg-black"
-                          />
-                        ) : (
-                          <span
-                            className="w-3 h-3 rounded-sm shrink-0"
-                            style={{ backgroundColor: accent }}
-                          />
-                        )}
-                        <input
-                          type="text"
-                          value={kf.label}
-                          maxLength={20}
-                          aria-label="Checkpoint badge label"
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            updateKeyframe(kf.id, { label: e.target.value })
-                          }
-                          className={cn(
-                            "w-28 px-2 py-1 rounded border text-base font-bold uppercase tracking-wide outline-none",
-                            isDark
-                              ? "bg-zinc-950 border-zinc-800 text-white focus:border-zinc-500"
-                              : "bg-white border-zinc-300 text-zinc-900 focus:border-zinc-600",
-                          )}
-                        />
-                        <span
-                          className={cn(
-                            "text-xs font-mono tabular-nums ml-auto",
-                            subtleTextCls,
-                          )}
-                        >
-                          {kf.time.toFixed(2)}s
-                        </span>
-
-                        <button
-                          type="button"
-                          title="Export this frame as PNG"
-                          aria-label="Export frame PNG"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleExportSingleStill(kf);
-                          }}
-                          className={cn(
-                            "p-1.5 rounded hover:bg-current/10 cursor-pointer",
-                            subtleTextCls,
-                          )}
-                        >
-                          <ImageIcon size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete freeze frame"
-                          aria-label="Delete freeze frame"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteKeyframe(kf.id);
-                          }}
-                          className="p-1.5 rounded text-red-500/75 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-
-                      {/* Row 2: Rule Caption Input + Quick-Fill Chips */}
-                      <div
-                        className="flex flex-col gap-1.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          type="text"
-                          value={kf.note}
-                          maxLength={60}
-                          placeholder="Optional caption (e.g. PASS LEFT, OVER)"
-                          aria-label="Checkpoint rule caption"
-                          onChange={(e) =>
-                            updateKeyframe(kf.id, { note: e.target.value })
-                          }
-                          className={cn(
-                            "w-full px-2.5 py-1.5 rounded border text-base outline-none",
-                            isDark
-                              ? "bg-zinc-950 border-zinc-800 text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500"
-                              : "bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-600",
-                          )}
-                        />
-                        <div className="flex flex-wrap gap-1">
-                          {QUICK_RULE_CAPTIONS.map((cap) => (
-                            <button
-                              key={cap}
-                              type="button"
-                              onClick={() => {
-                                pushHistory();
-                                updateKeyframe(kf.id, {
-                                  note: kf.note === cap ? "" : cap,
-                                });
-                              }}
-                              className={cn(
-                                "px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer",
-                                kf.note.toUpperCase() === cap
-                                  ? "bg-white text-zinc-950 border-white font-bold"
-                                  : isDark
-                                    ? "border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600"
-                                    : "border-zinc-300 text-zinc-600 hover:text-zinc-900",
-                              )}
-                            >
-                              {cap}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Row 3: Timing (±1F Slip & Playhead) + Freeze Duration */}
-                      <div
-                        className="grid grid-cols-2 gap-2"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className={subtleTextCls}>Frame (s)</span>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => slipKeyframeFrames(kf.id, -1)}
-                                title="Slip freeze frame earlier by 1 frame (,)"
-                                className="px-1.5 py-0.5 rounded border border-zinc-700 hover:border-zinc-500 text-[11px] font-mono cursor-pointer"
-                              >
-                                -1F
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => slipKeyframeFrames(kf.id, 1)}
-                                title="Slip freeze frame later by 1 frame (.)"
-                                className="px-1.5 py-0.5 rounded border border-zinc-700 hover:border-zinc-500 text-[11px] font-mono cursor-pointer"
-                              >
-                                +1F
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  pushHistory();
-                                  updateKeyframe(
-                                    kf.id,
-                                    { time: Number(currentTime.toFixed(4)) },
-                                    true,
-                                  );
-                                }}
-                                title="Move freeze frame to current playhead"
-                                className="inline-flex items-center text-orange-400 hover:text-orange-300 cursor-pointer p-0.5"
-                              >
-                                <Crosshair size={12} />
-                              </button>
-                            </div>
-                          </div>
-                          <ASRDecimalInput
-                            ariaLabel="Keyframe time in seconds"
-                            value={kf.time}
-                            min={0}
-                            max={duration || undefined}
-                            onChange={(val) =>
-                              updateKeyframe(kf.id, { time: val }, true)
-                            }
-                            className={cn(
-                              "w-full px-2 py-1 rounded border outline-none",
-                              isDark
-                                ? "bg-zinc-950 border-zinc-800 text-zinc-100 focus:border-zinc-500"
-                                : "bg-white border-zinc-300 text-zinc-900 focus:border-zinc-600",
-                            )}
-                          />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <span className={cn("text-xs", subtleTextCls)}>
-                            Freeze (s)
-                          </span>
-                          <ASRDecimalInput
-                            ariaLabel="Freeze duration in seconds"
-                            value={kf.freezeDuration}
-                            min={0}
-                            max={10}
-                            onChange={(val) =>
-                              updateKeyframe(kf.id, { freezeDuration: val })
-                            }
-                            className={cn(
-                              "w-full px-2 py-1 rounded border outline-none",
-                              isDark
-                                ? "bg-zinc-950 border-zinc-800 text-zinc-100 focus:border-zinc-500"
-                                : "bg-white border-zinc-300 text-zinc-900 focus:border-zinc-600",
-                            )}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Row 4: Shapes attached to this freeze frame */}
-                      <div
-                        className="flex flex-col gap-2 pt-0.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {kf.shapes.map((sh) => {
-                            const isColorOpen =
-                              editingShapeColor?.keyframeId === kf.id &&
-                              editingShapeColor?.shapeId === sh.id;
-                            const isCanvasSelected = selectedShapeId === sh.id;
-                            return (
-                              <div
-                                key={sh.id}
-                                className={cn(
-                                  "inline-flex items-center gap-1.5 px-2 py-1 rounded border text-xs transition-colors",
-                                  isColorOpen || isCanvasSelected
-                                    ? isDark
-                                      ? "bg-zinc-800 border-white text-white"
-                                      : "bg-zinc-200 border-zinc-900 text-zinc-900"
-                                    : isDark
-                                      ? "bg-zinc-950 border-zinc-800 text-zinc-300"
-                                      : "bg-white border-zinc-200 text-zinc-700",
-                                )}
-                              >
-                                <button
-                                  type="button"
-                                  title="Change shape color"
-                                  aria-label={`Change color of ${getShapeDisplayName(sh)}`}
-                                  onClick={() =>
-                                    setEditingShapeColor(
-                                      isColorOpen
-                                        ? null
-                                        : { keyframeId: kf.id, shapeId: sh.id },
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <span
-                                    className="w-3.5 h-3.5 rounded-sm shrink-0 border border-black/40"
-                                    style={{ backgroundColor: sh.color }}
-                                  />
-                                  <span>{getShapeDisplayName(sh)}</span>
-                                  <Palette size={11} className="opacity-50" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${getShapeDisplayName(sh)}`}
-                                  onClick={() => deleteShape(kf.id, sh.id)}
-                                  className="text-zinc-500 hover:text-red-400 cursor-pointer ml-0.5"
-                                >
-                                  <X size={12} />
-                                </button>
-                              </div>
-                            );
-                          })}
-
-                          {(kf.masks?.length ?? 0) > 0 && (
-                            <div
-                              className={cn(
-                                "inline-flex items-center gap-1.5 px-2 py-1 rounded border text-xs",
-                                isDark
-                                  ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
-                                  : "bg-amber-50 border-amber-300 text-amber-900",
-                              )}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => startEraser(kf.id)}
-                                className="inline-flex items-center gap-1 cursor-pointer"
-                                title="Continue masking on this frame"
-                              >
-                                <Eraser size={11} />
-                                <span>Mask ({kf.masks?.length})</span>
-                              </button>
-                              <button
-                                type="button"
-                                aria-label="Clear all occlusion masks on this frame"
-                                onClick={() => clearKeyframeMasks(kf.id)}
-                                className="opacity-70 hover:opacity-100 hover:text-red-400 cursor-pointer"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAddingShapeForKfId(
-                                addingShapeForKfId === kf.id ? null : kf.id,
-                              )
-                            }
-                            className={cn(
-                              "inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed text-xs transition-colors cursor-pointer",
-                              isDark
-                                ? "border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500"
-                                : "border-zinc-300 text-zinc-600 hover:text-zinc-900 hover:border-zinc-500",
-                            )}
-                            title="Add another shape to this same freeze frame"
-                          >
-                            <Plus size={12} /> Add
-                          </button>
-
-                          {kf.shapes.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => startEraser(kf.id)}
-                              className={cn(
-                                "inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed text-xs transition-colors cursor-pointer",
-                                isDark
-                                  ? "border-zinc-700 text-zinc-400 hover:text-amber-300 hover:border-amber-500/40"
-                                  : "border-zinc-300 text-zinc-600 hover:text-amber-800 hover:border-amber-400",
-                              )}
-                              title="Mask behind athlete with Brush or Polygon cutout (Key E)"
-                            >
-                              <Eraser size={11} /> Mask
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Inline Recolor + Stroke Bar */}
-                        {activeColorShape && (
-                          <div
-                            className={cn(
-                              "flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border",
-                              isDark
-                                ? "bg-zinc-950 border-zinc-700"
-                                : "bg-white border-zinc-300",
-                            )}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              {COLOR_SWATCHES.map((sw) => (
-                                <button
-                                  key={sw.hex}
-                                  type="button"
-                                  title={sw.label}
-                                  aria-label={`Set color to ${sw.label}`}
-                                  onClick={() =>
-                                    updateShape(kf.id, activeColorShape.id, {
-                                      color: sw.hex,
-                                    })
-                                  }
-                                  style={{ backgroundColor: sw.hex }}
-                                  className={cn(
-                                    "w-6 h-6 rounded-sm border cursor-pointer transition-transform",
-                                    activeColorShape.color.toLowerCase() ===
-                                      sw.hex
-                                      ? "border-white scale-110 ring-2 ring-orange-500"
-                                      : "border-black/40 opacity-85 hover:opacity-100",
-                                  )}
-                                />
-                              ))}
-                              <input
-                                type="color"
-                                aria-label="Pick custom shape color"
-                                value={activeColorShape.color}
-                                onChange={(e) =>
-                                  updateShape(kf.id, activeColorShape.id, {
-                                    color: e.target.value,
-                                  })
-                                }
-                                className="w-7 h-7 p-0 border-0 bg-transparent cursor-pointer text-base"
-                              />
-                            </div>
-                            <div className="flex items-center gap-1.5 text-xs font-mono">
-                              <span className={subtleTextCls}>W:</span>
-                              <button
-                                type="button"
-                                aria-label="Decrease stroke width"
-                                onClick={() =>
-                                  updateShape(kf.id, activeColorShape.id, {
-                                    strokeScale: Math.max(
-                                      1,
-                                      activeColorShape.strokeScale - 1,
-                                    ),
-                                  })
-                                }
-                                className="w-6 h-6 rounded border border-current/20 hover:bg-current/10 cursor-pointer"
-                              >
-                                -
-                              </button>
-                              <span className="w-4 text-center tabular-nums">
-                                {activeColorShape.strokeScale}
-                              </span>
-                              <button
-                                type="button"
-                                aria-label="Increase stroke width"
-                                onClick={() =>
-                                  updateShape(kf.id, activeColorShape.id, {
-                                    strokeScale: Math.min(
-                                      10,
-                                      activeColorShape.strokeScale + 1,
-                                    ),
-                                  })
-                                }
-                                className="w-6 h-6 rounded border border-current/20 hover:bg-current/10 cursor-pointer"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Quick Add-to-Same-Frame Tool Picker */}
-                        {addingShapeForKfId === kf.id && (
-                          <div
-                            className={cn(
-                              "flex flex-wrap gap-1.5 p-2 rounded-lg border",
-                              isDark
-                                ? "bg-zinc-950 border-zinc-700"
-                                : "bg-white border-zinc-300",
-                            )}
-                          >
-                            {TOOL_ORDER.map((tid) => {
-                              const p = TOOL_PRESETS[tid];
-                              return (
-                                <button
-                                  key={tid}
-                                  type="button"
-                                  onClick={() => startTool(tid, kf.id)}
-                                  className={cn(
-                                    "inline-flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium cursor-pointer",
-                                    isDark
-                                      ? "border-zinc-800 hover:border-zinc-500 text-zinc-200"
-                                      : "border-zinc-300 hover:border-zinc-600 text-zinc-800",
-                                  )}
-                                >
-                                  <span
-                                    className="w-2 h-2 rounded-sm"
-                                    style={{ backgroundColor: p.color }}
-                                  />
-                                  <span>{p.shortLabel}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* Pre-Flight QA Strip (with Expected CP Cross-Check & Trim Guard) */}
-          <div
-            className={cn(
-              "px-4 py-3 border-t shrink-0 flex flex-wrap items-center justify-between gap-2 text-xs",
-              isDark
-                ? "border-zinc-800 bg-zinc-950"
-                : "border-zinc-200 bg-zinc-50",
-            )}
-          >
-            <div className="flex flex-wrap items-center gap-3 font-medium">
-              <span
-                className={
-                  qa.hasStartBlock ? "text-emerald-500" : subtleTextCls
-                }
-              >
-                {qa.hasStartBlock ? "✓" : "○"} Start
-              </span>
-              <span
-                className={qa.hasStopBlock ? "text-emerald-500" : subtleTextCls}
-              >
-                {qa.hasStopBlock ? "✓" : "○"} Stop
-              </span>
-              <span
-                className={cn(
-                  "font-mono tabular-nums",
-                  qa.checkpointMismatch ? "text-amber-500 font-bold" : subtleTextCls,
-                )}
-                title={
-                  qa.expectedCheckpoints
-                    ? `Course database lists ${qa.expectedCheckpoints} checkpoints`
-                    : undefined
-                }
-              >
-                {qa.expectedCheckpoints
-                  ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP`
-                  : `${qa.checkpointCount} CP`}
-              </span>
-              {qa.outsideTrimCount > 0 && (
-                <span className="text-amber-500">
-                  {qa.outsideTrimCount} outside trim
-                </span>
-              )}
-              {qa.shortFreezes.length > 0 && (
-                <span className="text-amber-500">
-                  {qa.shortFreezes.length} freeze &lt;0.30s
-                </span>
-              )}
-            </div>
-            <span className={cn("font-mono tabular-nums", subtleTextCls)}>
-              Out {qa.outputDurationSec.toFixed(2)}s
-            </span>
-          </div>
-        </div>
+        <AnnotatorSidebar
+          isDark={isDark}
+          panelCls={panelCls}
+          subtleTextCls={subtleTextCls}
+          videoSrc={videoSrc}
+          currentTime={currentTime}
+          duration={duration}
+          nearbyKeyframe={nearbyKeyframe}
+          drawingState={drawingState}
+          setDrawingState={setDrawingState}
+          activeToolPreset={activeToolPreset}
+          startTool={startTool}
+          eraserActive={eraserActive}
+          setEraserActive={setEraserActive}
+          setDraftMaskPolyPoints={setDraftMaskPolyPoints}
+          startEraser={startEraser}
+          defaultFreezeDuration={defaultFreezeDuration}
+          applyDefaultFreezeToAll={applyDefaultFreezeToAll}
+          showHudOverlay={showHudOverlay}
+          setShowHudOverlay={setShowHudOverlay}
+          showLiveTimer={showLiveTimer}
+          setShowLiveTimer={setShowLiveTimer}
+          autoCaptions={autoCaptions}
+          setAutoCaptions={setAutoCaptions}
+          isPortraitVideo={isPortraitVideo}
+          verticalSafeHud={verticalSafeHud}
+          setVerticalSafeHud={setVerticalSafeHud}
+          keyframes={keyframes}
+          confirmClearAll={confirmClearAll}
+          setConfirmClearAll={setConfirmClearAll}
+          onClearAllConfirmed={() => {
+            pushHistory();
+            setKeyframes([]);
+            setSelectedKeyframeId(null);
+            setEditingShapeColor(null);
+            setThumbnails({});
+            setConfirmClearAll(false);
+            handleDismissDraft();
+            showToast("Cleared all freeze frames (Cmd+Z to undo).");
+          }}
+          selectedKeyframeId={selectedKeyframeId}
+          setSelectedKeyframeId={setSelectedKeyframeId}
+          selectedShapeId={selectedShapeId}
+          thumbnails={thumbnails}
+          editingShapeColor={editingShapeColor}
+          setEditingShapeColor={setEditingShapeColor}
+          addingShapeForKfId={addingShapeForKfId}
+          setAddingShapeForKfId={setAddingShapeForKfId}
+          seekToTime={seekToTime}
+          pushHistory={pushHistory}
+          updateKeyframe={updateKeyframe}
+          updateShape={updateShape}
+          deleteKeyframe={deleteKeyframe}
+          deleteShape={deleteShape}
+          clearKeyframeMasks={clearKeyframeMasks}
+          slipKeyframeFrames={slipKeyframeFrames}
+          handleExportSingleStill={handleExportSingleStill}
+          qa={qa}
+        />
       </div>
 
       {/* Sleek 4K-First Export Modal */}
       {showExportModal && (
-        <div
-          className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4"
-          onClick={() => {
+        <AnnotatorExportModal
+          isDark={isDark}
+          subtleTextCls={subtleTextCls}
+          exportTargetTag={exportTargetTag}
+          courseName={courseName}
+          videoFilename={videoFilename}
+          keyframesCount={keyframes.length}
+          qa={qa}
+          isTrimmed={isTrimmed}
+          webCodecsSupported={webCodecsSupported}
+          isSourceAbove1080p={isSourceAbove1080p}
+          sourceResTag={sourceResTag}
+          sourceWidth={sourceWidth}
+          sourceHeight={sourceHeight}
+          exportMaxDim={exportMaxDim}
+          setExportMaxDim={setExportMaxDim}
+          isPortraitVideo={isPortraitVideo}
+          verticalSafeHud={verticalSafeHud}
+          setVerticalSafeHud={setVerticalSafeHud}
+          exportIncludeAudio={exportIncludeAudio}
+          setExportIncludeAudio={setExportIncludeAudio}
+          freezeSfx={freezeSfx}
+          setFreezeSfx={setFreezeSfx}
+          showLiveTimer={showLiveTimer}
+          setShowLiveTimer={setShowLiveTimer}
+          fps={fps}
+          mp4Progress={mp4Progress}
+          mp4Error={mp4Error}
+          mp4Result={mp4Result}
+          showMoreExportOptions={showMoreExportOptions}
+          setShowMoreExportOptions={setShowMoreExportOptions}
+          isExportingCover={isExportingCover}
+          isExportingGuide={isExportingGuide}
+          onClose={() => {
             if (!mp4Progress) setShowExportModal(false);
           }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={cn(
-              "w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-xl border shadow-2xl flex flex-col",
-              isDark
-                ? "bg-zinc-950 border-zinc-800 text-zinc-100"
-                : "bg-white border-zinc-200 text-zinc-900",
-            )}
-          >
-            <div
-              className={cn(
-                "px-5 py-4 border-b flex items-center justify-between",
-                isDark ? "border-zinc-800" : "border-zinc-200",
-              )}
-            >
-              <div>
-                <h2 className="text-base font-black tracking-tight">
-                  Export {exportTargetTag} Rules Video
-                </h2>
-                <p className={cn("text-xs mt-0.5 font-mono tabular-nums", subtleTextCls)}>
-                  {courseName.trim() || videoFilename} · {keyframes.length}{" "}
-                  freezes · {qa.outputDurationSec.toFixed(2)}s
-                  {isTrimmed ? " (trimmed)" : ""}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={Boolean(mp4Progress)}
-                onClick={() => setShowExportModal(false)}
-                aria-label="Close export modal"
-                className="p-2 rounded-lg hover:bg-current/10 disabled:opacity-35 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-5 flex flex-col gap-4">
-              {!webCodecsSupported && (
-                <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-300">
-                  Hardware MP4 export requires Chrome, Edge, or Safari 16.4+.
-                </div>
-              )}
-
-              {/* Quality Selector + Broadcast Toggles */}
-              <div className="flex flex-col gap-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  {isSourceAbove1080p ? (
-                    <div
-                      className={cn(
-                        "flex rounded-md border overflow-hidden",
-                        isDark ? "border-zinc-800" : "border-zinc-300",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        disabled={Boolean(mp4Progress)}
-                        onClick={() => setExportMaxDim(3840)}
-                        className={cn(
-                          "px-3 py-1.5 font-mono cursor-pointer",
-                          exportMaxDim === 3840
-                            ? "bg-emerald-600 text-white font-bold"
-                            : subtleTextCls,
-                        )}
-                      >
-                        Native {sourceResTag}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={Boolean(mp4Progress)}
-                        onClick={() => setExportMaxDim(1920)}
-                        className={cn(
-                          "px-3 py-1.5 font-mono cursor-pointer",
-                          exportMaxDim === 1920
-                            ? "bg-emerald-600 text-white font-bold"
-                            : subtleTextCls,
-                        )}
-                      >
-                        1080p
-                      </button>
-                    </div>
-                  ) : (
-                    <span className={cn("font-mono tabular-nums", subtleTextCls)}>
-                      Native {sourceResTag}
-                      {sourceWidth > 0 ? ` (${sourceWidth}×${sourceHeight})` : ""}
-                    </span>
-                  )}
-
-                  {isPortraitVideo && (
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        disabled={Boolean(mp4Progress)}
-                        checked={verticalSafeHud}
-                        onChange={(e) => setVerticalSafeHud(e.target.checked)}
-                        className="w-4 h-4 accent-emerald-600"
-                      />
-                      <span>9:16 Reels Safe HUD</span>
-                    </label>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={Boolean(mp4Progress)}
-                      checked={exportIncludeAudio}
-                      onChange={(e) => setExportIncludeAudio(e.target.checked)}
-                      className="w-4 h-4 accent-emerald-600"
-                    />
-                    <span>Keep clip audio</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={Boolean(mp4Progress)}
-                      checked={freezeSfx}
-                      onChange={(e) => setFreezeSfx(e.target.checked)}
-                      className="w-4 h-4 accent-emerald-600"
-                    />
-                    <span>Freeze lock SFX</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={Boolean(mp4Progress)}
-                      checked={showLiveTimer}
-                      onChange={(e) => setShowLiveTimer(e.target.checked)}
-                      className="w-4 h-4 accent-emerald-600"
-                    />
-                    <span>Live run clock</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Primary 1-Click Render & Download Button or Live Progress */}
-              {mp4Progress ? (
-                <div className="flex flex-col gap-2.5 p-3.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10">
-                  <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-                    <span className="truncate">{mp4Progress.detail}</span>
-                    <span className="font-bold shrink-0 ml-2">
-                      {mp4Progress.percent}%
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-500 transition-all duration-150"
-                      style={{ width: `${mp4Progress.percent}%` }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCancelMp4Export}
-                    className="self-end px-3 py-1.5 rounded-md border border-red-500/40 text-red-400 hover:bg-red-500/10 text-xs font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={!webCodecsSupported}
-                  onClick={() => void handleStartMp4Export()}
-                  className="w-full min-h-[46px] px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Download size={16} />
-                  <span>
-                    Render &amp; Download {exportTargetTag} MP4 ({fps}fps)
-                  </span>
-                </button>
-              )}
-
-              {mp4Error && (
-                <p className="text-xs text-red-400 leading-relaxed">
-                  {mp4Error}
-                </p>
-              )}
-
-              {mp4Result && (
-                <div
-                  className={cn(
-                    "flex flex-col gap-3 p-3.5 rounded-lg border",
-                    isDark
-                      ? "bg-zinc-900 border-zinc-800"
-                      : "bg-zinc-50 border-zinc-200",
-                  )}
-                >
-                  {mp4Result.result.didFallbackTo1080p && (
-                    <div className="p-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 text-xs text-amber-300">
-                      This browser/GPU rejected 4K H.264 Level 5.2 encoding and
-                      exported cleanly at 1080p instead.
-                    </div>
-                  )}
-                  <video
-                    src={mp4Result.url}
-                    controls
-                    playsInline
-                    className="w-full max-h-[260px] rounded bg-black"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span
-                      className={cn("font-mono tabular-nums", subtleTextCls)}
-                    >
-                      {mp4Result.result.width}×{mp4Result.result.height} ·{" "}
-                      {mp4Result.result.fps}fps ·{" "}
-                      {mp4Result.result.durationSec.toFixed(2)}s ·{" "}
-                      {(mp4Result.result.blob.size / (1024 * 1024)).toFixed(2)}{" "}
-                      MB · {mp4Result.result.renderTimeSec.toFixed(2)}s render
-                    </span>
-                    <a
-                      href={mp4Result.url}
-                      download={mp4Result.result.filename}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-zinc-950 font-bold hover:bg-zinc-200"
-                    >
-                      <Download size={13} /> Download Again
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              {/* Collapsed-by-default Secondary Utilities (Cover PNG, Guide PNG & Draft Backup) */}
-              <div
-                className={cn(
-                  "pt-2 border-t",
-                  isDark ? "border-zinc-800" : "border-zinc-200",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => setShowMoreExportOptions((v) => !v)}
-                  className={cn(
-                    "w-full flex items-center justify-between py-1 text-xs font-medium cursor-pointer",
-                    subtleTextCls,
-                  )}
-                >
-                  <span>More options (Cover PNG, Guide Sheet, Draft backup)</span>
-                  <ChevronDown
-                    size={14}
-                    className={cn(
-                      "transition-transform",
-                      showMoreExportOptions && "rotate-180",
-                    )}
-                  />
-                </button>
-
-                {showMoreExportOptions && (
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={isExportingCover}
-                      onClick={() => void handleExportCoverPng()}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer",
-                        isDark
-                          ? "border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200"
-                          : "border-zinc-300 bg-zinc-50 hover:border-zinc-500 text-zinc-800",
-                      )}
-                    >
-                      <ImageIcon size={13} />
-                      <span>
-                        {isExportingCover ? "Generating..." : "Cover PNG"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isExportingGuide}
-                      onClick={() => void handleExportGuideSheet()}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer",
-                        isDark
-                          ? "border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200"
-                          : "border-zinc-300 bg-zinc-50 hover:border-zinc-500 text-zinc-800",
-                      )}
-                    >
-                      <ImageIcon size={13} />
-                      <span>
-                        {isExportingGuide ? "Generating..." : "Guide Sheet PNG"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleExportProjectJson}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer",
-                        isDark
-                          ? "border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200"
-                          : "border-zinc-300 bg-zinc-50 hover:border-zinc-500 text-zinc-800",
-                      )}
-                    >
-                      <FileJson size={13} />
-                      <span>Save Draft</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => jsonInputRef.current?.click()}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer",
-                        isDark
-                          ? "border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200"
-                          : "border-zinc-300 bg-zinc-50 hover:border-zinc-500 text-zinc-800",
-                      )}
-                    >
-                      <Upload size={13} />
-                      <span>Load Draft</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+          onStartMp4Export={handleStartMp4Export}
+          onCancelMp4Export={handleCancelMp4Export}
+          onExportCoverPng={handleExportCoverPng}
+          onExportGuideSheet={handleExportGuideSheet}
+          onExportProjectJson={handleExportProjectJson}
+          onTriggerLoadJson={() => jsonInputRef.current?.click()}
+        />
       )}
     </div>
   );

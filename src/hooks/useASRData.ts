@@ -51,9 +51,59 @@ function waitForIdleSlot(timeoutMs = 1200): Promise<void> {
   });
 }
 
-// Static snapshots older than 5m keep instant paint and trigger a background idle live-CSV check
-const STATIC_SNAPSHOT_FRESH_MS = CONFIG.REFRESH_INTERVAL || 5 * 60 * 1000;
+// Static deploys rebuild snapshots hourly; keep instant static snapshots authoritative
+// for 35m and throttle direct 4-CSV Google Sheets syncs to 20m unless manually forced.
+const STATIC_SNAPSHOT_FRESH_MS = 35 * 60 * 1000;
+const LIVE_CSV_COOLDOWN_MS = 20 * 60 * 1000;
 const LIVE_SYNC_STAMP_KEY = `${CONFIG.SNAPSHOT_KEY}_live_sync_ts`;
+const RAW_CSV_HASH_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csv_hash_v1`;
+
+function hashCsvBundle(
+  rM: string | null,
+  rF: string | null,
+  rLive: string | null,
+  rSet: string | null,
+): string {
+  const parts = [rM || "", rF || "", rLive || "", rSet || ""];
+  let h = 2166136261 >>> 0;
+  for (let p = 0; p < parts.length; p++) {
+    const s = parts[p];
+    h ^= s.length;
+    h = Math.imul(h, 16777619) >>> 0;
+    // Sample every ~4 chars on huge strings, full scan under 32KB, plus tail bytes
+    const step = s.length > 32768 ? 3 : 1;
+    for (let i = 0; i < s.length; i += step) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const tailStart = Math.max(0, s.length - 128);
+    for (let i = tailStart; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+  }
+  return `${h.toString(36)}:${parts.map((x) => x.length).join(",")}`;
+}
+
+function readRawCsvHash(): string | null {
+  try {
+    return typeof localStorage !== "undefined"
+      ? localStorage.getItem(RAW_CSV_HASH_KEY)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRawCsvHash(hash: string): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(RAW_CSV_HASH_KEY, hash);
+    }
+  } catch {
+    // ignore storage quota or privacy mode errors
+  }
+}
 
 function readLiveSyncStamp(): number {
   try {
@@ -203,13 +253,14 @@ export function primeInitialSnapshotFetch(): void {
     // Proceed with priming if localStorage is unavailable
   }
 
-  const targetUrl = !snapshotEndpointUnavailable
+  const isStaticDirUrl = snapshotEndpointUnavailable;
+  const targetUrl = !isStaticDirUrl
     ? `/api/snapshot?mode=directory&v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`
     : `${getNormalizedBaseUrl()}snapshot-directory.json`;
 
   primedDirectoryPromise = fetch(targetUrl, {
     headers: { Accept: "application/json" },
-    cache: "no-cache",
+    cache: isStaticDirUrl ? "default" : "no-cache",
   })
     .then(async (res) => {
       const ct = res.headers.get("content-type") || "";
@@ -344,11 +395,12 @@ async function loadPlayerDetailInternal(
         );
       }
 
-      for (const url of urls) {
+        for (const url of urls) {
         try {
+          const isStaticDetail = url.endsWith(".json");
           const res = await fetch(url, {
             headers: { Accept: "application/json" },
-            cache: "no-cache",
+            cache: isStaticDetail ? "default" : "no-cache",
           });
           const ct = res.headers.get("content-type") || "";
           if (res.ok && ct.includes("application/json")) {
@@ -449,9 +501,10 @@ async function loadCourseDetailInternal(
 
       for (const url of urls) {
         try {
+          const isStaticDetail = url.endsWith(".json");
           const res = await fetch(url, {
             headers: { Accept: "application/json" },
-            cache: "no-cache",
+            cache: isStaticDetail ? "default" : "no-cache",
           });
           const ct = res.headers.get("content-type") || "";
           if (res.ok && ct.includes("application/json")) {
@@ -566,17 +619,20 @@ export const useFetchASRData = () => {
   const inFlightRef = useRef<boolean>(false);
 
   const fetchData = useCallback(
-    async (isInitialFetch: boolean = true) => {
-      if (inFlightRef.current && !isInitialFetch) return;
+    async (isInitialFetch: boolean = true, forceLiveSync: boolean = false) => {
+      if (inFlightRef.current && !isInitialFetch && !forceLiveSync) return;
       inFlightRef.current = true;
       setFetchStatus({ isSyncing: true, hasError: false });
 
-      const RAW_CSV_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csvs`;
+      const LEGACY_RAW_CSV_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csvs`;
       const ETAG_KEY = `${CONFIG.SNAPSHOT_KEY}_etag`;
       let restored = useDataStore.getState().masterCourseList.length > 0;
       let restoredFromLocalCache = restored;
 
       if (isInitialFetch) {
+        // Reclaim legacy multi-MB raw CSV IndexedDB entry lazily in background
+        localforage.removeItem(LEGACY_RAW_CSV_KEY).catch(() => {});
+
         // Stage 1: localforage precomputed snapshot (directory, compact, or full)
         if (!restored) {
           try {
@@ -604,39 +660,6 @@ export const useFetchASRData = () => {
             }
           } catch (e) {
             console.warn("Failed to retrieve snapshot from localforage:", e);
-          }
-        }
-
-        // Stage 2: Cached raw CSVs hydrated via worker
-        if (!restored) {
-          try {
-            const rawCached =
-              await localforage.getItem<Record<string, string>>(RAW_CSV_KEY);
-            if (rawCached && rawCached.rM && rawCached.rF && rawCached.rLive) {
-              const resultingData = await runComputeInWorker(
-                {
-                  rM: rawCached.rM,
-                  rF: rawCached.rF,
-                  rLive: rawCached.rLive,
-                  rSet: rawCached.rSet || "",
-                  hasTotalError: false,
-                  hasPartialError: false,
-                },
-                5000,
-              );
-              setData({
-                ...resultingData,
-                snapshotKind: "full",
-                isLoading: false,
-              });
-              restored = true;
-              restoredFromLocalCache = true;
-            }
-          } catch (e) {
-            console.warn(
-              "Failed to hydrate cached raw sheets from localforage:",
-              e,
-            );
           }
         }
 
@@ -811,7 +834,7 @@ export const useFetchASRData = () => {
             try {
               const staticRes = await fetch(`${normalizedBase}${filename}`, {
                 headers: { Accept: "application/json" },
-                cache: "no-cache",
+                cache: "default",
               });
               const staticCt = staticRes.headers.get("content-type") || "";
               if (staticRes.ok && staticCt.includes("application/json")) {
@@ -834,10 +857,9 @@ export const useFetchASRData = () => {
                   staticPayload &&
                   Array.isArray(staticPayload.masterCourseList)
                 ) {
-                  const hydrated = hydrateSnapshot(staticPayload);
                   staticFullGeneratedAt = Number(
                     (staticPayload as { generatedAt?: number }).generatedAt ||
-                      hydrated.lastUpdated ||
+                      (staticPayload as { lastUpdated?: number }).lastUpdated ||
                       0,
                   );
                   hydratedStaticFull = true;
@@ -852,6 +874,7 @@ export const useFetchASRData = () => {
                     (staticFullGeneratedAt > 0 &&
                       staticFullGeneratedAt > currentTs);
                   if (shouldApplyStaticFull) {
+                    const hydrated = hydrateSnapshot(staticPayload);
                     setData({
                       ...hydrated,
                       snapshotKind: "full",
@@ -889,13 +912,21 @@ export const useFetchASRData = () => {
           }
         }
 
-        if (hydratedStaticFull && isInitialFetch) {
-          const freshestTs = Math.max(
+        // Gate Stage 4 direct 4-CSV Google Sheets download across BOTH initial boot and background
+        // visibility/interval polls unless explicitly forced via refreshTrigger.
+        if (!forceLiveSync && (hydratedStaticFull || useDataStore.getState().snapshotKind === "full")) {
+          const now = Date.now();
+          const lastLiveCsvSync = readLiveSyncStamp();
+          const freshestSnapTs = Math.max(
             staticFullGeneratedAt,
             Number(useDataStore.getState().lastUpdated || 0),
-            restoredFromLocalCache ? readLiveSyncStamp() : 0,
           );
-          if (freshestTs > 0 && Date.now() - freshestTs < STATIC_SNAPSHOT_FRESH_MS) {
+          const recentlyLiveSynced =
+            lastLiveCsvSync > 0 && now - lastLiveCsvSync < LIVE_CSV_COOLDOWN_MS;
+          const staticIsFresh =
+            freshestSnapTs > 0 && now - freshestSnapTs < STATIC_SNAPSHOT_FRESH_MS;
+          if (recentlyLiveSynced || staticIsFresh) {
+            lastSyncAtRef.current = now;
             setFetchStatus({
               isLoading: false,
               isSyncing: false,
@@ -945,34 +976,20 @@ export const useFetchASRData = () => {
         }
 
         if (!hasTotalError) {
-          try {
-            const oldCsvs =
-              await localforage.getItem<Record<string, string | null>>(
-                RAW_CSV_KEY,
-              );
-            if (
-              oldCsvs &&
-              (!isInitialFetch ||
-                (restoredFromLocalCache &&
-                  useDataStore.getState().snapshotKind === "full"))
-            ) {
-              if (
-                oldCsvs.rM === rM &&
-                oldCsvs.rF === rF &&
-                oldCsvs.rLive === rLive &&
-                oldCsvs.rSet === rSet
-              ) {
-                const syncedAt = Date.now();
-                lastSyncAtRef.current = syncedAt;
-                writeLiveSyncStamp(syncedAt);
-                setFetchStatus({ isLoading: false, isSyncing: false });
-                return;
-              }
-            }
-            await localforage.setItem(RAW_CSV_KEY, { rM, rF, rLive, rSet });
-          } catch (e) {
-            console.warn("Could not cache raw CSVs to localforage.", e);
+          const nextHash = hashCsvBundle(rM, rF, rLive, rSet);
+          const prevHash = readRawCsvHash();
+          if (
+            prevHash &&
+            prevHash === nextHash &&
+            useDataStore.getState().snapshotKind === "full"
+          ) {
+            const syncedAt = Date.now();
+            lastSyncAtRef.current = syncedAt;
+            writeLiveSyncStamp(syncedAt);
+            setFetchStatus({ isLoading: false, isSyncing: false });
+            return;
           }
+          writeRawCsvHash(nextHash);
         }
 
         let resultingData: Partial<ASRDataState>;
@@ -1096,7 +1113,7 @@ export const useFetchASRData = () => {
 
   useEffect(() => {
     if (refreshTrigger > 0) {
-      fetchData(false);
+      fetchData(false, true);
     }
   }, [refreshTrigger, fetchData]);
 };

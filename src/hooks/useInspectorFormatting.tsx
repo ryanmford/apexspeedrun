@@ -24,7 +24,6 @@ const EMPTY_CMET: Record<string, CourseData> = {};
 const EMPTY_PRAW: Record<string, Record<string, PlayerPerformance[]>> = {};
 const EMPTY_SETTER_MET: Record<string, SetterProfile> = {};
 const EMPTY_HISTORY: Record<string, CourseRunEntry[]> = {};
-const EMPTY_PLAYERS: PlayerProfile[] = [];
 const EMPTY_SETTERS: SetterProfile[] = [];
 const EMPTY_PLAYER_LB: GenderedPlayerMap = { M: {}, F: {} };
 const EMPTY_COURSE_LB: GenderedCourseBoards = { M: {}, F: {} };
@@ -38,8 +37,8 @@ export const usePlayerDetailsData = (
   activeMode: "open" | "all-time" | "2026",
   dataContext: ASRDataContext,
 ) => {
+  const resolvedMode: "all-time" | "2026" = activeMode === "2026" ? "2026" : "all-time";
   const lbAT = dataContext.lbAT || EMPTY_PLAYER_LB;
-  const lbOP = dataContext.lbOP || EMPTY_PLAYER_LB;
   const atMet = dataContext.atMet || EMPTY_MET;
   const cMet = dataContext.cMet || EMPTY_CMET;
   const pRaw = dataContext.pRaw || EMPTY_PRAW;
@@ -52,7 +51,7 @@ export const usePlayerDetailsData = (
 
   const { stats, allTimeStats } = useMemo(() => {
     const lbSeason26 = dataContext.lbSeason26;
-    const lb = (activeMode === "all-time" ? lbAT : activeMode === "2026" ? lbSeason26 : lbOP) || EMPTY_PLAYER_LB;
+    const lb = (resolvedMode === "2026" ? lbSeason26 : lbAT) || EMPTY_PLAYER_LB;
     const pData: Partial<PlayerProfile> = lb.M?.[pKey] || lb.F?.[pKey] || {};
     const atData: Partial<PlayerProfile> = lbAT?.M?.[pKey] || lbAT?.F?.[pKey] || {};
 
@@ -73,20 +72,14 @@ export const usePlayerDetailsData = (
         runs: pData.runs || 0,
         wins: pData.wins || 0,
         fires:
-          activeMode === "all-time"
-            ? (pData.allTimeFireCount ??
-              meta.allTimeFireCount ??
-              pData.fires ??
-              meta.fires ??
-              0)
-            : activeMode === "2026"
+          resolvedMode === "2026"
             ? (pData.season26FireCount ??
               meta.season26FireCount ??
               pData.fires ??
               meta.fires ??
               0)
-            : (pData.openFireCount ??
-              meta.openFireCount ??
+            : (pData.allTimeFireCount ??
+              meta.allTimeFireCount ??
               pData.fires ??
               meta.fires ??
               0),
@@ -102,11 +95,11 @@ export const usePlayerDetailsData = (
         fires: resolvedAllTimeFires,
       },
     };
-  }, [lbAT, lbOP, dataContext.lbSeason26, activeMode, pKey, meta]);
+  }, [lbAT, dataContext.lbSeason26, resolvedMode, pKey, meta]);
 
   const runs = useMemo(() => {
     const sourceData = pRaw || EMPTY_PRAW;
-    const raw = sourceData[activeMode]?.[pKey] || [];
+    const raw = sourceData[resolvedMode]?.[pKey] || [];
     return raw
       .map((r: PlayerPerformance) => ({
         ...r,
@@ -122,7 +115,7 @@ export const usePlayerDetailsData = (
         const bTime = Number(b.num ?? b["time"] ?? Infinity);
         return aTime - bTime;
       });
-  }, [pRaw, pKey, activeMode, cMet]);
+  }, [pRaw, pKey, resolvedMode, cMet]);
 
   const allRuns = useMemo(() => {
     const sourceData = pRaw || {};
@@ -240,13 +233,12 @@ export const useTeamDetailsData = (
   computeVault = true,
 ) => {
   const atMet = dataContext?.atMet || EMPTY_MET;
-  const openData = dataContext?.openData || EMPTY_PLAYERS;
   const settersWithImpact = dataContext?.settersWithImpact || EMPTY_SETTERS;
   const pRaw = dataContext?.pRaw || EMPTY_PRAW;
   const lbAT = dataContext?.lbAT || EMPTY_PLAYER_LB;
   const teamsAggregated = dataContext?.teamsAggregated;
 
-  const contextStr = mode === "all-time" ? "allTime" : mode === "2026" ? "season26" : "open";
+  const contextStr: "allTime" | "season26" = mode === "2026" ? "season26" : "allTime";
   const targetUpper = (team?.name || "").toUpperCase();
   const targetNorm = normalizeName(team?.name || "");
 
@@ -334,7 +326,7 @@ export const useTeamDetailsData = (
         ? dataContext.data
         : Object.values(atMet);
     const season26Data = dataContext.season26Data;
-    const source = mode === "all-time" ? allTimeData : mode === "2026" ? (season26Data || []) : openData;
+    const source = mode === "2026" ? (season26Data || []) : allTimeData;
     return source
       .filter((p: PlayerProfile) => {
         if (!targetUpper && !targetNorm) return false;
@@ -353,7 +345,7 @@ export const useTeamDetailsData = (
       })
       .map((p: PlayerProfile) => ({ ...p, contribution: p.pts || 0 }))
       .sort((a, b) => (b.contribution || 0) - (a.contribution || 0));
-  }, [dataContext.data, atMet, openData, dataContext.season26Data, mode, targetUpper, targetNorm, matchedInContext, matchedCategory, matchesTeamName]);
+  }, [dataContext.data, atMet, dataContext.season26Data, mode, targetUpper, targetNorm, matchedInContext, matchedCategory, matchesTeamName]);
 
   const setters = useMemo(() => {
     return settersWithImpact

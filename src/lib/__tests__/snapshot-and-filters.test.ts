@@ -56,7 +56,6 @@ function makeFixtureState(): ComputedASRState {
   return {
     data: [playerA, playerB],
     season26Data: [playerA, playerB],
-    openData: [playerA],
     atMet: {
       joeyadrian: playerA,
       taylormathis: playerB,
@@ -75,8 +74,8 @@ function makeFixtureState(): ComputedASRState {
       },
     ],
     teamsAggregated: {
-      gyms: { open: [], allTime: [], season26: [] },
-      teams: { open: [], allTime: [], season26: [] },
+      gyms: { allTime: [], season26: [] },
+      teams: { allTime: [], season26: [] },
     },
     atPerfs: {
       joeyadrian: [
@@ -92,7 +91,6 @@ function makeFixtureState(): ComputedASRState {
       ],
     },
     season26Perfs: {},
-    opPerfs: {},
     courseRunsHistory: {
       TIVOLI: [
         {

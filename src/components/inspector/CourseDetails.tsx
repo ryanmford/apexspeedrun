@@ -17,6 +17,7 @@ import {
   ImageDown,
   Loader2,
   Ruler,
+  Video,
 } from "lucide-react";
 import {
   cn,
@@ -1464,6 +1465,34 @@ export const CourseDetails = React.memo(
                   openSignal={simOpenSignal}
                 />
               </div>
+
+              {/* Setter & Official Timing / 4K Rules Video Studio Entry */}
+              <button
+                type="button"
+                onClick={() => {
+                  navigate(
+                    `/admin/annotator?course=${encodeURIComponent(
+                      meta.name || course.name || cName,
+                    )}`,
+                  );
+                }}
+                className={cn(
+                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  isDark
+                    ? "bg-zinc-950/70 border-white/[0.08] text-zinc-300 hover:text-white hover:border-white/20"
+                    : "bg-zinc-50/80 border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:border-black/20",
+                )}
+              >
+                <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider min-w-0">
+                  <Video size={14} className="text-orange-500 shrink-0" />
+                  <span className="truncate">
+                    {rulesUrl
+                      ? "Open Rules Video & Timing Studio"
+                      : "Build Course Rules Video in Studio"}
+                  </span>
+                </span>
+                <ArrowUpRight size={14} className="text-orange-500 shrink-0" />
+              </button>
 
               {/* Record Progression Timeline */}
               <div className="flex flex-col gap-2.5 text-left w-full">

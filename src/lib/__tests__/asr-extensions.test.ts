@@ -72,7 +72,6 @@ describe("snapshot dehydration & hydration round-trip", () => {
     expect(hydrated.playerList_F_AT?.length).toBe(fullState.playerList_F_AT?.length);
     expect(hydrated.playerList_M_2026?.length).toBe(fullState.playerList_M_2026?.length);
     expect(hydrated.courseList_AT?.length).toBe(fullState.courseList_AT?.length);
-    expect(hydrated.courseList_OP?.length).toBe(fullState.courseList_OP?.length);
     expect(hydrated.courseList_2026?.length).toBe(fullState.courseList_2026?.length);
     expect(hydrated.settersList?.length).toBe(fullState.settersList?.length);
     expect(hydrated.teamList_gyms_AT?.length).toBe(fullState.teamList_gyms_AT?.length);

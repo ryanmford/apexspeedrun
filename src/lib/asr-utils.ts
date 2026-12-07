@@ -1612,7 +1612,11 @@ export const resolveVideoEmbed = (url: string | null | undefined): VideoEmbedSpe
       rel: "0",
       modestbranding: "1",
       playsinline: "1",
+      enablejsapi: "1",
     });
+    if (typeof window !== "undefined" && window.location?.origin) {
+      embedParams.set("origin", window.location.origin);
+    }
     if (validStart !== undefined) embedParams.set("start", String(validStart));
     if (validEnd !== undefined) embedParams.set("end", String(validEnd));
 

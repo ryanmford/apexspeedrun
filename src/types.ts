@@ -232,12 +232,10 @@ export interface TeamProfile {
 
 export interface TeamsAggregated {
   gyms: {
-    open: TeamProfile[];
     allTime: TeamProfile[];
     season26: TeamProfile[];
   };
   teams: {
-    open: TeamProfile[];
     allTime: TeamProfile[];
     season26: TeamProfile[];
   };
@@ -298,17 +296,14 @@ export interface ActivityStreakSummary {
 
 export interface ComputedASRState {
   lbAT?: GenderedCourseBoards;
-  lbOpen?: GenderedCourseBoards;
   lbSeason26?: GenderedCourseBoards;
   season26Data?: PlayerProfile[];
   season26Perfs?: Record<string, PlayerPerformance[]>;
   atPerfs?: Record<string, PlayerPerformance[]>;
-  opPerfs?: Record<string, PlayerPerformance[]>;
   atMet?: Record<string, PlayerProfile>;
   dnMap?: Record<string, string>;
   cMet?: Record<string, CourseData>;
   atRawBest?: Record<string, Record<string, RawBestRun>>;
-  opRawBest?: Record<string, Record<string, RawBestRun>>;
   season26RawBest?: Record<string, Record<string, RawBestRun>>;
   recentFeed?: RecentFeedItem[];
   courseRunsHistory?: Record<string, CourseRunEntry[]>;
@@ -320,31 +315,22 @@ export interface ComputedASRState {
   kpiTrends?: KpiTrends | null;
   courseRecords_M_AT?: Record<string, CourseRecordEntry[]>;
   courseRecords_F_AT?: Record<string, CourseRecordEntry[]>;
-  courseRecords_M_OP?: Record<string, CourseRecordEntry[]>;
-  courseRecords_F_OP?: Record<string, CourseRecordEntry[]>;
   courseRecords_M_2026?: Record<string, CourseRecordEntry[]>;
   courseRecords_F_2026?: Record<string, CourseRecordEntry[]>;
   data?: PlayerProfile[];
-  openData?: PlayerProfile[];
   settersWithImpact?: SetterProfile[];
   teamsAggregated?: TeamsAggregated;
   playerLB_AT?: GenderedPlayerMap;
-  playerLB_OP?: GenderedPlayerMap;
   playerLB_2026?: GenderedPlayerMap;
   playerList_M_AT?: PlayerProfile[];
   playerList_F_AT?: PlayerProfile[];
-  playerList_M_OP?: PlayerProfile[];
-  playerList_F_OP?: PlayerProfile[];
   playerList_M_2026?: PlayerProfile[];
   playerList_F_2026?: PlayerProfile[];
   courseList_AT?: CourseData[];
-  courseList_OP?: CourseData[];
   courseList_2026?: CourseData[];
   settersList?: SetterProfile[];
   teamList_gyms_AT?: TeamProfile[];
   teamList_teams_AT?: TeamProfile[];
-  teamList_gyms_OP?: TeamProfile[];
-  teamList_teams_OP?: TeamProfile[];
   teamList_gyms_2026?: TeamProfile[];
   teamList_teams_2026?: TeamProfile[];
   hasTotalError?: boolean;
@@ -354,34 +340,26 @@ export interface ComputedASRState {
 
 export interface ASRDataContext {
   lbAT?: GenderedPlayerMap;
-  lbOP?: GenderedPlayerMap;
   lbSeason26?: GenderedPlayerMap;
   season26Data?: PlayerProfile[];
   season26Perfs?: Record<string, PlayerPerformance[]>;
   atPerfs?: Record<string, PlayerPerformance[]>;
-  opPerfs?: Record<string, PlayerPerformance[]>;
   atMet?: Record<string, PlayerProfile>;
   dnMap?: Record<string, string>;
   cMet?: Record<string, CourseData>;
   pRaw?: Record<string, Record<string, PlayerPerformance[]>>;
   atRawBest?: Record<string, Record<string, RawBestRun>>;
-  opRawBest?: Record<string, Record<string, RawBestRun>>;
   courseRunsHistory?: Record<string, CourseRunEntry[]>;
   setterMet?: Record<string, SetterProfile>;
   lbAT_Courses?: GenderedCourseBoards;
-  lbOP_Courses?: GenderedCourseBoards;
   masterCourseList?: CourseData[];
   courseRecords_M_AT?: Record<string, CourseRecordEntry[]>;
   courseRecords_F_AT?: Record<string, CourseRecordEntry[]>;
-  courseRecords_M_OP?: Record<string, CourseRecordEntry[]>;
-  courseRecords_F_OP?: Record<string, CourseRecordEntry[]>;
   courseRecords_M_2026?: Record<string, CourseRecordEntry[]>;
   courseRecords_F_2026?: Record<string, CourseRecordEntry[]>;
   data?: PlayerProfile[];
-  openData?: PlayerProfile[];
   settersWithImpact?: SetterProfile[];
   teamsAggregated?: TeamsAggregated;
   playerLB_AT?: GenderedPlayerMap;
-  playerLB_OP?: GenderedPlayerMap;
   playerLB_2026?: GenderedPlayerMap;
 }

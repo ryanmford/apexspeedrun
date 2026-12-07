@@ -123,12 +123,6 @@ export function computeAllState(payload: {
     });
   };
 
-  // Calculate Open Ranks after processing live feed
-  const openM = processed.openRankings.filter((p) => p.gender === "M");
-  const openF = processed.openRankings.filter((p) => p.gender === "F");
-  assignRanks(openM, "M", false);
-  assignRanks(openF, "F", false);
-
   const s26M = processed.season26Rankings.filter((p) => p.gender === "M");
   const s26F = processed.season26Rankings.filter((p) => p.gender === "F");
   assignRanks(s26M, "M", "2026");
@@ -147,19 +141,15 @@ export function computeAllState(payload: {
 
   const nextState = {
     data: processed.allTimeRankings,
-    openData: processed.openRankings,
     season26Data: processed.season26Rankings,
     atPerfs: processed.allTimePerformances,
-    opPerfs: processed.openPerformances,
     season26Perfs: processed.season26Performances,
     lbAT: processed.allTimeLeaderboards,
-    lbOpen: processed.openLeaderboards,
     lbSeason26: processed.season26Leaderboards,
     atMet: processed.athleteMetadata,
     dnMap: processed.athleteDisplayNameMap,
     cMet: processed.courseMetadata,
     atRawBest: processed.atRawBest,
-    opRawBest: processed.opRawBest,
     season26RawBest: processed.season26RawBest,
     recentFeed: processed.recentFeed,
     courseRunsHistory: processed.courseRunsHistory,
@@ -172,18 +162,14 @@ export function computeAllState(payload: {
   const {
     cMet,
     lbAT,
-    lbOpen,
     lbSeason26,
     atRawBest,
-    opRawBest,
     season26RawBest,
     dnMap,
     data,
     atMet,
-    openData,
     season26Data,
     atPerfs,
-    opPerfs,
     season26Perfs,
     courseRunsHistory,
   } = nextState;
@@ -226,12 +212,10 @@ export function computeAllState(payload: {
     const normName = String(name).toUpperCase();
     const totalAllTimeRuns =
       (courseRunsHistory?.[normName] || []).length || filteredM.length + filteredF.length;
-    const openRuns = processed.openCourseRunsCount?.[normName] || 0;
     const season26Runs = processed.season26CourseRunsCount?.[normName] || 0;
     if (cMet?.[name]) {
       cMet[name].totalRuns = totalAllTimeRuns;
       cMet[name].totalAllTimeRuns = totalAllTimeRuns;
-      cMet[name].openRuns = openRuns;
       cMet[name].season26Runs = season26Runs;
     }
     return {
@@ -255,7 +239,6 @@ export function computeAllState(payload: {
       athletesFAll,
       totalAllTimeAthletes: filteredM.length + filteredF.length,
       totalAllTimeRuns,
-      openRuns,
       season26Runs,
       parsedCoords,
       searchKey:
@@ -669,11 +652,6 @@ export function computeAllState(payload: {
     p.sets = atMet[p.pKey]?.sets || setterMet[p.pKey]?.sets || 0;
   });
 
-  openData.forEach((p) => {
-    p.contributionScore = atMet[p.pKey]?.contributionScore || 0;
-    p.sets = atMet[p.pKey]?.sets || setterMet[p.pKey]?.sets || 0;
-  });
-
   season26Data.forEach((p) => {
     p.contributionScore = atMet[p.pKey]?.contributionScore || 0;
     p.sets = atMet[p.pKey]?.sets || setterMet[p.pKey]?.sets || 0;
@@ -688,22 +666,14 @@ export function computeAllState(payload: {
   const computeTeamStats = (teamCategory: "gyms" | "teams", mode: boolean | string): TeamProfile[] => {
     const aggregated: Record<string, TeamProfile> = {};
     const isAllTime = mode === true || mode === "all-time";
-    const sourcePlayers: PlayerProfile[] = isAllTime
-      ? data
-      : mode === "2026"
-        ? season26Data
-        : openData;
+    const sourcePlayers: PlayerProfile[] = isAllTime ? data : season26Data;
 
     (sourcePlayers || []).forEach((p) => {
       const pKey = p.pKey || normalizeName(p.name);
       if (!pKey) return;
 
       const perfsByMode: PlayerPerformance[] | undefined =
-        mode === "2026"
-          ? season26Perfs?.[pKey]
-          : isAllTime
-            ? atPerfs?.[pKey]
-            : opPerfs?.[pKey];
+        isAllTime ? atPerfs?.[pKey] : season26Perfs?.[pKey];
 
       const playerRuns = Object.prototype.hasOwnProperty.call(p, "runs")
         ? p.runs
@@ -798,12 +768,10 @@ export function computeAllState(payload: {
 
   const teamsAggregated: TeamsAggregated = {
     gyms: {
-      open: computeTeamStats("gyms", false),
       allTime: computeTeamStats("gyms", true),
       season26: computeTeamStats("gyms", "2026"),
     },
     teams: {
-      open: computeTeamStats("teams", false),
       allTime: computeTeamStats("teams", true),
       season26: computeTeamStats("teams", "2026"),
     },
@@ -812,13 +780,11 @@ export function computeAllState(payload: {
   // LEADERBOARDS & PRECOMPUTED LISTS (shared with snapshot hydration)
   const playerLB_AT = buildPlayerLeaderboardMap(data, atMet, true);
   const playerLB_2026 = buildPlayerLeaderboardMap(season26Data, atMet, "2026");
-  const playerLB_OP = buildPlayerLeaderboardMap(openData, atMet, false);
 
   const {
     courseList_AT: cListAT,
-    courseList_OP: cListOP,
     courseList_2026: cList2026,
-  } = buildCourseLists(masterCourseList, lbOpen, lbSeason26);
+  } = buildCourseLists(masterCourseList, lbSeason26);
 
   const sList: SetterProfile[] = [...settersWithImpact]
     .sort((a, b) => (b.impact || 0) - (a.impact || 0))
@@ -826,8 +792,6 @@ export function computeAllState(payload: {
 
   const courseRecords_M_AT: Record<string, CourseRecordEntry[]> = {};
   const courseRecords_F_AT: Record<string, CourseRecordEntry[]> = {};
-  const courseRecords_M_OP: Record<string, CourseRecordEntry[]> = {};
-  const courseRecords_F_OP: Record<string, CourseRecordEntry[]> = {};
   const courseRecords_M_2026: Record<string, CourseRecordEntry[]> = {};
   const courseRecords_F_2026: Record<string, CourseRecordEntry[]> = {};
 
@@ -877,8 +841,6 @@ export function computeAllState(payload: {
     const name = c.name;
     courseRecords_M_AT[name] = computeRecords(lbAT?.M, atRawBest, name, lbAT?.M);
     courseRecords_F_AT[name] = computeRecords(lbAT?.F, atRawBest, name, lbAT?.F);
-    courseRecords_M_OP[name] = computeRecords(lbOpen?.M, opRawBest, name, lbAT?.M);
-    courseRecords_F_OP[name] = computeRecords(lbOpen?.F, opRawBest, name, lbAT?.F);
     courseRecords_M_2026[name] = computeRecords(lbSeason26?.M, season26RawBest, name, lbAT?.M);
     courseRecords_F_2026[name] = computeRecords(lbSeason26?.F, season26RawBest, name, lbAT?.F);
   });
@@ -893,32 +855,24 @@ export function computeAllState(payload: {
     setterMet,
     teamsAggregated,
     playerLB_AT,
-    playerLB_OP,
     playerLB_2026,
     courseRunsHistory: nextState.courseRunsHistory || {},
 
     // PRECOMPUTED FLAT UI ARRAYS
-    playerList_M_AT: buildPlayerList(data, season26Data, openData, true, "M"),
-    playerList_F_AT: buildPlayerList(data, season26Data, openData, true, "F"),
-    playerList_M_OP: buildPlayerList(data, season26Data, openData, false, "M"),
-    playerList_F_OP: buildPlayerList(data, season26Data, openData, false, "F"),
-    playerList_M_2026: buildPlayerList(data, season26Data, openData, "2026", "M"),
-    playerList_F_2026: buildPlayerList(data, season26Data, openData, "2026", "F"),
+    playerList_M_AT: buildPlayerList(data, season26Data, true, "M"),
+    playerList_F_AT: buildPlayerList(data, season26Data, true, "F"),
+    playerList_M_2026: buildPlayerList(data, season26Data, "2026", "M"),
+    playerList_F_2026: buildPlayerList(data, season26Data, "2026", "F"),
     courseList_AT: cListAT,
-    courseList_OP: cListOP,
     courseList_2026: cList2026,
     settersList: sList,
     teamList_gyms_AT: buildTeamList(teamsAggregated, "gyms", true),
     teamList_teams_AT: buildTeamList(teamsAggregated, "teams", true),
-    teamList_gyms_OP: buildTeamList(teamsAggregated, "gyms", false),
-    teamList_teams_OP: buildTeamList(teamsAggregated, "teams", false),
     teamList_gyms_2026: buildTeamList(teamsAggregated, "gyms", "2026"),
     teamList_teams_2026: buildTeamList(teamsAggregated, "teams", "2026"),
 
     courseRecords_M_AT,
     courseRecords_F_AT,
-    courseRecords_M_OP,
-    courseRecords_F_OP,
     courseRecords_M_2026,
     courseRecords_F_2026,
   };

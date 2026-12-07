@@ -263,9 +263,21 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
 
   const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
   useEffect(() => {
-    if (view === "courses" && !hasVisitedCourses) {
-      setHasVisitedCourses(true);
+    if (view === "courses") {
+      if (!hasVisitedCourses) setHasVisitedCourses(true);
+      return;
     }
+    if (!hasVisitedCourses) return;
+    // Immediately free Mapbox WebGL (~150-250MB) when entering the heavy Video Annotator studio
+    if (view === "admin") {
+      setHasVisitedCourses(false);
+      return;
+    }
+    // Evict hidden Mapbox WebGL context after 5 minutes away; mapViewport in useAppStore restores camera on return
+    const idleTimer = window.setTimeout(() => {
+      setHasVisitedCourses(false);
+    }, 5 * 60 * 1000);
+    return () => window.clearTimeout(idleTimer);
   }, [view, hasVisitedCourses]);
 
   const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
