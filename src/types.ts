@@ -52,6 +52,7 @@ export interface CourseRecordEntry {
   date?: string | null;
   isInterim?: boolean;
   name?: string;
+  athlete?: string;
 }
 
 export interface RecentFeedItem {
@@ -348,6 +349,7 @@ export interface ComputedASRState {
   teamList_teams_2026?: TeamProfile[];
   hasTotalError?: boolean;
   hasPartialError?: boolean;
+  lastUpdated?: number | null;
 }
 
 export interface ASRDataContext {

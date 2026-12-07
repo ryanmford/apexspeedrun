@@ -362,7 +362,9 @@ export const PlayerDetails = React.memo(
                 .replace(/[^0-9.+-]/g, "");
               const parsedLen = rawLen ? Number(rawLen) : null;
               return {
-                courseName: String(s.name || s.label || ""),
+                courseName: String(
+                  s.name || (typeof sRec.label === "string" ? sRec.label : ""),
+                ),
                 location: courseMeta ? formatLocation(courseMeta) : undefined,
                 role: String(sRec.role || "LEAD"),
                 runs: Number(sRec.runs ?? sRec.impact ?? sRec.value ?? 0),

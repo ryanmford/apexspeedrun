@@ -478,6 +478,9 @@ export const resolvePlayerCountries = (
         country?: string | null;
         region?: string | null;
         flag?: string | null;
+        townFlag?: string | null;
+        gymFlag?: string | null;
+        location?: string | null;
       }
     | null
     | undefined,
@@ -1251,6 +1254,8 @@ export const getNormalizedNameList = (listStr?: string | string[]) => {
 
 export interface RegionMatchable {
   flag?: string;
+  townFlag?: string;
+  gymFlag?: string;
   country?: string;
   countryName?: string;
   location?: string;
