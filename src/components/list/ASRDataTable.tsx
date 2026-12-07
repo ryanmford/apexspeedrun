@@ -481,11 +481,11 @@ export const ASRDataTable = React.memo(
                     onClick={c.onHeaderClick}
                     title={c.headerTitle}
                     className={cn(
-                      "inline-flex items-center justify-end gap-1 uppercase tracking-[0.14em] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1.5 -mr-1.5 min-h-[44px] sm:min-h-[28px]",
+                      "inline-flex items-center justify-end gap-1 uppercase tracking-[0.14em] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded px-1.5 -mr-1.5 min-h-[44px] sm:min-h-[28px]",
                       c.isActiveSort
                         ? isDark
-                          ? "text-blue-400"
-                          : "text-blue-600"
+                          ? "text-orange-400"
+                          : "text-orange-600"
                         : isDark
                           ? "hover:text-zinc-200"
                           : "hover:text-zinc-900",

@@ -16,30 +16,44 @@ export function ensureMapboxPreconnect(): void {
   }
 }
 
-export function resolveInitialRouteKey(
+export function resolveInitialRouteKeys(
   pathname: string,
   baseUrl = "/",
-): string {
+): string[] {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const stripped =
     cleanBase && pathname.startsWith(cleanBase)
       ? pathname.slice(cleanBase.length)
       : pathname;
-  const firstSegment = stripped.replace(/^\/+/, "").split("/")[0]?.toLowerCase() || "";
-  if (!firstSegment || firstSegment === "home") return "home";
-  if (firstSegment === "courses" || firstSegment === "map") return "courses";
+  const parts = stripped
+    .replace(/^\/+/, "")
+    .split("/")
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  const firstSegment = parts[0] || "";
+  if (!firstSegment || firstSegment === "home") return ["home"];
+  if (firstSegment === "courses" || firstSegment === "map") {
+    return parts.length >= 2 ? ["courses", "inspector"] : ["courses"];
+  }
   if (
-    firstSegment === "rankings" ||
     firstSegment === "players" ||
     firstSegment === "teams" ||
     firstSegment === "gyms" ||
     firstSegment === "regions" ||
     firstSegment === "setters"
   ) {
-    return "rankings";
+    return parts.length >= 2 ? ["rankings", "inspector"] : ["rankings"];
   }
-  if (firstSegment === "hof") return "hof";
-  return "";
+  if (firstSegment === "rankings") return ["rankings"];
+  if (firstSegment === "hof") return ["hof"];
+  return [];
+}
+
+export function resolveInitialRouteKey(
+  pathname: string,
+  baseUrl = "/",
+): string {
+  return resolveInitialRouteKeys(pathname, baseUrl)[0] || "";
 }
 
 /**
@@ -72,5 +86,9 @@ export function preloadRouteChunk(itemId: string): void {
     if (preloadedChunks.has("hof")) return;
     preloadedChunks.add("hof");
     void import("../components/views/ASRHOF");
+  } else if (itemId === "inspector") {
+    if (preloadedChunks.has("inspector")) return;
+    preloadedChunks.add("inspector");
+    void import("../components/inspector/InspectorBody");
   }
 }

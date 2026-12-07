@@ -182,7 +182,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                     name: champ.athlete,
                   })
                 }
-                className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
               />
             )}
             <div className="relative z-10 pointer-events-none flex items-center gap-2.5 min-w-0">
@@ -289,7 +289,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                       name: champ.athlete,
                     })
                   }
-                  className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                  className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
                 />
               )}
               <div className="relative z-10 pointer-events-none flex items-center gap-3 min-w-0 flex-1">

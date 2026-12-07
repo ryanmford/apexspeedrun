@@ -397,10 +397,10 @@ export const RegionDetails = React.memo(
                   type="button"
                   onClick={handleViewOnMap}
                   className={cn(
-                    "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                    "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                     isDark
-                      ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
-                      : "bg-blue-50 border-blue-500/25 text-blue-600 hover:bg-blue-100",
+                      ? "bg-orange-500/12 border-orange-500/30 text-orange-400 hover:bg-orange-500/20"
+                      : "bg-orange-50 border-orange-500/25 text-orange-600 hover:bg-orange-100",
                   )}
                 >
                   <MapIcon size={12} strokeWidth={2.5} />

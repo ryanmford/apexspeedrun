@@ -120,8 +120,8 @@ export const SessionQueuePanel = React.memo(
         className={cn(
           "mb-2 rounded-2xl border overflow-hidden transition-colors",
           isDark
-            ? "bg-zinc-950/90 border-blue-500/30"
-            : "bg-blue-50/50 border-blue-500/30",
+            ? "bg-zinc-950/90 border-orange-500/30"
+            : "bg-orange-50/50 border-orange-500/30",
         )}
       >
         <div className="flex items-center justify-between gap-2 px-3 py-1.5">
@@ -129,14 +129,14 @@ export const SessionQueuePanel = React.memo(
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
-            className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
+            className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-xl"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0">
                 <ListChecks size={13} strokeWidth={2.5} />
               </span>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
                   <span>Session Queue · {resolvedItems.length}</span>
                   {hasPinnedPlayer && (
                     <span className="opacity-75 font-mono tabular-nums">
@@ -165,7 +165,7 @@ export const SessionQueuePanel = React.memo(
               rel="noopener noreferrer"
               aria-label="Open walking route for queued courses in Google Maps"
               title="Open multi-stop walking route"
-              className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <Navigation size={11} strokeWidth={2.5} />
               <span>Route</span>
@@ -196,9 +196,9 @@ export const SessionQueuePanel = React.memo(
                     onMouseLeave={() => cancelPrefetchCourseDetail(course.name)}
                     onFocus={() => prefetchCourseDetail(course.name)}
                     onClick={() => onSelectCourse(course)}
-                    className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2.5 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+                    className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2.5 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
                   >
-                    <span className="font-mono text-[11px] font-black text-blue-500 w-4 shrink-0 tabular-nums">
+                    <span className="font-mono text-[11px] font-black text-orange-500 w-4 shrink-0 tabular-nums">
                       {idx + 1}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -220,7 +220,7 @@ export const SessionQueuePanel = React.memo(
                           <span>CR {mRec.toFixed(2)}s</span>
                         )}
                         {typeof distanceKm === "number" && (
-                          <span className="text-blue-500 font-bold opacity-100">
+                          <span className="text-orange-500 font-bold opacity-100">
                             {distanceKm.toFixed(2)} KM
                           </span>
                         )}
@@ -240,10 +240,10 @@ export const SessionQueuePanel = React.memo(
                       aria-label={`Submit run on ${course.name}`}
                       title="Submit run"
                       className={cn(
-                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isDark
-                          ? "text-blue-400 hover:bg-blue-500/15"
-                          : "text-blue-600 hover:bg-blue-500/10",
+                          ? "text-orange-400 hover:bg-orange-500/15"
+                          : "text-orange-600 hover:bg-orange-500/10",
                       )}
                     >
                       <UploadCloud size={13} />
@@ -256,7 +256,7 @@ export const SessionQueuePanel = React.memo(
                           onClick={() => moveCourse(idx, -1)}
                           aria-label={`Move ${course.name} up`}
                           className={cn(
-                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             idx === 0
                               ? "opacity-25 cursor-default"
                               : isDark
@@ -272,7 +272,7 @@ export const SessionQueuePanel = React.memo(
                           onClick={() => moveCourse(idx, 1)}
                           aria-label={`Move ${course.name} down`}
                           className={cn(
-                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             idx === resolvedItems.length - 1
                               ? "opacity-25 cursor-default"
                               : isDark
@@ -289,7 +289,7 @@ export const SessionQueuePanel = React.memo(
                       onClick={() => removeCourse(upperName)}
                       aria-label={`Remove ${course.name} from session queue`}
                       className={cn(
-                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isDark
                           ? "text-zinc-400 hover:text-white hover:bg-white/10"
                           : "text-zinc-500 hover:text-black hover:bg-black/5",
@@ -310,7 +310,7 @@ export const SessionQueuePanel = React.memo(
                 type="button"
                 onClick={clearQueue}
                 className={cn(
-                  "min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   isDark
                     ? "text-zinc-400 hover:text-red-400 hover:bg-red-500/10"
                     : "text-zinc-600 hover:text-red-600 hover:bg-red-50",

@@ -132,8 +132,8 @@ export const ASRListItem = React.memo(
             : "cursor-default",
           isHighlighted &&
             (theme === "dark"
-              ? "bg-blue-500/[0.12] ring-1 ring-inset ring-blue-500/40"
-              : "bg-blue-50 ring-1 ring-inset ring-blue-500/35"),
+              ? "bg-orange-500/[0.12] ring-1 ring-inset ring-orange-500/40"
+              : "bg-orange-50 ring-1 ring-inset ring-orange-500/35"),
           shouldFade ? "opacity-40 grayscale" : "opacity-100",
         )}
       >
@@ -142,7 +142,7 @@ export const ASRListItem = React.memo(
             type="button"
             onClick={onClick}
             aria-label={accessibleTitle}
-            className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+            className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
           />
         )}
 
@@ -168,7 +168,7 @@ export const ASRListItem = React.memo(
                   aria-label={`Open ${typeof title === "string" ? title : "course"} directions`}
                   onClick={(e) => e.stopPropagation()}
                   className={cn(
-                    "pointer-events-auto w-11 h-11 -m-2 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "pointer-events-auto w-11 h-11 -m-2 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-white/10"
                       : "text-zinc-500 hover:text-black hover:bg-black/5",
@@ -278,7 +278,7 @@ export const ASRListItem = React.memo(
                     setPlayingVideoUrl(videoUrl, videoTitle || accessibleTitle);
                   }}
                   className={cn(
-                    "pointer-events-auto w-11 h-11 rounded-xl flex items-center justify-center transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "pointer-events-auto w-11 h-11 rounded-xl flex items-center justify-center transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     theme === "dark"
                       ? "text-zinc-300 hover:text-white hover:bg-white/10"
                       : "text-zinc-600 hover:text-black hover:bg-black/5",

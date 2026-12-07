@@ -57,6 +57,9 @@ const DIST_DIR = path.join(ROOT, "dist");
 const SPREADSHEET_ID = CONFIG.SPREADSHEET_ID;
 const GIDS = CONFIG.SHEET_GIDS;
 const BASE_URL = (process.env.SITE_ORIGIN || process.env.APP_URL || "https://apexspeedrun.com").replace(/\/+$/, "");
+const STATIC_CSP_OPTIONS = {
+  apiOrigin: process.env.VITE_API_ORIGIN || null,
+};
 
 async function fetchWithRetry(url: string, retries = 2): Promise<string> {
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -127,7 +130,7 @@ async function writeStaticPage(
   await fs.mkdir(targetDir, { recursive: true });
   await fs.writeFile(
     path.join(targetDir, "index.html"),
-    injectStaticCspMeta(html),
+    injectStaticCspMeta(html, STATIC_CSP_OPTIONS),
     "utf8",
   );
 }
@@ -252,7 +255,11 @@ async function run() {
         jsonLd: webAppJsonLd,
       });
       if (route.segments.length === 0) {
-        await fs.writeFile(baseHtmlPath, injectStaticCspMeta(html), "utf8");
+        await fs.writeFile(
+          baseHtmlPath,
+          injectStaticCspMeta(html, STATIC_CSP_OPTIONS),
+          "utf8",
+        );
       } else {
         await writeStaticPage(route.segments, html);
       }
@@ -274,7 +281,7 @@ async function run() {
   });
   await fs.writeFile(
     path.join(DIST_DIR, "404.html"),
-    injectStaticCspMeta(notFoundHtml),
+    injectStaticCspMeta(notFoundHtml, STATIC_CSP_OPTIONS),
     "utf8",
   );
 

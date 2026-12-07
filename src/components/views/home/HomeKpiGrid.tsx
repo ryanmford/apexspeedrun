@@ -30,7 +30,7 @@ interface HomeKpiGridProps {
 }
 
 const KPI_CARD_BASE =
-  "col-span-12 sm:col-span-6 relative overflow-hidden bg-white dark:bg-zinc-950/70 border border-black/[0.08] dark:border-white/[0.08] rounded-2xl p-4 sm:p-5 flex flex-col items-start text-left cursor-pointer transition-colors duration-200 group hover:bg-zinc-50 dark:hover:bg-white/[0.03] hover:border-black/[0.16] dark:hover:border-white/[0.16] min-h-[164px] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 appearance-none";
+  "col-span-12 sm:col-span-6 relative overflow-hidden bg-white dark:bg-zinc-950/70 border border-black/[0.08] dark:border-white/[0.08] rounded-2xl p-4 sm:p-5 flex flex-col items-start text-left cursor-pointer transition-colors duration-200 group hover:bg-zinc-50 dark:hover:bg-white/[0.03] hover:border-black/[0.16] dark:hover:border-white/[0.16] min-h-[164px] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 appearance-none";
 
 export const HomeKpiGrid = React.memo(
   ({
@@ -69,9 +69,9 @@ export const HomeKpiGrid = React.memo(
           label: "PLAYERS",
           current: playersCount,
           target: MISSION_TARGETS.players,
-          barClass: "bg-blue-500",
-          textClass: "text-blue-500",
-          icon: <User className="w-3.5 h-3.5 text-blue-500" />,
+          barClass: "bg-orange-500",
+          textClass: "text-orange-500",
+          icon: <User className="w-3.5 h-3.5 text-orange-500" />,
           onClick: onNavigatePlayers,
         },
         {
@@ -136,7 +136,7 @@ export const HomeKpiGrid = React.memo(
         <button type="button" className={KPI_CARD_BASE} onClick={onNavigatePlayers}>
           <div className="flex flex-col items-start gap-1 z-10 w-full relative">
             <div className="flex items-center gap-2">
-              <User className="w-4 h-4 text-blue-500 shrink-0" aria-hidden="true" />
+              <User className="w-4 h-4 text-orange-500 shrink-0" aria-hidden="true" />
               <h2 className="text-2xl sm:text-3xl font-black tracking-tighter text-zinc-900 dark:text-white uppercase leading-none">
                 Players
               </h2>
@@ -165,7 +165,7 @@ export const HomeKpiGrid = React.memo(
                 COUNTRIES
               </span>
             </div>
-            <ArrowRight className="w-5 h-5 text-blue-500 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all duration-200 shrink-0" />
+            <ArrowRight className="w-5 h-5 text-orange-500 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all duration-200 shrink-0" />
           </div>
         </button>
 
@@ -292,7 +292,7 @@ export const HomeKpiGrid = React.memo(
         <div className="col-span-12 rounded-2xl p-5 sm:p-6 border bg-white dark:bg-zinc-950/70 border-black/[0.08] dark:border-white/[0.08] transition-colors">
           <div className="flex items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-2">
-              <Target className="w-4 h-4 text-blue-500 shrink-0" />
+              <Target className="w-4 h-4 text-orange-500 shrink-0" />
               <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white">
                 Network Mission
               </span>
@@ -308,7 +308,7 @@ export const HomeKpiGrid = React.memo(
                 type="button"
                 onClick={m.onClick}
                 aria-label={`Explore ${m.label.toLowerCase()} (${m.current.toLocaleString()} of ${m.target.toLocaleString()})`}
-                className="flex flex-col gap-1.5 text-left rounded-xl p-3 min-h-[44px] justify-center border border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/70 dark:bg-white/[0.02] hover:bg-zinc-100/80 dark:hover:bg-white/[0.05] hover:border-black/[0.12] dark:hover:border-white/[0.12] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="flex flex-col gap-1.5 text-left rounded-xl p-3 min-h-[44px] justify-center border border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/70 dark:bg-white/[0.02] hover:bg-zinc-100/80 dark:hover:bg-white/[0.05] hover:border-black/[0.12] dark:hover:border-white/[0.12] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums w-full">
                   <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">

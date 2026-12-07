@@ -20,8 +20,8 @@ export const TokenChip = React.memo(
       "flex flex-col items-start justify-between p-3.5 rounded-2xl border transition-colors group relative overflow-hidden w-full min-h-[82px] gap-2 text-left",
       isInteractive
         ? isDark
-          ? "bg-zinc-950/70 border-white/10 cursor-pointer hover:border-blue-500/45 hover:bg-white/[0.04] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          : "bg-zinc-50 border-black/10 cursor-pointer hover:border-blue-500/45 hover:bg-white active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          ? "bg-zinc-950/70 border-white/10 cursor-pointer hover:border-orange-500/45 hover:bg-white/[0.04] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+          : "bg-zinc-50 border-black/10 cursor-pointer hover:border-orange-500/45 hover:bg-white active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
         : countNum > 0
           ? isDark
             ? "bg-zinc-950/70 border-white/[0.08]"

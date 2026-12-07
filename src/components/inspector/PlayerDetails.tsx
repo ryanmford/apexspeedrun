@@ -31,6 +31,7 @@ import {
   getSetterLevel,
   formatYYYYMMDD,
   parseCalendarDate,
+  normalizeCountryKey,
   normalizeSocialUrl,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
@@ -55,7 +56,10 @@ import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
-import { shareOrDownloadStoryCard } from "../../lib/asr-story-card";
+import {
+  shareOrDownloadSetterStoryCard,
+  shareOrDownloadStoryCard,
+} from "../../lib/asr-story-card";
 
 interface PlayerDetailsProps {
   player: PlayerProfile & Record<string, unknown>;
@@ -313,29 +317,100 @@ export const PlayerDetails = React.memo(
       };
     }, []);
 
+    const computedSetterLevel = getSetterLevel(
+      setterInfo?.impact || 0,
+      setterInfo?.sets || coursesSet.length || 0,
+    );
+
+    const leadCount =
+      setterInfo?.leads || coursesSet.filter((c) => c.role === "LEAD").length;
+    const assistCount =
+      setterInfo?.assists || coursesSet.filter((c) => c.role === "ASSIST").length;
+
+    const isSetterStoryContext =
+      (uiTab === "sets" && coursesSet.length > 0) ||
+      (coursesSet.length > 0 && allRuns.length === 0);
+
     const handleExportStoryCard = async () => {
       if (storyStatus === "busy") return;
       setStoryStatus("busy");
       try {
-        const topRuns = [...rankListRuns]
-          .sort((a, b) => (b._sortPts || 0) - (a._sortPts || 0))
-          .slice(0, 4)
-          .map((r) => ({
-            courseName: String(r.course || r.label || r.name || ""),
-            timeSec: Number(r._sortTime || r.num || r.time || 0),
-            lq: Number(r._sortPts || r.points || r.pts || 0),
-            rank: r.rank as number | string | undefined,
-          }));
-        const outcome = await shareOrDownloadStoryCard({
-          player: (meta || player) as PlayerProfile,
-          mode: contentMode,
-          rank: stats.rank,
-          lq: stats.rating,
-          courses: stats.courses,
-          runs: stats.runs,
-          wins: stats.wins,
-          topRuns,
-        });
+        let outcome: "shared" | "downloaded" | "cancelled";
+        if (isSetterStoryContext) {
+          const cMet = dataContext?.cMet || {};
+          const setterRankIndex = (dataContext?.settersWithImpact || []).findIndex(
+            (s) =>
+              (s.pKey && s.pKey === pKey) ||
+              createSlug(s.name || "") === createSlug(meta?.name || player.name || ""),
+          );
+          const topSets = [...rankListSets]
+            .sort((a, b) => {
+              const aRec = a as Record<string, unknown>;
+              const bRec = b as Record<string, unknown>;
+              return (
+                Number(bRec.runs ?? bRec.impact ?? bRec.value ?? 0) -
+                Number(aRec.runs ?? aRec.impact ?? aRec.value ?? 0)
+              );
+            })
+            .slice(0, 4)
+            .map((s) => {
+              const sRec = s as Record<string, unknown>;
+              const cNameKey = String(s.name || s.pKey || "").toUpperCase();
+              const courseMeta = cMet[cNameKey];
+              const rawLen = String(courseMeta?.length ?? sRec.length ?? "")
+                .trim()
+                .replace(/[^0-9.+-]/g, "");
+              const parsedLen = rawLen ? Number(rawLen) : null;
+              return {
+                courseName: String(s.name || s.label || ""),
+                location: courseMeta ? formatLocation(courseMeta) : undefined,
+                role: String(sRec.role || "LEAD"),
+                runs: Number(sRec.runs ?? sRec.impact ?? sRec.value ?? 0),
+                lengthMeters:
+                  parsedLen !== null && Number.isFinite(parsedLen) && parsedLen > 0
+                    ? parsedLen
+                    : null,
+              };
+            });
+
+          outcome = await shareOrDownloadSetterStoryCard({
+            player: (meta || player) as PlayerProfile,
+            setterRank: setterRankIndex >= 0 ? setterRankIndex + 1 : null,
+            setterLevelLabel: computedSetterLevel
+              ? `SETTER LVL ${computedSetterLevel}`
+              : "COURSE SETTER",
+            isCertified: Boolean(computedSetterLevel || meta?.certLevel),
+            sets: setterInfo?.sets || coursesSet.length,
+            leads: leadCount,
+            assists: assistCount,
+            impact:
+              setterInfo?.impact ||
+              topSets.reduce((acc, item) => acc + item.runs, 0),
+            avgLengthMeters: calculatedAvgLength,
+            coins: Number(meta?.contributionScore || 0),
+            topSets,
+          });
+        } else {
+          const topRuns = [...rankListRuns]
+            .sort((a, b) => (b._sortPts || 0) - (a._sortPts || 0))
+            .slice(0, 4)
+            .map((r) => ({
+              courseName: String(r.course || r.label || r.name || ""),
+              timeSec: Number(r._sortTime || r.num || r.time || 0),
+              lq: Number(r._sortPts || r.points || r.pts || 0),
+              rank: r.rank as number | string | undefined,
+            }));
+          outcome = await shareOrDownloadStoryCard({
+            player: (meta || player) as PlayerProfile,
+            mode: contentMode,
+            rank: stats.rank,
+            lq: stats.rating,
+            courses: stats.courses,
+            runs: stats.runs,
+            wins: stats.wins,
+            topRuns,
+          });
+        }
         if (outcome === "cancelled") {
           setStoryStatus("idle");
           return;
@@ -393,23 +468,23 @@ export const PlayerDetails = React.memo(
 
     const sortedRankListRuns = useMemo(() => {
       const cMet = dataContext?.cMet || {};
+      const targetCountryKey = runLocFilter.country
+        ? normalizeCountryKey(runLocFilter.country)
+        : "";
       const filtered =
-        runLocFilter.country || runLocFilter.city
+        targetCountryKey || runLocFilter.city
           ? rankListRuns.filter((item) => {
               const key = String(
                 item.course || item.label || item.name || "",
               ).toUpperCase();
               const courseMeta = cMet[key];
-              const itemCountry = String(
-                courseMeta?.country || item.country || "",
-              ).trim();
+              const itemCountryKey = normalizeCountryKey(
+                String(courseMeta?.country || item.country || "").trim(),
+              );
               const itemCity = String(
                 courseMeta?.city || item.city || "",
               ).trim();
-              if (
-                runLocFilter.country &&
-                itemCountry !== runLocFilter.country
-              ) {
+              if (targetCountryKey && itemCountryKey !== targetCountryKey) {
                 return false;
               }
               if (runLocFilter.city && itemCity !== runLocFilter.city) {
@@ -450,19 +525,26 @@ export const PlayerDetails = React.memo(
         ...item,
         rank: (item as Record<string, unknown>).rank ?? idx + 1,
       }));
+      const targetSetCountryKey = setLocFilter.country
+        ? normalizeCountryKey(setLocFilter.country)
+        : "";
       const filtered =
-        !setLocFilter.country && !setLocFilter.city
+        !targetSetCountryKey && !setLocFilter.city
           ? ranked
           : ranked.filter((item) => {
               const key = String(item.name || item.pKey || "").toUpperCase();
               const courseMeta = cMet[key];
-              const itemCountry = String(
-                courseMeta?.country || (item as Record<string, unknown>).country || "",
-              ).trim();
+              const itemCountryKey = normalizeCountryKey(
+                String(
+                  courseMeta?.country ||
+                    (item as Record<string, unknown>).country ||
+                    "",
+                ).trim(),
+              );
               const itemCity = String(
                 courseMeta?.city || (item as Record<string, unknown>).city || "",
               ).trim();
-              if (setLocFilter.country && itemCountry !== setLocFilter.country) {
+              if (targetSetCountryKey && itemCountryKey !== targetSetCountryKey) {
                 return false;
               }
               if (setLocFilter.city && itemCity !== setLocFilter.city) {
@@ -561,16 +643,6 @@ export const PlayerDetails = React.memo(
         ? `${((allTimeStats.wins / (allTimeStats.courses || allTimeStats.runs)) * 100).toFixed(2)}%`
         : "0.00%";
 
-    const computedSetterLevel = getSetterLevel(
-      setterInfo?.impact || 0,
-      setterInfo?.sets || 0,
-    );
-
-    const leadCount =
-      setterInfo?.leads || coursesSet.filter((c) => c.role === "LEAD").length;
-    const assistCount =
-      setterInfo?.assists || coursesSet.filter((c) => c.role === "ASSIST").length;
-
     const careerSpecs = useMemo(() => {
       const rows: Array<{ label: string; value: string }> = [
         { label: "Total Points", value: allTimeStats.pts.toFixed(2) },
@@ -641,9 +713,9 @@ export const PlayerDetails = React.memo(
             onClick={handleTogglePin}
             aria-pressed={isPinned}
             className={cn(
-              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
               isPinned
-                ? "bg-blue-600/15 border-blue-500/40 text-blue-500"
+                ? "bg-orange-600/15 border-orange-500/40 text-orange-500"
                 : isDark
                   ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
                   : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
@@ -652,7 +724,7 @@ export const PlayerDetails = React.memo(
             <Pin
               size={14}
               strokeWidth={2.4}
-              className={cn("shrink-0", isPinned ? "fill-blue-500" : "")}
+              className={cn("shrink-0", isPinned ? "fill-orange-500" : "")}
             />
             <span className="truncate">{isPinned ? "Pinned" : "Pin"}</span>
           </button>
@@ -662,9 +734,9 @@ export const PlayerDetails = React.memo(
             onClick={handleToggleCompare}
             aria-pressed={isCompareOpen}
             className={cn(
-              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
               isCompareOpen
-                ? "bg-blue-600 text-white border-blue-500"
+                ? "bg-orange-600 text-white border-orange-500"
                 : isDark
                   ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
                   : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
@@ -681,7 +753,7 @@ export const PlayerDetails = React.memo(
             aria-label="Export 9:16 athlete story card PNG"
             title="Share or download 9:16 Story Card"
             className={cn(
-              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
               storyStatus === "shared" || storyStatus === "saved"
                 ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
                 : isDark
@@ -815,7 +887,7 @@ export const PlayerDetails = React.memo(
                         label: "LQ",
                         value: stats.rating.toFixed(2),
                         hint: "Locomotive Quotient = Points / Courses (100.00 = WR pace)",
-                        accentClass: "text-blue-500",
+                        accentClass: "text-orange-500",
                       },
                       {
                         label: "WR",
@@ -932,7 +1004,7 @@ export const PlayerDetails = React.memo(
                         <button
                           type="button"
                           onClick={() => setRunLocFilter({ country: null, city: null })}
-                          className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                         >
                           Clear Filter
                         </button>
@@ -1043,7 +1115,7 @@ export const PlayerDetails = React.memo(
                             )
                           }
                           className={cn(
-                            "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             isDark
                               ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                               : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
@@ -1077,7 +1149,7 @@ export const PlayerDetails = React.memo(
                         <button
                           type="button"
                           onClick={() => setSetLocFilter({ country: null, city: null })}
-                          className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                         >
                           Clear Filter
                         </button>
@@ -1195,7 +1267,7 @@ export const PlayerDetails = React.memo(
                   <ASRWeeklyActivityChart
                     runs={combinedActivity}
                     type="activity"
-                    themeColor="blue"
+                    themeColor="orange"
                     hideWhenEmpty
                   />
 

@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-500 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white hover:bg-orange-500 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
                   Reload
                 </button>
@@ -77,7 +77,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   this.setState({ hasError: false, error: null });
                   window.location.href = "/";
                 }}
-                className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
                 <Home size={14} /> Return Home
               </button>

@@ -7,16 +7,19 @@ import { registerSW } from "virtual:pwa-register";
 import { captureInboundUtms } from "./lib/asr-utils";
 import {
   preloadRouteChunk,
-  resolveInitialRouteKey,
+  resolveInitialRouteKeys,
 } from "./lib/route-preload";
 import { primeInitialSnapshotFetch } from "./hooks/useASRData";
 
 // Tag iOS standalone Home Screen PWAs & kick off parallel route + snapshot requests before first paint
 if (typeof window !== "undefined") {
   captureInboundUtms();
-  preloadRouteChunk(
-    resolveInitialRouteKey(window.location.pathname, import.meta.env.BASE_URL),
-  );
+  for (const key of resolveInitialRouteKeys(
+    window.location.pathname,
+    import.meta.env.BASE_URL,
+  )) {
+    preloadRouteChunk(key);
+  }
   primeInitialSnapshotFetch();
 
   const isIOS =

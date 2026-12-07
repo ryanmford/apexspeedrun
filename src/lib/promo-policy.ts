@@ -34,7 +34,7 @@ export type PromoIconName =
   | "shopping-bag"
   | "compass";
 
-export type PromoAccent = "blue" | "purple" | "emerald" | "amber" | "zinc";
+export type PromoAccent = "orange" | "purple" | "emerald" | "amber" | "zinc";
 
 export type PromoId =
   | "submit-run"
@@ -42,7 +42,7 @@ export type PromoId =
   | "setter-cert"
   | "skill-run"
   | "apw"
-  | "scaling-skool"
+  | "coach-mentorship"
   | "apex-denver"
   | "apex-merch"
   | "apex-co";
@@ -205,6 +205,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
     buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
       path: skillRunPath,
       theme,
+      forwardUtms: false,
     }),
     "skill-run",
     scope,
@@ -220,6 +221,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
     buildSisterAppUrl(CONFIG.LINKS.APW, {
       path: apwPath,
       theme,
+      forwardUtms: false,
     }),
     "apw",
     scope,
@@ -238,7 +240,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       subtitle: "Clock is open. Log verified video proof.",
       action: "submit",
       icon: "upload",
-      accent: "blue",
+      accent: "orange",
       weight: scope === "player" ? 2 : 1,
       analyticsType: "promo_submit_run",
     },
@@ -249,7 +251,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       subtitle: "Free community, training library & run audits",
       href: appendPromoUtm(CONFIG.SKOOL_LINK, "parkour-skool", scope),
       icon: "network",
-      accent: "blue",
+      accent: "orange",
       weight: scope === "player" ? 2 : 1,
       analyticsType: "promo_parkour_skool",
     },
@@ -292,19 +294,22 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
 
     // --- PAID / COMMERCIAL POOL (Strictly blocked on personal player profiles) ---
     {
-      id: "scaling-skool",
+      id: "coach-mentorship",
       tier: "paid",
-      title: "Apex Parkour Scaling Skool",
-      subtitle: "Scale your parkour coaching, training & business",
+      title: "Apex Method Mentorship",
+      subtitle: "Turn parkour craft into coaching systems & income",
       href: appendPromoUtm(
-        buildSisterAppUrl(CONFIG.LINKS.SCALING_SKOOL, { theme }),
-        "scaling-skool",
+        buildSisterAppUrl(CONFIG.LINKS.COACH_MENTORSHIP, {
+          theme,
+          forwardUtms: false,
+        }),
+        "coach-mentorship",
         scope,
       ),
       icon: "trending-up",
       accent: "amber",
       weight: isGymProfile ? 3 : 2,
-      analyticsType: "promo_scaling_skool",
+      analyticsType: "promo_coach_mentorship",
     },
     {
       id: "apex-denver",
@@ -334,7 +339,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       title: "Apex Movement CO",
       subtitle: "Coaching mentorship & the full Apex ecosystem",
       href: appendPromoUtm(
-        buildSisterAppUrl(CONFIG.LINKS.HQ, { theme }),
+        buildSisterAppUrl(CONFIG.LINKS.HQ, { theme, forwardUtms: false }),
         "apex-co",
         scope,
       ),

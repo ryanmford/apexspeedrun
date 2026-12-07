@@ -783,7 +783,7 @@ export const MapCoursesView = React.memo(
                   <button
                     type="button"
                     onClick={clearLocationFilter}
-                    className="inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    className="inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                     title="Clear location filter"
                   >
                     <MapPin size={10} />
@@ -808,7 +808,7 @@ export const MapCoursesView = React.memo(
                     type="button"
                     onClick={clearAllFilters}
                     className={cn(
-                      "px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                       isDark
                         ? "border-white/[0.12] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
                         : "border-black/[0.12] text-zinc-700 hover:text-black hover:bg-black/[0.04]",
@@ -829,8 +829,8 @@ export const MapCoursesView = React.memo(
                   className={cn(
                     "flex flex-col gap-1.5 rounded-2xl border p-1.5",
                     isDark
-                      ? "bg-zinc-900/70 border-blue-500/20"
-                      : "bg-white/90 border-blue-500/20",
+                      ? "bg-zinc-900/70 border-orange-500/20"
+                      : "bg-white/90 border-orange-500/20",
                   )}
                 >
                   {pinnedDisplayName && (
@@ -857,13 +857,13 @@ export const MapCoursesView = React.memo(
                         }
                         title={`Open ${pinnedDisplayName}'s profile`}
                         className={cn(
-                          "inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] px-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          "inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] px-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                           isDark
-                            ? "text-zinc-100 hover:bg-white/8 hover:text-blue-400"
-                            : "text-zinc-900 hover:bg-black/5 hover:text-blue-600",
+                            ? "text-zinc-100 hover:bg-white/8 hover:text-orange-400"
+                            : "text-zinc-900 hover:bg-black/5 hover:text-orange-600",
                         )}
                       >
-                        <Pin size={11} className="text-blue-500 fill-blue-500 shrink-0" />
+                        <Pin size={11} className="text-orange-500 fill-orange-500 shrink-0" />
                         <span className="truncate">{pinnedDisplayName}</span>
                       </button>
                       <button
@@ -875,7 +875,7 @@ export const MapCoursesView = React.memo(
                         aria-label={`Unpin ${pinnedDisplayName}`}
                         title={`Unpin ${pinnedDisplayName}`}
                         className={cn(
-                          "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                           isDark
                             ? "text-zinc-400 hover:text-white hover:bg-white/10"
                             : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
@@ -913,9 +913,9 @@ export const MapCoursesView = React.memo(
                     }
                   }}
                   className={cn(
-                    "flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                    "flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                     userLocation && sortMode === "nearest"
-                      ? "bg-blue-600 border-blue-500 text-white"
+                      ? "bg-orange-600 border-orange-500 text-white"
                       : isDark
                         ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
                         : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
@@ -941,7 +941,7 @@ export const MapCoursesView = React.memo(
                     type="button"
                     onClick={() => setSortMode("runs_desc")}
                     className={cn(
-                      "px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                      "px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                       isDark
                         ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
                         : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
@@ -1048,7 +1048,7 @@ export const MapCoursesView = React.memo(
                         <button
                           type="button"
                           onClick={handleJumpToNearest}
-                          className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                         >
                           FRAME NEAREST
                         </button>
@@ -1056,7 +1056,7 @@ export const MapCoursesView = React.memo(
                           type="button"
                           onClick={() => handleItemClick(nearestOverallCourse)}
                           className={cn(
-                            "w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             isDark
                               ? "bg-zinc-900 border-white/[0.1] text-zinc-200 hover:bg-zinc-800"
                               : "bg-white border-black/[0.1] text-zinc-800 hover:bg-zinc-50",
@@ -1084,7 +1084,7 @@ export const MapCoursesView = React.memo(
                           type="button"
                           onClick={() => mapRef.current?.fitToCourses?.()}
                           className={cn(
-                            "min-h-[44px] px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "min-h-[44px] px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             isDark
                               ? "bg-white text-black hover:bg-zinc-200"
                               : "bg-zinc-900 text-white hover:bg-zinc-800",
@@ -1097,7 +1097,7 @@ export const MapCoursesView = React.memo(
                             type="button"
                             onClick={() => setMapFilterMode("all")}
                             className={cn(
-                              "min-h-[44px] px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                              "min-h-[44px] px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                               isDark
                                 ? "border-white/20 text-white hover:bg-white/10"
                                 : "border-black/20 text-zinc-900 hover:bg-black/5",
@@ -1204,7 +1204,7 @@ export const MapCoursesView = React.memo(
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               aria-label={isSidebarOpen ? "Collapse course list" : "Expand course list"}
               className={cn(
-                "flex absolute top-6 z-20 items-center justify-center min-w-[44px] h-12 rounded-r-xl border border-l-0 shadow-lg transition-all duration-200 ease-out cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "flex absolute top-6 z-20 items-center justify-center min-w-[44px] h-12 rounded-r-xl border border-l-0 shadow-lg transition-all duration-200 ease-out cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 isSidebarOpen ? "left-[416px] lg:left-[456px]" : "left-0",
                 theme === "dark"
                   ? "bg-zinc-950/96 border-white/[0.1] text-white hover:bg-zinc-800"

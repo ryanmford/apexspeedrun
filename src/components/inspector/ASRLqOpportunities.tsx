@@ -86,7 +86,7 @@ export const ASRLqOpportunities = React.memo(
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
-          className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer"
+          className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-amber-500/15 text-amber-500">
@@ -160,7 +160,7 @@ export const ASRLqOpportunities = React.memo(
                   <button
                     type="button"
                     onClick={onFindUnrunCourses}
-                    className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                   >
                     <MapPin size={12} />
                     <span>FIND UNRUN COURSES</span>
@@ -210,7 +210,7 @@ export const ASRLqOpportunities = React.memo(
                               courseMeta as Record<string, unknown>,
                             )
                           }
-                          className="flex-1 min-w-0 text-left px-3 py-2.5 min-h-[52px] flex items-center justify-between gap-3 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                          className="flex-1 min-w-0 text-left px-3 py-2.5 min-h-[52px] flex items-center justify-between gap-3 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
                         >
                           <div className="flex flex-col min-w-0">
                             <span className="text-xs font-black uppercase tracking-tight truncate">
@@ -242,10 +242,10 @@ export const ASRLqOpportunities = React.memo(
                           aria-label={`Submit improved run for ${target.courseName}`}
                           title="Submit Run"
                           className={cn(
-                            "min-w-[44px] min-h-[52px] border-l flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer",
+                            "min-w-[44px] min-h-[52px] border-l flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
                             isDark
-                              ? "border-white/[0.06] text-blue-400 hover:bg-blue-500/15"
-                              : "border-black/[0.06] text-blue-600 hover:bg-blue-50",
+                              ? "border-white/[0.06] text-orange-400 hover:bg-orange-500/15"
+                              : "border-black/[0.06] text-orange-600 hover:bg-orange-50",
                           )}
                         >
                           <UploadCloud size={15} />
@@ -259,10 +259,10 @@ export const ASRLqOpportunities = React.memo(
                     type="button"
                     onClick={onFindBoostCourses}
                     className={cn(
-                      "mt-1 w-full min-h-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                      "mt-1 w-full min-h-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                       isDark
-                        ? "bg-blue-500/12 border-blue-500/30 text-blue-400 hover:bg-blue-500/20"
-                        : "bg-blue-50 border-blue-500/25 text-blue-600 hover:bg-blue-100/80",
+                        ? "bg-orange-500/12 border-orange-500/30 text-orange-400 hover:bg-orange-500/20"
+                        : "bg-orange-50 border-orange-500/25 text-orange-600 hover:bg-orange-100/80",
                     )}
                   >
                     <MapPin size={13} />

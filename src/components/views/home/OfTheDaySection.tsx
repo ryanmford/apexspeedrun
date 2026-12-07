@@ -126,10 +126,10 @@ export const OfTheDaySection = React.memo(
         displayName: pFlags ? `${pFlags} ${topPlayer.name}` : topPlayer.name,
         label: "Player of the Day",
         icon: <User className="w-4 h-4" />,
-        color: "text-blue-500",
-        bg: "bg-blue-500/10",
-        hoverBg: "group-hover:bg-blue-500",
-        hoverText: "group-hover:text-blue-500 dark:group-hover:text-blue-400",
+        color: "text-orange-500",
+        bg: "bg-orange-500/10",
+        hoverBg: "group-hover:bg-orange-500",
+        hoverText: "group-hover:text-orange-600 dark:group-hover:text-orange-400",
         prefetchPlayerKey: normalizeName(topPlayer.pKey || topPlayer.name),
         metrics: [
           { label: "Rank", value: topPlayer._gRank ? `#${topPlayer._gRank}` : "UR" },
@@ -225,7 +225,7 @@ export const OfTheDaySection = React.memo(
                       ? `Watch ${feat.label}: ${feat.displayName}`
                       : `Open ${feat.label}: ${feat.displayName}`
                   }
-                  className="absolute inset-0 z-10 rounded-2xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                  className="absolute inset-0 z-10 rounded-2xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
                 />
 
                 <div className="w-full relative flex flex-col gap-2 pointer-events-none">
@@ -244,7 +244,7 @@ export const OfTheDaySection = React.memo(
                       onFocus={handlePrefetch}
                       aria-label={feat.titleAction.ariaLabel}
                       className={cn(
-                        "relative z-20 pointer-events-auto text-left font-display text-xl sm:text-2xl md:text-3xl font-black transition-colors uppercase tracking-tight leading-tight text-wrap break-words w-fit max-w-full min-h-[44px] sm:min-h-0 flex items-center pr-12 pb-0.5 text-zinc-900 dark:text-white hover:underline decoration-pink-500/60 underline-offset-4 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "relative z-20 pointer-events-auto text-left font-display text-xl sm:text-2xl md:text-3xl font-black transition-colors uppercase tracking-tight leading-tight text-wrap break-words w-fit max-w-full min-h-[44px] sm:min-h-0 flex items-center pr-12 pb-0.5 text-zinc-900 dark:text-white hover:underline decoration-pink-500/60 underline-offset-4 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         feat.hoverText,
                       )}
                     >
@@ -308,7 +308,7 @@ export const OfTheDaySection = React.memo(
                               }}
                               aria-label={m.ariaLabel || `Open ${valStr}`}
                               className={cn(
-                                "relative z-20 pointer-events-auto text-left font-black inline-flex flex-wrap items-center min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 mt-0.5 leading-none break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-pink-500 dark:hover:text-pink-400 underline decoration-current/30 hover:decoration-pink-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                                "relative z-20 pointer-events-auto text-left font-black inline-flex flex-wrap items-center min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 mt-0.5 leading-none break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-pink-500 dark:hover:text-pink-400 underline decoration-current/30 hover:decoration-pink-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                                 valueSizeCls,
                               )}
                             >

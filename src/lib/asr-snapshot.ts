@@ -13,6 +13,7 @@ import type {
 import {
   isPlaceholderPlayer,
   isQualifiedAthlete,
+  normalizeCountryKey,
   normalizeName,
 } from "./asr-utils.ts";
 
@@ -837,6 +838,7 @@ export function filterCoursesByLocationAndSetter<
   filters: { country?: string; city?: string; setter?: string },
 ): T[] {
   const normCountry = normalizeName(filters.country || "");
+  const targetCountryKey = normalizeCountryKey(filters.country || "");
   const normCity = normalizeName(filters.city || "");
   const normSetter = normalizeName(filters.setter || "");
   if (!normCountry && !normCity && !normSetter) return [...courses];
@@ -850,7 +852,14 @@ export function filterCoursesByLocationAndSetter<
     if (item?.isDivider) return true;
     if (normCountry) {
       const itemCountry = normalizeName(String(item.country || ""));
-      if (itemCountry !== normCountry && !itemCountry.includes(normCountry)) {
+      const itemCountryKey = normalizeCountryKey(String(item.country || ""));
+      const matchesCanonical =
+        Boolean(targetCountryKey) && itemCountryKey === targetCountryKey;
+      if (
+        !matchesCanonical &&
+        itemCountry !== normCountry &&
+        !itemCountry.includes(normCountry)
+      ) {
         return false;
       }
     }

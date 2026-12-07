@@ -265,7 +265,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Pinned Record",
             label: pinnedPlayer.name,
             meta: `${Number(pinnedPlayer.rating || 0).toFixed(2)} LQ · ${pinnedPlayer.courses || 0} Courses`,
-            icon: <Pin size={15} className="text-blue-500" />,
+            icon: <Pin size={15} className="text-orange-500" />,
             prefetchPlayerKey: pinnedNormKey,
             onSelect: () =>
               selectEntity(
@@ -318,7 +318,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Pinned Record",
             label: "Compare My Stats",
             meta: `Head-to-head matchup for ${pinnedPlayer.name}`,
-            icon: <ArrowLeftRight size={15} className="text-blue-500" />,
+            icon: <ArrowLeftRight size={15} className="text-orange-500" />,
             prefetchPlayerKey: pinnedNormKey,
             onSelect: () => {
               handleClose();
@@ -486,7 +486,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Quick Jumps",
             label: "Submit a Run",
             meta: "Raw video proof & Apex Skool audit",
-            icon: <Plus size={15} className="text-blue-500" />,
+            icon: <Plus size={15} className="text-orange-500" />,
             onSelect: () => {
               handleClose();
               setIsSubmitModalOpen(true);
@@ -508,7 +508,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Popular Courses",
             label: c.name,
             meta: `${c.totalAllTimeRuns || 0} Runs${c.city ? ` · ${c.city}` : ""}`,
-            icon: <MapPin size={15} className="text-blue-500" />,
+            icon: <MapPin size={15} className="text-orange-500" />,
             prefetchCourseName: c.name,
             onSelect: () =>
               selectEntity(
@@ -609,7 +609,7 @@ export const ASRGlobalSearch = React.memo(
           section: "Courses",
           label: c.name,
           meta: `${c.totalAllTimeRuns || 0} Runs${c.city ? ` · ${c.city}` : ""}`,
-          icon: <MapPin size={15} className="text-blue-500" />,
+          icon: <MapPin size={15} className="text-orange-500" />,
           prefetchCourseName: c.name,
           onSelect: () =>
             selectEntity(
@@ -626,7 +626,7 @@ export const ASRGlobalSearch = React.memo(
           section: "Courses",
           label: `View all ${matchedCourses.length} matching courses on Map`,
           meta: `Filter map by "${trimmed}"`,
-          icon: <MapIcon size={15} className="text-blue-500" />,
+          icon: <MapIcon size={15} className="text-orange-500" />,
           onSelect: () => {
             handleClose();
             navigate(`/courses?q=${encodeURIComponent(trimmed)}`);
@@ -663,7 +663,7 @@ export const ASRGlobalSearch = React.memo(
           section: "Athletes",
           label: p.name,
           meta: `${Number(p.rating || 0).toFixed(2)} LQ · ${p.runs || 0} Runs`,
-          icon: <User size={15} className="text-blue-400" />,
+          icon: <User size={15} className="text-orange-400" />,
           prefetchPlayerKey: normalizeName(p.pKey || p.name),
           onSelect: () =>
             selectEntity(
@@ -682,7 +682,7 @@ export const ASRGlobalSearch = React.memo(
             icon: (
               <Pin
                 size={14}
-                className={isRowPinned ? "fill-blue-500 text-blue-500" : ""}
+                className={isRowPinned ? "fill-orange-500 text-orange-500" : ""}
               />
             ),
             onClick: () => {
@@ -721,7 +721,7 @@ export const ASRGlobalSearch = React.memo(
           section: "Athletes",
           label: `View all ${matchedPlayers.length} matching athletes in Rankings`,
           meta: `Filter rankings by "${trimmed}"`,
-          icon: <Users size={15} className="text-blue-400" />,
+          icon: <Users size={15} className="text-orange-400" />,
           onSelect: () => {
             handleClose();
             navigate(`/rankings?q=${encodeURIComponent(trimmed)}`);
@@ -916,7 +916,7 @@ export const ASRGlobalSearch = React.memo(
           >
             <Search
               size={18}
-              className="text-blue-500 shrink-0"
+              className="text-orange-500 shrink-0"
               strokeWidth={2.5}
             />
             <input
@@ -952,7 +952,7 @@ export const ASRGlobalSearch = React.memo(
                 }}
                 aria-label="Clear search query"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
                     ? "text-zinc-400 hover:bg-white/10"
                     : "text-zinc-500 hover:bg-black/5",
@@ -966,7 +966,7 @@ export const ASRGlobalSearch = React.memo(
                 onClick={handleClose}
                 aria-label="Close search"
                 className={cn(
-                  "px-2.5 min-h-[44px] sm:min-h-[36px] rounded-lg border text-[10px] font-mono uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "px-2.5 min-h-[44px] sm:min-h-[36px] rounded-lg border text-[10px] font-mono uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
                     ? "border-white/15 text-zinc-400 hover:text-white"
                     : "border-black/10 text-zinc-500 hover:text-black",
@@ -996,7 +996,7 @@ export const ASRGlobalSearch = React.memo(
                       <button
                         type="button"
                         onClick={clearRecentSearches}
-                        className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-blue-500 transition-colors min-h-[44px] sm:min-h-[32px] px-2 rounded-md cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-orange-500 transition-colors min-h-[44px] sm:min-h-[32px] px-2 rounded-md cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                       >
                         Clear
                       </button>
@@ -1035,8 +1035,8 @@ export const ASRGlobalSearch = React.memo(
                             "w-full min-h-[44px] flex items-center gap-1 rounded-xl transition-colors cursor-pointer",
                             isActive
                               ? theme === "dark"
-                                ? "bg-blue-500/18 text-white"
-                                : "bg-blue-500/10 text-zinc-950"
+                                ? "bg-orange-500/18 text-white"
+                                : "bg-orange-500/10 text-zinc-950"
                               : theme === "dark"
                                 ? "text-zinc-200 hover:bg-white/5"
                                 : "text-zinc-800 hover:bg-black/5",
@@ -1074,13 +1074,13 @@ export const ASRGlobalSearch = React.memo(
                               aria-label={item.secondaryAction.label}
                               title={item.secondaryAction.label}
                               className={cn(
-                                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                                 !item.tertiaryAction && "mr-0.5",
                                 item.secondaryAction.active
-                                  ? "text-blue-500 bg-blue-500/15"
+                                  ? "text-orange-500 bg-orange-500/15"
                                   : theme === "dark"
-                                    ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
-                                    : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
+                                    ? "text-zinc-400 hover:text-orange-400 hover:bg-orange-500/15"
+                                    : "text-zinc-500 hover:text-orange-600 hover:bg-orange-50",
                               )}
                             >
                               {item.secondaryAction.icon}
@@ -1096,10 +1096,10 @@ export const ASRGlobalSearch = React.memo(
                               aria-label={item.tertiaryAction.label}
                               title={item.tertiaryAction.label}
                               className={cn(
-                                "min-w-[44px] min-h-[44px] mr-0.5 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                                "min-w-[44px] min-h-[44px] mr-0.5 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                                 theme === "dark"
-                                  ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
-                                  : "text-zinc-500 hover:text-blue-600 hover:bg-blue-50",
+                                  ? "text-zinc-400 hover:text-orange-400 hover:bg-orange-500/15"
+                                  : "text-zinc-500 hover:text-orange-600 hover:bg-orange-50",
                               )}
                             >
                               {item.tertiaryAction.icon}

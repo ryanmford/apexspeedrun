@@ -40,7 +40,9 @@ import {
   buildProductionCsp,
   extractInlineScriptHashes,
   injectStaticCspMeta,
+  normalizeCspConnectOrigin,
 } from "../server-utils";
+import { resolveInitialRouteKeys } from "../route-preload";
 import {
   useSessionQueueStore,
   MAX_SESSION_QUEUE_COURSES,
@@ -779,6 +781,72 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(useSessionQueueStore.getState().queuedCourses).not.toContain("COURSE 3");
     useSessionQueueStore.getState().clearQueue();
   });
+
+  it("allowlists validated VITE_API_ORIGIN in CSP connect-src, emits multi-nationality JSON-LD, and preloads deep-link inspector chunks [SPEED-038]", () => {
+    expect(normalizeCspConnectOrigin("https://api.apexspeedrun.com/v1/snapshot")).toBe(
+      "https://api.apexspeedrun.com",
+    );
+    expect(normalizeCspConnectOrigin("http://localhost:8787/api")).toBe(
+      "http://localhost:8787",
+    );
+    // Rejects insecure non-localhost HTTP origins
+    expect(normalizeCspConnectOrigin("http://insecure.example.com")).toBeNull();
+
+    const htmlWithApi = injectStaticCspMeta(
+      "<!doctype html><html><head><meta charset=\"UTF-8\" /></head><body></body></html>",
+      { apiOrigin: "https://api.apexspeedrun.com/api" },
+    );
+    expect(htmlWithApi).toContain("https://api.apexspeedrun.com");
+
+    const dualJsonLd = buildPersonJsonLd("https://apexspeedrun.com", {
+      name: "Dual Athlete",
+      slug: "dual-athlete",
+      role: "player",
+      countryName: "Tunisia, France",
+      description: "Verified speed parkour athlete",
+    }) as { nationality?: unknown };
+    expect(dualJsonLd.nationality).toEqual([
+      { "@type": "Country", name: "Tunisia" },
+      { "@type": "Country", name: "France" },
+    ]);
+
+    expect(resolveInitialRouteKeys("/courses/tivoli")).toEqual([
+      "courses",
+      "inspector",
+    ]);
+    expect(resolveInitialRouteKeys("/players/ben-melick")).toEqual([
+      "rankings",
+      "inspector",
+    ]);
+    expect(resolveInitialRouteKeys("/setters/ryan-ford")).toEqual([
+      "rankings",
+      "inspector",
+    ]);
+    expect(resolveInitialRouteKeys("/rankings")).toEqual(["rankings"]);
+  });
+
+  it("defines Apple Color Emoji Fire Orange @theme tokens and course pin color while preserving GPS puck distinction [SPEED-039]", () => {
+    const css = fs.readFileSync(
+      path.join(process.cwd(), "src", "index.css"),
+      "utf-8",
+    );
+    expect(css).toContain("--color-orange-400: #ff9840");
+    expect(css).toContain("--color-orange-500: #fe732c");
+    expect(css).toContain("--color-orange-600: #cf4108");
+    // OS GPS location puck stays distinct blue
+    expect(css).toContain("#4285f4");
+
+    const { geojson } = buildCoursesGeoJson([
+      { name: "Tier Low", parsedCoords: [39.741, -105.001], totalAllTimeRuns: 5 },
+      { name: "Tier Core", parsedCoords: [39.745, -105.006], totalAllTimeRuns: 20 },
+      { name: "Tier Deep", parsedCoords: [39.751, -105.012], totalAllTimeRuns: 60 },
+    ]);
+    expect(geojson.features).toHaveLength(3);
+    expect(geojson.features[0]?.properties?.pinColor).toBe("#ff9840");
+    expect(geojson.features[1]?.properties?.pinColor).toBe("#fe732c");
+    expect(geojson.features[2]?.properties?.pinColor).toBe("#cf4108");
+  });
 });
+
 
 

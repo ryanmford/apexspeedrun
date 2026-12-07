@@ -321,8 +321,8 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         "flex flex-col transition-colors duration-200",
         view === "courses" ? "fixed inset-0 overflow-hidden" : "min-h-[100dvh]",
         theme === "dark" 
-          ? "dark theme-bg-base text-zinc-100 selection:bg-blue-500/30" 
-          : "theme-bg-base text-zinc-900 selection:bg-blue-500/20",
+          ? "dark theme-bg-base text-zinc-100 selection:bg-orange-500/30" 
+          : "theme-bg-base text-zinc-900 selection:bg-orange-500/20",
       )}
     >
       {view !== "courses" && (
@@ -360,7 +360,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
 
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-blue-600 focus:text-white focus:text-xs focus:font-black focus:uppercase focus:tracking-wider focus:shadow-xl"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-orange-600 focus:text-white focus:text-xs focus:font-black focus:uppercase focus:tracking-wider focus:shadow-xl"
       >
         Skip to content
       </a>
@@ -416,7 +416,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 fallback={
                   view === "courses" ? (
                     <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                      <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                      <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin opacity-70" />
                     </div>
                   ) : null
                 }
@@ -436,7 +436,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
             <RouteErrorBoundary resetKey={backgroundLocation.pathname}>
             <React.Suspense fallback={
               <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin opacity-70" />
               </div>
             }>
             <Routes location={backgroundLocation}>

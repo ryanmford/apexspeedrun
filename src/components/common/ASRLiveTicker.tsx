@@ -237,10 +237,10 @@ export const ASRLiveTicker = React.memo(
               );
             }}
             className={cn(
-              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
+              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-orange-500 rounded-[2px] active:scale-95",
               useDarkSurface
-                ? "text-white hover:text-blue-400"
-                : "text-zinc-900 hover:text-blue-500",
+                ? "text-white hover:text-orange-400"
+                : "text-zinc-900 hover:text-orange-600",
             )}
           >
             {entry.courseFlag && (
@@ -286,10 +286,10 @@ export const ASRLiveTicker = React.memo(
               );
             }}
             className={cn(
-              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
+              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-orange-500 rounded-[2px] active:scale-95",
               useDarkSurface
-                ? "text-white hover:text-blue-400"
-                : "text-zinc-900 hover:text-blue-500",
+                ? "text-white hover:text-orange-400"
+                : "text-zinc-900 hover:text-orange-600",
             )}
           >
             {entry.athleteFlag && (

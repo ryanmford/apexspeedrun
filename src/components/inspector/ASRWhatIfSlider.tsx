@@ -443,7 +443,7 @@ export const ASRWhatIfSlider = ({
               )}
             >
               <div className="flex flex-col min-w-0">
-                <span className="text-sm font-black text-blue-500 uppercase truncate">
+                <span className="text-sm font-black text-orange-500 uppercase truncate">
                   {selectedAthlete.name}
                 </span>
                 <span className="text-[10px] opacity-60 font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 flex-wrap mt-0.5 tabular-nums">
@@ -466,7 +466,7 @@ export const ASRWhatIfSlider = ({
                   userDismissedPinnedRef.current = true;
                   setSelectedAthlete(null);
                 }}
-                className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
                 <span className="w-6 h-6 rounded-lg bg-black/10 dark:bg-white/10 flex items-center justify-center">
                   <X size={12} className="text-black dark:text-white" />
@@ -587,7 +587,7 @@ export const ASRWhatIfSlider = ({
                   ? "text-amber-500"
                   : isPR
                     ? "text-emerald-500"
-                    : "text-blue-500",
+                    : "text-orange-500",
               )}
             >
               #<RollingNumber value={simulatedPlacement} decimals={0} />
@@ -614,7 +614,7 @@ export const ASRWhatIfSlider = ({
                       ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 font-bold"
                       : isPR
                         ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 font-bold"
-                        : "bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold"
+                        : "bg-orange-500/10 text-orange-600 dark:text-orange-400 font-bold"
                     : "opacity-65",
                 )}
               >
@@ -648,7 +648,7 @@ export const ASRWhatIfSlider = ({
                   ? "bg-amber-500"
                   : isPR
                     ? "bg-emerald-500"
-                    : "bg-blue-500",
+                    : "bg-orange-500",
               )}
               style={{ width: `${progressPct}%` }}
             />
@@ -691,7 +691,7 @@ export const ASRWhatIfSlider = ({
             aria-label="Simulate course time"
             aria-valuetext={`${targetTime.toFixed(2)} seconds`}
             onChange={(e) => setRawTargetTime(parseFloat(e.target.value))}
-            className="absolute top-1/2 -translate-y-1/2 w-full h-[56px] opacity-0 cursor-ew-resize z-30 touch-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
+            className="absolute top-1/2 -translate-y-1/2 w-full h-[56px] opacity-0 cursor-ew-resize z-30 touch-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-full"
             style={{ WebkitAppearance: "none" }}
           />
 
@@ -733,11 +733,11 @@ export const ASRWhatIfSlider = ({
           className={cn(
             "flex flex-col gap-2.5 p-3.5 rounded-xl border relative overflow-hidden asr-fade-in",
             isDark
-              ? "bg-blue-500/8 border-blue-500/20"
-              : "bg-blue-50/80 border-blue-500/20",
+              ? "bg-orange-500/8 border-orange-500/20"
+              : "bg-orange-50/80 border-orange-500/20",
           )}
         >
-          <div className="text-[10px] font-black uppercase text-blue-500 tracking-widest">
+          <div className="text-[10px] font-black uppercase text-orange-500 tracking-widest">
             All-Time Delta
           </div>
 
@@ -754,14 +754,14 @@ export const ASRWhatIfSlider = ({
                   size={12}
                   className={
                     globalImpact.isImprovement
-                      ? "text-blue-500"
+                      ? "text-orange-500"
                       : "text-zinc-500"
                   }
                 />
                 <div
                   className={cn(
                     "text-base sm:text-lg font-black tabular-nums",
-                    globalImpact.isImprovement ? "text-blue-500" : "",
+                    globalImpact.isImprovement ? "text-orange-500" : "",
                   )}
                 >
                   <RollingNumber value={globalImpact.newRating} decimals={3} />
@@ -782,14 +782,14 @@ export const ASRWhatIfSlider = ({
                   size={12}
                   className={
                     globalImpact.isImprovement
-                      ? "text-blue-500"
+                      ? "text-orange-500"
                       : "text-zinc-500"
                   }
                 />
                 <div
                   className={cn(
                     "text-base sm:text-lg font-black tabular-nums",
-                    globalImpact.isImprovement ? "text-blue-500" : "",
+                    globalImpact.isImprovement ? "text-orange-500" : "",
                   )}
                 >
                   {globalImpact.newRank === "UR" ? (

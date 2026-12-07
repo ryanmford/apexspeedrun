@@ -34,7 +34,7 @@ describe("promo-policy", () => {
     expect(ids.has("apw")).toBe(false);
 
     // Paid / commercial promos must NEVER appear on personal profiles
-    expect(ids.has("scaling-skool")).toBe(false);
+    expect(ids.has("coach-mentorship")).toBe(false);
     expect(ids.has("apex-denver")).toBe(false);
     expect(ids.has("apex-merch")).toBe(false);
     expect(ids.has("apex-co")).toBe(false);
@@ -106,9 +106,9 @@ describe("promo-policy", () => {
       entityLocation: "Denver, Colorado",
     });
     expect(apexDenverGym.some((p) => p.id === "apex-denver")).toBe(false);
-    // Gym profiles weight Scaling Skool highest (weight 3)
-    const scalingOnGym = apexDenverGym.find((p) => p.id === "scaling-skool");
-    expect(scalingOnGym?.weight).toBe(3);
+    // Gym profiles weight Apex Method Mentorship highest (weight 3)
+    const mentorshipOnGym = apexDenverGym.find((p) => p.id === "coach-mentorship");
+    expect(mentorshipOnGym?.weight).toBe(3);
   });
 
   it("uses Apex Movement CO branding, links to apexmovement.co, and appends UTM tags", () => {
@@ -134,9 +134,10 @@ describe("promo-policy", () => {
     expect(apexCo?.href).toContain("utm_campaign=apex-co");
     expect(apexCo?.href).toContain("utm_content=course");
 
-    const scaling = eligible.find((p) => p.id === "scaling-skool");
-    expect(scaling?.href).toContain("https://apexmovement.co/coach");
-    expect(scaling?.href).toContain("utm_campaign=scaling-skool");
+    const mentorship = eligible.find((p) => p.id === "coach-mentorship");
+    expect(mentorship?.title).toBe("Apex Method Mentorship");
+    expect(mentorship?.href).toContain("https://apexmovement.co/coach");
+    expect(mentorship?.href).toContain("utm_campaign=coach-mentorship");
 
     const apw = eligible.find((p) => p.id === "apw");
     expect(apw?.href).toContain("q=C4C");

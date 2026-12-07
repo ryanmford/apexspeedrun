@@ -13,7 +13,11 @@ import { PlayerProfile, SetterProfile, TeamProfile } from "../../types";
 import {
   CONFIG,
   cn,
+  getCombinedFlags,
+  normalizeCountryKey,
+  normalizeForSearch,
   pruneOrphanedDividers,
+  resolvePlayerCountries,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
@@ -195,34 +199,28 @@ export const RankingsView = React.memo(
     const rawPlayerList = usePlayerList();
     const teamList = useTeamList();
 
-    // Available countries in current division for the Country filter
+    // Available countries in current division for the Country filter (1 country per entry; dual-nationality players counted in each)
     const countryOptions = useMemo(() => {
       const counts = new Map<
         string,
-        { name: string; count: number; flag: string }
+        { key: string; name: string; count: number; flag: string }
       >();
       for (const item of rawPlayerList) {
         if ((item as { isDivider?: boolean }).isDivider) continue;
-        const cName = String(item.countryName || "").trim();
-        if (
-          !cName ||
-          cName.toUpperCase() === "UNKNOWN" ||
-          cName === CONFIG.FALLBACKS.UNKNOWN_LOCATION
-        ) {
-          continue;
-        }
-        const key = cName.toUpperCase();
-        const existing = counts.get(key);
-        if (existing) {
-          existing.count += 1;
-        } else {
-          const rawFlag = String(item.townFlag || item.region || "").trim();
-          const firstFlag = rawFlag.split(/\s+/)[0] || "";
-          counts.set(key, {
-            name: cName,
-            count: 1,
-            flag: firstFlag && firstFlag !== "🏳️" ? firstFlag : "",
-          });
+        const countries = resolvePlayerCountries(item);
+        for (const c of countries) {
+          const existing = counts.get(c.key);
+          if (existing) {
+            existing.count += 1;
+            if (!existing.flag && c.flag) existing.flag = c.flag;
+          } else {
+            counts.set(c.key, {
+              key: c.key,
+              name: c.name,
+              count: 1,
+              flag: c.flag,
+            });
+          }
         }
       }
       return Array.from(counts.values()).sort(
@@ -230,15 +228,43 @@ export const RankingsView = React.memo(
       );
     }, [rawPlayerList]);
 
+    const activeCountryKey = useMemo(
+      () => normalizeCountryKey(selectedCountry),
+      [selectedCountry],
+    );
+
+    const selectedCountryValue = useMemo(() => {
+      if (!activeCountryKey) return "";
+      return countryOptions.find((c) => c.key === activeCountryKey)?.name || "";
+    }, [activeCountryKey, countryOptions]);
+
+    // Clear ?country= only when division/gender switch leaves zero matches AFTER data has loaded
+    useEffect(() => {
+      if (!selectedCountry || countryOptions.length === 0) return;
+      const stillExists = Boolean(
+        activeCountryKey && countryOptions.some((c) => c.key === activeCountryKey),
+      );
+      if (!stillExists) {
+        setSearchParams(
+          (prev) => {
+            if (!prev.has("country")) return prev;
+            const next = new URLSearchParams(prev);
+            next.delete("country");
+            return next;
+          },
+          { replace: true, preventScrollReset: true },
+        );
+      }
+    }, [activeCountryKey, countryOptions, selectedCountry, setSearchParams]);
+
     const playerList = useMemo(() => {
       let working = rawPlayerList;
-      if (selectedCountry) {
-        const normTarget = selectedCountry.toUpperCase();
+      if (activeCountryKey) {
         working = pruneOrphanedDividers(
           working.filter((item) => {
             if ((item as { isDivider?: boolean }).isDivider) return true;
-            return (
-              String(item.countryName || "").trim().toUpperCase() === normTarget
+            return resolvePlayerCountries(item).some(
+              (c) => c.key === activeCountryKey,
             );
           }),
         );
@@ -275,10 +301,11 @@ export const RankingsView = React.memo(
         if (Math.abs(ratingDiff) > 0.000001) return ratingDiff;
         return (b.runs || 0) - (a.runs || 0);
       });
-    }, [rawPlayerList, selectedCountry, playerSort, sortDir]);
+    }, [rawPlayerList, activeCountryKey, playerSort, sortDir]);
 
     const formattedSetters = useMemo(() => {
       const base = (settersList || []).map((s) => {
+        const athlete = s.pKey ? atMet?.[s.pKey] : undefined;
         const sets = s.sets || 0;
         const leads = s.leads || 0;
         const assists = s.assists || 0;
@@ -293,9 +320,16 @@ export const RankingsView = React.memo(
           s.certLevel || "",
           loc,
         ].filter(Boolean);
+        const countryTerms = resolvePlayerCountries(athlete || s)
+          .map((c) => `${c.key} ${c.name}`)
+          .join(" ");
         return {
           ...s,
+          region: getCombinedFlags(s, athlete) || s.region,
           subtitle: subtitleParts.join(" · "),
+          searchKey: normalizeForSearch(
+            `${s.searchKey || ""} ${s.name || ""} ${loc} ${athlete?.countryName || ""} ${countryTerms}`,
+          ),
         };
       });
 
@@ -315,7 +349,7 @@ export const RankingsView = React.memo(
         ...s,
         currentRank: sortDir === "desc" ? idx + 1 : s.currentRank,
       }));
-    }, [settersList, setterSort, sortDir]);
+    }, [settersList, setterSort, sortDir, atMet]);
 
     const handlePlayerClick = React.useCallback(
       (p: PlayerProfile) => {
@@ -715,10 +749,10 @@ export const RankingsView = React.memo(
                       <div
                         className={cn(
                           "relative inline-flex items-center rounded-lg border transition-colors",
-                          selectedCountry
+                          selectedCountryValue
                             ? isDark
-                              ? "bg-blue-500/12 border-blue-500/35 text-blue-300"
-                              : "bg-blue-50 border-blue-500/35 text-blue-700"
+                              ? "bg-orange-500/12 border-orange-500/35 text-orange-300"
+                              : "bg-orange-50 border-orange-500/35 text-orange-700"
                             : isDark
                               ? "bg-zinc-900 border-white/[0.08] text-zinc-300"
                               : "bg-zinc-100 border-black/[0.08] text-zinc-700",
@@ -730,7 +764,7 @@ export const RankingsView = React.memo(
                         />
                         <select
                           aria-label="Filter players by country"
-                          value={selectedCountry}
+                          value={selectedCountryValue}
                           onChange={(e) => handleCountryChange(e.target.value)}
                           className={cn(
                             "appearance-none bg-transparent pl-1.5 pr-6 min-h-[44px] sm:min-h-[32px] text-[16px] font-bold tracking-tight cursor-pointer outline-none max-w-[185px] truncate",
@@ -745,7 +779,7 @@ export const RankingsView = React.memo(
                           </option>
                           {countryOptions.map((c) => (
                             <option
-                              key={c.name}
+                              key={c.key}
                               value={c.name}
                               className={isDark ? "bg-zinc-950 text-zinc-100" : "bg-white text-zinc-900"}
                             >
@@ -755,13 +789,13 @@ export const RankingsView = React.memo(
                           ))}
                         </select>
                       </div>
-                      {selectedCountry && (
+                      {selectedCountryValue && (
                         <button
                           type="button"
                           onClick={() => handleCountryChange("")}
                           aria-label="Clear country filter"
                           className={cn(
-                            "min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             isDark
                               ? "bg-zinc-900 border-white/[0.08] text-zinc-400 hover:text-white"
                               : "bg-zinc-100 border-black/[0.08] text-zinc-600 hover:text-black",
@@ -779,10 +813,10 @@ export const RankingsView = React.memo(
                     type="button"
                     onClick={handleJumpToPinned}
                     className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                       isDark
-                        ? "bg-blue-500/10 border-blue-500/25 text-blue-400 hover:bg-blue-500/20"
-                        : "bg-blue-50 border-blue-500/25 text-blue-600 hover:bg-blue-100/80",
+                        ? "bg-orange-500/10 border-orange-500/25 text-orange-400 hover:bg-orange-500/20"
+                        : "bg-orange-50 border-orange-500/25 text-orange-600 hover:bg-orange-100/80",
                     )}
                   >
                     <Crosshair size={12} />

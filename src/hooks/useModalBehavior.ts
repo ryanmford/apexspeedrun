@@ -74,11 +74,17 @@ export function useModalBehavior(
   isOpen: boolean,
   onClose: () => void,
   containerRef?: RefObject<HTMLElement | null>,
-  options?: { allowGlobalSearch?: boolean; enableBackClose?: boolean },
+  options?: {
+    allowGlobalSearch?: boolean;
+    enableBackClose?: boolean;
+    preventDismiss?: boolean;
+  },
 ) {
   const id = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const preventDismissRef = useRef(Boolean(options?.preventDismiss));
+  preventDismissRef.current = Boolean(options?.preventDismiss);
   const allowGlobalSearch = Boolean(options?.allowGlobalSearch);
   const enableBackClose = Boolean(options?.enableBackClose);
 
@@ -120,6 +126,21 @@ export function useModalBehavior(
         window.history.state as { __asrModalToken?: string } | null
       )?.__asrModalToken;
       if (activeToken !== stateToken && isTopModal(id)) {
+        if (preventDismissRef.current) {
+          try {
+            const currentState =
+              window.history.state && typeof window.history.state === "object"
+                ? (window.history.state as Record<string, unknown>)
+                : {};
+            window.history.pushState(
+              { ...currentState, __asrModalToken: stateToken },
+              "",
+            );
+          } catch {
+            // ignore pushState errors
+          }
+          return;
+        }
         closedViaPopState = true;
         onCloseRef.current();
       }
@@ -148,7 +169,7 @@ export function useModalBehavior(
       if (!isTopModal(id)) return;
 
       if (e.key === "Escape") {
-        if (e.defaultPrevented) return;
+        if (e.defaultPrevented || preventDismissRef.current) return;
         e.preventDefault();
         onCloseRef.current();
         return;

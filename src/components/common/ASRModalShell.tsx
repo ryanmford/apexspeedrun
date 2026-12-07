@@ -15,6 +15,7 @@ interface ASRModalShellProps {
   headerRight?: React.ReactNode;
   hideHeader?: boolean;
   allowGlobalSearch?: boolean;
+  preventDismiss?: boolean;
   children: React.ReactNode;
 }
 
@@ -29,6 +30,7 @@ export const ASRModalShell = ({
   headerRight,
   hideHeader = false,
   allowGlobalSearch = false,
+  preventDismiss = false,
   children,
 }: ASRModalShellProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -39,13 +41,14 @@ export const ASRModalShell = ({
   useModalBehavior(isOpen, onClose, containerRef, {
     allowGlobalSearch,
     enableBackClose: true,
+    preventDismiss,
   });
 
   const swipeHandlers = useSwipeSheet({
     panelRef: containerRef,
     scrollRef,
     backdropRef,
-    enabled: isOpen,
+    enabled: isOpen && !preventDismiss,
     maxWidthPx: 640,
     dismissDistancePx: 95,
     dismissVelocityPxPerMs: 0.45,
@@ -67,7 +70,7 @@ export const ASRModalShell = ({
       <div
         ref={backdropRef}
         className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm asr-backdrop-in"
-        onClick={onClose}
+        onClick={preventDismiss ? undefined : onClose}
         aria-hidden="true"
       />
       <div
@@ -127,10 +130,11 @@ export const ASRModalShell = ({
               {headerRight}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={preventDismiss ? undefined : onClose}
+                disabled={preventDismiss}
                 aria-label="Close modal"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed",
                   theme === "dark"
                     ? "text-zinc-400 hover:text-white hover:bg-white/10"
                     : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",

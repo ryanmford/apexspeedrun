@@ -109,7 +109,7 @@ export const HomePinPromptCard = React.memo(
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
                 <Pin size={12} className="shrink-0" />
                 <span>Track Your LQ &amp; Unrun Courses</span>
               </div>
@@ -128,7 +128,7 @@ export const HomePinPromptCard = React.memo(
               onClick={handleDismiss}
               aria-label="Dismiss pin athlete prompt"
               className={cn(
-                "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 isDark
                   ? "text-zinc-500 hover:text-white hover:bg-white/10"
                   : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
@@ -141,13 +141,13 @@ export const HomePinPromptCard = React.memo(
           <div className="mt-3 relative">
             <div
               className={cn(
-                "flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-xl border transition-colors focus-within:border-blue-500/60",
+                "flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-xl border transition-colors focus-within:border-orange-500/60",
                 isDark
                   ? "bg-zinc-900/90 border-white/[0.1]"
                   : "bg-zinc-50 border-black/[0.1]",
               )}
             >
-              <Search size={15} className="text-blue-500 shrink-0" />
+              <Search size={15} className="text-orange-500 shrink-0" />
               <input
                 type="text"
                 value={query}
@@ -168,7 +168,7 @@ export const HomePinPromptCard = React.memo(
                   onClick={() => setQuery("")}
                   aria-label="Clear athlete search"
                   className={cn(
-                    "min-w-[44px] min-h-[44px] -mr-2 rounded-lg flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "min-w-[44px] min-h-[44px] -mr-2 rounded-lg flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     isDark ? "text-zinc-400 hover:text-white" : "text-zinc-500 hover:text-black",
                   )}
                 >
@@ -213,7 +213,7 @@ export const HomePinPromptCard = React.memo(
                       <button
                         type="button"
                         onClick={() => handlePin(p)}
-                        className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                       >
                         <Pin size={12} />
                         <span>Pin</span>

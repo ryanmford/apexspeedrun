@@ -1,3 +1,5 @@
+import { resolvePlayerCountries } from "./asr-utils.ts";
+
 export interface SeoInjectionOptions {
   title: string;
   description: string;
@@ -281,6 +283,14 @@ export function buildPersonJsonLd(
     }
   }
 
+  const countries = resolvePlayerCountries({ countryName: person.countryName });
+  const nationality =
+    countries.length === 1
+      ? { "@type": "Country", name: countries[0].name }
+      : countries.length > 1
+        ? countries.map((c) => ({ "@type": "Country", name: c.name }))
+        : undefined;
+
   return {
     "@context": "https://schema.org",
     "@type": "Person",
@@ -289,9 +299,7 @@ export function buildPersonJsonLd(
     description:
       person.description ||
       `${person.name} on Apex Speed Run global speed parkour leaderboards.`,
-    ...(person.countryName && person.countryName !== "UNKNOWN"
-      ? { nationality: { "@type": "Country", name: person.countryName } }
-      : {}),
+    ...(nationality ? { nationality } : {}),
     ...(person.homeGym && person.homeGym !== "UNAFFILIATED"
       ? {
           affiliation: {

@@ -3022,8 +3022,8 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           className={cn(
             "flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2 border-b text-xs shrink-0",
             isDark
-              ? "bg-blue-500/10 border-blue-500/25 text-blue-200"
-              : "bg-blue-50 border-blue-200 text-blue-900",
+              ? "bg-orange-500/10 border-orange-500/25 text-orange-200"
+              : "bg-orange-50 border-orange-200 text-orange-900",
           )}
         >
           <span>
@@ -3043,7 +3043,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                 setShowNewVideoFramesPrompt(false);
                 handleDismissDraft();
               }}
-              className="px-3 py-1.5 rounded-md bg-blue-500 text-white font-bold hover:bg-blue-400 cursor-pointer"
+              className="px-3 py-1.5 rounded-md bg-orange-600 text-white font-bold hover:bg-orange-500 cursor-pointer"
             >
               Start Fresh
             </button>
@@ -3072,7 +3072,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             onWheel={handleStageWheel}
             className={cn(
               "relative w-full h-[54dvh] sm:h-[60dvh] lg:h-auto lg:flex-1 min-h-0 min-w-0 bg-black overflow-hidden",
-              isDraggingFile && "ring-2 ring-inset ring-blue-500",
+              isDraggingFile && "ring-2 ring-inset ring-orange-500",
             )}
           >
             {!videoSrc && (
@@ -4551,7 +4551,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                                   );
                                 }}
                                 title="Move freeze frame to current playhead"
-                                className="inline-flex items-center text-blue-400 hover:text-blue-300 cursor-pointer p-0.5"
+                                className="inline-flex items-center text-orange-400 hover:text-orange-300 cursor-pointer p-0.5"
                               >
                                 <Crosshair size={12} />
                               </button>
@@ -4744,7 +4744,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
                                     "w-6 h-6 rounded-sm border cursor-pointer transition-transform",
                                     activeColorShape.color.toLowerCase() ===
                                       sw.hex
-                                      ? "border-white scale-110 ring-2 ring-blue-500"
+                                      ? "border-white scale-110 ring-2 ring-orange-500"
                                       : "border-black/40 opacity-85 hover:opacity-100",
                                   )}
                                 />

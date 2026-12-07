@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
   MapPin,
-  Map as MapIcon,
   Play,
   Check,
   Copy,
@@ -13,7 +13,9 @@ import {
   Coins,
   Heart,
   Calculator,
-  ListPlus,
+  Bookmark,
+  ImageDown,
+  Loader2,
   Ruler,
 } from "lucide-react";
 import {
@@ -49,9 +51,13 @@ import { ASREmptyState } from "../common/ASREmptyState";
 import { CourseChampions } from "./CourseChampions";
 import { ASRTimeSimulator } from "./ASRTimeSimulator";
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
-import { ModalScrollContext } from "../common/ASRBaseModal";
+import {
+  ModalHeaderActionsContext,
+  ModalScrollContext,
+} from "../common/ASRBaseModal";
 import { CourseData, ASRDataContext } from "../../types";
 import { SetterDisplay } from "./SetterDisplay";
+import { shareOrDownloadCourseStoryCard } from "../../lib/asr-story-card";
 
 interface CourseDetailsProps {
   course: CourseData;
@@ -81,14 +87,28 @@ export const CourseDetails = React.memo(
     const hydratedCourses = useDataStore((s) => s.hydratedCourses);
     const storeLbSeason26 = useDataStore((s) => s.lbSeason26);
     const [copiedGps, setCopiedGps] = useState(false);
+    const [queueFeedback, setQueueFeedback] = useState<
+      "queued" | "removed" | null
+    >(null);
+    const [storyStatus, setStoryStatus] = useState<
+      "idle" | "busy" | "shared" | "saved"
+    >("idle");
     const [simOpenSignal, setSimOpenSignal] = useState(0);
     const copiedTimerRef = useRef<number | null>(null);
+    const queueTimerRef = useRef<number | null>(null);
+    const storyTimerRef = useRef<number | null>(null);
     const simContainerRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
       return () => {
         if (copiedTimerRef.current !== null) {
           window.clearTimeout(copiedTimerRef.current);
+        }
+        if (queueTimerRef.current !== null) {
+          window.clearTimeout(queueTimerRef.current);
+        }
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
         }
       };
     }, []);
@@ -106,6 +126,7 @@ export const CourseDetails = React.memo(
     const isDark = theme === "dark";
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
 
     const scrollToTop = useCallback(() => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
@@ -471,6 +492,46 @@ export const CourseDetails = React.memo(
       return activeCount;
     }, [recordsM, recordsF, isCourseHydrating, contentMode, meta.totalAllTimeAthletes]);
 
+    const safeSetterTipUrl = sanitizeExternalUrl(meta.setterTipUrl);
+    const safeBountyUrl = sanitizeExternalUrl(meta.bountyUrl);
+
+    const resolvedCoords: [number, number] | null = useMemo(() => {
+      if (Array.isArray(meta.parsedCoords) && meta.parsedCoords.length === 2) {
+        return [Number(meta.parsedCoords[0]), Number(meta.parsedCoords[1])];
+      }
+      if (Array.isArray(course?.parsedCoords) && course.parsedCoords.length === 2) {
+        return [Number(course.parsedCoords[0]), Number(course.parsedCoords[1])];
+      }
+      const match = String(meta.coordinates || "").match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+      return match ? [parseFloat(match[1]), parseFloat(match[2])] : null;
+    }, [meta.parsedCoords, meta.coordinates, course?.parsedCoords]);
+
+    const distanceFromUserKm = useMemo(() => {
+      if (!userLocation || !resolvedCoords) return null;
+      return computeDistanceKm(userLocation, resolvedCoords);
+    }, [userLocation, resolvedCoords]);
+
+    const destinationParam = resolvedCoords
+      ? `${resolvedCoords[0]},${resolvedCoords[1]}`
+      : meta.coordinates
+        ? String(meta.coordinates).trim()
+        : null;
+
+    const handleCopyGps = useCallback(async () => {
+      if (!destinationParam) return;
+      const ok = await copyTextWithFallback(destinationParam);
+      if (ok) {
+        setCopiedGps(true);
+        if (copiedTimerRef.current !== null) {
+          window.clearTimeout(copiedTimerRef.current);
+        }
+        copiedTimerRef.current = window.setTimeout(() => {
+          setCopiedGps(false);
+          copiedTimerRef.current = null;
+        }, 2000);
+      }
+    }, [destinationParam]);
+
     const courseSpecs = useMemo<InspectorSpecItem[]>(() => {
       const parseMetricNum = (raw: unknown): number | null => {
         if (raw === null || raw === undefined) return null;
@@ -512,33 +573,41 @@ export const CourseDetails = React.memo(
       if (meta.shape) items.push({ label: "Shape", value: String(meta.shape) });
       if (meta.textures) items.push({ label: "Textures", value: String(meta.textures), fullWidth: true });
       if (meta.interfaces) items.push({ label: "Interfaces", value: String(meta.interfaces), fullWidth: true });
+      if (destinationParam) {
+        items.push({
+          label: "Coordinates",
+          fullWidth: true,
+          value: (
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="font-mono tabular-nums truncate">
+                {destinationParam}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyGps}
+                aria-label="Copy course GPS coordinates"
+                className={cn(
+                  "min-h-[44px] sm:min-h-[30px] -my-1.5 px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                  copiedGps
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                    : isDark
+                      ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]"
+                      : "bg-black/[0.04] border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.07]",
+                )}
+              >
+                {copiedGps ? (
+                  <Check size={11} className="text-emerald-500" />
+                ) : (
+                  <Copy size={11} />
+                )}
+                <span>{copiedGps ? "Copied" : "Copy GPS"}</span>
+              </button>
+            </div>
+          ),
+        });
+      }
       return items;
-    }, [meta]);
-
-    const safeSetterTipUrl = sanitizeExternalUrl(meta.setterTipUrl);
-    const safeBountyUrl = sanitizeExternalUrl(meta.bountyUrl);
-
-    const resolvedCoords: [number, number] | null = useMemo(() => {
-      if (Array.isArray(meta.parsedCoords) && meta.parsedCoords.length === 2) {
-        return [Number(meta.parsedCoords[0]), Number(meta.parsedCoords[1])];
-      }
-      if (Array.isArray(course?.parsedCoords) && course.parsedCoords.length === 2) {
-        return [Number(course.parsedCoords[0]), Number(course.parsedCoords[1])];
-      }
-      const match = String(meta.coordinates || "").match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
-      return match ? [parseFloat(match[1]), parseFloat(match[2])] : null;
-    }, [meta.parsedCoords, meta.coordinates, course?.parsedCoords]);
-
-    const distanceFromUserKm = useMemo(() => {
-      if (!userLocation || !resolvedCoords) return null;
-      return computeDistanceKm(userLocation, resolvedCoords);
-    }, [userLocation, resolvedCoords]);
-
-    const destinationParam = resolvedCoords
-      ? `${resolvedCoords[0]},${resolvedCoords[1]}`
-      : meta.coordinates
-        ? String(meta.coordinates).trim()
-        : null;
+    }, [meta, destinationParam, handleCopyGps, copiedGps, isDark]);
 
     const directionsUrl = destinationParam
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
@@ -610,21 +679,6 @@ export const CourseDetails = React.memo(
       cName,
     ]);
 
-    const handleCopyGps = async () => {
-      if (!destinationParam) return;
-      const ok = await copyTextWithFallback(destinationParam);
-      if (ok) {
-        setCopiedGps(true);
-        if (copiedTimerRef.current !== null) {
-          window.clearTimeout(copiedTimerRef.current);
-        }
-        copiedTimerRef.current = window.setTimeout(() => {
-          setCopiedGps(false);
-          copiedTimerRef.current = null;
-        }, 2000);
-      }
-    };
-
     const handleViewOnMap = () => {
       setMapFilterMode("all");
       setActiveCourseId(meta.name || course.name || cName);
@@ -632,6 +686,112 @@ export const CourseDetails = React.memo(
         setPendingMapFocus({ coords: resolvedCoords, zoom: 14.5 });
       }
       navigate("/courses");
+    };
+
+    const handleToggleSessionQueue = () => {
+      const nextState = isQueued ? "removed" : "queued";
+      toggleQueueCourse(meta.name || course.name || cName);
+      setQueueFeedback(nextState);
+      if (queueTimerRef.current !== null) {
+        window.clearTimeout(queueTimerRef.current);
+      }
+      queueTimerRef.current = window.setTimeout(() => {
+        setQueueFeedback(null);
+        queueTimerRef.current = null;
+      }, 1800);
+    };
+
+    const handleExportCourseStory = async () => {
+      if (storyStatus === "busy") return;
+      setStoryStatus("busy");
+      try {
+        const topM = [...recordsM]
+          .filter((r) => !r.isInterim && Number(r.time) > 0)
+          .sort((a, b) => Number(a.time) - Number(b.time))[0];
+        const topF = [...recordsF]
+          .filter((r) => !r.isInterim && Number(r.time) > 0)
+          .sort((a, b) => Number(a.time) - Number(b.time))[0];
+
+        const mensHolder = topM
+          ? String(
+              (topM.pKey && atMet[topM.pKey]?.name) ||
+                topM.name ||
+                topM.athlete ||
+                "",
+            ).trim() || undefined
+          : undefined;
+        const womensHolder = topF
+          ? String(
+              (topF.pKey && atMet[topF.pKey]?.name) ||
+                topF.name ||
+                topF.athlete ||
+                "",
+            ).trim() || undefined
+          : undefined;
+
+        const activeSource = division === "F" ? recordsF : recordsM;
+        const topLeaders = [...activeSource]
+          .filter((r) => !r.isInterim && Number(r.time) > 0)
+          .sort((a, b) => Number(a.time) - Number(b.time))
+          .slice(0, 4)
+          .map((rec, idx) => {
+            const athleteProfile = rec.pKey ? atMet[rec.pKey] : undefined;
+            return {
+              athleteName: String(
+                athleteProfile?.name || rec.name || rec.athlete || "Athlete",
+              ),
+              flags: athleteProfile ? getCombinedFlags(athleteProfile) : "",
+              timeSec: Number(rec.time || 0),
+              lq: Number(rec.pts || 0),
+              rank: Number(rec.rank || idx + 1),
+              division,
+            };
+          });
+
+        const totalRuns =
+          contentMode === "2026"
+            ? recordsM.filter((r) => !r.isInterim).length +
+              recordsF.filter((r) => !r.isInterim).length
+            : Number(
+                meta.totalAllTimeRuns ||
+                  meta.totalRuns ||
+                  allCourseRuns.length ||
+                  activeTotalPlayers,
+              );
+
+        const setterRaw = Array.isArray(meta.leadSetters)
+          ? meta.leadSetters.join(", ")
+          : String(meta.leadSetters || meta.setter || "").trim();
+
+        const outcome = await shareOrDownloadCourseStoryCard({
+          course: { ...course, ...meta, name: meta.name || course.name || cName },
+          mode: contentMode,
+          division,
+          mensRecordSec: activeCrTimeM,
+          mensHolder,
+          womensRecordSec: activeCrTimeF,
+          womensHolder,
+          totalPlayers: activeTotalPlayers,
+          totalRuns,
+          setterLabel: setterRaw || undefined,
+          topLeaders,
+        });
+
+        if (outcome === "cancelled") {
+          setStoryStatus("idle");
+          return;
+        }
+        setStoryStatus(outcome === "shared" ? "shared" : "saved");
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+        storyTimerRef.current = window.setTimeout(() => {
+          setStoryStatus("idle");
+          storyTimerRef.current = null;
+        }, 2200);
+      } catch {
+        setStoryStatus("idle");
+      }
     };
 
     const handleOpenSubmit = () => {
@@ -657,6 +817,80 @@ export const CourseDetails = React.memo(
     };
 
     const hasPaidSponsor = Boolean(meta.sponsorName);
+    const activeToastText =
+      storyStatus === "shared"
+        ? "Story Shared"
+        : storyStatus === "saved"
+          ? "Story Saved"
+          : queueFeedback === "queued"
+            ? "Added to Queue"
+            : queueFeedback === "removed"
+              ? "Removed from Queue"
+              : null;
+
+    const headerUtilityActions = (
+      <div className="flex items-center gap-0.5 shrink-0 relative">
+        {activeToastText && (
+          <div className="absolute -bottom-9 right-0 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
+            {activeToastText}
+          </div>
+        )}
+        <button
+          type="button"
+          aria-pressed={isQueued}
+          onClick={handleToggleSessionQueue}
+          aria-label={
+            isQueued
+              ? "Remove course from session queue"
+              : "Add course to session queue"
+          }
+          title={
+            isQueued
+              ? "Queued in your outdoor session (click to remove)"
+              : "Bookmark into today's session queue"
+          }
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+            isQueued
+              ? "text-orange-500 bg-orange-500/12"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                : "text-zinc-500 hover:text-black hover:bg-zinc-100",
+          )}
+        >
+          <Bookmark
+            size={18}
+            strokeWidth={2.5}
+            className={cn(isQueued && "fill-current")}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={handleExportCourseStory}
+          disabled={storyStatus === "busy"}
+          title="Export 9:16 Course Story Card PNG"
+          aria-label="Export 9:16 Course Story Card PNG"
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-60",
+            storyStatus === "shared" || storyStatus === "saved"
+              ? "text-emerald-500"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                : "text-zinc-500 hover:text-black hover:bg-zinc-100",
+          )}
+        >
+          {storyStatus === "busy" ? (
+            <Loader2 size={18} className="animate-spin text-orange-500" />
+          ) : storyStatus === "shared" || storyStatus === "saved" ? (
+            <Check size={18} strokeWidth={2.5} />
+          ) : (
+            <ImageDown size={18} strokeWidth={2.5} />
+          )}
+        </button>
+      </div>
+    );
+
+    const actionCount = 1 + (rulesUrl ? 1 : 0) + (directionsUrl ? 1 : 0);
 
     return (
       <div
@@ -665,6 +899,10 @@ export const CourseDetails = React.memo(
           isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
+        {headerActionsSlot
+          ? createPortal(headerUtilityActions, headerActionsSlot)
+          : null}
+
         <ProfileHeader
           theme={theme}
           noBorder
@@ -676,81 +914,55 @@ export const CourseDetails = React.memo(
           }
           subtitle={
             <div className="flex items-center justify-between gap-2 w-full min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 min-w-0">
-                <MapPin size={12} className="shrink-0 opacity-75" />
-                <span className="truncate">{locationLabel}</span>
-                {distanceFromUserKm !== null && (
-                  <>
-                    <span aria-hidden="true" className="opacity-40">·</span>
-                    <span className="font-mono tabular-nums shrink-0 text-blue-500">
-                      {distanceFromUserKm.toFixed(2)} km
-                    </span>
-                  </>
-                )}
-              </div>
+              {resolvedCoords ? (
+                <button
+                  type="button"
+                  onClick={handleViewOnMap}
+                  aria-label={`View ${cName} on Course Map`}
+                  title="View course on Map"
+                  className={cn(
+                    "group inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-left text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-md min-w-0",
+                    isDark
+                      ? "text-zinc-400 hover:text-white"
+                      : "text-zinc-500 hover:text-zinc-950",
+                  )}
+                >
+                  <MapPin
+                    size={12}
+                    className="shrink-0 opacity-80 group-hover:text-orange-500 transition-colors"
+                  />
+                  <span className="truncate group-hover:underline underline-offset-4">
+                    {locationLabel}
+                  </span>
+                  {distanceFromUserKm !== null && (
+                    <>
+                      <span aria-hidden="true" className="opacity-40 shrink-0">
+                        ·
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0 text-orange-500">
+                        {distanceFromUserKm.toFixed(2)} km
+                      </span>
+                    </>
+                  )}
+                  <ArrowUpRight
+                    size={12}
+                    className="shrink-0 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all"
+                  />
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 min-w-0">
+                  <MapPin size={12} className="shrink-0 opacity-75" />
+                  <span className="truncate">{locationLabel}</span>
+                </div>
+              )}
 
-              <div className="flex items-center gap-1 shrink-0">
-                {destinationParam && (
-                  <button
-                    type="button"
-                    onClick={handleCopyGps}
-                    aria-label="Copy course GPS coordinates"
-                    title={`Copy GPS (${destinationParam})`}
-                    className={cn(
-                      "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      isDark
-                        ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                        : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
-                    )}
-                  >
-                    {copiedGps ? (
-                      <Check size={12} className="text-emerald-500" />
-                    ) : (
-                      <Copy size={12} />
-                    )}
-                    <span>{copiedGps ? "Copied" : "GPS"}</span>
-                  </button>
-                )}
-                {resolvedCoords && (
-                  <button
-                    type="button"
-                    onClick={handleViewOnMap}
-                    aria-label="View course on map"
-                    title="View on Map"
-                    className={cn(
-                      "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      isDark
-                        ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                        : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
-                    )}
-                  >
-                    <MapIcon size={12} />
-                    <span>Map</span>
-                  </button>
-                )}
-              </div>
+              {!headerActionsSlot && headerUtilityActions}
             </div>
           }
         />
 
-        {/* Season Context + Quick Vitals Strip — CR cells jump straight to Men's / Women's leaderboard */}
-        <div className="px-4 pb-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-black uppercase tracking-widest opacity-55">
-              {uiMode === "2026" ? "2026 Season Benchmarks" : "All-Time Benchmarks"}
-            </span>
-            <InspectorSegmentedControl
-              ariaLabel="Season"
-              theme={theme}
-              value={uiMode}
-              onChange={handleModeSelect}
-              options={[
-                { value: "all-time", label: "All-Time" },
-                { value: "2026", label: "2026" },
-              ]}
-            />
-          </div>
-
+        {/* Quick Vitals Strip — CR cells jump straight to Men's / Women's leaderboard */}
+        <div className="px-4 pb-3">
           <CompactKpiStrip
             theme={theme}
             items={[
@@ -783,90 +995,58 @@ export const CourseDetails = React.memo(
         </div>
 
         {/* Single-Row Dynamic Action Bar — hides unavailable links instead of dead disabled buttons */}
-        {(() => {
-          const actionCount =
-            2 + (rulesUrl ? 1 : 0) + (directionsUrl ? 1 : 0);
-          return (
-            <div
+        <div
+          className={cn(
+            "px-4 pb-3 grid gap-2",
+            actionCount === 3
+              ? "grid-cols-3"
+              : actionCount === 2
+                ? "grid-cols-2"
+                : "grid-cols-1",
+          )}
+        >
+          <button
+            type="button"
+            onClick={handleOpenSubmit}
+            className="min-h-[44px] px-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1 whitespace-nowrap"
+          >
+            <UploadCloud size={14} strokeWidth={2.5} className="shrink-0" />
+            <span className="truncate">Submit</span>
+          </button>
+
+          {rulesUrl && (
+            <button
+              type="button"
+              onClick={() => setPlayingVideoUrl(rulesUrl, `${cName} · Course Rules`)}
               className={cn(
-                "px-4 pb-3 grid gap-2",
-                actionCount === 4
-                  ? "grid-cols-2 sm:grid-cols-4"
-                  : actionCount === 3
-                    ? "grid-cols-3"
-                    : "grid-cols-2",
+                "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                isDark
+                  ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
               )}
             >
-              <button
-                type="button"
-                onClick={handleOpenSubmit}
-                className="min-h-[44px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 whitespace-nowrap"
-              >
-                <UploadCloud size={14} strokeWidth={2.5} className="shrink-0" />
-                <span className="truncate">Submit</span>
-              </button>
+              <Play size={14} strokeWidth={2.5} className="shrink-0" />
+              <span className="truncate">Rules</span>
+            </button>
+          )}
 
-              {rulesUrl && (
-                <button
-                  type="button"
-                  onClick={() => setPlayingVideoUrl(rulesUrl, `${cName} · Course Rules`)}
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                    isDark
-                      ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
-                      : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
-                  )}
-                >
-                  <Play size={14} strokeWidth={2.5} className="shrink-0" />
-                  <span className="truncate">Rules</span>
-                </button>
+          {directionsUrl && (
+            <a
+              href={directionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                isDark
+                  ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
               )}
-
-              {directionsUrl && (
-                <a
-                  href={directionsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                    isDark
-                      ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
-                      : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
-                  )}
-                >
-                  <MapPin size={14} strokeWidth={2.5} className="shrink-0" />
-                  <span className="truncate">Directions</span>
-                </a>
-              )}
-
-              <button
-                type="button"
-                aria-pressed={isQueued}
-                onClick={() => toggleQueueCourse(meta.name || course.name || cName)}
-                title={
-                  isQueued
-                    ? "Remove from Map Session Queue"
-                    : "Add to Map Session Queue"
-                }
-                className={cn(
-                  "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                  isQueued
-                    ? "bg-blue-600/15 border-blue-500/45 text-blue-500"
-                    : isDark
-                      ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
-                      : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
-                )}
-              >
-                {isQueued ? (
-                  <Check size={14} strokeWidth={2.6} className="shrink-0" />
-                ) : (
-                  <ListPlus size={14} strokeWidth={2.4} className="shrink-0" />
-                )}
-                <span className="truncate">{isQueued ? "Queued" : "Queue"}</span>
-              </button>
-            </div>
-          );
-        })()}
+            >
+              <MapPin size={14} strokeWidth={2.5} className="shrink-0" />
+              <span className="truncate">Directions</span>
+            </a>
+          )}
+        </div>
 
         {/* Slim Contextual Strips (only when applicable: pinned status or paid sponsor) */}
         {(pinnedCourseStatus || hasPaidSponsor) && (
@@ -898,7 +1078,7 @@ export const CourseDetails = React.memo(
                         "shrink-0",
                         pinnedCourseStatus.cleared
                           ? "text-emerald-500 fill-emerald-500"
-                          : "text-blue-500 fill-blue-500",
+                          : "text-orange-500 fill-orange-500",
                       )}
                     />
                   )}
@@ -910,7 +1090,7 @@ export const CourseDetails = React.memo(
                         #{pinnedCourseStatus.rank} · {pinnedCourseStatus.time.toFixed(2)}s · {pinnedCourseStatus.pts.toFixed(2)} LQ
                       </span>
                     ) : (
-                      <span className="text-blue-500 shrink-0 whitespace-nowrap">Unrun</span>
+                      <span className="text-orange-500 shrink-0 whitespace-nowrap">Unrun</span>
                     )}
                   </div>
                 </div>
@@ -930,10 +1110,10 @@ export const CourseDetails = React.memo(
           </div>
         )}
 
-        {/* Single Sticky Primary Tab Bar */}
+        {/* Single Sticky Primary Tab Bar paired with inline Season Toggle on LEADERBOARDS */}
         <div
           className={cn(
-            "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+            "flex items-center gap-2 border-y sticky top-0 z-30 transition-colors py-2 px-4",
             isDark
               ? "border-white/[0.06] bg-zinc-950/95"
               : "border-black/[0.06] bg-white/95",
@@ -947,10 +1127,24 @@ export const CourseDetails = React.memo(
             activeOption={uiTab}
             onChange={(t) => handleTabSelect(t as "leaderboard" | "info")}
             theme={theme}
-            className="w-full"
+            className="flex-1 min-w-0"
             roleVariant="tablist"
             ariaLabel="Course sections"
           />
+          {uiTab === "leaderboard" && (
+            <InspectorSegmentedControl
+              ariaLabel="Season"
+              theme={theme}
+              tone="subtle"
+              className="shrink-0"
+              value={uiMode}
+              onChange={handleModeSelect}
+              options={[
+                { value: "all-time", label: "ALL-TIME" },
+                { value: "2026", label: "2026" },
+              ]}
+            />
+          )}
         </div>
 
         <div
@@ -990,13 +1184,13 @@ export const CourseDetails = React.memo(
                     )}
                   >
                     <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-mono font-bold uppercase tracking-tight truncate">
-                      <Ruler size={12} className="text-blue-500 shrink-0" />
+                      <Ruler size={12} className="text-orange-500 shrink-0" />
                       <span className="truncate">{pills.join("  ·  ")}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleTabSelect("info")}
-                      className="min-h-[44px] sm:min-h-[30px] -my-1 -mr-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider text-blue-500 hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="min-h-[44px] sm:min-h-[30px] -my-1 -mr-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                     >
                       Specs →
                     </button>
@@ -1110,7 +1304,7 @@ export const CourseDetails = React.memo(
                     <button
                       type="button"
                       onClick={handleOpenSubmit}
-                      className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                     >
                       <UploadCloud size={14} strokeWidth={2.5} />
                       <span>
@@ -1128,17 +1322,17 @@ export const CourseDetails = React.memo(
                   type="button"
                   onClick={handleOpenSimulator}
                   className={cn(
-                    "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     isDark
-                      ? "bg-zinc-950/70 border-white/[0.08] hover:border-blue-500/35 hover:bg-blue-500/[0.05]"
-                      : "bg-zinc-50 border-black/[0.08] hover:border-blue-500/35 hover:bg-blue-50/50",
+                      ? "bg-zinc-950/70 border-white/[0.08] hover:border-orange-500/35 hover:bg-orange-500/[0.05]"
+                      : "bg-zinc-50 border-black/[0.08] hover:border-orange-500/35 hover:bg-orange-50/50",
                   )}
                 >
                   <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider min-w-0">
-                    <Calculator size={14} className="text-blue-500 shrink-0" />
+                    <Calculator size={14} className="text-orange-500 shrink-0" />
                     <span className="truncate">Simulate your time on this course</span>
                   </span>
-                  <ArrowUpRight size={14} className="text-blue-500 shrink-0" />
+                  <ArrowUpRight size={14} className="text-orange-500 shrink-0" />
                 </button>
               )}
 
@@ -1241,7 +1435,7 @@ export const CourseDetails = React.memo(
                           target="_blank"
                           rel="noopener noreferrer"
                           className={cn(
-                            "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             isDark
                               ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20"
                               : "bg-emerald-50 border-emerald-500/30 text-emerald-700 hover:bg-emerald-100",

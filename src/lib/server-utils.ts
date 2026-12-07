@@ -55,7 +55,32 @@ export function extractInlineScriptHashes(html: string): string[] {
   return Array.from(hashes);
 }
 
-export function buildProductionCsp(inlineScriptHashes: string[]): string {
+export function normalizeCspConnectOrigin(raw?: string | null): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return parsed.origin;
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface StaticCspOptions {
+  apiOrigin?: string | null;
+}
+
+export function buildProductionCsp(
+  inlineScriptHashes: string[],
+  options?: StaticCspOptions,
+): string {
   const scriptTokens = [
     "'self'",
     "'wasm-unsafe-eval'",
@@ -64,19 +89,27 @@ export function buildProductionCsp(inlineScriptHashes: string[]): string {
     "https://api.mapbox.com",
     "blob:",
   ].join(" ");
-  const connectOrigins = [
-    "'self'",
-    "https://docs.google.com",
-    "https://*.googleusercontent.com",
-    "https://api.mapbox.com",
-    "https://*.tiles.mapbox.com",
-    "https://events.mapbox.com",
-    "https://cdnjs.cloudflare.com",
-    "https://www.google-analytics.com",
-    "https://analytics.google.com",
-    "https://region1.google-analytics.com",
-    "https://raw.githubusercontent.com",
-  ].join(" ");
+  const resolvedApiOrigin = normalizeCspConnectOrigin(
+    options?.apiOrigin !== undefined
+      ? options.apiOrigin
+      : process.env.VITE_API_ORIGIN,
+  );
+  const connectOrigins = Array.from(
+    new Set([
+      "'self'",
+      "https://docs.google.com",
+      "https://*.googleusercontent.com",
+      "https://api.mapbox.com",
+      "https://*.tiles.mapbox.com",
+      "https://events.mapbox.com",
+      "https://cdnjs.cloudflare.com",
+      "https://www.google-analytics.com",
+      "https://analytics.google.com",
+      "https://region1.google-analytics.com",
+      "https://raw.githubusercontent.com",
+      ...(resolvedApiOrigin ? [resolvedApiOrigin] : []),
+    ]),
+  ).join(" ");
   return [
     "default-src 'self'",
     "base-uri 'self'",
@@ -97,13 +130,16 @@ export function buildProductionCsp(inlineScriptHashes: string[]): string {
  * Computes SHA-256 hashes of all executable inline scripts in a final static HTML document
  * and injects an iframe-compatible <meta http-equiv="Content-Security-Policy"> tag.
  */
-export function injectStaticCspMeta(html: string): string {
+export function injectStaticCspMeta(
+  html: string,
+  options?: StaticCspOptions,
+): string {
   const stripped = html.replace(
     /\s*<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>/gi,
     "",
   );
   const hashes = extractInlineScriptHashes(stripped);
-  const csp = buildProductionCsp(hashes);
+  const csp = buildProductionCsp(hashes, options);
   const metaTag = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">`;
   if (/<meta\s+charset=["']UTF-8["']\s*\/?>/i.test(stripped)) {
     return stripped.replace(

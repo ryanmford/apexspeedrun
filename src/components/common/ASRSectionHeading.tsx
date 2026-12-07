@@ -68,7 +68,7 @@ export const ASRSectionHeading = React.memo(
                   aria-label={`More info about ${title}`}
                   title="More Info"
                   className={cn(
-                    "min-w-[44px] min-h-[44px] -m-2.5 flex items-center justify-center rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0",
+                    "min-w-[44px] min-h-[44px] -m-2.5 flex items-center justify-center rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                     showInfo
                       ? isDark
                         ? "text-white"

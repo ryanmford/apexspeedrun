@@ -162,7 +162,8 @@ export const ASRTimeSimulator = ({
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
-        className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer"
+        aria-label="Toggle Stat Simulator"
+        className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
           <div

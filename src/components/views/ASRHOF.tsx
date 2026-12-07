@@ -139,7 +139,7 @@ const HOFBoardList = React.memo(
               )
             }
             className={cn(
-              "w-full flex items-center justify-between py-3 px-3.5 sm:px-4 transition-colors duration-150 group outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none min-h-[52px] cursor-pointer text-left",
+              "w-full flex items-center justify-between py-3 px-3.5 sm:px-4 transition-colors duration-150 group outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-inset select-none min-h-[52px] cursor-pointer text-left",
               isDark
                 ? "hover:bg-white/[0.04] active:bg-white/[0.06]"
                 : "hover:bg-black/[0.03] active:bg-black/[0.05]",
@@ -151,7 +151,7 @@ const HOFBoardList = React.memo(
               <ASRRankBadge rank={row.rank} />
               <span
                 className={cn(
-                  "text-[13px] sm:text-[15px] font-black uppercase truncate leading-tight transition-colors group-hover:text-blue-500",
+                  "text-[13px] sm:text-[15px] font-black uppercase truncate leading-tight transition-colors group-hover:text-orange-500",
                   isDark ? "text-zinc-100" : "text-zinc-900",
                 )}
               >
@@ -161,9 +161,9 @@ const HOFBoardList = React.memo(
             </div>
             <span
               className={cn(
-                "text-[14px] sm:text-[16px] font-mono font-black tracking-tight whitespace-nowrap tabular-nums text-right transition-colors group-hover:text-blue-500 shrink-0",
+                "text-[14px] sm:text-[16px] font-mono font-black tracking-tight whitespace-nowrap tabular-nums text-right transition-colors group-hover:text-orange-500 shrink-0",
                 row.rank === 1
-                  ? "text-blue-500"
+                  ? "text-orange-500"
                   : isDark
                     ? "text-white"
                     : "text-zinc-900",
@@ -178,7 +178,7 @@ const HOFBoardList = React.memo(
             <button
               type="button"
               className={cn(
-                "w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl text-[10px] font-black tracking-[0.14em] uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl text-[10px] font-black tracking-[0.14em] uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 isDark
                   ? "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
                   : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.04]",
@@ -230,10 +230,10 @@ const MedalSortableHeader = React.memo(
           onClick={() => onMedalSort(sortKey)}
           aria-label={`Sort by ${ariaLabel}`}
           className={cn(
-            "w-full min-h-[44px] py-2.5 sm:py-3.5 px-1.5 sm:px-4 flex items-center gap-1 uppercase text-[10px] sm:text-xs font-black tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+            "w-full min-h-[44px] py-2.5 sm:py-3.5 px-1.5 sm:px-4 flex items-center gap-1 uppercase text-[10px] sm:text-xs font-black tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
             align === "right" ? "justify-end" : "justify-start",
             isActive
-              ? "text-blue-500"
+              ? "text-orange-500"
               : isDark
                 ? "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
                 : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.03]",
@@ -675,7 +675,7 @@ export const ASRHOF = React.memo(({ onEntityClick, theme }: ASRHOFProps) => {
                 type="button"
                 onClick={() => scrollToSection(item.id)}
                 className={cn(
-                  "shrink-0 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-colors select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98] border whitespace-nowrap",
+                  "shrink-0 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-colors select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:scale-[0.98] border whitespace-nowrap",
                   isDark
                     ? "bg-zinc-900/80 hover:bg-white/[0.08] text-zinc-200 hover:text-white border-white/[0.08]"
                     : "bg-zinc-50 hover:bg-zinc-100 text-zinc-700 hover:text-zinc-950 border-black/[0.08]",
@@ -955,7 +955,7 @@ export const ASRHOF = React.memo(({ onEntityClick, theme }: ASRHOFProps) => {
                       key={c.name}
                       onClick={handleInspectCountry}
                       className={cn(
-                        "transition-colors duration-150 group cursor-pointer focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-inset",
+                        "transition-colors duration-150 group cursor-pointer focus-within:ring-2 focus-within:ring-orange-500 focus-within:ring-inset",
                         isDark
                           ? "hover:bg-white/[0.04] active:bg-white/[0.06]"
                           : "hover:bg-black/[0.03] active:bg-black/[0.05]",
@@ -981,7 +981,7 @@ export const ASRHOF = React.memo(({ onEntityClick, theme }: ASRHOFProps) => {
                           </span>
                           <span
                             className={cn(
-                              "text-[13px] sm:text-[15px] font-black uppercase truncate leading-tight group-hover:text-blue-500 transition-colors",
+                              "text-[13px] sm:text-[15px] font-black uppercase truncate leading-tight group-hover:text-orange-500 transition-colors",
                               isDark ? "text-zinc-100" : "text-zinc-900",
                             )}
                           >

@@ -38,6 +38,9 @@ export const ModalScrollContext = React.createContext<
   React.RefObject<HTMLDivElement | null>
 >({ current: null });
 
+export const ModalHeaderActionsContext =
+  React.createContext<HTMLDivElement | null>(null);
+
 export const ASRBaseModal = React.memo(
   ({
     isOpen,
@@ -66,6 +69,8 @@ export const ASRBaseModal = React.memo(
       "copied" | "shared" | null
     >(null);
     const [isScrolled, setIsScrolled] = useState(false);
+    const [headerActionsNode, setHeaderActionsNode] =
+      useState<HTMLDivElement | null>(null);
 
     useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
 
@@ -257,7 +262,7 @@ export const ASRBaseModal = React.memo(
                         }
                       }}
                       className={cn(
-                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                         theme === "dark"
                           ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                           : "text-zinc-500 hover:text-black hover:bg-zinc-100",
@@ -273,7 +278,7 @@ export const ASRBaseModal = React.memo(
                       type="button"
                       onClick={() => onForward?.()}
                       className={cn(
-                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                         theme === "dark"
                           ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                           : "text-zinc-500 hover:text-black hover:bg-zinc-100",
@@ -324,7 +329,7 @@ export const ASRBaseModal = React.memo(
                               onClick={() => onJump?.(idx)}
                               disabled={isLast}
                               className={cn(
-                                "text-[11px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-wider transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
+                                "text-[11px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-wider transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
                                 isLast
                                   ? theme === "dark"
                                     ? "text-white"
@@ -369,16 +374,17 @@ export const ASRBaseModal = React.memo(
               {/* Custom Actions + Share + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
                 {shareFeedback && (
-                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
+                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
                     {shareFeedback === "shared" ? "Shared" : "Link Copied"}
                   </div>
                 )}
+                <div ref={setHeaderActionsNode} className="contents" />
                 {headerActions}
                 <button
                   type="button"
                   onClick={handleShare}
                   className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                       : "text-zinc-500 hover:text-black hover:bg-zinc-100",
@@ -400,7 +406,7 @@ export const ASRBaseModal = React.memo(
                   type="button"
                   onClick={onClose}
                   className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                       : "text-zinc-500 hover:text-black hover:bg-zinc-100",
@@ -428,7 +434,9 @@ export const ASRBaseModal = React.memo(
               className="flex-1 shrink-0 w-full flex flex-col h-fit"
             >
               <ModalScrollContext.Provider value={scrollContainerRef}>
-                {children}
+                <ModalHeaderActionsContext.Provider value={headerActionsNode}>
+                  {children}
+                </ModalHeaderActionsContext.Provider>
               </ModalScrollContext.Provider>
             </div>
           </div>

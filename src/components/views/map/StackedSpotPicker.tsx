@@ -184,7 +184,7 @@ export const StackedSpotPicker = React.memo(
               )}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
                   <MapPin size={12} className="shrink-0" />
                   <span>{courses.length} Courses Here</span>
                 </div>
@@ -197,7 +197,7 @@ export const StackedSpotPicker = React.memo(
                 onClick={onClose}
                 aria-label="Close spot picker"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
                     ? "text-zinc-400 hover:text-white hover:bg-white/10"
                     : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
@@ -225,9 +225,9 @@ export const StackedSpotPicker = React.memo(
                     aria-pressed={active}
                     onClick={() => setSpotSort(btn.id)}
                     className={cn(
-                      "min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0",
+                      "min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                       active
-                        ? "bg-blue-600 text-white"
+                        ? "bg-orange-600 text-white"
                         : theme === "dark"
                           ? "bg-zinc-900 text-zinc-400 hover:text-white"
                           : "bg-zinc-100 text-zinc-600 hover:text-black",
@@ -298,7 +298,7 @@ export const StackedSpotPicker = React.memo(
                       onSelect(c);
                     }}
                     className={cn(
-                      "flex-1 min-w-0 min-h-[60px] pl-4 pr-2 py-3 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+                      "flex-1 min-w-0 min-h-[60px] pl-4 pr-2 py-3 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
                       theme === "dark"
                         ? "active:bg-white/[0.07]"
                         : "active:bg-black/[0.06]",
@@ -312,7 +312,7 @@ export const StackedSpotPicker = React.memo(
                             ? "bg-amber-500 text-black"
                             : isCleared
                               ? "bg-emerald-600 text-white"
-                              : "bg-blue-600 text-white",
+                              : "bg-orange-600 text-white",
                         )}
                       >
                         <span className="font-mono text-xs font-black leading-none tabular-nums">
@@ -344,13 +344,13 @@ export const StackedSpotPicker = React.memo(
                           {lengthM !== null && <span>{Math.round(lengthM)}m</span>}
                           {mRec !== null && (
                             <span className="inline-flex items-center gap-1">
-                              <Timer size={10} className="text-blue-500" />
+                              <Timer size={10} className="text-orange-500" />
                               <span>M {mRec.toFixed(2)}s</span>
                             </span>
                           )}
                           {fRec !== null && <span>W {fRec.toFixed(2)}s</span>}
                           {typeof c.distanceKm === "number" && (
-                            <span className="text-blue-500 font-bold opacity-100">
+                            <span className="text-orange-500 font-bold opacity-100">
                               {c.distanceKm.toFixed(2)} KM
                             </span>
                           )}
@@ -374,12 +374,12 @@ export const StackedSpotPicker = React.memo(
                       toggleCourse(c.name);
                     }}
                     className={cn(
-                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                       isQueued
-                        ? "text-blue-500 bg-blue-500/15"
+                        ? "text-orange-500 bg-orange-500/15"
                         : theme === "dark"
-                          ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
-                          : "text-zinc-500 hover:text-blue-700 hover:bg-blue-500/10",
+                          ? "text-zinc-400 hover:text-orange-400 hover:bg-orange-500/15"
+                          : "text-zinc-500 hover:text-orange-700 hover:bg-orange-500/10",
                     )}
                   >
                     {isQueued ? (
@@ -397,10 +397,10 @@ export const StackedSpotPicker = React.memo(
                       aria-label={`Walking directions to ${c.name}`}
                       title="Walking directions in Google Maps"
                       className={cn(
-                        "min-w-[44px] min-h-[44px] mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "min-w-[44px] min-h-[44px] mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         theme === "dark"
-                          ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
-                          : "text-zinc-500 hover:text-blue-700 hover:bg-blue-500/10",
+                          ? "text-zinc-400 hover:text-orange-400 hover:bg-orange-500/15"
+                          : "text-zinc-500 hover:text-orange-700 hover:bg-orange-500/10",
                       )}
                     >
                       <Navigation size={15} strokeWidth={2.3} />

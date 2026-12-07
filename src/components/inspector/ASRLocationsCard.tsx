@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { Globe, MapPin, Map as MapIcon, X, ChevronDown, ChevronUp } from "lucide-react";
-import { cn, getCombinedFlags, parseCalendarDate } from "../../lib/asr-utils";
+import {
+  cn,
+  normalizeCountryKey,
+  parseCalendarDate,
+  resolveCountryEntities,
+} from "../../lib/asr-utils";
 import type { CourseData } from "../../types";
 
 export interface LocationSourceItem {
@@ -83,14 +88,16 @@ export const ASRLocationsCard = React.memo(
         ).toUpperCase();
         const meta = (lookupKey && cMet?.[lookupKey]) || undefined;
 
-        const country = String(meta?.country || item.country || "").trim();
-        const city = String(meta?.city || item.city || "").trim();
-        const flag = String(
-          (meta ? getCombinedFlags(meta).trim() : "") ||
-            meta?.flag ||
-            item.flag ||
-            "",
-        ).trim();
+        const rawCountry = String(meta?.country || item.country || "").trim();
+        const rawCity = String(meta?.city || item.city || "").trim();
+        const rawFlag = String(meta?.flag || item.flag || "").trim();
+        const resolved = resolveCountryEntities(rawCountry, rawFlag)[0];
+        const country = resolved?.key || "";
+        const city =
+          rawCity && rawCity.toUpperCase() !== "UNKNOWN"
+            ? rawCity.toUpperCase()
+            : "";
+        const flag = resolved?.flag || "";
         const year = extractYear(
           mode === "sets" ? item.dateSet || meta?.dateSet || item.date : item.date,
         );
@@ -140,7 +147,8 @@ export const ASRLocationsCard = React.memo(
 
     const filteredCities = useMemo(() => {
       if (!selectedCountry) return cities;
-      return cities.filter((c) => c.country === selectedCountry);
+      const targetKey = normalizeCountryKey(selectedCountry);
+      return cities.filter((c) => normalizeCountryKey(c.country) === targetKey);
     }, [cities, selectedCountry]);
 
     const hasFilter = Boolean(selectedCountry || selectedCity);
@@ -182,7 +190,7 @@ export const ASRLocationsCard = React.memo(
             onClick={() => collapsible && setIsOpen((v) => !v)}
             aria-expanded={expanded}
             className={cn(
-              "flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-2 text-left py-1 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
+              "flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-2 text-left py-1 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
               collapsible && "cursor-pointer",
             )}
           >
@@ -191,7 +199,7 @@ export const ASRLocationsCard = React.memo(
                 size={14}
                 className={cn(
                   "shrink-0",
-                  hasFilter ? "text-blue-500" : "opacity-55",
+                  hasFilter ? "text-orange-500" : "opacity-55",
                 )}
               />
               <span className="text-[11px] font-black uppercase tracking-wider truncate">
@@ -217,7 +225,7 @@ export const ASRLocationsCard = React.memo(
               onClick={() => onSelectFilter(null, null)}
               aria-label="Clear location filter"
               className={cn(
-                "inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0",
+                "inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                 isDark
                   ? "border-white/15 text-zinc-300 hover:bg-white/10"
                   : "border-black/15 text-zinc-700 hover:bg-black/5",
@@ -254,9 +262,9 @@ export const ASRLocationsCard = React.memo(
                         )
                       }
                       className={cn(
-                        "inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isSelected
-                          ? "bg-blue-600 border-blue-500 text-white"
+                          ? "bg-orange-600 border-orange-500 text-white"
                           : isDark
                             ? "bg-zinc-900/70 border-white/10 text-zinc-200 hover:border-white/25"
                             : "bg-white border-black/10 text-zinc-800 hover:border-black/25",
@@ -269,7 +277,7 @@ export const ASRLocationsCard = React.memo(
                       <span
                         className={cn(
                           "font-mono tabular-nums text-[10px]",
-                          isSelected ? "text-blue-100" : "opacity-55",
+                          isSelected ? "text-orange-100" : "opacity-55",
                         )}
                       >
                         {c.count}
@@ -299,9 +307,9 @@ export const ASRLocationsCard = React.memo(
                         )
                       }
                       className={cn(
-                        "flex items-center justify-between gap-2 px-2.5 py-2 min-h-[44px] rounded-xl border text-left transition-colors min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "flex items-center justify-between gap-2 px-2.5 py-2 min-h-[44px] rounded-xl border text-left transition-colors min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isSelected
-                          ? "bg-blue-600/15 border-blue-500 text-blue-500"
+                          ? "bg-orange-600/15 border-orange-500 text-orange-500"
                           : isDark
                             ? "bg-white/[0.02] border-white/[0.06] hover:border-white/15 text-zinc-200"
                             : "bg-white border-black/[0.06] hover:border-black/15 text-zinc-800",
@@ -332,7 +340,7 @@ export const ASRLocationsCard = React.memo(
                   type="button"
                   onClick={() => setShowAllCities((v) => !v)}
                   className={cn(
-                    "inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2 -ml-2 text-[11px] font-black uppercase tracking-wider opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
+                    "inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2 -ml-2 text-[11px] font-black uppercase tracking-wider opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
                     isDark ? "text-zinc-300" : "text-zinc-700",
                   )}
                 >
@@ -357,7 +365,7 @@ export const ASRLocationsCard = React.memo(
                   type="button"
                   onClick={() => onOpenMap(selectedCountry, selectedCity)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     isDark
                       ? "bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.08]"
                       : "bg-white border-black/10 text-zinc-800 hover:bg-zinc-100",

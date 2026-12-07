@@ -88,7 +88,7 @@ export const FittingHeader = React.memo(
             WebkitFontSmoothing: "antialiased",
           }}
           className={cn(
-            "whitespace-nowrap flex items-center gap-3 font-black uppercase tracking-tighter",
+            "whitespace-nowrap flex items-center gap-3 font-black uppercase tracking-tight [word-spacing:0.08em]",
             textClassName,
           )}
         >

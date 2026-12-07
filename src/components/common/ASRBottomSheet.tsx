@@ -373,7 +373,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
               onSnapChange(targetSnap);
             }
           }}
-          className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+          className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
         >
           <div className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25" />
         </button>

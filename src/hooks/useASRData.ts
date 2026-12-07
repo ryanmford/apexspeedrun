@@ -51,8 +51,29 @@ function waitForIdleSlot(timeoutMs = 1200): Promise<void> {
   });
 }
 
-// Matches GitHub Pages hourly cron rebuild cadence with safe 35m buffer
-const STATIC_SNAPSHOT_FRESH_MS = 95 * 60 * 1000;
+// Static snapshots older than 5m keep instant paint and trigger a background idle live-CSV check
+const STATIC_SNAPSHOT_FRESH_MS = CONFIG.REFRESH_INTERVAL || 5 * 60 * 1000;
+const LIVE_SYNC_STAMP_KEY = `${CONFIG.SNAPSHOT_KEY}_live_sync_ts`;
+
+function readLiveSyncStamp(): number {
+  try {
+    if (typeof localStorage === "undefined") return 0;
+    const raw = Number(localStorage.getItem(LIVE_SYNC_STAMP_KEY) || 0);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLiveSyncStamp(ts: number): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LIVE_SYNC_STAMP_KEY, String(ts));
+    }
+  } catch {
+    // ignore quota or privacy mode errors
+  }
+}
 
 let workerRequestSeq = 0;
 
@@ -552,7 +573,8 @@ export const useFetchASRData = () => {
 
       const RAW_CSV_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csvs`;
       const ETAG_KEY = `${CONFIG.SNAPSHOT_KEY}_etag`;
-      let restored = false;
+      let restored = useDataStore.getState().masterCourseList.length > 0;
+      let restoredFromLocalCache = restored;
 
       if (isInitialFetch) {
         // Stage 1: localforage precomputed snapshot (directory, compact, or full)
@@ -569,6 +591,7 @@ export const useFetchASRData = () => {
                 isLoading: false,
               });
               restored = true;
+              restoredFromLocalCache = true;
             } else if (cachedSnap && Array.isArray(cachedSnap.masterCourseList)) {
               const hydrated = hydrateSnapshot(cachedSnap);
               setData({
@@ -577,6 +600,7 @@ export const useFetchASRData = () => {
                 isLoading: false,
               });
               restored = true;
+              restoredFromLocalCache = true;
             }
           } catch (e) {
             console.warn("Failed to retrieve snapshot from localforage:", e);
@@ -606,6 +630,7 @@ export const useFetchASRData = () => {
                 isLoading: false,
               });
               restored = true;
+              restoredFromLocalCache = true;
             }
           } catch (e) {
             console.warn(
@@ -811,34 +836,51 @@ export const useFetchASRData = () => {
                 ) {
                   const hydrated = hydrateSnapshot(staticPayload);
                   staticFullGeneratedAt = Number(
-                    (staticPayload as { generatedAt?: number }).generatedAt || 0,
+                    (staticPayload as { generatedAt?: number }).generatedAt ||
+                      hydrated.lastUpdated ||
+                      0,
                   );
                   hydratedStaticFull = true;
-                  setData({
-                    ...hydrated,
-                    snapshotKind: "full",
-                    isLoading: false,
-                  });
+                  const currentStore = useDataStore.getState();
+                  const currentTs = Math.max(
+                    Number(currentStore.lastUpdated || 0),
+                    restoredFromLocalCache ? readLiveSyncStamp() : 0,
+                  );
+                  const shouldApplyStaticFull =
+                    !restored ||
+                    currentStore.snapshotKind !== "full" ||
+                    (staticFullGeneratedAt > 0 &&
+                      staticFullGeneratedAt > currentTs);
+                  if (shouldApplyStaticFull) {
+                    setData({
+                      ...hydrated,
+                      snapshotKind: "full",
+                      isLoading: false,
+                    });
+                    restored = true;
+                    try {
+                      await localforage.setItem(
+                        CONFIG.SNAPSHOT_KEY,
+                        staticPayload,
+                      );
+                      try {
+                        localStorage.setItem(
+                          ETAG_HINT_STORAGE_KEY,
+                          `static-${staticFullGeneratedAt || Date.now()}`,
+                        );
+                      } catch {
+                        // ignore localStorage quota errors
+                      }
+                    } catch {
+                      // Ignore IndexedDB quota errors
+                    }
+                  }
                   setFetchStatus({
                     isLoading: false,
                     isSyncing: false,
                     hasError: false,
                   });
                   lastSyncAtRef.current = Date.now();
-                  restored = true;
-                  try {
-                    await localforage.setItem(CONFIG.SNAPSHOT_KEY, staticPayload);
-                    try {
-                      localStorage.setItem(
-                        ETAG_HINT_STORAGE_KEY,
-                        `static-${staticFullGeneratedAt || Date.now()}`,
-                      );
-                    } catch {
-                      // ignore localStorage quota errors
-                    }
-                  } catch {
-                    // Ignore IndexedDB quota errors
-                  }
                 }
               }
             } catch {
@@ -848,14 +890,24 @@ export const useFetchASRData = () => {
         }
 
         if (hydratedStaticFull && isInitialFetch) {
-          const isFreshStatic =
-            staticFullGeneratedAt > 0 &&
-            Date.now() - staticFullGeneratedAt < STATIC_SNAPSHOT_FRESH_MS;
-          if (isFreshStatic) {
+          const freshestTs = Math.max(
+            staticFullGeneratedAt,
+            Number(useDataStore.getState().lastUpdated || 0),
+            restoredFromLocalCache ? readLiveSyncStamp() : 0,
+          );
+          if (freshestTs > 0 && Date.now() - freshestTs < STATIC_SNAPSHOT_FRESH_MS) {
+            setFetchStatus({
+              isLoading: false,
+              isSyncing: false,
+              hasError: false,
+            });
             return;
           }
-          // Static snapshot is older than 10m: yield to browser idle before checking live CSVs
-          await waitForIdleSlot(2500);
+        }
+
+        // Yield an idle slot when UI is already painted on initial boot so hero video & Mapbox have priority
+        if (isInitialFetch && restored) {
+          await waitForIdleSlot(1200);
         }
 
         // Stage 4: Direct 4-CSV fetch + Web Worker compute (live sheet freshness)
@@ -898,15 +950,22 @@ export const useFetchASRData = () => {
               await localforage.getItem<Record<string, string | null>>(
                 RAW_CSV_KEY,
               );
-            if (oldCsvs && !isInitialFetch) {
+            if (
+              oldCsvs &&
+              (!isInitialFetch ||
+                (restoredFromLocalCache &&
+                  useDataStore.getState().snapshotKind === "full"))
+            ) {
               if (
                 oldCsvs.rM === rM &&
                 oldCsvs.rF === rF &&
                 oldCsvs.rLive === rLive &&
                 oldCsvs.rSet === rSet
               ) {
-                lastSyncAtRef.current = Date.now();
-                setFetchStatus({ isSyncing: false });
+                const syncedAt = Date.now();
+                lastSyncAtRef.current = syncedAt;
+                writeLiveSyncStamp(syncedAt);
+                setFetchStatus({ isLoading: false, isSyncing: false });
                 return;
               }
             }
@@ -968,7 +1027,9 @@ export const useFetchASRData = () => {
           isLoading: false,
         });
         setFetchStatus({ isSyncing: false });
-        lastSyncAtRef.current = Date.now();
+        const syncedAt = Date.now();
+        lastSyncAtRef.current = syncedAt;
+        writeLiveSyncStamp(syncedAt);
 
         try {
           const compact = dehydrateSnapshot({

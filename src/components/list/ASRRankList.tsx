@@ -532,7 +532,7 @@ export const ASRRankList = ({
                                     name: String(locText),
                                   });
                                 }}
-                                className="pointer-events-auto hover:underline active:opacity-50 transition-all text-left truncate cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mx-1 py-1 -my-1"
+                                className="pointer-events-auto hover:underline active:opacity-50 transition-all text-left truncate cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded px-1 -mx-1 py-1 -my-1"
                               >
                                 {locText}
                               </button>
@@ -585,7 +585,7 @@ export const ASRRankList = ({
                   type="button"
                   onClick={loadMore}
                   className={cn(
-                    "w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl text-[10px] font-black tracking-[0.14em] uppercase transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl text-[10px] font-black tracking-[0.14em] uppercase transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
                       : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.04]",

@@ -204,7 +204,7 @@ export const ASRNavDock = React.memo(
               aria-hidden="true"
               className={cn(
                 "asr-dock-pill pointer-events-none absolute top-1 bottom-1 left-1 rounded-full",
-                theme === "dark" ? "bg-blue-500/18" : "bg-blue-500/12",
+                theme === "dark" ? "bg-orange-500/18" : "bg-orange-500/12",
                 activeIndex < 0 ? "opacity-0" : "opacity-100",
               )}
               style={{
@@ -250,13 +250,13 @@ export const ASRNavDock = React.memo(
                   }}
                   style={{ WebkitTapHighlightColor: "transparent" }}
                   className={cn(
-                    "relative z-10 flex flex-col items-center justify-center h-12 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer active:scale-90 transition-transform duration-150",
+                    "relative z-10 flex flex-col items-center justify-center h-12 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer active:scale-90 transition-transform duration-150",
                   )}
                 >
                   <div
                     className={cn(
                       "flex flex-col items-center justify-center transition-transform duration-200 pointer-events-none",
-                      isActive ? "-translate-y-[1px] text-blue-500" : theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+                      isActive ? "-translate-y-[1px] text-orange-500" : theme === "dark" ? "text-zinc-400" : "text-zinc-500",
                     )}
                   >
                     <Icon
@@ -271,7 +271,7 @@ export const ASRNavDock = React.memo(
                       className={cn(
                         "transition-shadow duration-200",
                         isActive && theme === "dark"
-                          ? "drop-shadow-[0_0_8px_rgba(59,130,246,0.65)]"
+                          ? "drop-shadow-[0_0_8px_rgba(254,115,44,0.65)]"
                           : "",
                       )}
                     />

@@ -78,7 +78,7 @@ export const SetterDisplay = React.memo(
                 onSetterClick?.("setter", { name });
               }}
               className={cn(
-                "group flex items-center justify-between gap-3 text-left w-full outline-none cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-blue-500",
+                "group flex items-center justify-between gap-3 text-left w-full outline-none cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-orange-500",
                 flat
                   ? cn(
                       "px-3.5 py-2.5 min-h-[50px] focus-visible:ring-inset",
@@ -133,7 +133,7 @@ export const SetterDisplay = React.memo(
                   )}
                 </div>
               </div>
-              <span className="text-[10px] font-black uppercase tracking-widest shrink-0 opacity-50 group-hover:opacity-100 group-hover:text-blue-500 transition-all">
+              <span className="text-[10px] font-black uppercase tracking-widest shrink-0 opacity-50 group-hover:opacity-100 group-hover:text-orange-500 transition-all">
                 {isLead ? "LEAD" : "ASSIST"}
               </span>
             </button>

@@ -34,7 +34,7 @@ export const BioRow = React.memo(
             className={cn(
               "shrink-0 transition-colors",
               isDark ? "text-zinc-400" : "text-zinc-500",
-              isInteractive && "group-hover:text-blue-500",
+              isInteractive && "group-hover:text-orange-500",
             )}
           >
             {icon}
@@ -49,7 +49,7 @@ export const BioRow = React.memo(
               className={cn(
                 "text-sm font-black uppercase tracking-tight truncate leading-tight transition-colors",
                 isDark ? "text-zinc-100" : "text-zinc-900",
-                isInteractive && "group-hover:text-blue-500",
+                isInteractive && "group-hover:text-orange-500",
               )}
             >
               {value}
@@ -59,12 +59,12 @@ export const BioRow = React.memo(
         {href ? (
           <ArrowUpRight
             size={15}
-            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-blue-500 transition-all"
+            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-orange-500 transition-all"
           />
         ) : onClick ? (
           <ChevronRight
             size={15}
-            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-blue-500 transition-all"
+            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-orange-500 transition-all"
           />
         ) : null}
       </div>
@@ -76,7 +76,7 @@ export const BioRow = React.memo(
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="block h-full transition-transform active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
+          className="block h-full transition-transform active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-xl"
         >
           {content}
         </a>
@@ -88,7 +88,7 @@ export const BioRow = React.memo(
         <button
           type="button"
           onClick={onClick}
-          className="block w-full text-left h-full transition-transform active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl cursor-pointer"
+          className="block w-full text-left h-full transition-transform active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-xl cursor-pointer"
         >
           {content}
         </button>

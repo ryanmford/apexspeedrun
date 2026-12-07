@@ -34,14 +34,14 @@ export const PWAInstallButton = React.memo(
           aria-label="Install Apex Speed Run app"
           title="Install Apex Speed Run"
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+            "flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
             compact ? "w-11 h-11 sm:w-10 sm:h-10 px-0" : "min-h-11 px-3.5",
             btnTheme === "dark"
-              ? "bg-zinc-900/80 border-white/10 text-zinc-100 hover:border-blue-500/60 hover:text-white"
-              : "bg-white border-black/[0.1] text-zinc-700 hover:border-blue-500/50 hover:text-zinc-950",
+              ? "bg-zinc-900/80 border-white/10 text-zinc-100 hover:border-orange-500/60 hover:text-white"
+              : "bg-white border-black/[0.1] text-zinc-700 hover:border-orange-500/50 hover:text-zinc-950",
           )}
         >
-          <Download size={16} strokeWidth={2.4} className="text-blue-500 shrink-0" />
+          <Download size={16} strokeWidth={2.4} className="text-orange-500 shrink-0" />
           {!compact && <span className="hidden lg:inline">Install</span>}
         </button>
 
@@ -59,7 +59,7 @@ export const PWAInstallButton = React.memo(
             </p>
             <ol className="space-y-4">
               <li className="flex items-start gap-3">
-                <span className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0 mt-0.5">
+                <span className="w-7 h-7 rounded-lg bg-orange-500/15 text-orange-500 flex items-center justify-center shrink-0 mt-0.5">
                   <Share size={15} />
                 </span>
                 <div>
@@ -70,7 +70,7 @@ export const PWAInstallButton = React.memo(
                 </div>
               </li>
               <li className="flex items-start gap-3">
-                <span className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0 mt-0.5">
+                <span className="w-7 h-7 rounded-lg bg-orange-500/15 text-orange-500 flex items-center justify-center shrink-0 mt-0.5">
                   <PlusSquare size={15} />
                 </span>
                 <div>

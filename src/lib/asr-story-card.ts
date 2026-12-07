@@ -4,7 +4,7 @@ import {
   getCombinedFlags,
   isCoarsePointerDevice,
 } from "./asr-utils";
-import type { PlayerProfile } from "../types";
+import type { CourseData, PlayerProfile } from "../types";
 
 export interface StoryCardRunItem {
   courseName: string;
@@ -23,6 +23,56 @@ export interface StoryCardInput {
   wins: number;
   topRuns: StoryCardRunItem[];
 }
+
+export interface SetterStoryCardSetItem {
+  courseName: string;
+  location?: string;
+  role?: "LEAD" | "ASSIST" | string;
+  runs: number;
+  lengthMeters?: number | null;
+}
+
+export interface SetterStoryCardInput {
+  player: PlayerProfile;
+  setterRank?: number | string | null;
+  setterLevelLabel: string;
+  isCertified?: boolean;
+  sets: number;
+  leads: number;
+  assists: number;
+  impact: number;
+  avgLengthMeters: number;
+  coins: number;
+  topSets: SetterStoryCardSetItem[];
+}
+
+export interface CourseStoryCardLeaderItem {
+  athleteName: string;
+  flags?: string;
+  timeSec: number;
+  lq: number;
+  rank: number;
+  division?: "M" | "F";
+}
+
+export interface CourseStoryCardInput {
+  course: CourseData;
+  mode: "all-time" | "2026";
+  division: "M" | "F";
+  mensRecordSec: number;
+  mensHolder?: string;
+  womensRecordSec: number;
+  womensHolder?: string;
+  totalPlayers: number;
+  totalRuns: number;
+  setterLabel?: string;
+  topLeaders: CourseStoryCardLeaderItem[];
+}
+
+const DISPLAY_FONT =
+  '"Space Grotesk", "Inter", "Apple Color Emoji", "Noto Color Emoji", system-ui, sans-serif';
+const SANS_FONT = '"Inter", system-ui, sans-serif';
+const MONO_FONT = '"JetBrains Mono", ui-monospace, monospace';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -52,12 +102,10 @@ function fitText(
   while (trimmed.length > 1 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
     trimmed = trimmed.slice(0, -1);
   }
-  return `${trimmed}…`;
+  return `${trimmed.trimEnd()}…`;
 }
 
-export async function renderAthleteStoryCardBlob(
-  input: StoryCardInput,
-): Promise<Blob> {
+async function waitForStoryFonts(): Promise<void> {
   if (typeof document !== "undefined" && document.fonts?.ready) {
     try {
       await Promise.race([
@@ -68,33 +116,24 @@ export async function renderAthleteStoryCardBlob(
       // Proceed with fallback system fonts if font readiness rejects
     }
   }
+}
 
-  const width = 1080;
-  const height = 1920;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("Canvas 2D context unavailable");
-  }
-
-  const displayFont = '"Space Grotesk", "Inter", system-ui, sans-serif';
-  const sansFont = '"Inter", system-ui, sans-serif';
-  const monoFont = '"JetBrains Mono", ui-monospace, monospace';
-
-  // 1. Obsidian Base + Electric Blue Telemetry Glow
+function drawObsidianStoryBase(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  rightBadgeText: string,
+) {
   ctx.fillStyle = "#030303";
   ctx.fillRect(0, 0, width, height);
 
   const topGlow = ctx.createRadialGradient(540, 260, 40, 540, 260, 760);
-  topGlow.addColorStop(0, "rgba(59, 130, 246, 0.24)");
-  topGlow.addColorStop(0.55, "rgba(37, 99, 235, 0.07)");
+  topGlow.addColorStop(0, "rgba(254, 115, 44, 0.24)");
+  topGlow.addColorStop(0.55, "rgba(207, 65, 8, 0.08)");
   topGlow.addColorStop(1, "rgba(3, 3, 3, 0)");
   ctx.fillStyle = topGlow;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle architectural grid lines
   ctx.strokeStyle = "rgba(255, 255, 255, 0.035)";
   ctx.lineWidth = 1;
   for (let y = 160; y < height; y += 160) {
@@ -104,192 +143,42 @@ export async function renderAthleteStoryCardBlob(
     ctx.stroke();
   }
 
-  // Outer frame
   drawRoundedRect(ctx, 48, 48, width - 96, height - 96, 40);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 2. Top Brand Bar
-  ctx.fillStyle = "#3b82f6";
+  ctx.fillStyle = "#fe732c";
   drawRoundedRect(ctx, 96, 108, 14, 42, 7);
   ctx.fill();
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = `800 32px ${displayFont}`;
+  ctx.font = `800 32px ${DISPLAY_FONT}`;
   ctx.textBaseline = "middle";
   ctx.fillText("APEX SPEED RUN", 128, 129);
 
-  const modeBadge = input.mode === "2026" ? "2026 SEASON" : "ALL-TIME RECORD";
-  ctx.font = `700 22px ${monoFont}`;
-  const badgeTextW = ctx.measureText(modeBadge).width;
+  ctx.font = `700 21px ${MONO_FONT}`;
+  const badgeText = fitText(ctx, rightBadgeText.toUpperCase(), 380);
+  const badgeTextW = ctx.measureText(badgeText).width;
   const badgeW = badgeTextW + 44;
   const badgeX = width - 96 - badgeW;
   drawRoundedRect(ctx, badgeX, 102, badgeW, 54, 16);
-  ctx.fillStyle = "rgba(59, 130, 246, 0.14)";
+  ctx.fillStyle = "rgba(254, 115, 44, 0.14)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(59, 130, 246, 0.45)";
+  ctx.strokeStyle = "rgba(254, 115, 44, 0.45)";
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = "#60a5fa";
-  ctx.fillText(modeBadge, badgeX + 22, 129);
-
-  // 3. Athlete Name + Location
-  const flags = getCombinedFlags(input.player).trim();
-  const rawName = (input.player.name || "ATHLETE").toUpperCase();
-  const headline = flags ? `${flags} ${rawName}` : rawName;
-
-  let nameFontPx = 76;
-  ctx.font = `800 ${nameFontPx}px ${displayFont}`;
-  while (nameFontPx > 44 && ctx.measureText(headline).width > width - 192) {
-    nameFontPx -= 4;
-    ctx.font = `800 ${nameFontPx}px ${displayFont}`;
-  }
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = "#ff9840";
+  ctx.fillText(badgeText, badgeX + 22, 129);
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(fitText(ctx, headline, width - 192), 96, 272);
+}
 
-  const divLabel = input.player.gender === "F" ? "WOMEN'S DIVISION" : "MEN'S DIVISION";
-  const locText = formatLocation(input.player).toUpperCase();
-  const subline = locText && locText !== "UNKNOWN" ? `${divLabel}  ·  ${locText}` : divLabel;
-  ctx.font = `700 25px ${sansFont}`;
-  ctx.fillStyle = "#a1a1aa";
-  ctx.fillText(fitText(ctx, subline, width - 192), 96, 324);
-
-  // 4. Hero LQ + Rank Card
-  drawRoundedRect(ctx, 96, 376, width - 192, 330, 32);
-  ctx.fillStyle = "rgba(24, 24, 27, 0.85)";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(59, 130, 246, 0.35)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.font = `800 22px ${monoFont}`;
-  ctx.fillStyle = "#60a5fa";
-  ctx.fillText("LOCOMOTIVE QUOTIENT (LQ)", 140, 434);
-
-  ctx.font = `800 148px ${monoFont}`;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(Number(input.lq || 0).toFixed(2), 136, 588);
-
-  const rankStr =
-    input.rank && String(input.rank) !== "UR" ? `#${input.rank}` : "UR";
-  ctx.font = `800 22px ${monoFont}`;
-  ctx.fillStyle = "#a1a1aa";
-  ctx.textAlign = "right";
-  ctx.fillText("GLOBAL RANK", width - 140, 434);
-
-  ctx.font = `800 96px ${displayFont}`;
-  ctx.fillStyle = rankStr === "UR" ? "#71717a" : "#3b82f6";
-  ctx.fillText(rankStr, width - 140, 560);
-
-  const wrRate =
-    input.courses > 0 ? ((input.wins / input.courses) * 100).toFixed(2) : "0.00";
-  ctx.font = `700 23px ${monoFont}`;
-  ctx.fillStyle = "#a1a1aa";
-  ctx.fillText(`${wrRate}% WR RATE`, width - 140, 648);
-  ctx.textAlign = "left";
-
-  ctx.font = `600 23px ${sansFont}`;
-  ctx.fillStyle = "#71717a";
-  ctx.fillText("100.00 LQ = ALL-TIME COURSE RECORD PACE", 140, 648);
-
-  // 5. 3-Column KPI Strip (Courses, Verified Runs, World Records)
-  const kpiY = 738;
-  const kpiH = 176;
-  const gap = 24;
-  const colW = (width - 192 - gap * 2) / 3;
-  const kpis = [
-    { label: "COURSES", value: String(input.courses || 0), accent: "#ffffff" },
-    { label: "VERIFIED RUNS", value: String(input.runs || 0), accent: "#ffffff" },
-    { label: "WORLD RECORDS", value: String(input.wins || 0), accent: "#3b82f6" },
-  ];
-
-  kpis.forEach((kpi, idx) => {
-    const x = 96 + idx * (colW + gap);
-    drawRoundedRect(ctx, x, kpiY, colW, kpiH, 24);
-    ctx.fillStyle = "rgba(24, 24, 27, 0.72)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.font = `800 20px ${sansFont}`;
-    ctx.fillStyle = "#71717a";
-    ctx.fillText(kpi.label, x + 28, kpiY + 52);
-
-    ctx.font = `800 64px ${monoFont}`;
-    ctx.fillStyle = kpi.accent;
-    ctx.fillText(kpi.value, x + 28, kpiY + 136);
-  });
-
-  // 6. Top Verified Runs List (up to 4)
-  ctx.font = `800 24px ${sansFont}`;
-  ctx.fillStyle = "#71717a";
-  ctx.fillText("TOP VERIFIED COURSES", 96, 984);
-
-  const topRuns = input.topRuns.slice(0, 4);
-  if (topRuns.length === 0) {
-    drawRoundedRect(ctx, 96, 1014, width - 192, 160, 24);
-    ctx.fillStyle = "rgba(24, 24, 27, 0.55)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
-    ctx.stroke();
-    ctx.font = `700 28px ${sansFont}`;
-    ctx.fillStyle = "#71717a";
-    ctx.fillText("NO VERIFIED RUNS LOGGED IN THIS SEASON YET", 136, 1104);
-  } else {
-    topRuns.forEach((run, idx) => {
-      const rowY = 1012 + idx * 164;
-      const isWr = Number(run.rank) === 1 || run.lq >= 99.995;
-      drawRoundedRect(ctx, 96, rowY, width - 192, 142, 24);
-      ctx.fillStyle = isWr
-        ? "rgba(59, 130, 246, 0.1)"
-        : "rgba(24, 24, 27, 0.68)";
-      ctx.fill();
-      ctx.strokeStyle = isWr
-        ? "rgba(59, 130, 246, 0.35)"
-        : "rgba(255, 255, 255, 0.08)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      const rankBadge =
-        run.rank !== undefined && run.rank !== null && run.rank !== ""
-          ? Number(run.rank) === 1
-            ? "#1 WR"
-            : `#${run.rank}`
-          : `#${idx + 1}`;
-
-      ctx.font = `800 24px ${monoFont}`;
-      ctx.fillStyle = isWr ? "#60a5fa" : "#a1a1aa";
-      ctx.fillText(rankBadge, 132, rowY + 60);
-
-      ctx.font = `800 34px ${displayFont}`;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(
-        fitText(ctx, String(run.courseName || "").toUpperCase(), 520),
-        132,
-        rowY + 110,
-      );
-
-      ctx.textAlign = "right";
-      ctx.font = `800 40px ${monoFont}`;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(`${Number(run.lq || 0).toFixed(2)} LQ`, width - 132, rowY + 66);
-
-      ctx.font = `700 26px ${monoFont}`;
-      ctx.fillStyle = "#a1a1aa";
-      ctx.fillText(
-        run.timeSec > 0 ? `${Number(run.timeSec).toFixed(2)}s` : "—",
-        width - 132,
-        rowY + 110,
-      );
-      ctx.textAlign = "left";
-    });
-  }
-
-  // 7. Bottom Attribution Footer
-  const slug = createSlug(input.player.name || "athlete");
+function drawStoryFooter(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  canonicalPath: string,
+) {
   const footerY = height - 132;
   ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
   ctx.lineWidth = 2;
@@ -298,17 +187,19 @@ export async function renderAthleteStoryCardBlob(
   ctx.lineTo(width - 96, footerY - 46);
   ctx.stroke();
 
-  ctx.font = `800 24px ${monoFont}`;
+  ctx.font = `800 24px ${MONO_FONT}`;
   ctx.fillStyle = "#ffffff";
-  ctx.fillText(`apexspeedrun.com/players/${slug}`, 96, footerY);
+  ctx.fillText(fitText(ctx, canonicalPath, 540), 96, footerY);
 
   ctx.textAlign = "right";
-  ctx.font = `800 22px ${sansFont}`;
-  ctx.fillStyle = "#3b82f6";
+  ctx.font = `800 22px ${SANS_FONT}`;
+  ctx.fillStyle = "#fe732c";
   ctx.fillText("EVERYBODY OWNS THE MAP", width - 96, footerY);
   ctx.textAlign = "left";
+}
 
-  return await new Promise<Blob>((resolve, reject) => {
+function encodeCanvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
         if (blob) resolve(blob);
@@ -320,13 +211,14 @@ export async function renderAthleteStoryCardBlob(
   });
 }
 
-export async function shareOrDownloadStoryCard(
-  input: StoryCardInput,
-): Promise<"shared" | "downloaded" | "cancelled"> {
-  const blob = await renderAthleteStoryCardBlob(input);
-  const slug = createSlug(input.player.name || "athlete") || "athlete";
-  const filename = `apex-speed-run-${slug}-${input.mode}.png`;
-  const profileUrl = `https://apexspeedrun.com/players/${slug}`;
+async function shareOrDownloadPngBlob(options: {
+  blob: Blob;
+  filename: string;
+  title: string;
+  text: string;
+  url: string;
+}): Promise<"shared" | "downloaded" | "cancelled"> {
+  const { blob, filename, title, text, url } = options;
 
   if (
     typeof navigator !== "undefined" &&
@@ -341,9 +233,9 @@ export async function shareOrDownloadStoryCard(
         navigator.canShare({ files: [file] })
       ) {
         await navigator.share({
-          title: `${input.player.name} · Apex Speed Run`,
-          text: `${input.player.name} — ${Number(input.lq || 0).toFixed(2)} LQ on Apex Speed Run`,
-          url: profileUrl,
+          title,
+          text,
+          url,
           files: [file],
         });
         return "shared";
@@ -368,4 +260,697 @@ export async function shareOrDownloadStoryCard(
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
   }
   return "downloaded";
+}
+
+export async function renderAthleteStoryCardBlob(
+  input: StoryCardInput,
+): Promise<Blob> {
+  await waitForStoryFonts();
+
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Canvas 2D context unavailable");
+  }
+
+  const modeBadge = input.mode === "2026" ? "2026 SEASON" : "ALL-TIME RECORD";
+  drawObsidianStoryBase(ctx, width, height, modeBadge);
+
+  // Athlete Name + Location
+  const flags = getCombinedFlags(input.player).trim();
+  const rawName = (input.player.name || "ATHLETE").toUpperCase();
+  const headline = flags ? `${flags} ${rawName}` : rawName;
+
+  let nameFontPx = 76;
+  ctx.font = `800 ${nameFontPx}px ${DISPLAY_FONT}`;
+  while (nameFontPx > 44 && ctx.measureText(headline).width > width - 192) {
+    nameFontPx -= 4;
+    ctx.font = `800 ${nameFontPx}px ${DISPLAY_FONT}`;
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(fitText(ctx, headline, width - 192), 96, 272);
+
+  const divLabel =
+    input.player.gender === "F" ? "WOMEN'S DIVISION" : "MEN'S DIVISION";
+  const locText = formatLocation(input.player).toUpperCase();
+  const subline =
+    locText && locText !== "UNKNOWN" ? `${divLabel}  ·  ${locText}` : divLabel;
+  ctx.font = `700 25px ${SANS_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText(fitText(ctx, subline, width - 192), 96, 324);
+
+  // Hero LQ + Rank Card
+  drawRoundedRect(ctx, 96, 376, width - 192, 330, 32);
+  ctx.fillStyle = "rgba(24, 24, 27, 0.85)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(254, 115, 44, 0.35)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.font = `800 22px ${MONO_FONT}`;
+  ctx.fillStyle = "#ff9840";
+  ctx.fillText("LOCOMOTIVE QUOTIENT (LQ)", 140, 434);
+
+  ctx.font = `800 148px ${MONO_FONT}`;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(Number(input.lq || 0).toFixed(2), 136, 588);
+
+  const rankStr =
+    input.rank && String(input.rank) !== "UR" ? `#${input.rank}` : "UR";
+  ctx.font = `800 22px ${MONO_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.textAlign = "right";
+  ctx.fillText("GLOBAL RANK", width - 140, 434);
+
+  ctx.font = `800 96px ${DISPLAY_FONT}`;
+  ctx.fillStyle = rankStr === "UR" ? "#71717a" : "#fe732c";
+  ctx.fillText(rankStr, width - 140, 560);
+
+  const wrRate =
+    input.courses > 0
+      ? ((input.wins / input.courses) * 100).toFixed(2)
+      : "0.00";
+  ctx.font = `700 23px ${MONO_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText(`${wrRate}% WR RATE`, width - 140, 648);
+  ctx.textAlign = "left";
+
+  ctx.font = `600 23px ${SANS_FONT}`;
+  ctx.fillStyle = "#71717a";
+  ctx.fillText("100.00 LQ = ALL-TIME COURSE RECORD PACE", 140, 648);
+
+  // 3-Column KPI Strip (Courses, Verified Runs, World Records)
+  const kpiY = 738;
+  const kpiH = 176;
+  const gap = 24;
+  const colW = (width - 192 - gap * 2) / 3;
+  const kpis = [
+    { label: "COURSES", value: String(input.courses || 0), accent: "#ffffff" },
+    {
+      label: "VERIFIED RUNS",
+      value: String(input.runs || 0),
+      accent: "#ffffff",
+    },
+    {
+      label: "WORLD RECORDS",
+      value: String(input.wins || 0),
+      accent: "#fe732c",
+    },
+  ];
+
+  kpis.forEach((kpi, idx) => {
+    const x = 96 + idx * (colW + gap);
+    drawRoundedRect(ctx, x, kpiY, colW, kpiH, 24);
+    ctx.fillStyle = "rgba(24, 24, 27, 0.72)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.font = `800 20px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText(kpi.label, x + 28, kpiY + 52);
+
+    ctx.font = `800 64px ${MONO_FONT}`;
+    ctx.fillStyle = kpi.accent;
+    ctx.fillText(kpi.value, x + 28, kpiY + 136);
+  });
+
+  // Top Verified Runs List (up to 4)
+  ctx.font = `800 24px ${SANS_FONT}`;
+  ctx.fillStyle = "#71717a";
+  ctx.fillText("TOP VERIFIED COURSES", 96, 984);
+
+  const topRuns = input.topRuns.slice(0, 4);
+  if (topRuns.length === 0) {
+    drawRoundedRect(ctx, 96, 1014, width - 192, 160, 24);
+    ctx.fillStyle = "rgba(24, 24, 27, 0.55)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+    ctx.stroke();
+    ctx.font = `700 28px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText("NO VERIFIED RUNS LOGGED IN THIS SEASON YET", 136, 1104);
+  } else {
+    topRuns.forEach((run, idx) => {
+      const rowY = 1012 + idx * 164;
+      const isWr = Number(run.rank) === 1 || run.lq >= 99.995;
+      drawRoundedRect(ctx, 96, rowY, width - 192, 142, 24);
+      ctx.fillStyle = isWr
+        ? "rgba(254, 115, 44, 0.1)"
+        : "rgba(24, 24, 27, 0.68)";
+      ctx.fill();
+      ctx.strokeStyle = isWr
+        ? "rgba(254, 115, 44, 0.35)"
+        : "rgba(255, 255, 255, 0.08)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const rankBadge =
+        run.rank !== undefined && run.rank !== null && run.rank !== ""
+          ? Number(run.rank) === 1
+            ? "#1 WR"
+            : `#${run.rank}`
+          : `#${idx + 1}`;
+
+      ctx.font = `800 24px ${MONO_FONT}`;
+      ctx.fillStyle = isWr ? "#ff9840" : "#a1a1aa";
+      ctx.fillText(rankBadge, 132, rowY + 60);
+
+      ctx.font = `800 34px ${DISPLAY_FONT}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(
+        fitText(ctx, String(run.courseName || "").toUpperCase(), 520),
+        132,
+        rowY + 110,
+      );
+
+      ctx.textAlign = "right";
+      ctx.font = `800 40px ${MONO_FONT}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(
+        `${Number(run.lq || 0).toFixed(2)} LQ`,
+        width - 132,
+        rowY + 66,
+      );
+
+      ctx.font = `700 26px ${MONO_FONT}`;
+      ctx.fillStyle = "#a1a1aa";
+      ctx.fillText(
+        run.timeSec > 0 ? `${Number(run.timeSec).toFixed(2)}s` : "—",
+        width - 132,
+        rowY + 110,
+      );
+      ctx.textAlign = "left";
+    });
+  }
+
+  const slug = createSlug(input.player.name || "athlete") || "athlete";
+  drawStoryFooter(ctx, width, height, `apexspeedrun.com/players/${slug}`);
+
+  return encodeCanvasPng(canvas);
+}
+
+export async function renderSetterStoryCardBlob(
+  input: SetterStoryCardInput,
+): Promise<Blob> {
+  await waitForStoryFonts();
+
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Canvas 2D context unavailable");
+  }
+
+  const badgeText = input.isCertified
+    ? "CERTIFIED SETTER"
+    : input.setterLevelLabel || "COURSE SETTER";
+  drawObsidianStoryBase(ctx, width, height, badgeText);
+
+  const flags = getCombinedFlags(input.player).trim();
+  const rawName = (input.player.name || "SETTER").toUpperCase();
+  const headline = flags ? `${flags} ${rawName}` : rawName;
+
+  let nameFontPx = 76;
+  ctx.font = `800 ${nameFontPx}px ${DISPLAY_FONT}`;
+  while (nameFontPx > 44 && ctx.measureText(headline).width > width - 192) {
+    nameFontPx -= 4;
+    ctx.font = `800 ${nameFontPx}px ${DISPLAY_FONT}`;
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(fitText(ctx, headline, width - 192), 96, 272);
+
+  const rolePrefix = (input.setterLevelLabel || "COURSE SETTER").toUpperCase();
+  const locText = formatLocation(input.player).toUpperCase();
+  const subline =
+    locText && locText !== "UNKNOWN"
+      ? `${rolePrefix}  ·  ${locText}`
+      : rolePrefix;
+  ctx.font = `700 25px ${SANS_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText(fitText(ctx, subline, width - 192), 96, 324);
+
+  // Hero Setter Impact Card
+  drawRoundedRect(ctx, 96, 376, width - 192, 330, 32);
+  ctx.fillStyle = "rgba(24, 24, 27, 0.85)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(254, 115, 44, 0.35)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.font = `800 22px ${MONO_FONT}`;
+  ctx.fillStyle = "#ff9840";
+  ctx.fillText("SETTER IMPACT (VERIFIED RUNS)", 140, 434);
+
+  ctx.font = `800 144px ${MONO_FONT}`;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(String(Math.round(Number(input.impact || 0))), 136, 588);
+
+  const hasRank =
+    input.setterRank !== undefined &&
+    input.setterRank !== null &&
+    String(input.setterRank) !== "" &&
+    String(input.setterRank) !== "UR" &&
+    Number(input.setterRank) > 0;
+  const rankStr = hasRank ? `#${input.setterRank}` : "ACTIVE";
+
+  ctx.textAlign = "right";
+  ctx.font = `800 22px ${MONO_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText("SETTER RANK", width - 140, 434);
+
+  ctx.font = `800 ${hasRank ? 94 : 58}px ${DISPLAY_FONT}`;
+  ctx.fillStyle = "#fe732c";
+  ctx.fillText(rankStr, width - 140, hasRank ? 560 : 542);
+
+  ctx.font = `700 23px ${MONO_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText(
+    `${Number(input.coins || 0).toFixed(2)} COINS`,
+    width - 140,
+    648,
+  );
+  ctx.textAlign = "left";
+
+  ctx.font = `600 23px ${SANS_FONT}`;
+  ctx.fillStyle = "#71717a";
+  ctx.fillText("COMMUNITY RUNS LOGGED ON DESIGNED COURSES", 140, 648);
+
+  // 3-Column KPI Strip
+  const kpiY = 738;
+  const kpiH = 176;
+  const gap = 24;
+  const colW = (width - 192 - gap * 2) / 3;
+  const kpis = [
+    {
+      label: "COURSES SET",
+      value: String(Math.round(Number(input.sets || 0))),
+      accent: "#ffffff",
+    },
+    {
+      label: "LEAD / ASSIST",
+      value: `${Math.round(Number(input.leads || 0))} / ${Math.round(Number(input.assists || 0))}`,
+      accent: "#ffffff",
+    },
+    {
+      label: "AVG LENGTH",
+      value:
+        Number(input.avgLengthMeters || 0) > 0
+          ? `${Number(input.avgLengthMeters).toFixed(2)}m`
+          : "—",
+      accent: "#fe732c",
+    },
+  ];
+
+  kpis.forEach((kpi, idx) => {
+    const x = 96 + idx * (colW + gap);
+    drawRoundedRect(ctx, x, kpiY, colW, kpiH, 24);
+    ctx.fillStyle = "rgba(24, 24, 27, 0.72)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.font = `800 20px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText(kpi.label, x + 28, kpiY + 52);
+
+    let kpiFontPx = 56;
+    ctx.font = `800 ${kpiFontPx}px ${MONO_FONT}`;
+    while (kpiFontPx > 34 && ctx.measureText(kpi.value).width > colW - 56) {
+      kpiFontPx -= 4;
+      ctx.font = `800 ${kpiFontPx}px ${MONO_FONT}`;
+    }
+    ctx.fillStyle = kpi.accent;
+    ctx.fillText(kpi.value, x + 28, kpiY + 136);
+  });
+
+  // Top Set Courses List (up to 4)
+  ctx.font = `800 24px ${SANS_FONT}`;
+  ctx.fillStyle = "#71717a";
+  ctx.fillText("TOP DESIGNED COURSES BY IMPACT", 96, 984);
+
+  const topSets = input.topSets.slice(0, 4);
+  if (topSets.length === 0) {
+    drawRoundedRect(ctx, 96, 1014, width - 192, 160, 24);
+    ctx.fillStyle = "rgba(24, 24, 27, 0.55)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+    ctx.stroke();
+    ctx.font = `700 28px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText("NO VERIFIED COURSE SETS LOGGED YET", 136, 1104);
+  } else {
+    topSets.forEach((setItem, idx) => {
+      const rowY = 1012 + idx * 164;
+      const isLead = String(setItem.role || "LEAD").toUpperCase() === "LEAD";
+      drawRoundedRect(ctx, 96, rowY, width - 192, 142, 24);
+      ctx.fillStyle =
+        idx === 0 ? "rgba(254, 115, 44, 0.1)" : "rgba(24, 24, 27, 0.68)";
+      ctx.fill();
+      ctx.strokeStyle =
+        idx === 0 ? "rgba(254, 115, 44, 0.35)" : "rgba(255, 255, 255, 0.08)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const roleTag = isLead ? `#${idx + 1} · LEAD` : `#${idx + 1} · ASSIST`;
+      ctx.font = `800 22px ${MONO_FONT}`;
+      ctx.fillStyle = isLead ? "#ff9840" : "#a1a1aa";
+      ctx.fillText(roleTag, 132, rowY + 56);
+
+      ctx.font = `800 34px ${DISPLAY_FONT}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(
+        fitText(ctx, String(setItem.courseName || "").toUpperCase(), 520),
+        132,
+        rowY + 110,
+      );
+
+      ctx.textAlign = "right";
+      ctx.font = `800 38px ${MONO_FONT}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(
+        `${Math.round(Number(setItem.runs || 0))} RUNS`,
+        width - 132,
+        rowY + 66,
+      );
+
+      const subRight =
+        setItem.lengthMeters && Number(setItem.lengthMeters) > 0
+          ? `${Number(setItem.lengthMeters).toFixed(2)}m`
+          : setItem.location
+            ? String(setItem.location).toUpperCase()
+            : "VERIFIED";
+      ctx.font = `700 23px ${MONO_FONT}`;
+      ctx.fillStyle = "#a1a1aa";
+      ctx.fillText(fitText(ctx, subRight, 280), width - 132, rowY + 110);
+      ctx.textAlign = "left";
+    });
+  }
+
+  const slug = createSlug(input.player.name || "setter") || "setter";
+  drawStoryFooter(ctx, width, height, `apexspeedrun.com/setters/${slug}`);
+
+  return encodeCanvasPng(canvas);
+}
+
+function parseCourseMetric(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = String(raw).trim().replace(/[^0-9.+-]/g, "");
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export async function renderCourseStoryCardBlob(
+  input: CourseStoryCardInput,
+): Promise<Blob> {
+  await waitForStoryFonts();
+
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Canvas 2D context unavailable");
+  }
+
+  const modeBadge =
+    input.mode === "2026"
+      ? "2026 COURSE BOARD"
+      : input.course.difficulty
+        ? String(input.course.difficulty).toUpperCase()
+        : "OFFICIAL COURSE";
+  drawObsidianStoryBase(ctx, width, height, modeBadge);
+
+  const flags = getCombinedFlags(input.course).trim();
+  const rawName = (input.course.name || "COURSE").toUpperCase();
+  const headline = flags ? `${flags} ${rawName}` : rawName;
+
+  let nameFontPx = 74;
+  ctx.font = `800 ${nameFontPx}px ${DISPLAY_FONT}`;
+  while (nameFontPx > 42 && ctx.measureText(headline).width > width - 192) {
+    nameFontPx -= 4;
+    ctx.font = `800 ${nameFontPx}px ${DISPLAY_FONT}`;
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(fitText(ctx, headline, width - 192), 96, 272);
+
+  const locText = formatLocation(input.course).toUpperCase();
+  const setterBit = input.setterLabel
+    ? `SET BY ${input.setterLabel.toUpperCase()}`
+    : "";
+  const subline = [
+    locText && locText !== "UNKNOWN" ? locText : "OUTDOOR DIGITAL LANDMARK",
+    setterBit,
+  ]
+    .filter(Boolean)
+    .join("  ·  ");
+  ctx.font = `700 24px ${SANS_FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText(fitText(ctx, subline, width - 192), 96, 324);
+
+  // Split Men's & Women's Course Record Hero Cards
+  const recCardY = 376;
+  const recCardH = 296;
+  const recGap = 24;
+  const recW = (width - 192 - recGap) / 2;
+  const recCards = [
+    {
+      label: input.mode === "2026" ? "MEN'S 2026 BEST" : "MEN'S RECORD",
+      timeSec: input.mensRecordSec,
+      holder: input.mensHolder,
+      active: input.division === "M",
+    },
+    {
+      label: input.mode === "2026" ? "WOMEN'S 2026 BEST" : "WOMEN'S RECORD",
+      timeSec: input.womensRecordSec,
+      holder: input.womensHolder,
+      active: input.division === "F",
+    },
+  ];
+
+  recCards.forEach((card, idx) => {
+    const x = 96 + idx * (recW + recGap);
+    drawRoundedRect(ctx, x, recCardY, recW, recCardH, 28);
+    ctx.fillStyle = card.active
+      ? "rgba(24, 24, 27, 0.92)"
+      : "rgba(24, 24, 27, 0.72)";
+    ctx.fill();
+    ctx.strokeStyle = card.active
+      ? "rgba(254, 115, 44, 0.45)"
+      : "rgba(255, 255, 255, 0.1)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.font = `800 20px ${MONO_FONT}`;
+    ctx.fillStyle = card.active ? "#ff9840" : "#a1a1aa";
+    ctx.fillText(card.label, x + 32, recCardY + 54);
+
+    const hasTime = Number(card.timeSec) > 0 && Number.isFinite(card.timeSec);
+    const timeText = hasTime ? `${Number(card.timeSec).toFixed(2)}s` : "OPEN";
+    ctx.font = `800 ${hasTime ? 76 : 64}px ${MONO_FONT}`;
+    ctx.fillStyle = hasTime ? "#ffffff" : "#71717a";
+    ctx.fillText(timeText, x + 32, recCardY + 168);
+
+    const holderText = hasTime
+      ? (card.holder || "VERIFIED HOLDER").toUpperCase()
+      : "UNCLAIMED RECORD";
+    ctx.font = `700 22px ${SANS_FONT}`;
+    ctx.fillStyle = hasTime ? "#a1a1aa" : "#52525b";
+    ctx.fillText(fitText(ctx, holderText, recW - 64), x + 32, recCardY + 240);
+  });
+
+  // 4-Column Course DNA Strip
+  const parsedLen = parseCourseMetric(input.course.length);
+  const parsedElev = parseCourseMetric(input.course.elevation);
+  const elevRaw = String(input.course.elevation ?? "").trim();
+  const elevPrefix =
+    parsedElev !== null && parsedElev > 0 && elevRaw.startsWith("+") ? "+" : "";
+
+  const dnaY = 704;
+  const dnaH = 166;
+  const dnaGap = 18;
+  const dnaW = (width - 192 - dnaGap * 3) / 4;
+  const dnaItems = [
+    {
+      label: "LENGTH",
+      value: parsedLen && parsedLen > 0 ? `${parsedLen.toFixed(2)}m` : "—",
+    },
+    {
+      label: "ELEVATION",
+      value:
+        parsedElev !== null ? `${elevPrefix}${parsedElev.toFixed(2)}m` : "—",
+    },
+    {
+      label: "CHECKPOINTS",
+      value: input.course.checkpoints
+        ? String(input.course.checkpoints)
+        : "—",
+    },
+    {
+      label: "ATHLETES",
+      value: String(Math.round(Number(input.totalPlayers || 0))),
+    },
+  ];
+
+  dnaItems.forEach((item, idx) => {
+    const x = 96 + idx * (dnaW + dnaGap);
+    drawRoundedRect(ctx, x, dnaY, dnaW, dnaH, 22);
+    ctx.fillStyle = "rgba(24, 24, 27, 0.72)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.font = `800 17px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText(item.label, x + 22, dnaY + 48);
+
+    let valPx = 42;
+    ctx.font = `800 ${valPx}px ${MONO_FONT}`;
+    while (valPx > 26 && ctx.measureText(item.value).width > dnaW - 44) {
+      valPx -= 3;
+      ctx.font = `800 ${valPx}px ${MONO_FONT}`;
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(item.value, x + 22, dnaY + 124);
+  });
+
+  // Top Leaderboard Podium List (up to 4)
+  const divTitle =
+    input.division === "F"
+      ? `WOMEN'S ${input.mode === "2026" ? "2026" : "ALL-TIME"} LEADERBOARD`
+      : `MEN'S ${input.mode === "2026" ? "2026" : "ALL-TIME"} LEADERBOARD`;
+  ctx.font = `800 24px ${SANS_FONT}`;
+  ctx.fillStyle = "#71717a";
+  ctx.fillText(divTitle, 96, 944);
+
+  ctx.textAlign = "right";
+  ctx.font = `700 22px ${MONO_FONT}`;
+  ctx.fillStyle = "#52525b";
+  ctx.fillText(
+    `${Math.round(Number(input.totalRuns || 0))} VERIFIED RUNS`,
+    width - 96,
+    944,
+  );
+  ctx.textAlign = "left";
+
+  const leaders = input.topLeaders.slice(0, 4);
+  if (leaders.length === 0) {
+    drawRoundedRect(ctx, 96, 976, width - 192, 168, 24);
+    ctx.fillStyle = "rgba(24, 24, 27, 0.55)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+    ctx.stroke();
+    ctx.font = `700 28px ${SANS_FONT}`;
+    ctx.fillStyle = "#71717a";
+    ctx.fillText("CLOCK IS OPEN — LOG THE FIRST VERIFIED TIME", 136, 1070);
+  } else {
+    leaders.forEach((leader, idx) => {
+      const rowY = 976 + idx * 170;
+      const isFirst = Number(leader.rank) === 1;
+      drawRoundedRect(ctx, 96, rowY, width - 192, 148, 24);
+      ctx.fillStyle = isFirst
+        ? "rgba(254, 115, 44, 0.1)"
+        : "rgba(24, 24, 27, 0.68)";
+      ctx.fill();
+      ctx.strokeStyle = isFirst
+        ? "rgba(254, 115, 44, 0.35)"
+        : "rgba(255, 255, 255, 0.08)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const rankBadge = isFirst ? "#1 CR" : `#${leader.rank}`;
+      ctx.font = `800 24px ${MONO_FONT}`;
+      ctx.fillStyle = isFirst ? "#ff9840" : "#a1a1aa";
+      ctx.fillText(rankBadge, 132, rowY + 60);
+
+      const athleteLabel = leader.flags
+        ? `${leader.flags.trim()} ${leader.athleteName.toUpperCase()}`
+        : leader.athleteName.toUpperCase();
+      ctx.font = `800 34px ${DISPLAY_FONT}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(fitText(ctx, athleteLabel, 500), 132, rowY + 114);
+
+      ctx.textAlign = "right";
+      ctx.font = `800 42px ${MONO_FONT}`;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(
+        `${Number(leader.timeSec || 0).toFixed(2)}s`,
+        width - 132,
+        rowY + 66,
+      );
+
+      ctx.font = `700 25px ${MONO_FONT}`;
+      ctx.fillStyle = isFirst ? "#ff9840" : "#a1a1aa";
+      ctx.fillText(
+        `${Number(leader.lq || 0).toFixed(2)} LQ`,
+        width - 132,
+        rowY + 114,
+      );
+      ctx.textAlign = "left";
+    });
+  }
+
+  const slug = createSlug(input.course.name || "course") || "course";
+  drawStoryFooter(ctx, width, height, `apexspeedrun.com/courses/${slug}`);
+
+  return encodeCanvasPng(canvas);
+}
+
+export async function shareOrDownloadStoryCard(
+  input: StoryCardInput,
+): Promise<"shared" | "downloaded" | "cancelled"> {
+  const blob = await renderAthleteStoryCardBlob(input);
+  const slug = createSlug(input.player.name || "athlete") || "athlete";
+  return shareOrDownloadPngBlob({
+    blob,
+    filename: `apex-speed-run-${slug}-${input.mode}.png`,
+    title: `${input.player.name} · Apex Speed Run`,
+    text: `${input.player.name} — ${Number(input.lq || 0).toFixed(2)} LQ on Apex Speed Run`,
+    url: `https://apexspeedrun.com/players/${slug}`,
+  });
+}
+
+export async function shareOrDownloadSetterStoryCard(
+  input: SetterStoryCardInput,
+): Promise<"shared" | "downloaded" | "cancelled"> {
+  const blob = await renderSetterStoryCardBlob(input);
+  const slug = createSlug(input.player.name || "setter") || "setter";
+  return shareOrDownloadPngBlob({
+    blob,
+    filename: `apex-speed-run-setter-${slug}.png`,
+    title: `${input.player.name} · Course Setter · Apex Speed Run`,
+    text: `${input.player.name} — ${Math.round(Number(input.sets || 0))} Courses Set (${Math.round(Number(input.impact || 0))} Verified Runs) on Apex Speed Run`,
+    url: `https://apexspeedrun.com/setters/${slug}`,
+  });
+}
+
+export async function shareOrDownloadCourseStoryCard(
+  input: CourseStoryCardInput,
+): Promise<"shared" | "downloaded" | "cancelled"> {
+  const blob = await renderCourseStoryCardBlob(input);
+  const slug = createSlug(input.course.name || "course") || "course";
+  const bestRecord =
+    input.division === "F" ? input.womensRecordSec : input.mensRecordSec;
+  const recordSnippet =
+    bestRecord > 0 ? ` — ${Number(bestRecord).toFixed(2)}s CR` : "";
+  return shareOrDownloadPngBlob({
+    blob,
+    filename: `apex-speed-run-course-${slug}-${input.mode}.png`,
+    title: `${input.course.name} · Apex Speed Run`,
+    text: `${input.course.name}${recordSnippet} on Apex Speed Run`,
+    url: `https://apexspeedrun.com/courses/${slug}`,
+  });
 }

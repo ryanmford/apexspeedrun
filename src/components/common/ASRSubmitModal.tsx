@@ -154,12 +154,12 @@ export function ASRSubmitModal() {
             className={cn(
               "rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2",
               isDark
-                ? "bg-blue-500/10 border-blue-500/25"
-                : "bg-blue-50 border-blue-200",
+                ? "bg-orange-500/10 border-orange-500/25"
+                : "bg-orange-50 border-orange-200",
             )}
           >
             <div className="min-w-0">
-              <div className="text-[10px] font-black uppercase tracking-widest text-blue-500">
+              <div className="text-[10px] font-black uppercase tracking-widest text-orange-500">
                 TARGET COURSE
               </div>
               <div className="font-display text-sm font-black uppercase tracking-tight truncate">
@@ -187,7 +187,7 @@ export function ASRSubmitModal() {
                   }}
                   aria-label="Clear selected course"
                   className={cn(
-                    "min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     isDark
                       ? "text-zinc-400 hover:text-white hover:bg-white/10"
                       : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
@@ -230,7 +230,7 @@ export function ASRSubmitModal() {
                           setCourseQuery("");
                         }}
                         className={cn(
-                          "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+                          "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
                           isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
                         )}
                       >
@@ -272,7 +272,7 @@ export function ASRSubmitModal() {
             <span
               className={cn(
                 "text-[10px] font-black uppercase tracking-widest",
-                submitDraft ? "text-emerald-500" : "text-blue-500",
+                submitDraft ? "text-emerald-500" : "text-orange-500",
               )}
             >
               {submitDraft ? "ANNOTATOR AUDIT TEMPLATE" : "SKOOL AUDIT POST TEMPLATE"}
@@ -290,7 +290,7 @@ export function ASRSubmitModal() {
             type="button"
             onClick={handleCopyTemplate}
             className={cn(
-              "w-full flex items-center justify-center gap-2 min-h-[44px] rounded-xl border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              "w-full flex items-center justify-center gap-2 min-h-[44px] rounded-xl border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
               isDark
                 ? "bg-zinc-950 border-white/[0.12] text-white hover:bg-zinc-800"
                 : "bg-white border-black/[0.12] text-zinc-900 hover:bg-zinc-100",
@@ -307,8 +307,8 @@ export function ASRSubmitModal() {
               className={cn(
                 "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
                 isDark
-                  ? "bg-blue-500/15 text-blue-400"
-                  : "bg-blue-500/10 text-blue-600",
+                  ? "bg-orange-500/15 text-orange-400"
+                  : "bg-orange-500/10 text-orange-600",
               )}
             >
               <Eye size={15} />
@@ -346,7 +346,7 @@ export function ASRSubmitModal() {
                   href={CONFIG.LINKS.DRIVE_UPLOAD}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-semibold text-blue-500 hover:text-blue-400 hover:underline focus-visible:underline outline-none"
+                  className="font-semibold text-orange-500 hover:text-orange-400 hover:underline focus-visible:underline outline-none"
                 >
                   Apex Speed Run Google Drive
                 </a>
@@ -377,7 +377,7 @@ export function ASRSubmitModal() {
                   href={skoolAuditUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-semibold text-blue-500 hover:text-blue-400 hover:underline focus-visible:underline outline-none"
+                  className="font-semibold text-orange-500 hover:text-orange-400 hover:underline focus-visible:underline outline-none"
                 >
                   Apex Skool
                 </a>{" "}
@@ -393,7 +393,7 @@ export function ASRSubmitModal() {
             target="_blank"
             rel="noopener noreferrer"
             className={cn(
-              "min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              "min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
               isDark
                 ? "bg-zinc-900 border-white/[0.08] text-zinc-100 hover:bg-zinc-800"
                 : "bg-zinc-100 border-black/[0.08] text-zinc-900 hover:bg-zinc-200",
@@ -409,7 +409,7 @@ export function ASRSubmitModal() {
             onClick={() => {
               void handleCopyTemplate();
             }}
-            className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
           >
             <span>Copy &amp; Open Skool</span>
             <ExternalLink size={14} />

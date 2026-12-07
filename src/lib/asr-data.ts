@@ -10,7 +10,10 @@ import {
   getNormalizedNameList,
   parseCourseDifficulty,
   parseCoords,
+  normalizeCountryKey,
   normalizeForSearch,
+  resolveCountryEntities,
+  resolvePlayerCountries,
   sanitizeExternalUrl,
   createTimeoutSignal,
 } from "./asr-utils.ts";
@@ -245,8 +248,11 @@ export const processRankingData = (csv: string, gender: "M" | "F"): PlayerProfil
       const gymEntity = fixCountryEntity("", gymFlagRaw);
 
       const teamNamesStr = pTeams.map((t) => t.name).join(" ");
+      const countryTerms = resolveCountryEntities(vals.country, vals.flag)
+        .map((c) => `${c.key} ${c.name}`)
+        .join(" ");
       const searchKey = normalizeForSearch(
-        `${pName} ${fixed.name} ${rawIg} ${pLocation} ${pHomeGym} ${teamNamesStr}`,
+        `${pName} ${fixed.name} ${countryTerms} ${rawIg} ${pLocation} ${pHomeGym} ${teamNamesStr}`,
       );
       return {
         id: `${gender}-${normalizeName(pName)}-${i}`,
@@ -367,6 +373,9 @@ export const processSettersData = (csv: string): SetterProfile[] => {
       const pTeams: PlayerTeamRef[] = extractPlayerTeams(vals.__headers, vals.__raw, shoeField);
 
       const teamNamesStr = pTeams.map((t) => t.name).join(" ");
+      const countryTerms = resolveCountryEntities(vals.country, vals.flag)
+        .map((c) => `${c.key} ${c.name}`)
+        .join(" ");
       return {
         id: `setter-${normalizeName(name)}-${i}`,
         name,
@@ -385,7 +394,7 @@ export const processSettersData = (csv: string): SetterProfile[] => {
         contributionScore: cleanNumeric(vals.contribution) || 0,
         certLevel: (vals.cert || "").trim().toUpperCase() || "NONE",
         searchKey: normalizeForSearch(
-          `${name} ${fixed.name} ${pLocation} ${pHomeGym} ${teamNamesStr}`,
+          `${name} ${fixed.name} ${countryTerms} ${pLocation} ${pHomeGym} ${teamNamesStr}`,
         ),
       };
     })
@@ -851,11 +860,11 @@ export const processLiveFeedData = (
         const courseKey = String(run.label || run.name || run.course || "").toUpperCase();
         const courseMeta = (courseKey && courseSetMap[courseKey]) || undefined;
         const city = String(run.city || courseMeta?.city || "").trim().toUpperCase();
-        const country = String(run.country || courseMeta?.country || "").trim().toUpperCase();
+        const country = normalizeCountryKey(String(run.country || courseMeta?.country || ""));
         if (city && city !== "UNKNOWN" && city !== "N/A" && city !== "NONE") {
           uniqueCities.add(city);
         }
-        if (country && country !== "UNKNOWN" && country !== "N/A" && country !== "NONE") {
+        if (country) {
           uniqueCountries.add(country);
         }
       });
@@ -929,11 +938,11 @@ export const calculateWofStats = (
           const courseKey = String(run.label || run.name || run.course || "").toUpperCase();
           const courseMeta = (cMet && courseKey && cMet[courseKey]) || undefined;
           const city = String(run.city || courseMeta?.city || "").trim().toUpperCase();
-          const country = String(run.country || courseMeta?.country || "").trim().toUpperCase();
+          const country = normalizeCountryKey(String(run.country || courseMeta?.country || ""));
           if (city && city !== "UNKNOWN" && city !== "N/A" && city !== "NONE") {
             uniqueCities.add(city);
           }
-          if (country && country !== "UNKNOWN" && country !== "N/A" && country !== "NONE") {
+          if (country) {
             uniqueCountries.add(country);
           }
         });
@@ -974,33 +983,24 @@ export const calculateWofStats = (
           if (isPlaceholderPlayer(pKey) || isPlaceholderPlayer(name)) return;
 
           const athlete = atMet[pKey];
-          const names = String(athlete?.countryName || "")
-            .split(/[,/]/)
-            .map((s) => s.trim().toUpperCase())
-            .filter(Boolean);
-          if (names.length === 0) names.push("UNKNOWN");
-          const flags = String(athlete?.region || "").match(
-            /[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/g,
-          ) || [athlete?.region || "🏳️"];
+          const primaryCountry = resolvePlayerCountries(athlete)[0];
+          const medalKey = primaryCountry?.key || CONFIG.FALLBACKS.UNKNOWN_LOCATION;
+          const medalFlag = primaryCountry?.flag || CONFIG.FALLBACKS.UNKNOWN_FLAG;
 
-          const primaryName = names[0];
-          const primaryFlag = flags[0] || "🏳️";
-
-          const fixed = fixCountryEntity(primaryName, primaryFlag);
-          if (!medalsBase[fixed.name]) {
-            medalsBase[fixed.name] = {
-              name: fixed.name,
-              flag: fixed.flag,
+          if (!medalsBase[medalKey]) {
+            medalsBase[medalKey] = {
+              name: medalKey,
+              flag: medalFlag,
               gold: 0,
               silver: 0,
               bronze: 0,
               total: 0,
             };
           }
-          if (currentRank === 1) medalsBase[fixed.name].gold++;
-          else if (currentRank === 2) medalsBase[fixed.name].silver++;
-          else medalsBase[fixed.name].bronze++;
-          medalsBase[fixed.name].total++;
+          if (currentRank === 1) medalsBase[medalKey].gold++;
+          else if (currentRank === 2) medalsBase[medalKey].silver++;
+          else medalsBase[medalKey].bronze++;
+          medalsBase[medalKey].total++;
         });
       });
     };

@@ -63,26 +63,47 @@ export function RouteScrollRestoration() {
     }
     const key = activeLoc.key;
     let isThrottled = false;
+    let pendingTrailing = false;
+    let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     let throttleTimer: number | null = null;
+
+    const persistScroll = (y: number) => {
+      try {
+        sessionStorage.setItem(`scroll-${key}`, String(Math.round(y)));
+      } catch {
+        // Ignore storage quota or private-mode access errors
+      }
+    };
+
     const handleScroll = () => {
+      lastScrollY = window.scrollY;
       if (!isThrottled) {
-        try {
-          sessionStorage.setItem(`scroll-${key}`, window.scrollY.toString());
-        } catch {
-          // Ignore storage quota or private-mode access errors
-        }
+        persistScroll(lastScrollY);
         isThrottled = true;
+        pendingTrailing = false;
         throttleTimer = window.setTimeout(() => {
           isThrottled = false;
           throttleTimer = null;
+          if (pendingTrailing) {
+            pendingTrailing = false;
+            persistScroll(lastScrollY);
+          }
         }, 200);
+      } else {
+        pendingTrailing = true;
       }
     };
 
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      if (throttleTimer !== null) window.clearTimeout(throttleTimer);
+      if (throttleTimer !== null) {
+        window.clearTimeout(throttleTimer);
+        throttleTimer = null;
+      }
+      if (pendingTrailing) {
+        persistScroll(lastScrollY);
+      }
     };
   }, [location]);
 

@@ -78,6 +78,19 @@
     "Liberation Mono", "Courier New", monospace;
   --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
   --breakpoint-xs: 480px;
+
+  /* iPhone Fire Emoji (Apple Color Emoji U+1F525) Brand Accent Ramp */
+  --color-orange-50: #fff6ed;
+  --color-orange-100: #ffead5;
+  --color-orange-200: #ffd1a8;
+  --color-orange-300: #ffb370;
+  --color-orange-400: #ff9840;
+  --color-orange-500: #fe732c;
+  --color-orange-600: #cf4108;
+  --color-orange-700: #a83206;
+  --color-orange-800: #852708;
+  --color-orange-900: #6b2109;
+  --color-orange-950: #3d1004;
 }
 
 :root {

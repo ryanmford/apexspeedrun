@@ -15,6 +15,9 @@ import {
   formatOgLocation,
   computeActivityStreaks,
   buildAuditPostTemplate,
+  normalizeCountryKey,
+  resolveCountryEntities,
+  resolvePlayerCountries,
 } from "../asr-utils";
 import { processSetListData, processRankingData, calculateWofStats } from "../asr-data";
 import {
@@ -753,6 +756,84 @@ describe("Activity consistency streaks & audit post templates", () => {
     expect(template).toContain("Video Link:");
   });
 });
+
+describe("Multi-country splitting, flag pairing & townFlag isolation [SPEED-038]", () => {
+  it("splits comma/slash/& multi-country strings without breaking 'and' inside country names", () => {
+    const dual = resolveCountryEntities("Tunisia, France", "🇹🇳🇫🇷");
+    expect(dual).toEqual([
+      { key: "TUNISIA", name: "Tunisia", flag: "🇹🇳" },
+      { key: "FRANCE", name: "France", flag: "🇫🇷" },
+    ]);
+
+    const hkUsa = resolveCountryEntities("Hong Kong / United States", "");
+    expect(hkUsa).toEqual([
+      { key: "HONG KONG", name: "Hong Kong", flag: "🇭🇰" },
+      { key: "USA", name: "USA", flag: "🇺🇸" },
+    ]);
+
+    const saoTome = resolveCountryEntities("São Tomé and Príncipe, Portugal", "");
+    expect(saoTome).toEqual([
+      {
+        key: "SAO TOME AND PRINCIPE",
+        name: "São Tomé and Príncipe",
+        flag: "🇸🇹",
+      },
+      { key: "PORTUGAL", name: "Portugal", flag: "🇵🇹" },
+    ]);
+
+    // Synthesizes multi-flag strings via fixCountryEntity
+    expect(fixCountryEntity("Tunisia, France", "").flag).toBe("🇹🇳 🇫🇷");
+  });
+
+  it("ignores townFlag/gymFlag when resolving athlete nationality and deduplicates aliases", () => {
+    // International athlete training in Denver (townFlag = 🇺🇸) must NOT be indexed as USA
+    const internationalInDenver = resolvePlayerCountries({
+      countryName: "Tunisia, France",
+      region: "🇹🇳🇫🇷",
+      townFlag: "🇺🇸",
+      gymFlag: "🇺🇸",
+      location: "UNKNOWN",
+    });
+    expect(internationalInDenver.map((c) => c.key)).toEqual([
+      "TUNISIA",
+      "FRANCE",
+    ]);
+
+    // Alias deduplication across England/UK and México/Mexico
+    expect(normalizeCountryKey("England")).toBe("UK");
+    expect(normalizeCountryKey("United Kingdom")).toBe("UK");
+    expect(normalizeCountryKey("México")).toBe("MEXICO");
+    expect(
+      resolveCountryEntities("England, United Kingdom", "🏴󠁧󠁢󠁥󠁮󠁧󠁿🇬🇧").map((c) => c.key),
+    ).toEqual(["UK"]);
+
+    // Dual-country athlete with location: "UNKNOWN" still matches both country region pages
+    expect(
+      matchesRegionTarget(
+        { name: "FRANCE", flag: "🇫🇷", type: "country" },
+        { countryName: "Tunisia, France", region: "🇹🇳🇫🇷", location: "UNKNOWN" },
+      ),
+    ).toBe(true);
+    expect(
+      matchesRegionTarget(
+        { name: "TUNISIA", flag: "🇹🇳", type: "country" },
+        { countryName: "Tunisia, France", region: "🇹🇳🇫🇷", location: "UNKNOWN" },
+      ),
+    ).toBe(true);
+    expect(
+      matchesRegionTarget(
+        { name: "USA", flag: "🇺🇸", type: "country" },
+        {
+          countryName: "Tunisia, France",
+          region: "🇹🇳🇫🇷",
+          townFlag: "🇺🇸",
+          location: "UNKNOWN",
+        },
+      ),
+    ).toBe(false);
+  });
+});
+
 
 
 

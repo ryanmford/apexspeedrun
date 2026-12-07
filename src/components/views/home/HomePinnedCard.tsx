@@ -203,8 +203,8 @@ export const HomePinnedCard = React.memo(
           className={cn(
             "relative rounded-2xl border p-5 sm:p-6 transition-colors",
             theme === "dark"
-              ? "bg-zinc-950/85 border-blue-500/25 hover:border-blue-500/45 hover:bg-zinc-950"
-              : "bg-white border-blue-500/25 hover:border-blue-500/45",
+              ? "bg-zinc-950/85 border-orange-500/25 hover:border-orange-500/45 hover:bg-zinc-950"
+              : "bg-white border-orange-500/25 hover:border-orange-500/45",
           )}
         >
           {/* Full-card stretched hit-target (no nested buttons) */}
@@ -215,11 +215,11 @@ export const HomePinnedCard = React.memo(
               onMouseLeave={handleCancelPrefetch}
               onFocus={handlePrefetch}
               onClick={handleOpenProfile}
-              className="flex-1 min-w-0 text-left group cursor-pointer focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-blue-500"
+              className="flex-1 min-w-0 text-left group cursor-pointer focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-orange-500"
             >
               <div className="flex flex-wrap items-center gap-2 pr-11 sm:pr-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
-                  <Pin size={12} className="fill-blue-500 shrink-0" />
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
+                  <Pin size={12} className="fill-orange-500 shrink-0" />
                   <span>Pinned Athlete</span>
                 </div>
                 {streaks.currentMonthStreak > 0 && (
@@ -239,7 +239,7 @@ export const HomePinnedCard = React.memo(
               </div>
               <div className="mt-1 flex items-center gap-2 pr-11 sm:pr-0">
                 {flag && <span className="text-lg leading-none">{flag}</span>}
-                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors">
+                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors">
                   {player.name}
                 </h2>
               </div>
@@ -251,7 +251,7 @@ export const HomePinnedCard = React.memo(
               aria-label={`Unpin ${player.name}`}
               title={`Unpin ${player.name} (resets Map & Compare defaults)`}
               className={cn(
-                "absolute top-3.5 right-3.5 sm:relative sm:top-auto sm:right-auto z-10 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "absolute top-3.5 right-3.5 sm:relative sm:top-auto sm:right-auto z-10 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 theme === "dark"
                   ? "text-zinc-500 hover:text-white hover:bg-white/10"
                   : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
@@ -269,7 +269,7 @@ export const HomePinnedCard = React.memo(
               {
                 label: "LQ",
                 value: Number(player.rating || 0).toFixed(2),
-                accentClass: "text-blue-500",
+                accentClass: "text-orange-500",
               },
               { label: "Courses", value: uniqueCourses },
               { label: "WRs", value: wins },
@@ -290,7 +290,7 @@ export const HomePinnedCard = React.memo(
                 ) : remainingToQualify > 0 ? (
                   <>
                     Log{" "}
-                    <strong className="font-mono text-blue-500">
+                    <strong className="font-mono text-orange-500">
                       {remainingToQualify}
                     </strong>{" "}
                     more unique{" "}
@@ -299,7 +299,7 @@ export const HomePinnedCard = React.memo(
                   </>
                 ) : topBoost ? (
                   <>
-                    <strong className="font-mono text-blue-500">
+                    <strong className="font-mono text-orange-500">
                       {boostCount}
                     </strong>{" "}
                     LQ boost {boostCount === 1 ? "target" : "targets"} ready.
@@ -307,7 +307,7 @@ export const HomePinnedCard = React.memo(
                 ) : (
                   <>
                     WR rate:{" "}
-                    <strong className="font-mono tabular-nums text-blue-500">
+                    <strong className="font-mono tabular-nums text-orange-500">
                       {winPct.toFixed(2)}%
                     </strong>{" "}
                     across{" "}
@@ -329,7 +329,7 @@ export const HomePinnedCard = React.memo(
                       onFocus={() => prefetchCourseDetail(topBoost.courseName)}
                       onClick={() => handleOpenCourse(topBoost.courseName)}
                       className={cn(
-                        "relative z-10 inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "relative z-10 inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         theme === "dark"
                           ? "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:border-amber-500/45 hover:text-amber-400"
                           : "bg-zinc-50 border-black/[0.08] text-zinc-800 hover:border-amber-500/45 hover:text-amber-700",
@@ -358,18 +358,18 @@ export const HomePinnedCard = React.memo(
                         )
                       }
                       className={cn(
-                        "relative z-10 inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "relative z-10 inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         theme === "dark"
-                          ? "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:border-blue-500/45 hover:text-blue-400"
-                          : "bg-zinc-50 border-black/[0.08] text-zinc-800 hover:border-blue-500/45 hover:text-blue-600",
+                          ? "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:border-orange-500/45 hover:text-orange-400"
+                          : "bg-zinc-50 border-black/[0.08] text-zinc-800 hover:border-orange-500/45 hover:text-orange-600",
                       )}
                     >
-                      <Navigation size={11} className="text-blue-500 shrink-0" />
+                      <Navigation size={11} className="text-orange-500 shrink-0" />
                       <span className="uppercase truncate max-w-[190px] sm:max-w-[260px]">
                         Nearest {nearestActionCourse.kind === "boost" ? "boost" : "unrun"}:{" "}
                         {nearestActionCourse.course.name}
                       </span>
-                      <span className="text-blue-500 font-black shrink-0">
+                      <span className="text-orange-500 font-black shrink-0">
                         {nearestActionCourse.distanceKm.toFixed(2)} km
                       </span>
                     </button>
@@ -382,7 +382,7 @@ export const HomePinnedCard = React.memo(
               <button
                 type="button"
                 onClick={handleOpenMap}
-                className="relative z-10 min-h-[44px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="relative z-10 min-h-[44px] px-3.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
                 {targetMapMode === "boost" ? (
                   <TrendingUp size={14} />
@@ -399,7 +399,7 @@ export const HomePinnedCard = React.memo(
                 type="button"
                 onClick={handleOpenCompare}
                 className={cn(
-                  "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
                     ? "border-white/12 text-zinc-200 hover:bg-white/8"
                     : "border-black/12 text-zinc-800 hover:bg-black/5",
@@ -415,7 +415,7 @@ export const HomePinnedCard = React.memo(
                 onFocus={handlePrefetch}
                 onClick={handleOpenProfile}
                 className={cn(
-                  "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
                     ? "border-white/12 text-zinc-300 hover:bg-white/8"
                     : "border-black/12 text-zinc-700 hover:bg-black/5",

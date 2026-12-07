@@ -74,7 +74,7 @@ export const ASRNeonToggle = ({
             onClick={() => onChange(value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
-              "relative flex-1 min-h-[44px] sm:min-h-[34px] px-3 font-black uppercase tracking-[0.1em] text-[10px] transition-colors active:scale-[0.98] flex items-center justify-center basis-0 min-w-0 rounded-[9px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1",
+              "relative flex-1 min-h-[44px] sm:min-h-[34px] px-3 font-black uppercase tracking-[0.1em] text-[10px] transition-colors active:scale-[0.98] flex items-center justify-center basis-0 min-w-0 rounded-[9px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1",
               theme === "dark"
                 ? "focus-visible:ring-offset-zinc-900"
                 : "theme-focus",

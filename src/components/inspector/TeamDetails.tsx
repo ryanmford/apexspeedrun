@@ -432,7 +432,7 @@ export const TeamDetails = React.memo(
                   {
                     label: "Points",
                     value: playerStats.points.toFixed(2),
-                    accentClass: "text-blue-500",
+                    accentClass: "text-orange-500",
                   },
                   {
                     label: "Runs",

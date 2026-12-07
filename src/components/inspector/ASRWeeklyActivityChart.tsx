@@ -6,7 +6,7 @@ import { ASREmptyState } from "../common/ASREmptyState";
 interface ActivityChartProps {
   runs: { date?: string | null; count?: number }[];
   type?: "run" | "set" | "course" | "activity";
-  themeColor?: "blue" | "emerald" | "pink";
+  themeColor?: "orange" | "blue" | "emerald" | "pink";
   isLoading?: boolean;
   hideWhenEmpty?: boolean;
 }
@@ -14,7 +14,7 @@ interface ActivityChartProps {
 export const ASRWeeklyActivityChart = ({
   runs,
   type = "run",
-  themeColor = "blue",
+  themeColor = "orange",
   isLoading = false,
   hideWhenEmpty = false,
 }: ActivityChartProps) => {
@@ -128,12 +128,19 @@ export const ASRWeeklyActivityChart = ({
   const unitPlural = pluralMap[type as keyof typeof pluralMap] || "runs";
 
   const cssColors = {
+    orange: {
+      dark: ["bg-black/5 dark:bg-white/5", "bg-orange-900/60", "bg-orange-700/80", "bg-orange-500"],
+      light: ["bg-black/5 dark:bg-white/5", "bg-orange-200", "bg-orange-400", "bg-orange-500"],
+      text: "text-orange-500",
+      ring: "ring-orange-500",
+      hoverRing: "md:hover:ring-orange-500"
+    },
     blue: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-blue-900/60", "bg-blue-700/80", "bg-blue-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-blue-200", "bg-blue-400", "bg-blue-500"],
-      text: "text-blue-500",
-      ring: "ring-blue-500",
-      hoverRing: "md:hover:ring-blue-500"
+      dark: ["bg-black/5 dark:bg-white/5", "bg-orange-900/60", "bg-orange-700/80", "bg-orange-500"],
+      light: ["bg-black/5 dark:bg-white/5", "bg-orange-200", "bg-orange-400", "bg-orange-500"],
+      text: "text-orange-500",
+      ring: "ring-orange-500",
+      hoverRing: "md:hover:ring-orange-500"
     },
     emerald: {
       dark: ["bg-black/5 dark:bg-white/5", "bg-emerald-900/60", "bg-emerald-700/80", "bg-emerald-500"],
@@ -151,7 +158,7 @@ export const ASRWeeklyActivityChart = ({
     }
   };
 
-  const currentColors = cssColors[themeColor] || cssColors.blue;
+  const currentColors = cssColors[themeColor] || cssColors.orange;
   const activeColorSet = theme === "dark" ? currentColors.dark : currentColors.light;
 
   if (isLoading) {
@@ -306,7 +313,7 @@ export const ASRWeeklyActivityChart = ({
                 type="button"
                 aria-label={`${week.count} ${week.count === 1 ? unit : unitPlural}, ${week.dateStr}`}
                 className={cn(
-                  "w-full aspect-square rounded-[2px] transition-all duration-200 cursor-crosshair z-10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:z-20",
+                  "w-full aspect-square rounded-[2px] transition-all duration-200 cursor-crosshair z-10 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:z-20",
                   "md:hover:ring-2 md:hover:ring-opacity-50 md:hover:scale-125 md:hover:z-20",
                   currentColors.hoverRing,
                   hoverData?.weekIdx === i && `ring-2 ring-opacity-50 scale-125 z-20 ${currentColors.ring}`,

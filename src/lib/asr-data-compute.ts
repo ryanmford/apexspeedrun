@@ -15,8 +15,10 @@ import {
   CONFIG,
   getContinentData,
   isPlaceholderPlayer,
+  normalizeCountryKey,
   normalizeName,
   normalizeForSearch,
+  resolvePlayerCountries,
   isQualifiedAthlete,
   parseCoords,
   splitNameList,
@@ -306,8 +308,8 @@ export function computeAllState(payload: {
     ).size,
     countries: new Set(
       masterCourseList
-        .map((c) => c.country)
-        .filter((v): v is string => Boolean(v && v !== "UNKNOWN")),
+        .map((c) => normalizeCountryKey(c.country))
+        .filter(Boolean),
     ).size,
     runs: masterCourseList.reduce((acc, c) => acc + (c.totalAllTimeRuns || 0), 0),
   };
@@ -356,7 +358,7 @@ export function computeAllState(payload: {
     const setMs = parseTrendTimeMs(c.dateSet);
     const runMs = earliestCourseRunMs[cKey];
     const effectiveMs = !isNaN(setMs) ? setMs : runMs;
-    const countryStr = c.country && c.country !== "UNKNOWN" ? c.country : undefined;
+    const countryStr = normalizeCountryKey(c.country) || undefined;
 
     if (effectiveMs !== undefined && !isNaN(effectiveMs)) {
       datedCourseEvents.push({ courseKey: cKey, country: countryStr, timeMs: effectiveMs });
@@ -623,7 +625,11 @@ export function computeAllState(payload: {
       impact: totalRuns,
       films: athleteMeta?.films || 0,
       isAthlete: Boolean(athleteMeta),
-      searchKey: normalizeForSearch(`${displayName} ${athleteMeta?.countryName || ""}`),
+      searchKey: normalizeForSearch(
+        `${displayName} ${athleteMeta?.countryName || ""} ${resolvePlayerCountries(athleteMeta)
+          .map((c) => `${c.key} ${c.name}`)
+          .join(" ")}`,
+      ),
     });
   });
 

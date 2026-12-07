@@ -113,8 +113,8 @@ export const ASRGoalCalculator = ({
             className={cn(
               "w-full text-[16px] sm:text-2xl font-mono font-black bg-transparent border-b-2 outline-none pb-1 tabular-nums",
               isDark
-                ? "border-white/15 focus:border-blue-500"
-                : "border-black/15 focus:border-blue-500",
+                ? "border-white/15 focus:border-orange-500"
+                : "border-black/15 focus:border-orange-500",
             )}
           />
           <span className="text-lg font-mono font-black opacity-35 shrink-0">
@@ -134,9 +134,9 @@ export const ASRGoalCalculator = ({
                   setDraft(String(preset.value));
                 }}
                 className={cn(
-                  "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   isSelected
-                    ? "bg-blue-600 border-blue-500 text-white"
+                    ? "bg-orange-600 border-orange-500 text-white"
                     : isDark
                       ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:border-white/25"
                       : "bg-zinc-100 border-black/10 text-zinc-700 hover:border-black/25",
@@ -163,7 +163,7 @@ export const ASRGoalCalculator = ({
         <div
           className={cn(
             "text-4xl font-mono font-black tabular-nums tracking-tighter",
-            isValidTarget ? "text-blue-500" : "opacity-35",
+            isValidTarget ? "text-orange-500" : "opacity-35",
           )}
         >
           {isValidTarget ? `${requiredTimeForPts.toFixed(2)}s` : "—"}

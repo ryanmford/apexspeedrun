@@ -478,7 +478,7 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("courses")}
               onTouchStart={() => preloadRouteChunk("courses")}
               onClick={() => navigate("/courses")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_12px_32px_rgba(37,99,235,0.45)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
+              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_12px_32px_rgba(207,65,8,0.45)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
               <MapPin size={16} strokeWidth={2.5} />
               <span>Explore Map</span>
@@ -490,7 +490,7 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("rankings")}
               onTouchStart={() => preloadRouteChunk("rankings")}
               onClick={() => navigate("/rankings")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
+              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
               <Users size={16} strokeWidth={2.5} />
               <span>Leaderboards</span>
@@ -500,7 +500,7 @@ export const HomeHero = React.memo(
           <button
             type="button"
             onClick={onGetStarted}
-            className="pointer-events-auto min-h-[44px] px-3 text-[11px] font-black uppercase tracking-[0.18em] text-zinc-200/85 hover:text-white underline underline-offset-4 decoration-white/40 hover:decoration-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-lg cursor-pointer"
+            className="pointer-events-auto min-h-[44px] px-3 text-[11px] font-black uppercase tracking-[0.18em] text-zinc-200/85 hover:text-white underline underline-offset-4 decoration-white/40 hover:decoration-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-lg cursor-pointer"
           >
             How it works
           </button>
@@ -517,7 +517,7 @@ export const HomeHero = React.memo(
             type="button"
             onClick={onJumpToContent}
             aria-label="Jump to next section"
-            className="flex items-center justify-center w-11 h-11 text-zinc-300/80 hover:text-white active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
+            className="flex items-center justify-center w-11 h-11 text-zinc-300/80 hover:text-white active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-full"
           >
             <ChevronDown size={24} strokeWidth={2.25} />
           </button>
