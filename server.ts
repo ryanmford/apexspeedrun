@@ -1,7 +1,6 @@
 import express from "express";
 import path from "path";
 import fs from "fs/promises";
-import crypto from "crypto";
 import zlib from "zlib";
 import { promisify } from "util";
 import {
@@ -18,7 +17,9 @@ import {
   isValidSheetGid,
   buildCanonicalQueryString,
   buildProductionCsp,
+  extractInlineScriptHashes,
 } from "./src/lib/server-utils.ts";
+import { createTimeoutSignal } from "./src/lib/asr-utils.ts";
 import { injectMetaTags, buildRobotsTxt } from "./src/lib/asr-seo.ts";
 import {
   OgImageCache,
@@ -45,7 +46,7 @@ function createSlidingWindowRateLimit(opts: {
   maxTrackedIps?: number;
 }) {
   const buckets = new Map<string, number[]>();
-  const maxTracked = opts.maxTrackedIps ?? 2000;
+  const maxTracked = opts.maxTrackedIps ?? 10_000;
   const retryAfterSec = String(Math.max(1, Math.ceil(opts.windowMs / 1000)));
 
   return (
@@ -164,6 +165,44 @@ async function getOrCompressEntity(
   return entry;
 }
 
+interface CachedSsrHtmlEntry extends CompressedEntityEntry {
+  statusCode: number;
+}
+
+const SSR_HTML_LRU_MAX = 256;
+let ssrHtmlCacheSnapTag = "";
+const ssrHtmlCache = new Map<string, CachedSsrHtmlEntry>();
+
+async function getOrBuildSsrHtml(
+  snapTag: string,
+  cacheKey: string,
+  buildHtml: () => Promise<{ html: string; statusCode: number }>,
+): Promise<CachedSsrHtmlEntry> {
+  if (ssrHtmlCacheSnapTag !== snapTag) {
+    ssrHtmlCache.clear();
+    ssrHtmlCacheSnapTag = snapTag;
+  }
+  const existing = ssrHtmlCache.get(cacheKey);
+  if (existing) {
+    ssrHtmlCache.delete(cacheKey);
+    ssrHtmlCache.set(cacheKey, existing);
+    return existing;
+  }
+  const { html, statusCode } = await buildHtml();
+  const buf = Buffer.from(html, "utf8");
+  const [gzip, brotli] = await Promise.all([
+    gzipAsync(buf, { level: 6 }),
+    brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }),
+  ]);
+  const entry: CachedSsrHtmlEntry = { raw: html, gzip, brotli, statusCode };
+  if (ssrHtmlCache.size >= SSR_HTML_LRU_MAX) {
+    const oldestKey = ssrHtmlCache.keys().next().value;
+    if (oldestKey) ssrHtmlCache.delete(oldestKey);
+  }
+  ssrHtmlCache.set(cacheKey, entry);
+  return entry;
+}
+
 async function sendCompressedPayload(
   req: express.Request,
   res: express.Response,
@@ -213,22 +252,6 @@ async function sendCompressedPayload(
   return res.status(status).send(opts.raw);
 }
 
-function extractInlineScriptHashes(html: string): string[] {
-  const hashes = new Set<string>();
-  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    const attrs = match[1] || "";
-    const body = match[2] || "";
-    if (/\bsrc\s*=/i.test(attrs)) continue;
-    if (/\btype\s*=\s*["']application\/(?:ld\+)?json["']/i.test(attrs)) continue;
-    if (!body.trim()) continue;
-    const digest = crypto.createHash("sha256").update(body, "utf8").digest("base64");
-    hashes.add(`'sha256-${digest}'`);
-  }
-  return Array.from(hashes);
-}
-
 function createCompressedStaticMiddleware(distPath: string) {
   const resolvedBase = path.resolve(distPath);
   const contentTypes: Record<string, string> = {
@@ -238,6 +261,7 @@ function createCompressedStaticMiddleware(distPath: string) {
     ".svg": "image/svg+xml",
     ".html": "text/html; charset=utf-8",
     ".xml": "application/xml; charset=utf-8",
+    ".woff2": "font/woff2",
   };
 
   return async (
@@ -279,7 +303,7 @@ function createCompressedStaticMiddleware(distPath: string) {
           req.path.endsWith("manifest.json")
         ) {
           res.setHeader("Cache-Control", "no-store");
-        } else if (req.path.startsWith("/assets/")) {
+        } else if (req.path.startsWith("/assets/") || req.path.startsWith("/fonts/")) {
           res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         } else if (ext === ".json") {
           res.setHeader(
@@ -353,6 +377,10 @@ async function startServer() {
       entityCache: {
         entries: entityCompressedCache.size,
         maxEntries: ENTITY_LRU_MAX,
+      },
+      ssrHtmlCache: {
+        entries: ssrHtmlCache.size,
+        maxEntries: SSR_HTML_LRU_MAX,
       },
       timestamp: new Date().toISOString(),
     });
@@ -525,7 +553,7 @@ async function startServer() {
                 "User-Agent":
                   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
               },
-              signal: AbortSignal.timeout(15000),
+              signal: createTimeoutSignal(15000),
             });
             if (response.ok) break;
             retries--;
@@ -692,6 +720,14 @@ async function startServer() {
         immutable: true,
       }),
     );
+    app.use(
+      "/fonts",
+      express.static(path.join(distPath, "fonts"), {
+        index: false,
+        maxAge: "1y",
+        immutable: true,
+      }),
+    );
     app.use(express.static(distPath, { index: false, maxAge: "1h" }));
 
     app.get("*", async (req, res, next) => {
@@ -702,26 +738,35 @@ async function startServer() {
         const origin = getRequestOrigin(req);
         const searchParams = getRequestSearchParams(req.query);
         const canonQuery = buildCanonicalQueryString(searchParams);
-        const canonicalParams = new URLSearchParams(canonQuery);
-        const meta = await getPageMeta(req.path, canonicalParams, origin);
-        const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
-        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
+        const snapTag = getSnapshotHealth().etag || "cold";
+        const ssrKey = `${origin}|${req.path}|${canonQuery}`;
 
-        const template = injectMetaTags(cachedIndexHtml, {
-          title: meta.title,
-          description: meta.description,
-          canonicalUrl,
-          ogImageUrl,
-          ogImageWidth: MAPBOX_OG_WIDTH,
-          ogImageHeight: MAPBOX_OG_HEIGHT,
-          noIndex: Boolean(meta.notFound || meta.noIndex),
-          jsonLd: meta.jsonLd || null,
+        const cachedSsr = await getOrBuildSsrHtml(snapTag, ssrKey, async () => {
+          const canonicalParams = new URLSearchParams(canonQuery);
+          const meta = await getPageMeta(req.path, canonicalParams, origin);
+          const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
+          const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
+
+          const html = injectMetaTags(cachedIndexHtml, {
+            title: meta.title,
+            description: meta.description,
+            canonicalUrl,
+            ogImageUrl,
+            ogImageWidth: MAPBOX_OG_WIDTH,
+            ogImageHeight: MAPBOX_OG_HEIGHT,
+            noIndex: Boolean(meta.notFound || meta.noIndex),
+            jsonLd: meta.jsonLd || null,
+          });
+          return { html, statusCode: meta.notFound ? 404 : 200 };
         });
+
         return await sendCompressedPayload(req, res, {
-          raw: template,
+          raw: cachedSsr.raw,
+          gzip: cachedSsr.gzip,
+          brotli: cachedSsr.brotli,
           contentType: "text/html; charset=utf-8",
           cacheControl: "no-cache",
-          statusCode: meta.notFound ? 404 : 200,
+          statusCode: cachedSsr.statusCode,
         });
       } catch (e) {
         return next(e);

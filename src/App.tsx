@@ -318,30 +318,34 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   return (
     <div
       className={cn(
-        "flex flex-col transition-colors duration-500",
+        "flex flex-col transition-colors duration-200",
         view === "courses" ? "fixed inset-0 overflow-hidden" : "min-h-[100dvh]",
         theme === "dark" 
           ? "dark theme-bg-base text-zinc-100 selection:bg-blue-500/30" 
           : "theme-bg-base text-zinc-900 selection:bg-blue-500/20",
       )}
     >
-      {/* Background Texture/Gradient */}
-      <div
-        className={cn(
-          "fixed inset-0 pointer-events-none transition-opacity duration-1000",
-          theme === "dark"
-            ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(161,161,170,0.1),rgba(255,255,255,0))] opacity-100" // zinc-400
-            : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(161,161,170,0.15),rgba(0,0,0,0))] opacity-100",
-        )}
-      />
-      
-      {/* Global Noise Texture */}
-      <div 
-        className={cn(
-          "fixed inset-0 pointer-events-none textured-surface transition-opacity duration-500",
-          theme === "dark" ? "opacity-[0.03] mix-blend-screen" : "opacity-[0.04] mix-blend-multiply"
-        )} 
-      />
+      {view !== "courses" && (
+        <>
+          {/* Background Texture/Gradient */}
+          <div
+            className={cn(
+              "fixed inset-0 pointer-events-none",
+              theme === "dark"
+                ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(161,161,170,0.1),rgba(255,255,255,0))] opacity-100"
+                : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(161,161,170,0.15),rgba(0,0,0,0))] opacity-100",
+            )}
+          />
+
+          {/* Global Noise Texture */}
+          <div
+            className={cn(
+              "fixed inset-0 pointer-events-none textured-surface",
+              theme === "dark" ? "opacity-[0.03]" : "opacity-[0.04]",
+            )}
+          />
+        </>
+      )}
 
       <RouteScrollRestoration />
 
@@ -377,7 +381,15 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           setEventType={setEventType}
           currentView={view}
           onNavigateView={handleViewChange}
-          hideTabs={view === "hof" || view === "setters" || view === "home" || view === "admin"}
+          hideTabs={
+            view === "hof" ||
+            view === "setters" ||
+            (view === "rankings" &&
+              new URLSearchParams(backgroundLocation.search).get("mode") ===
+                "setters") ||
+            view === "home" ||
+            view === "admin"
+          }
           isTransparent={view === "home"}
           overDarkHero={view === "home" && isOverDarkHero}
           activeEntitySlug={activeEntitySlug}

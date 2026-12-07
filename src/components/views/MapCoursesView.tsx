@@ -47,6 +47,7 @@ import {
   StackedSpotPicker,
   type StackedCourseItem,
 } from "./map/StackedSpotPicker";
+import { SessionQueuePanel } from "./map/SessionQueuePanel";
 
 const ASRMap = React.lazy(() =>
   import("../ASRMap").then((m) => ({ default: m.ASRMap })),
@@ -974,6 +975,12 @@ export const MapCoursesView = React.memo(
                   : "1rem",
             }}
           >
+            <SessionQueuePanel
+              theme={theme}
+              clearedSet={clearedSet}
+              hasPinnedPlayer={Boolean(pinnedPlayerKey)}
+              onSelectCourse={handlePinClick}
+            />
             {(pinnedRadar && !pinnedRadar.isQualified) || (hasPinnedFilter && bestNextBoost) ? (
               <div className="flex flex-col gap-2 pb-2">
                 {pinnedRadar && !pinnedRadar.isQualified && (

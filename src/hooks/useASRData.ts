@@ -51,7 +51,8 @@ function waitForIdleSlot(timeoutMs = 1200): Promise<void> {
   });
 }
 
-const STATIC_SNAPSHOT_FRESH_MS = 10 * 60 * 1000;
+// Matches GitHub Pages hourly cron rebuild cadence with safe 35m buffer
+const STATIC_SNAPSHOT_FRESH_MS = 95 * 60 * 1000;
 
 let workerRequestSeq = 0;
 
@@ -137,12 +138,76 @@ interface DetailCacheEntry<T> {
   touchedAt: number;
 }
 
+const ETAG_HINT_STORAGE_KEY = `${CONFIG.SNAPSHOT_KEY}_etag_hint`;
 const inFlightDetailPromises = new Map<string, Promise<boolean>>();
 const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const inMemoryPlayerDetails = new Map<string, PlayerDetailPayload>();
+const inMemoryCourseDetails = new Map<string, CourseDetailPayload>();
+let inMemoryDetailStamp = 0;
+
+function syncInMemoryDetailStamp(): void {
+  const currentStamp = Number(useDataStore.getState().lastUpdated || 0);
+  if (
+    currentStamp > 0 &&
+    inMemoryDetailStamp > 0 &&
+    currentStamp !== inMemoryDetailStamp
+  ) {
+    inMemoryPlayerDetails.clear();
+    inMemoryCourseDetails.clear();
+  }
+  if (currentStamp > 0) {
+    inMemoryDetailStamp = currentStamp;
+  }
+}
 
 function getNormalizedBaseUrl(): string {
   const baseUrl = import.meta.env.BASE_URL || "/";
   return baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+}
+
+let primedDirectoryPromise: Promise<DirectorySnapshotWire | null> | null = null;
+
+/**
+ * Starts the lean directory snapshot network request before React mounts on cold boot
+ * (skipped automatically when a local ETag hint indicates warm IndexedDB cache).
+ */
+export function primeInitialSnapshotFetch(): void {
+  if (typeof window === "undefined" || primedDirectoryPromise) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  try {
+    if (localStorage.getItem(ETAG_HINT_STORAGE_KEY)) {
+      return;
+    }
+  } catch {
+    // Proceed with priming if localStorage is unavailable
+  }
+
+  const targetUrl = !snapshotEndpointUnavailable
+    ? `/api/snapshot?mode=directory&v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`
+    : `${getNormalizedBaseUrl()}snapshot-directory.json`;
+
+  primedDirectoryPromise = fetch(targetUrl, {
+    headers: { Accept: "application/json" },
+    cache: "no-cache",
+  })
+    .then(async (res) => {
+      const ct = res.headers.get("content-type") || "";
+      if (res.ok && ct.includes("application/json")) {
+        const json = await res.json();
+        return isDirectorySnapshotWire(json) ? json : null;
+      }
+      if (!IS_STATIC_DEPLOY && (res.status === 404 || !ct.includes("application/json"))) {
+        snapshotEndpointUnavailable = true;
+      }
+      return null;
+    })
+    .catch(() => null);
+}
+
+function consumePrimedDirectoryPromise(): Promise<DirectorySnapshotWire | null> | null {
+  const pending = primedDirectoryPromise;
+  primedDirectoryPromise = null;
+  return pending;
 }
 
 async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
@@ -197,7 +262,10 @@ async function writeDetailCache<T>(cacheKey: string, payload: T): Promise<void> 
   }
 }
 
-export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
+async function loadPlayerDetailInternal(
+  slugOrKey: string,
+  warmOnly: boolean,
+): Promise<boolean> {
   const raw = String(slugOrKey || "").trim();
   if (!raw) return false;
   const normKey = normalizeName(raw);
@@ -206,16 +274,38 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
     return true;
   }
 
+  syncInMemoryDetailStamp();
+  const staged = inMemoryPlayerDetails.get(normKey);
+  if (staged && staged.pKey) {
+    if (!warmOnly) {
+      useDataStore.getState().hydratePlayerDetail(staged);
+    }
+    return true;
+  }
+
   const slug = createSlug(raw);
   const cacheKey = `player:${slug}`;
   const existing = inFlightDetailPromises.get(cacheKey);
-  if (existing) return existing;
+  if (existing) {
+    const ok = await existing;
+    if (ok && !warmOnly) {
+      const freshStaged = inMemoryPlayerDetails.get(normKey);
+      if (freshStaged && !useDataStore.getState().hydratedPlayers[normKey]) {
+        useDataStore.getState().hydratePlayerDetail(freshStaged);
+      }
+    }
+    return ok;
+  }
 
   const task = (async () => {
     try {
       const cached = await readDetailCache<PlayerDetailPayload>(cacheKey);
       if (cached && cached.pKey) {
-        useDataStore.getState().hydratePlayerDetail(cached);
+        inMemoryPlayerDetails.set(normalizeName(cached.pKey), cached);
+        inMemoryPlayerDetails.set(normKey, cached);
+        if (!warmOnly) {
+          useDataStore.getState().hydratePlayerDetail(cached);
+        }
         return true;
       }
 
@@ -228,7 +318,9 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
         urls.push(`/api/players/${encodeURIComponent(slug)}`);
       }
       if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
-        urls.push(`${getNormalizedBaseUrl()}data/players/${encodeURIComponent(slug)}.json`);
+        urls.push(
+          `${getNormalizedBaseUrl()}data/players/${encodeURIComponent(slug)}.json`,
+        );
       }
 
       for (const url of urls) {
@@ -241,7 +333,114 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
           if (res.ok && ct.includes("application/json")) {
             const payload = (await res.json()) as PlayerDetailPayload;
             if (payload && payload.pKey) {
-              useDataStore.getState().hydratePlayerDetail(payload);
+              inMemoryPlayerDetails.set(normalizeName(payload.pKey), payload);
+              inMemoryPlayerDetails.set(normKey, payload);
+              if (!warmOnly) {
+                useDataStore.getState().hydratePlayerDetail(payload);
+              }
+              writeDetailCache(cacheKey, payload).catch(() => {});
+              return true;
+            }
+          }
+        } catch {
+          // Try next endpoint
+        }
+      }
+      return false;
+    } finally {
+      inFlightDetailPromises.delete(cacheKey);
+    }
+  })();
+
+  inFlightDetailPromises.set(cacheKey, task);
+  return task;
+}
+
+export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
+  return loadPlayerDetailInternal(slugOrKey, false);
+}
+
+async function loadCourseDetailInternal(
+  slugOrName: string,
+  warmOnly: boolean,
+): Promise<boolean> {
+  const raw = String(slugOrName || "").trim();
+  if (!raw) return false;
+  const upperName = raw.toUpperCase();
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedCourses[upperName]) {
+    return true;
+  }
+
+  syncInMemoryDetailStamp();
+  const slug = createSlug(raw);
+  const staged =
+    inMemoryCourseDetails.get(upperName) || inMemoryCourseDetails.get(slug);
+  if (staged && staged.courseName) {
+    if (!warmOnly) {
+      useDataStore.getState().hydrateCourseDetail(staged);
+    }
+    return true;
+  }
+
+  const cacheKey = `course:${slug}`;
+  const existing = inFlightDetailPromises.get(cacheKey);
+  if (existing) {
+    const ok = await existing;
+    if (ok && !warmOnly) {
+      const freshStaged =
+        inMemoryCourseDetails.get(upperName) || inMemoryCourseDetails.get(slug);
+      if (
+        freshStaged &&
+        !useDataStore.getState().hydratedCourses[freshStaged.courseName.toUpperCase()]
+      ) {
+        useDataStore.getState().hydrateCourseDetail(freshStaged);
+      }
+    }
+    return ok;
+  }
+
+  const task = (async () => {
+    try {
+      const cached = await readDetailCache<CourseDetailPayload>(cacheKey);
+      if (cached && cached.courseName) {
+        inMemoryCourseDetails.set(cached.courseName.toUpperCase(), cached);
+        inMemoryCourseDetails.set(slug, cached);
+        if (!warmOnly) {
+          useDataStore.getState().hydrateCourseDetail(cached);
+        }
+        return true;
+      }
+
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return false;
+      }
+
+      const urls: string[] = [];
+      if (!snapshotEndpointUnavailable) {
+        urls.push(`/api/courses/${encodeURIComponent(slug)}`);
+      }
+      if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
+        urls.push(
+          `${getNormalizedBaseUrl()}data/courses/${encodeURIComponent(slug)}.json`,
+        );
+      }
+
+      for (const url of urls) {
+        try {
+          const res = await fetch(url, {
+            headers: { Accept: "application/json" },
+            cache: "no-cache",
+          });
+          const ct = res.headers.get("content-type") || "";
+          if (res.ok && ct.includes("application/json")) {
+            const payload = (await res.json()) as CourseDetailPayload;
+            if (payload && payload.courseName) {
+              inMemoryCourseDetails.set(payload.courseName.toUpperCase(), payload);
+              inMemoryCourseDetails.set(slug, payload);
+              if (!warmOnly) {
+                useDataStore.getState().hydrateCourseDetail(payload);
+              }
               writeDetailCache(cacheKey, payload).catch(() => {});
               return true;
             }
@@ -261,66 +460,7 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
 }
 
 export async function fetchCourseDetail(slugOrName: string): Promise<boolean> {
-  const raw = String(slugOrName || "").trim();
-  if (!raw) return false;
-  const upperName = raw.toUpperCase();
-  const store = useDataStore.getState();
-  if (store.snapshotKind === "full" || store.hydratedCourses[upperName]) {
-    return true;
-  }
-
-  const slug = createSlug(raw);
-  const cacheKey = `course:${slug}`;
-  const existing = inFlightDetailPromises.get(cacheKey);
-  if (existing) return existing;
-
-  const task = (async () => {
-    try {
-      const cached = await readDetailCache<CourseDetailPayload>(cacheKey);
-      if (cached && cached.courseName) {
-        useDataStore.getState().hydrateCourseDetail(cached);
-        return true;
-      }
-
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        return false;
-      }
-
-      const urls: string[] = [];
-      if (!snapshotEndpointUnavailable) {
-        urls.push(`/api/courses/${encodeURIComponent(slug)}`);
-      }
-      if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
-        urls.push(`${getNormalizedBaseUrl()}data/courses/${encodeURIComponent(slug)}.json`);
-      }
-
-      for (const url of urls) {
-        try {
-          const res = await fetch(url, {
-            headers: { Accept: "application/json" },
-            cache: "no-cache",
-          });
-          const ct = res.headers.get("content-type") || "";
-          if (res.ok && ct.includes("application/json")) {
-            const payload = (await res.json()) as CourseDetailPayload;
-            if (payload && payload.courseName) {
-              useDataStore.getState().hydrateCourseDetail(payload);
-              writeDetailCache(cacheKey, payload).catch(() => {});
-              return true;
-            }
-          }
-        } catch {
-          // Try next endpoint
-        }
-      }
-      return false;
-    } finally {
-      inFlightDetailPromises.delete(cacheKey);
-    }
-  })();
-
-  inFlightDetailPromises.set(cacheKey, task);
-  return task;
+  return loadCourseDetailInternal(slugOrName, false);
 }
 
 export function prefetchPlayerDetail(slugOrKey: string): void {
@@ -328,7 +468,13 @@ export function prefetchPlayerDetail(slugOrKey: string): void {
   if (!raw) return;
   const normKey = normalizeName(raw);
   const store = useDataStore.getState();
-  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) return;
+  if (
+    store.snapshotKind === "full" ||
+    store.hydratedPlayers[normKey] ||
+    inMemoryPlayerDetails.has(normKey)
+  ) {
+    return;
+  }
 
   const timerKey = `p:${normKey}`;
   if (prefetchTimers.has(timerKey)) return;
@@ -337,7 +483,7 @@ export function prefetchPlayerDetail(slugOrKey: string): void {
     prefetchTimers.delete(timerKey);
     if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
     activePrefetchCount += 1;
-    fetchPlayerDetail(raw).finally(() => {
+    loadPlayerDetailInternal(raw, true).finally(() => {
       activePrefetchCount = Math.max(0, activePrefetchCount - 1);
     });
   }, PREFETCH_DEBOUNCE_MS);
@@ -359,7 +505,13 @@ export function prefetchCourseDetail(slugOrName: string): void {
   if (!raw) return;
   const upperName = raw.toUpperCase();
   const store = useDataStore.getState();
-  if (store.snapshotKind === "full" || store.hydratedCourses[upperName]) return;
+  if (
+    store.snapshotKind === "full" ||
+    store.hydratedCourses[upperName] ||
+    inMemoryCourseDetails.has(upperName)
+  ) {
+    return;
+  }
 
   const timerKey = `c:${upperName}`;
   if (prefetchTimers.has(timerKey)) return;
@@ -368,7 +520,7 @@ export function prefetchCourseDetail(slugOrName: string): void {
     prefetchTimers.delete(timerKey);
     if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
     activePrefetchCount += 1;
-    fetchCourseDetail(raw).finally(() => {
+    loadCourseDetailInternal(raw, true).finally(() => {
       activePrefetchCount = Math.max(0, activePrefetchCount - 1);
     });
   }, PREFETCH_DEBOUNCE_MS);
@@ -489,25 +641,37 @@ export const useFetchASRData = () => {
           try {
             let hydratedDirectoryThisTurn = false;
             if (!restored && isInitialFetch) {
-              const dirRes = await fetch(
-                `/api/snapshot?mode=directory&v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`,
-                { headers: { Accept: "application/json" }, cache: "no-cache" },
-              );
-              const dirCt = dirRes.headers.get("content-type") || "";
-              if (dirRes.ok && dirCt.includes("application/json")) {
-                const dirPayload = await dirRes.json();
-                if (isDirectorySnapshotWire(dirPayload)) {
-                  const hydrated = hydrateDirectorySnapshot(dirPayload);
-                  setData({
-                    ...hydrated,
-                    snapshotKind: "directory",
-                    isLoading: false,
-                  });
-                  restored = true;
-                  hydratedDirectoryThisTurn = true;
+              const primedDir = await consumePrimedDirectoryPromise();
+              if (primedDir) {
+                const hydrated = hydrateDirectorySnapshot(primedDir);
+                setData({
+                  ...hydrated,
+                  snapshotKind: "directory",
+                  isLoading: false,
+                });
+                restored = true;
+                hydratedDirectoryThisTurn = true;
+              } else if (!snapshotEndpointUnavailable) {
+                const dirRes = await fetch(
+                  `/api/snapshot?mode=directory&v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`,
+                  { headers: { Accept: "application/json" }, cache: "no-cache" },
+                );
+                const dirCt = dirRes.headers.get("content-type") || "";
+                if (dirRes.ok && dirCt.includes("application/json")) {
+                  const dirPayload = await dirRes.json();
+                  if (isDirectorySnapshotWire(dirPayload)) {
+                    const hydrated = hydrateDirectorySnapshot(dirPayload);
+                    setData({
+                      ...hydrated,
+                      snapshotKind: "directory",
+                      isLoading: false,
+                    });
+                    restored = true;
+                    hydratedDirectoryThisTurn = true;
+                  }
+                } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
+                  snapshotEndpointUnavailable = true;
                 }
-              } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
-                snapshotEndpointUnavailable = true;
               }
             }
 
@@ -554,7 +718,14 @@ export const useFetchASRData = () => {
                   snapshotHandled = true;
                   try {
                     await localforage.setItem(CONFIG.SNAPSHOT_KEY, snapPayload);
-                    if (nextEtag) await localforage.setItem(ETAG_KEY, nextEtag);
+                    if (nextEtag) {
+                      await localforage.setItem(ETAG_KEY, nextEtag);
+                      try {
+                        localStorage.setItem(ETAG_HINT_STORAGE_KEY, nextEtag);
+                      } catch {
+                        // ignore localStorage quota errors
+                      }
+                    }
                   } catch (storageError) {
                     console.warn(
                       "Could not write snapshot cache to localforage.",
@@ -584,6 +755,24 @@ export const useFetchASRData = () => {
         if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
           const normalizedBase = getNormalizedBaseUrl();
           let hydratedStaticDir = false;
+          if (!restored && isInitialFetch) {
+            const primedStaticDir = await consumePrimedDirectoryPromise();
+            if (primedStaticDir) {
+              const hydrated = hydrateDirectorySnapshot(primedStaticDir);
+              setData({
+                ...hydrated,
+                snapshotKind: "directory",
+                isLoading: false,
+              });
+              setFetchStatus({
+                isLoading: false,
+                isSyncing: true,
+                hasError: false,
+              });
+              restored = true;
+              hydratedStaticDir = true;
+            }
+          }
           for (const filename of ["snapshot-directory.json", "snapshot.json"]) {
             if (
               filename === "snapshot-directory.json" &&
@@ -639,6 +828,14 @@ export const useFetchASRData = () => {
                   restored = true;
                   try {
                     await localforage.setItem(CONFIG.SNAPSHOT_KEY, staticPayload);
+                    try {
+                      localStorage.setItem(
+                        ETAG_HINT_STORAGE_KEY,
+                        `static-${staticFullGeneratedAt || Date.now()}`,
+                      );
+                    } catch {
+                      // ignore localStorage quota errors
+                    }
                   } catch {
                     // Ignore IndexedDB quota errors
                   }

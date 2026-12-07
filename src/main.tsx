@@ -3,10 +3,22 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.tsx";
 import "./index.css";
-import { registerSW } from 'virtual:pwa-register';
+import { registerSW } from "virtual:pwa-register";
+import { captureInboundUtms } from "./lib/asr-utils";
+import {
+  preloadRouteChunk,
+  resolveInitialRouteKey,
+} from "./lib/route-preload";
+import { primeInitialSnapshotFetch } from "./hooks/useASRData";
 
-// Tag iOS standalone Home Screen PWAs before first paint to clear the OS top-edge blur zone
+// Tag iOS standalone Home Screen PWAs & kick off parallel route + snapshot requests before first paint
 if (typeof window !== "undefined") {
+  captureInboundUtms();
+  preloadRouteChunk(
+    resolveInitialRouteKey(window.location.pathname, import.meta.env.BASE_URL),
+  );
+  primeInitialSnapshotFetch();
+
   const isIOS =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);

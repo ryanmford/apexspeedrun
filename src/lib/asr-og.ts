@@ -3,6 +3,7 @@ import path from "path";
 import crypto from "crypto";
 import satori from "satori";
 import { Resvg } from "@resvg/resvg-js";
+import { createTimeoutSignal } from "./asr-utils.ts";
 
 export const MAPBOX_OG_ZOOM = 13;
 export const MAPBOX_OG_WIDTH = 1200;
@@ -169,7 +170,7 @@ export async function fetchEmojiDataUri(
 
     const url = `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/svg/${cp}.svg`;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: createTimeoutSignal(5000) });
       if (res.ok) {
         const text = await res.text();
         if (isValidSvgMarkup(text)) {
@@ -418,7 +419,7 @@ export async function getMapBackgroundWithMeta(
 
     const url = `https://api.mapbox.com/styles/v1/${style}/static/${lon.toFixed(5)},${lat.toFixed(5)},${MAPBOX_OG_ZOOM},0/${MAPBOX_OG_WIDTH}x${MAPBOX_OG_HEIGHT}?attribution=false&logo=false&access_token=${encodeURIComponent(token)}`;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      const res = await fetch(url, { signal: createTimeoutSignal(10000) });
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
           mapboxAuthBlockedUntil = Date.now() + AUTH_CIRCUIT_BREAKER_MS;

@@ -15,6 +15,9 @@ import {
   Map as MapIcon,
   Zap,
   Globe,
+  Share2,
+  Check,
+  Loader2,
 } from "lucide-react";
 import {
   cn,
@@ -52,6 +55,7 @@ import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
+import { shareOrDownloadStoryCard } from "../../lib/asr-story-card";
 
 interface PlayerDetailsProps {
   player: PlayerProfile & Record<string, unknown>;
@@ -294,6 +298,59 @@ export const PlayerDetails = React.memo(
         }
       }
       setCompareOpponent(defaultCompare);
+    };
+
+    const [storyStatus, setStoryStatus] = useState<
+      "idle" | "busy" | "shared" | "saved"
+    >("idle");
+    const storyTimerRef = React.useRef<number | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+      };
+    }, []);
+
+    const handleExportStoryCard = async () => {
+      if (storyStatus === "busy") return;
+      setStoryStatus("busy");
+      try {
+        const topRuns = [...rankListRuns]
+          .sort((a, b) => (b._sortPts || 0) - (a._sortPts || 0))
+          .slice(0, 4)
+          .map((r) => ({
+            courseName: String(r.course || r.label || r.name || ""),
+            timeSec: Number(r._sortTime || r.num || r.time || 0),
+            lq: Number(r._sortPts || r.points || r.pts || 0),
+            rank: r.rank as number | string | undefined,
+          }));
+        const outcome = await shareOrDownloadStoryCard({
+          player: (meta || player) as PlayerProfile,
+          mode: contentMode,
+          rank: stats.rank,
+          lq: stats.rating,
+          courses: stats.courses,
+          runs: stats.runs,
+          wins: stats.wins,
+          topRuns,
+        });
+        if (outcome === "cancelled") {
+          setStoryStatus("idle");
+          return;
+        }
+        setStoryStatus(outcome === "shared" ? "shared" : "saved");
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+        storyTimerRef.current = window.setTimeout(() => {
+          setStoryStatus("idle");
+          storyTimerRef.current = null;
+        }, 2200);
+      } catch {
+        setStoryStatus("idle");
+      }
     };
 
     const playerSlug = createSlug(meta?.name || player.name || "");
@@ -577,14 +634,14 @@ export const PlayerDetails = React.memo(
           }
         />
 
-        {/* Labeled 2-Button Utility Bar (Pin + Head-to-Head) */}
-        <div className="px-4 pb-3 grid grid-cols-2 gap-2">
+        {/* Labeled 3-Button Utility Bar (Pin + Head-to-Head + Story Card) */}
+        <div className="px-4 pb-3 grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={handleTogglePin}
             aria-pressed={isPinned}
             className={cn(
-              "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
               isPinned
                 ? "bg-blue-600/15 border-blue-500/40 text-blue-500"
                 : isDark
@@ -595,9 +652,9 @@ export const PlayerDetails = React.memo(
             <Pin
               size={14}
               strokeWidth={2.4}
-              className={isPinned ? "fill-blue-500" : ""}
+              className={cn("shrink-0", isPinned ? "fill-blue-500" : "")}
             />
-            <span>{isPinned ? "Pinned" : "Pin Profile"}</span>
+            <span className="truncate">{isPinned ? "Pinned" : "Pin"}</span>
           </button>
 
           <button
@@ -605,7 +662,7 @@ export const PlayerDetails = React.memo(
             onClick={handleToggleCompare}
             aria-pressed={isCompareOpen}
             className={cn(
-              "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
               isCompareOpen
                 ? "bg-blue-600 text-white border-blue-500"
                 : isDark
@@ -613,8 +670,41 @@ export const PlayerDetails = React.memo(
                   : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
             )}
           >
-            <ArrowLeftRight size={14} strokeWidth={2.4} />
-            <span>{isCompareOpen ? "Close H2H" : "Head-to-Head"}</span>
+            <ArrowLeftRight size={14} strokeWidth={2.4} className="shrink-0" />
+            <span className="truncate">{isCompareOpen ? "Close H2H" : "H2H"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportStoryCard}
+            disabled={storyStatus === "busy"}
+            aria-label="Export 9:16 athlete story card PNG"
+            title="Share or download 9:16 Story Card"
+            className={cn(
+              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+              storyStatus === "shared" || storyStatus === "saved"
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                : isDark
+                  ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+            )}
+          >
+            {storyStatus === "busy" ? (
+              <Loader2 size={14} className="animate-spin shrink-0" />
+            ) : storyStatus === "shared" || storyStatus === "saved" ? (
+              <Check size={14} strokeWidth={2.5} className="shrink-0" />
+            ) : (
+              <Share2 size={14} strokeWidth={2.4} className="shrink-0" />
+            )}
+            <span className="truncate">
+              {storyStatus === "busy"
+                ? "Saving"
+                : storyStatus === "shared"
+                  ? "Shared"
+                  : storyStatus === "saved"
+                    ? "Saved"
+                    : "Story"}
+            </span>
           </button>
         </div>
 

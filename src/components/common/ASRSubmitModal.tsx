@@ -18,6 +18,7 @@ import {
   copyTextWithFallback,
   buildAuditPostTemplate,
   formatLocation,
+  forwardStoredUtms,
   normalizeForSearch,
   rankSearchMatch,
 } from "../../lib/asr-utils";
@@ -117,6 +118,11 @@ export function ASRSubmitModal() {
       submitDraft?.fps,
       submitDraft?.checkpointCount,
     ],
+  );
+
+  const skoolAuditUrl = useMemo(
+    () => forwardStoredUtms(CONFIG.LINKS.SKOOL_AUDIT),
+    [],
   );
 
   const handleCopyTemplate = async () => {
@@ -368,7 +374,7 @@ export function ASRSubmitModal() {
               <p className={cn("mt-0.5 text-[13px] leading-snug", bodyTextCls)}>
                 Share your run time and video link in the{" "}
                 <a
-                  href={CONFIG.LINKS.SKOOL_AUDIT}
+                  href={skoolAuditUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-semibold text-blue-500 hover:text-blue-400 hover:underline focus-visible:underline outline-none"
@@ -397,12 +403,15 @@ export function ASRSubmitModal() {
             <span>Open Google Drive</span>
           </a>
           <a
-            href={CONFIG.LINKS.SKOOL_AUDIT}
+            href={skoolAuditUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => {
+              void handleCopyTemplate();
+            }}
             className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
-            <span>Verify on Skool</span>
+            <span>Copy &amp; Open Skool</span>
             <ExternalLink size={14} />
           </a>
         </div>

@@ -3,6 +3,7 @@ import {
   buildApwEntityPath,
   buildSisterAppUrl,
   buildSkillRunEntityPath,
+  getStoredInboundUtms,
 } from "./asr-utils";
 import { computeDistanceKm } from "./geo-utils";
 
@@ -172,6 +173,10 @@ export function appendPromoUtm(
     parsed.searchParams.set("utm_medium", "promo_footer");
     parsed.searchParams.set("utm_campaign", promoId);
     parsed.searchParams.set("utm_content", scope);
+    const inbound = getStoredInboundUtms();
+    if (inbound.utm_term && !parsed.searchParams.has("utm_term")) {
+      parsed.searchParams.set("utm_term", inbound.utm_term);
+    }
     return parsed.toString();
   } catch {
     return rawUrl;

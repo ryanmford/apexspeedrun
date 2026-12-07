@@ -1,14 +1,21 @@
 import React, { useState, useEffect, useMemo, useRef, startTransition } from "react";
 import { useLocation } from "react-router-dom";
-import { Crosshair } from "lucide-react";
+import { Crosshair, Globe, X } from "lucide-react";
 import {
   CompactPromoFooter,
   InspectorSegmentedControl,
+  InspectorSortMenu,
+  type InspectorSortOption,
 } from "../common/ASRPrimitives";
 import { AnimatedListView } from "../common/AnimatedListView";
 import type { ASRDataTableRef } from "../list/ASRDataTable";
-import { PlayerProfile, TeamProfile } from "../../types";
-import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
+import { PlayerProfile, SetterProfile, TeamProfile } from "../../types";
+import {
+  CONFIG,
+  cn,
+  pruneOrphanedDividers,
+  scrollToTopSmooth,
+} from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import {
@@ -18,12 +25,66 @@ import {
   useURLState,
 } from "../../hooks/useDerivedData";
 
-type RankingMode = "players" | "gyms" | "teams";
+type RankingMode = "players" | "setters" | "gyms" | "teams";
+type PlayerSortKey = "rating" | "pts" | "courses" | "runs" | "wins";
+type SetterSortKey = "impact" | "sets";
+
+const PLAYER_SORT_OPTIONS: ReadonlyArray<InspectorSortOption<PlayerSortKey>> = [
+  {
+    value: "rating",
+    label: "LQ",
+    desc: "Locomotive Quotient (official rank)",
+  },
+  {
+    value: "pts",
+    label: "POINTS",
+    desc: "Cumulative course points",
+  },
+  {
+    value: "courses",
+    label: "COURSES",
+    desc: "Unique courses completed",
+  },
+  {
+    value: "runs",
+    label: "RUNS",
+    desc: "Total verified runs",
+  },
+  {
+    value: "wins",
+    label: "WRs",
+    desc: "Course records held",
+  },
+];
+
+const SETTER_SORT_OPTIONS: ReadonlyArray<InspectorSortOption<SetterSortKey>> = [
+  {
+    value: "impact",
+    label: "IMPACT",
+    desc: "Total runs on set courses",
+  },
+  {
+    value: "sets",
+    label: "SETS",
+    desc: "Total courses set (lead + assist)",
+  },
+];
+
+function isValidPlayerSort(val: string | null): val is PlayerSortKey {
+  return (
+    val === "rating" ||
+    val === "pts" ||
+    val === "courses" ||
+    val === "runs" ||
+    val === "wins"
+  );
+}
 
 export const RankingsView = React.memo(
   ({ theme }: { theme: "light" | "dark" }) => {
     const isLoading = useDataStore((s) => s.isLoading);
     const atMet = useDataStore((s) => s.atMet);
+    const settersList = useDataStore((s) => s.settersList);
     const gen = useAppStore((s) => s.gen);
     const setGen = useAppStore((s) => s.setGen);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
@@ -32,7 +93,28 @@ export const RankingsView = React.memo(
     const { eventType, searchParams, setSearchParams } = useURLState();
     const location = useLocation();
     const tableRef = useRef<ASRDataTableRef | null>(null);
+    const highlightTimerRef = useRef<number | null>(null);
+    const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
     const isDark = theme === "dark";
+
+    const triggerPinnedFlash = React.useCallback((key: string) => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      setHighlightedKey(key);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedKey(null);
+        highlightTimerRef.current = null;
+      }, 2200);
+    }, []);
+
+    useEffect(() => {
+      return () => {
+        if (highlightTimerRef.current !== null) {
+          window.clearTimeout(highlightTimerRef.current);
+        }
+      };
+    }, []);
 
     useEffect(() => {
       const timer = window.setTimeout(() => {
@@ -43,20 +125,31 @@ export const RankingsView = React.memo(
 
     const queryMode = searchParams.get("mode");
     const queryGen = searchParams.get("gen");
-    const pathMode: RankingMode | null = location.pathname.includes("/teams")
-      ? "teams"
-      : location.pathname.includes("/gyms")
-        ? "gyms"
-        : location.pathname.includes("/players")
-          ? "players"
-          : null;
-    const initialMode: RankingMode =
-      pathMode ||
-      (queryMode === "teams"
+    const selectedCountry = (searchParams.get("country") || "").trim();
+    const rawSort = searchParams.get("sort");
+    const playerSort: PlayerSortKey = isValidPlayerSort(rawSort)
+      ? rawSort
+      : "rating";
+    const setterSort: SetterSortKey = rawSort === "sets" ? "sets" : "impact";
+    const sortDir: "asc" | "desc" =
+      searchParams.get("dir") === "asc" ? "asc" : "desc";
+
+    const pathMode: RankingMode | null = location.pathname.includes("/setters")
+      ? "setters"
+      : location.pathname.includes("/teams")
         ? "teams"
-        : queryMode === "gyms"
+        : location.pathname.includes("/gyms")
           ? "gyms"
-          : "players");
+          : location.pathname.includes("/players")
+            ? "players"
+            : null;
+    const initialMode: RankingMode =
+      queryMode === "setters" ||
+      queryMode === "teams" ||
+      queryMode === "gyms" ||
+      queryMode === "players"
+        ? queryMode
+        : pathMode || "players";
 
     // Separate immediate active-pill highlight from heavy list re-render via React.startTransition
     const [uiMode, setUiMode] = useState<RankingMode>(initialMode);
@@ -80,7 +173,10 @@ export const RankingsView = React.memo(
 
     useEffect(() => {
       const nextMode: RankingMode | null =
-        queryMode === "teams" || queryMode === "gyms" || queryMode === "players"
+        queryMode === "setters" ||
+        queryMode === "teams" ||
+        queryMode === "gyms" ||
+        queryMode === "players"
           ? queryMode
           : pathMode;
       if (nextMode) {
@@ -96,12 +192,141 @@ export const RankingsView = React.memo(
       if (contentMode === "teams") setTeamCategory("teams");
     }, [contentMode, setTeamCategory]);
 
-    const playerList = usePlayerList();
+    const rawPlayerList = usePlayerList();
     const teamList = useTeamList();
+
+    // Available countries in current division for the Country filter
+    const countryOptions = useMemo(() => {
+      const counts = new Map<
+        string,
+        { name: string; count: number; flag: string }
+      >();
+      for (const item of rawPlayerList) {
+        if ((item as { isDivider?: boolean }).isDivider) continue;
+        const cName = String(item.countryName || "").trim();
+        if (
+          !cName ||
+          cName.toUpperCase() === "UNKNOWN" ||
+          cName === CONFIG.FALLBACKS.UNKNOWN_LOCATION
+        ) {
+          continue;
+        }
+        const key = cName.toUpperCase();
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          const rawFlag = String(item.townFlag || item.region || "").trim();
+          const firstFlag = rawFlag.split(/\s+/)[0] || "";
+          counts.set(key, {
+            name: cName,
+            count: 1,
+            flag: firstFlag && firstFlag !== "🏳️" ? firstFlag : "",
+          });
+        }
+      }
+      return Array.from(counts.values()).sort(
+        (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+      );
+    }, [rawPlayerList]);
+
+    const playerList = useMemo(() => {
+      let working = rawPlayerList;
+      if (selectedCountry) {
+        const normTarget = selectedCountry.toUpperCase();
+        working = pruneOrphanedDividers(
+          working.filter((item) => {
+            if ((item as { isDivider?: boolean }).isDivider) return true;
+            return (
+              String(item.countryName || "").trim().toUpperCase() === normTarget
+            );
+          }),
+        );
+      }
+
+      const isDefaultOrder = playerSort === "rating" && sortDir === "desc";
+      if (isDefaultOrder) return working;
+
+      const athletesOnly = working.filter(
+        (item) => !(item as { isDivider?: boolean }).isDivider,
+      );
+      const getMetric = (p: PlayerProfile): number => {
+        switch (playerSort) {
+          case "pts":
+            return p.pts || 0;
+          case "courses":
+            return p.courses || 0;
+          case "runs":
+            return p.runs || 0;
+          case "wins":
+            return p.wins || 0;
+          case "rating":
+          default:
+            return p.rating || 0;
+        }
+      };
+
+      return [...athletesOnly].sort((a, b) => {
+        const diff = getMetric(b) - getMetric(a);
+        if (Math.abs(diff) > 0.000001) {
+          return sortDir === "asc" ? -diff : diff;
+        }
+        const ratingDiff = (b.rating || 0) - (a.rating || 0);
+        if (Math.abs(ratingDiff) > 0.000001) return ratingDiff;
+        return (b.runs || 0) - (a.runs || 0);
+      });
+    }, [rawPlayerList, selectedCountry, playerSort, sortDir]);
+
+    const formattedSetters = useMemo(() => {
+      const base = (settersList || []).map((s) => {
+        const sets = s.sets || 0;
+        const leads = s.leads || 0;
+        const assists = s.assists || 0;
+        const loc =
+          s.location &&
+          s.location !== "UNKNOWN" &&
+          s.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
+            ? s.location
+            : s.countryName || "";
+        const subtitleParts = [
+          `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`,
+          s.certLevel || "",
+          loc,
+        ].filter(Boolean);
+        return {
+          ...s,
+          subtitle: subtitleParts.join(" · "),
+        };
+      });
+
+      if (setterSort === "impact" && sortDir === "desc") {
+        return base;
+      }
+
+      const sorted = [...base].sort((a, b) => {
+        const valA = setterSort === "sets" ? a.sets || 0 : a.impact || 0;
+        const valB = setterSort === "sets" ? b.sets || 0 : b.impact || 0;
+        const diff = valB - valA;
+        if (diff !== 0) return sortDir === "asc" ? -diff : diff;
+        return (b.impact || 0) - (a.impact || 0);
+      });
+
+      return sorted.map((s, idx) => ({
+        ...s,
+        currentRank: sortDir === "desc" ? idx + 1 : s.currentRank,
+      }));
+    }, [settersList, setterSort, sortDir]);
 
     const handlePlayerClick = React.useCallback(
       (p: PlayerProfile) => {
         navigateToEntity("player", p);
+      },
+      [navigateToEntity],
+    );
+
+    const handleSetterClick = React.useCallback(
+      (s: SetterProfile) => {
+        navigateToEntity("setter", s as unknown as Record<string, unknown>);
       },
       [navigateToEntity],
     );
@@ -115,16 +340,161 @@ export const RankingsView = React.memo(
       [navigateToEntity, contentMode],
     );
 
-    const playerColumns = React.useMemo(
-      () => [
+    const handleToggleSortDir = React.useCallback(() => {
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            const curr = next.get("dir") === "asc" ? "asc" : "desc";
+            if (curr === "desc") next.set("dir", "asc");
+            else next.delete("dir");
+            return next;
+          },
+          { replace: true, preventScrollReset: true },
+        );
+      });
+    }, [setSearchParams]);
+
+    const handlePlayerSortSelect = React.useCallback(
+      (nextSort: PlayerSortKey) => {
+        startTransition(() => {
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              if (nextSort === "rating") next.delete("sort");
+              else next.set("sort", nextSort);
+              next.delete("dir");
+              return next;
+            },
+            { replace: true, preventScrollReset: true },
+          );
+        });
+      },
+      [setSearchParams],
+    );
+
+    const handleSetterSortSelect = React.useCallback(
+      (nextSort: SetterSortKey) => {
+        startTransition(() => {
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              if (nextSort === "impact") next.delete("sort");
+              else next.set("sort", nextSort);
+              next.delete("dir");
+              return next;
+            },
+            { replace: true, preventScrollReset: true },
+          );
+        });
+      },
+      [setSearchParams],
+    );
+
+    const handleCountryChange = React.useCallback(
+      (nextCountry: string) => {
+        startTransition(() => {
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              if (nextCountry) next.set("country", nextCountry);
+              else next.delete("country");
+              return next;
+            },
+            { replace: true, preventScrollReset: true },
+          );
+        });
+      },
+      [setSearchParams],
+    );
+
+    const playerColumns = React.useMemo(() => {
+      const dirArrow = sortDir === "asc" ? " ↑" : " ↓";
+      if (playerSort === "pts") {
+        return [
+          {
+            label: `POINTS${dirArrow}`,
+            key: "pts",
+            isActiveSort: true,
+            onHeaderClick: handleToggleSortDir,
+            headerTitle: "Toggle Points sort direction",
+            getValue: (p: PlayerProfile) => (p.pts || 0).toFixed(2),
+          },
+        ];
+      }
+      if (playerSort === "courses") {
+        return [
+          {
+            label: `COURSES${dirArrow}`,
+            key: "courses",
+            isActiveSort: true,
+            onHeaderClick: handleToggleSortDir,
+            headerTitle: "Toggle Courses sort direction",
+            getValue: (p: PlayerProfile) => String(p.courses || 0),
+          },
+        ];
+      }
+      if (playerSort === "runs") {
+        return [
+          {
+            label: `RUNS${dirArrow}`,
+            key: "runs",
+            isActiveSort: true,
+            onHeaderClick: handleToggleSortDir,
+            headerTitle: "Toggle Runs sort direction",
+            getValue: (p: PlayerProfile) => String(p.runs || 0),
+          },
+        ];
+      }
+      if (playerSort === "wins") {
+        return [
+          {
+            label: `WRs${dirArrow}`,
+            key: "wins",
+            isActiveSort: true,
+            onHeaderClick: handleToggleSortDir,
+            headerTitle: "Toggle World Records sort direction",
+            getValue: (p: PlayerProfile) => String(p.wins || 0),
+          },
+        ];
+      }
+      return [
         {
-          label: "LQ",
+          label: sortDir === "asc" ? "LQ ↑" : "LQ",
           key: "rating",
+          isActiveSort: sortDir === "asc",
+          onHeaderClick: handleToggleSortDir,
+          headerTitle: "Toggle LQ sort direction",
           getValue: (p: PlayerProfile) => (p.rating || 0).toFixed(2),
         },
-      ],
-      [],
-    );
+      ];
+    }, [playerSort, sortDir, handleToggleSortDir]);
+
+    const setterColumns = React.useMemo(() => {
+      const dirArrow = sortDir === "asc" ? " ↑" : "";
+      if (setterSort === "sets") {
+        return [
+          {
+            label: `SETS${sortDir === "asc" ? " ↑" : " ↓"}`,
+            key: "sets",
+            isActiveSort: true,
+            onHeaderClick: handleToggleSortDir,
+            headerTitle: "Toggle Courses Set sort direction",
+            getValue: (s: SetterProfile) => String(s.sets || 0),
+          },
+        ];
+      }
+      return [
+        {
+          label: `IMPACT${dirArrow}`,
+          key: "impact",
+          isActiveSort: sortDir === "asc",
+          onHeaderClick: handleToggleSortDir,
+          headerTitle: "Total runs logged across courses set by this setter",
+          getValue: (s: SetterProfile) => String(s.impact || 0),
+        },
+      ];
+    }, [setterSort, sortDir, handleToggleSortDir]);
 
     const teamColumns = React.useMemo(
       () => [
@@ -167,8 +537,16 @@ export const RankingsView = React.memo(
           setSearchParams(
             (prev) => {
               const next = new URLSearchParams(prev);
-              if (newMode === "players") next.delete("mode");
-              else next.set("mode", newMode);
+              next.delete("sort");
+              next.delete("dir");
+              if (newMode !== "players") {
+                next.delete("country");
+              }
+              if (newMode === "players" && (!pathMode || pathMode === "players")) {
+                next.delete("mode");
+              } else {
+                next.set("mode", newMode);
+              }
               return next;
             },
             { replace: true, preventScrollReset: true },
@@ -178,25 +556,28 @@ export const RankingsView = React.memo(
           scrollToTopSmooth();
         }
       },
-      [setSearchParams],
+      [setSearchParams, pathMode],
     );
 
-    const listData = React.useMemo(() => {
+    const listData = React.useMemo<
+      (PlayerProfile | SetterProfile | TeamProfile)[]
+    >(() => {
+      if (contentMode === "setters") return formattedSetters;
       if (contentMode === "teams" || contentMode === "gyms") return teamList;
       return playerList;
-    }, [contentMode, playerList, teamList]);
+    }, [contentMode, formattedSetters, playerList, teamList]);
 
     const pendingJumpKeyRef = useRef<string | null>(null);
 
     const pinnedEntry = useMemo(() => {
       if (contentMode !== "players" || !pinnedPlayerKey) return null;
-      const index = playerList.findIndex(
+      const fullDivIndex = rawPlayerList.findIndex(
         (item) =>
           !(item as { isDivider?: boolean }).isDivider &&
           item.pKey === pinnedPlayerKey,
       );
-      if (index !== -1) {
-        const item = playerList[index] as PlayerProfile & {
+      if (fullDivIndex !== -1) {
+        const item = rawPlayerList[fullDivIndex] as PlayerProfile & {
           currentRank?: string | number;
         };
         return {
@@ -216,13 +597,15 @@ export const RankingsView = React.memo(
         name: meta.name,
         rank: undefined,
       };
-    }, [contentMode, pinnedPlayerKey, playerList, atMet, gen]);
+    }, [contentMode, pinnedPlayerKey, rawPlayerList, atMet, gen]);
 
     const activeQuery = searchParams.get("q") || "";
 
     useEffect(() => {
       const targetKey = pendingJumpKeyRef.current;
-      if (!targetKey || contentMode !== "players" || activeQuery) return;
+      if (!targetKey || contentMode !== "players" || activeQuery || selectedCountry) {
+        return;
+      }
       const idx = playerList.findIndex(
         (item) =>
           !(item as { isDivider?: boolean }).isDivider &&
@@ -232,21 +615,48 @@ export const RankingsView = React.memo(
       pendingJumpKeyRef.current = null;
       const raf = requestAnimationFrame(() => {
         tableRef.current?.scrollToIndex(idx, "center");
+        triggerPinnedFlash(targetKey);
       });
       return () => cancelAnimationFrame(raf);
-    }, [playerList, contentMode, activeQuery]);
+    }, [playerList, contentMode, activeQuery, selectedCountry, triggerPinnedFlash]);
 
-    const listColumns = contentMode === "players" ? playerColumns : teamColumns;
-    const itemClick =
-      contentMode === "players" ? handlePlayerClick : handleTeamClick;
+    const listColumns =
+      contentMode === "players"
+        ? playerColumns
+        : contentMode === "setters"
+          ? setterColumns
+          : teamColumns;
+
+    const itemClick = React.useCallback(
+      (item: PlayerProfile | SetterProfile | TeamProfile) => {
+        if (contentMode === "players") {
+          handlePlayerClick(item as PlayerProfile);
+        } else if (contentMode === "setters") {
+          handleSetterClick(item as SetterProfile);
+        } else {
+          handleTeamClick(item as TeamProfile);
+        }
+      },
+      [contentMode, handlePlayerClick, handleSetterClick, handleTeamClick],
+    );
+
     const searchPlaceholder =
       uiMode === "players"
         ? "Search players..."
-        : uiMode === "gyms"
-          ? "Search gyms..."
-          : "Search teams...";
+        : uiMode === "setters"
+          ? "Search course setters..."
+          : uiMode === "gyms"
+            ? "Search gyms..."
+            : "Search teams...";
+
     const middleLabel =
-      uiMode === "players" ? "PLAYER" : uiMode === "gyms" ? "GYM" : "TEAM";
+      uiMode === "players"
+        ? "PLAYER"
+        : uiMode === "setters"
+          ? "SETTER"
+          : uiMode === "gyms"
+            ? "GYM"
+            : "TEAM";
 
     const searchSubtext =
       uiMode === "players"
@@ -255,7 +665,7 @@ export const RankingsView = React.memo(
             search,
             clearSearch,
           }: {
-            searchedData: (PlayerProfile | TeamProfile)[];
+            searchedData: (PlayerProfile | SetterProfile | TeamProfile)[];
             search: string;
             clearSearch: () => void;
           }) => {
@@ -273,30 +683,97 @@ export const RankingsView = React.memo(
               if (!pinnedEntry.inCurrentDiv) {
                 pendingJumpKeyRef.current = pinnedPlayerKey;
                 if (search) clearSearch();
+                if (selectedCountry) handleCountryChange("");
                 handleGenChange(pinnedEntry.targetGen);
                 return;
               }
               if (filteredIdx !== -1) {
                 tableRef.current?.scrollToIndex(filteredIdx, "center");
+                triggerPinnedFlash(pinnedPlayerKey);
               } else {
                 pendingJumpKeyRef.current = pinnedPlayerKey;
-                clearSearch();
+                if (search) clearSearch();
+                if (selectedCountry) handleCountryChange("");
               }
             };
 
             return (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 w-full">
-                {eventType === "2026" ? (
-                  <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
-                    Run {uiGen === "F" ? "3+" : "5+"} courses to qualify
-                  </p>
-                ) : eventType === "all-time" ? (
-                  <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
-                    Run {uiGen === "F" ? "4+" : "8+"} courses to qualify
-                  </p>
-                ) : (
-                  <span />
-                )}
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  {eventType === "2026" ? (
+                    <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
+                      Run {uiGen === "F" ? "3+" : "5+"} courses to qualify
+                    </p>
+                  ) : eventType === "all-time" ? (
+                    <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
+                      Run {uiGen === "F" ? "4+" : "8+"} courses to qualify
+                    </p>
+                  ) : null}
+
+                  {countryOptions.length > 1 && (
+                    <div className="inline-flex items-center gap-1">
+                      <div
+                        className={cn(
+                          "relative inline-flex items-center rounded-lg border transition-colors",
+                          selectedCountry
+                            ? isDark
+                              ? "bg-blue-500/12 border-blue-500/35 text-blue-300"
+                              : "bg-blue-50 border-blue-500/35 text-blue-700"
+                            : isDark
+                              ? "bg-zinc-900 border-white/[0.08] text-zinc-300"
+                              : "bg-zinc-100 border-black/[0.08] text-zinc-700",
+                        )}
+                      >
+                        <Globe
+                          size={12}
+                          className="ml-2.5 shrink-0 opacity-70 pointer-events-none"
+                        />
+                        <select
+                          aria-label="Filter players by country"
+                          value={selectedCountry}
+                          onChange={(e) => handleCountryChange(e.target.value)}
+                          className={cn(
+                            "appearance-none bg-transparent pl-1.5 pr-6 min-h-[44px] sm:min-h-[32px] text-[16px] font-bold tracking-tight cursor-pointer outline-none max-w-[185px] truncate",
+                            isDark ? "text-zinc-100" : "text-zinc-900",
+                          )}
+                        >
+                          <option
+                            value=""
+                            className={isDark ? "bg-zinc-950 text-zinc-100" : "bg-white text-zinc-900"}
+                          >
+                            All Countries ({countryOptions.length})
+                          </option>
+                          {countryOptions.map((c) => (
+                            <option
+                              key={c.name}
+                              value={c.name}
+                              className={isDark ? "bg-zinc-950 text-zinc-100" : "bg-white text-zinc-900"}
+                            >
+                              {c.flag ? `${c.flag} ` : ""}
+                              {c.name} ({c.count})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {selectedCountry && (
+                        <button
+                          type="button"
+                          onClick={() => handleCountryChange("")}
+                          aria-label="Clear country filter"
+                          className={cn(
+                            "min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            isDark
+                              ? "bg-zinc-900 border-white/[0.08] text-zinc-400 hover:text-white"
+                              : "bg-zinc-100 border-black/[0.08] text-zinc-600 hover:text-black",
+                          )}
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 {pinnedEntry && (
                   <button
                     type="button"
@@ -322,7 +799,13 @@ export const RankingsView = React.memo(
               </div>
             );
           }
-        : undefined;
+        : uiMode === "setters"
+          ? (
+              <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase pt-0.5">
+                Ranked by total verified runs logged across courses set
+              </p>
+            )
+          : undefined;
 
     return (
       <AnimatedListView
@@ -332,17 +815,30 @@ export const RankingsView = React.memo(
         viewType="hairline"
         tableRef={tableRef}
         data={listData}
+        highlightedKey={highlightedKey}
         searchPlaceholder={searchPlaceholder}
         searchSubtext={searchSubtext}
         isLoading={isLoading}
         onItemClick={itemClick}
         middleLabel={middleLabel}
-        columns={listColumns}
+        columns={
+          listColumns as unknown as Array<{
+            key: string;
+            label: React.ReactNode;
+            getValue?: (
+              item: PlayerProfile | SetterProfile | TeamProfile,
+            ) => React.ReactNode;
+            onHeaderClick?: () => void;
+            isActiveSort?: boolean;
+            headerTitle?: string;
+          }>
+        }
         categoryName={contentMode === "players" ? "Players" : "Teams"}
         topControls={
           <InspectorSegmentedControl
             options={[
               { label: "PLAYERS", value: "players" },
+              { label: "SETTERS", value: "setters" },
               { label: "GYMS", value: "gyms" },
               { label: "TEAMS", value: "teams" },
             ]}
@@ -352,22 +848,43 @@ export const RankingsView = React.memo(
             ariaLabel="Ranking category"
             roleVariant="tablist"
             fullWidth
-            className="w-full max-w-[280px] md:w-[250px]"
+            className="w-full max-w-[360px] md:w-[330px]"
           />
         }
         headerControls={
           uiMode === "players" ? (
-            <InspectorSegmentedControl
-              options={[
-                { label: "M", value: "M", ariaLabel: "Men's division" },
-                { label: "W", value: "F", ariaLabel: "Women's division" },
-              ]}
-              value={uiGen}
-              onChange={handleGenChange}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <InspectorSegmentedControl
+                options={[
+                  { label: "M", value: "M", ariaLabel: "Men's division" },
+                  { label: "W", value: "F", ariaLabel: "Women's division" },
+                ]}
+                value={uiGen}
+                onChange={handleGenChange}
+                theme={theme}
+                ariaLabel="Gender division"
+                roleVariant="tablist"
+                className="shrink-0"
+              />
+              <InspectorSortMenu
+                options={PLAYER_SORT_OPTIONS}
+                value={playerSort}
+                direction={sortDir}
+                onSelect={handlePlayerSortSelect}
+                onToggleDirection={handleToggleSortDir}
+                theme={theme}
+                ariaLabel="Sort players by"
+              />
+            </div>
+          ) : uiMode === "setters" ? (
+            <InspectorSortMenu
+              options={SETTER_SORT_OPTIONS}
+              value={setterSort}
+              direction={sortDir}
+              onSelect={handleSetterSortSelect}
+              onToggleDirection={handleToggleSortDir}
               theme={theme}
-              ariaLabel="Gender division"
-              roleVariant="tablist"
-              className="shrink-0"
+              ariaLabel="Sort setters by"
             />
           ) : undefined
         }
@@ -382,3 +899,4 @@ export const RankingsView = React.memo(
     );
   },
 );
+

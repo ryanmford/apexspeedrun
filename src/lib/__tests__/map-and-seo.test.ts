@@ -13,6 +13,10 @@ import {
   foldSpecialLatin,
   rankSearchMatch,
   trackPageview,
+  createTimeoutSignal,
+  INBOUND_UTM_STORAGE_KEY,
+  captureInboundUtms,
+  forwardStoredUtms,
 } from "../asr-utils";
 import { getInspectorDataForPath } from "../../hooks/useDerivedData";
 import {
@@ -31,7 +35,16 @@ import {
   isValidSvgMarkup,
 } from "../asr-og";
 import { resolvePageMeta } from "../../meta-injector";
-import { buildCanonicalQueryString, buildProductionCsp } from "../server-utils";
+import {
+  buildCanonicalQueryString,
+  buildProductionCsp,
+  extractInlineScriptHashes,
+  injectStaticCspMeta,
+} from "../server-utils";
+import {
+  useSessionQueueStore,
+  MAX_SESSION_QUEUE_COURSES,
+} from "../../store/useSessionQueueStore";
 import {
   DEFAULT_WORLD_CENTER,
   SINGLE_PIN_ZOOM,
@@ -604,4 +617,168 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     ).toBe("https://apexparkourworld.com/map?track=speed&q=Tivoli&theme=light#spot");
   });
 });
+
+describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
+  it("enforces single-lockfile npm discipline with self-hosted WOFF2 fonts and branded PWA PNGs", () => {
+    const root = process.cwd();
+    expect(fs.existsSync(path.join(root, "bun.lock"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "package-lock.json"))).toBe(true);
+
+    const expectedFonts = [
+      "inter-latin-wght-normal.woff2",
+      "inter-latin-ext-wght-normal.woff2",
+      "space-grotesk-latin-wght-normal.woff2",
+      "space-grotesk-latin-ext-wght-normal.woff2",
+      "jetbrains-mono-latin-wght-normal.woff2",
+      "jetbrains-mono-latin-ext-wght-normal.woff2",
+    ];
+    for (const fontFile of expectedFonts) {
+      const fullPath = path.join(root, "public", "fonts", fontFile);
+      expect(fs.existsSync(fullPath)).toBe(true);
+      expect(fs.statSync(fullPath).size).toBeGreaterThan(1000);
+    }
+
+    const expectedIcons = [
+      "pwa-192x192.png",
+      "pwa-512x512.png",
+      "pwa-maskable-512x512.png",
+      "apple-touch-icon.png",
+      "favicon-32x32.png",
+    ];
+    for (const iconFile of expectedIcons) {
+      const fullPath = path.join(root, "public", iconFile);
+      expect(fs.existsSync(fullPath)).toBe(true);
+      expect(fs.statSync(fullPath).size).toBeGreaterThan(200);
+    }
+
+    const csp = buildProductionCsp([]);
+    expect(csp).not.toContain("fonts.googleapis.com");
+    expect(csp).not.toContain("fonts.gstatic.com");
+    expect(csp).toContain("https://www.tiktok.com");
+  });
+
+  it("extracts executable inline script hashes and injects iframe-safe static CSP meta tags", () => {
+    const sampleHtml = [
+      "<!doctype html><html><head><meta charset=\"UTF-8\" />",
+      "<script>window.__BOOT__ = 1;</script>",
+      "<script src=\"/assets/index.js\" type=\"module\"></script>",
+      "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\"}</script>",
+      "</head><body></body></html>",
+    ].join("");
+
+    const hashes = extractInlineScriptHashes(sampleHtml);
+    expect(hashes).toHaveLength(1);
+    expect(hashes[0]).toMatch(/^'sha256-[A-Za-z0-9+/=]+'$/);
+
+    const injected = injectStaticCspMeta(sampleHtml);
+    expect(injected).toContain("<meta http-equiv=\"Content-Security-Policy\"");
+    expect(injected).toContain(escapeHtml(hashes[0]));
+    expect(injected).not.toContain("frame-ancestors");
+
+    // Re-injecting replaces existing CSP meta cleanly without duplicating tags
+    const reinjected = injectStaticCspMeta(injected);
+    expect(reinjected.match(/http-equiv="Content-Security-Policy"/g)?.length).toBe(1);
+  });
+
+  it("creates AbortSignal timeouts and captures/forwards inbound UTMs only to Apex/Skool hosts", () => {
+    const signal = createTimeoutSignal(5000);
+    expect(signal.aborted).toBe(false);
+
+    const store = new Map<string, string>();
+    const prevSession = (globalThis as { sessionStorage?: unknown }).sessionStorage;
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+
+    try {
+      const captured = captureInboundUtms(
+        "?utm_source=instagram&utm_medium=story&utm_campaign=spring26&fbclid=ignored",
+      );
+      expect(captured).toEqual({
+        utm_source: "instagram",
+        utm_medium: "story",
+        utm_campaign: "spring26",
+      });
+      expect(store.has(INBOUND_UTM_STORAGE_KEY)).toBe(true);
+
+      const skoolOut = forwardStoredUtms("https://www.skool.com/apexmovement/about?ref=abc");
+      expect(skoolOut).toContain("ref=abc");
+      expect(skoolOut).toContain("utm_source=instagram");
+      expect(skoolOut).toContain("utm_campaign=spring26");
+
+      // Explicit params on outbound URL are never overwritten
+      const explicitPreserved = forwardStoredUtms(
+        "https://apexmovement.co/coach?utm_source=apexspeedrun",
+      );
+      expect(explicitPreserved).toContain("utm_source=apexspeedrun");
+      expect(explicitPreserved).toContain("utm_medium=story");
+
+      // External non-Apex domains are untouched
+      const externalUrl = "https://www.youtube.com/watch?v=abcDEF12345";
+      expect(forwardStoredUtms(externalUrl)).toBe(externalUrl);
+    } finally {
+      if (prevSession === undefined) {
+        delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+      } else {
+        (globalThis as { sessionStorage?: unknown }).sessionStorage = prevSession;
+      }
+    }
+  });
+
+  it("resolves /setters top-level route metadata and manages 12-course Session Queue state", () => {
+    const state = {
+      data: [],
+      season26Data: [],
+      openData: [],
+      masterCourseList: [],
+      cMet: {},
+      settersWithImpact: [
+        { name: "Ben Melick", sets: 12, impact: 240 },
+        { name: "Joey Adrian", sets: 8, impact: 180 },
+      ],
+      setterMet: {},
+      teamList_teams_AT: [],
+      teamList_gyms_AT: [],
+    } as unknown as Parameters<typeof resolvePageMeta>[0];
+
+    const settersMeta = resolvePageMeta(state, "/setters", new URLSearchParams());
+    expect(settersMeta.notFound).toBe(false);
+    expect(settersMeta.title).toContain("SETTERS");
+
+    useSessionQueueStore.getState().clearQueue();
+    expect(useSessionQueueStore.getState().queuedCourses).toEqual([]);
+
+    expect(useSessionQueueStore.getState().toggleCourse("Tivoli")).toBe(true);
+    expect(useSessionQueueStore.getState().toggleCourse("Iron Works")).toBe(true);
+    expect(useSessionQueueStore.getState().queuedCourses).toEqual(["TIVOLI", "IRON WORKS"]);
+
+    useSessionQueueStore.getState().moveCourse(1, -1);
+    expect(useSessionQueueStore.getState().queuedCourses).toEqual(["IRON WORKS", "TIVOLI"]);
+
+    // Toggle off removes cleanly
+    expect(useSessionQueueStore.getState().toggleCourse("tivoli")).toBe(false);
+    expect(useSessionQueueStore.getState().queuedCourses).toEqual(["IRON WORKS"]);
+
+    // Enforce 12-course cap via FIFO eviction
+    useSessionQueueStore.getState().clearQueue();
+    for (let i = 1; i <= MAX_SESSION_QUEUE_COURSES + 2; i++) {
+      useSessionQueueStore.getState().toggleCourse(`Course ${i}`);
+    }
+    const capped = useSessionQueueStore.getState().queuedCourses;
+    expect(capped).toHaveLength(MAX_SESSION_QUEUE_COURSES);
+    expect(capped[0]).toBe("COURSE 3");
+    expect(capped[MAX_SESSION_QUEUE_COURSES - 1]).toBe(`COURSE ${MAX_SESSION_QUEUE_COURSES + 2}`);
+
+    useSessionQueueStore.getState().removeCourse("course 3");
+    expect(useSessionQueueStore.getState().queuedCourses).not.toContain("COURSE 3");
+    useSessionQueueStore.getState().clearQueue();
+  });
+});
+
 

@@ -43,7 +43,7 @@ export const HomeHero = React.memo(
 
     const initialIdx = React.useMemo(() => {
       const key = "asr_hero_video_index";
-      let nextIndex = Math.floor(Math.random() * HERO_VIDEO_ENTRIES.length);
+      let nextIndex = 0;
       try {
         const saved = sessionStorage.getItem(key);
         if (saved !== null) {

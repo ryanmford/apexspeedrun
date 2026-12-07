@@ -1,4 +1,5 @@
 let mapboxPreconnected = false;
+const preloadedChunks = new Set<string>();
 
 export function ensureMapboxPreconnect(): void {
   if (mapboxPreconnected || typeof document === "undefined") return;
@@ -15,15 +16,46 @@ export function ensureMapboxPreconnect(): void {
   }
 }
 
+export function resolveInitialRouteKey(
+  pathname: string,
+  baseUrl = "/",
+): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const stripped =
+    cleanBase && pathname.startsWith(cleanBase)
+      ? pathname.slice(cleanBase.length)
+      : pathname;
+  const firstSegment = stripped.replace(/^\/+/, "").split("/")[0]?.toLowerCase() || "";
+  if (!firstSegment || firstSegment === "home") return "home";
+  if (firstSegment === "courses" || firstSegment === "map") return "courses";
+  if (
+    firstSegment === "rankings" ||
+    firstSegment === "players" ||
+    firstSegment === "teams" ||
+    firstSegment === "gyms" ||
+    firstSegment === "regions" ||
+    firstSegment === "setters"
+  ) {
+    return "rankings";
+  }
+  if (firstSegment === "hof") return "hof";
+  return "";
+}
+
 /**
  * Shared route-chunk preloader so hovering or focusing any navigation link
- * (header, mobile nav dock, hero CTAs) warms the destination view chunk once.
+ * (header, mobile nav dock, hero CTAs) or initial boot warms the destination view chunk once.
  */
 export function preloadRouteChunk(itemId: string): void {
+  if (!itemId) return;
   if (itemId === "home") {
+    if (preloadedChunks.has("home")) return;
+    preloadedChunks.add("home");
     void import("../components/views/HomeView");
   } else if (itemId === "courses" || itemId === "map") {
     ensureMapboxPreconnect();
+    if (preloadedChunks.has("courses")) return;
+    preloadedChunks.add("courses");
     void import("../components/views/MapCoursesView");
   } else if (
     itemId === "rankings" ||
@@ -33,8 +65,12 @@ export function preloadRouteChunk(itemId: string): void {
     itemId === "regions" ||
     itemId === "setters"
   ) {
+    if (preloadedChunks.has("rankings")) return;
+    preloadedChunks.add("rankings");
     void import("../components/views/RankingsView");
   } else if (itemId === "hof") {
+    if (preloadedChunks.has("hof")) return;
+    preloadedChunks.add("hof");
     void import("../components/views/ASRHOF");
   }
 }

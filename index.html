@@ -34,17 +34,34 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Apex Speed">
-    <link rel="icon" type="image/png" href="/apexspeedrun.png">
-    <link rel="apple-touch-icon" href="/apexspeedrun.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <meta id="asr-theme-color" name="theme-color" content="#030303">
 
-    <!-- Pre-paint theme handoff (?theme=dark|light) & flash prevention -->
+    <!-- Pre-paint theme handoff (?theme=dark|light), inbound UTM capture & flash prevention -->
     <script>
       (function () {
         var PREFS_KEY = "asr_user_prefs_v1";
+        var UTM_KEY = "asr_inbound_utm_v1";
         var theme = null;
         try {
           var url = new URL(window.location.href);
+          var utmKeys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
+          var capturedUtm = null;
+          for (var i = 0; i < utmKeys.length; i++) {
+            var k = utmKeys[i];
+            var v = url.searchParams.get(k);
+            if (v && v.length <= 128) {
+              if (!capturedUtm) capturedUtm = {};
+              capturedUtm[k] = v;
+            }
+          }
+          if (capturedUtm) {
+            try {
+              sessionStorage.setItem(UTM_KEY, JSON.stringify(capturedUtm));
+            } catch (e) {}
+          }
           var handoff = url.searchParams.get("theme");
           if (handoff === "light" || handoff === "dark") {
             theme = handoff;
@@ -113,36 +130,13 @@
       gtag('config', 'G-B4W7YVST8N', { send_page_view: false });
     </script>
 
-    <!-- Preconnect to font origins -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Self-hosted subsetted variable WOFF2 preloads (zero external font round-trips) -->
+    <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/jetbrains-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <!-- Non-render-blocking Google Fonts stylesheet (CSP-safe via hashed script listener) -->
-    <link
-      id="asr-google-fonts"
-      rel="stylesheet"
-      media="print"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-    />
-    <script>
-      (function () {
-        var fontLink = document.getElementById("asr-google-fonts");
-        if (!fontLink) return;
-        if (fontLink.sheet) {
-          fontLink.media = "all";
-        } else {
-          fontLink.addEventListener("load", function () {
-            fontLink.media = "all";
-          });
-        }
-      })();
-    </script>
-    <noscript>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-      />
-    </noscript>
+    <!-- Deterministic cold-session Hero LCP poster preload -->
+    <link rel="preload" href="/posters/ben-tivoli.webp" as="image" type="image/webp">
 
     <style>
         /* Theme-Matched Pre-Hydration Splash */

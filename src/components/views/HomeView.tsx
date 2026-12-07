@@ -16,6 +16,7 @@ import { FEATURED_DATE_OVERRIDES } from "./home/featuredOverrides";
 import { ASRLiveTicker } from "../common/ASRLiveTicker";
 import { HomeHero } from "./home/HomeHero";
 import { HomePinnedCard } from "./home/HomePinnedCard";
+import { HomePinPromptCard } from "./home/HomePinPromptCard";
 import {
   OfTheDaySection,
   type DailyRecordFeature,
@@ -420,6 +421,7 @@ export const HomeView = React.memo(() => {
         <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
 
         <HomePinnedCard theme={theme} />
+        <HomePinPromptCard theme={theme} />
 
         <OfTheDaySection
           topPlayer={topPlayer}

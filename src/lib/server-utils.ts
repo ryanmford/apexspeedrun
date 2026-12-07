@@ -1,3 +1,5 @@
+import crypto from "crypto";
+
 export function escapeHtml(str: string): string {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -37,6 +39,22 @@ export function buildCanonicalQueryString(params: URLSearchParams): string {
   return clean.toString();
 }
 
+export function extractInlineScriptHashes(html: string): string[] {
+  const hashes = new Set<string>();
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    const attrs = match[1] || "";
+    const body = match[2] || "";
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    if (/\btype\s*=\s*["']application\/(?:ld\+)?json["']/i.test(attrs)) continue;
+    if (!body.trim()) continue;
+    const digest = crypto.createHash("sha256").update(body, "utf8").digest("base64");
+    hashes.add(`'sha256-${digest}'`);
+  }
+  return Array.from(hashes);
+}
+
 export function buildProductionCsp(inlineScriptHashes: string[]): string {
   const scriptTokens = [
     "'self'",
@@ -66,12 +84,33 @@ export function buildProductionCsp(inlineScriptHashes: string[]): string {
     "object-src 'none'",
     `script-src ${scriptTokens}`,
     "worker-src 'self' blob:",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.mapbox.com",
-    "font-src 'self' data: https://fonts.gstatic.com https://api.mapbox.com",
+    "style-src 'self' 'unsafe-inline' https://api.mapbox.com",
+    "font-src 'self' data: https://api.mapbox.com",
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
     `connect-src ${connectOrigins}`,
     "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com https://www.tiktok.com https://drive.google.com",
   ].join("; ");
+}
+
+/**
+ * Computes SHA-256 hashes of all executable inline scripts in a final static HTML document
+ * and injects an iframe-compatible <meta http-equiv="Content-Security-Policy"> tag.
+ */
+export function injectStaticCspMeta(html: string): string {
+  const stripped = html.replace(
+    /\s*<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>/gi,
+    "",
+  );
+  const hashes = extractInlineScriptHashes(stripped);
+  const csp = buildProductionCsp(hashes);
+  const metaTag = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">`;
+  if (/<meta\s+charset=["']UTF-8["']\s*\/?>/i.test(stripped)) {
+    return stripped.replace(
+      /(<meta\s+charset=["']UTF-8["']\s*\/?>)/i,
+      `$1\n    ${metaTag}`,
+    );
+  }
+  return stripped.replace(/<head>/i, `<head>\n    ${metaTag}`);
 }
 

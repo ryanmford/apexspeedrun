@@ -13,6 +13,8 @@ import {
   Coins,
   Heart,
   Calculator,
+  ListPlus,
+  Ruler,
 } from "lucide-react";
 import {
   cn,
@@ -28,6 +30,7 @@ import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import { computeDistanceKm } from "../../lib/geo-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
+import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import {
   ProfileHeader,
   ASRPatronPill,
@@ -91,6 +94,9 @@ export const CourseDetails = React.memo(
     }, []);
 
     const cName = (course?.name || "").toUpperCase();
+    const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
+    const toggleQueueCourse = useSessionQueueStore((s) => s.toggleCourse);
+    const isQueued = Boolean(cName && queuedCourses.includes(cName));
     const isCourseHydrating =
       snapshotKind === "directory" && !hydratedCourses[cName];
     const meta = useMemo<Partial<CourseData>>(
@@ -778,16 +784,17 @@ export const CourseDetails = React.memo(
 
         {/* Single-Row Dynamic Action Bar — hides unavailable links instead of dead disabled buttons */}
         {(() => {
-          const actionCount = 1 + (rulesUrl ? 1 : 0) + (directionsUrl ? 1 : 0);
+          const actionCount =
+            2 + (rulesUrl ? 1 : 0) + (directionsUrl ? 1 : 0);
           return (
             <div
               className={cn(
                 "px-4 pb-3 grid gap-2",
-                actionCount === 3
-                  ? "grid-cols-3"
-                  : actionCount === 2
-                    ? "grid-cols-2"
-                    : "grid-cols-1",
+                actionCount === 4
+                  ? "grid-cols-2 sm:grid-cols-4"
+                  : actionCount === 3
+                    ? "grid-cols-3"
+                    : "grid-cols-2",
               )}
             >
               <button
@@ -831,6 +838,32 @@ export const CourseDetails = React.memo(
                   <span className="truncate">Directions</span>
                 </a>
               )}
+
+              <button
+                type="button"
+                aria-pressed={isQueued}
+                onClick={() => toggleQueueCourse(meta.name || course.name || cName)}
+                title={
+                  isQueued
+                    ? "Remove from Map Session Queue"
+                    : "Add to Map Session Queue"
+                }
+                className={cn(
+                  "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                  isQueued
+                    ? "bg-blue-600/15 border-blue-500/45 text-blue-500"
+                    : isDark
+                      ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
+                      : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
+                )}
+              >
+                {isQueued ? (
+                  <Check size={14} strokeWidth={2.6} className="shrink-0" />
+                ) : (
+                  <ListPlus size={14} strokeWidth={2.4} className="shrink-0" />
+                )}
+                <span className="truncate">{isQueued ? "Queued" : "Queue"}</span>
+              </button>
             </div>
           );
         })()}
@@ -928,6 +961,49 @@ export const CourseDetails = React.memo(
         >
           {contentTab === "leaderboard" && (
             <div className="asr-fade-in flex flex-col px-4 py-4 gap-3.5">
+              {/* Compact Course DNA Scouting Strip */}
+              {(() => {
+                const cleanVal = (v?: string) => {
+                  const s = String(v || "").trim();
+                  return s && s !== "-" && s.toUpperCase() !== "N/A" ? s : "";
+                };
+                const len = cleanVal(meta.length);
+                const elev = cleanVal(meta.elevation);
+                const cps = cleanVal(meta.checkpoints);
+                const diff = cleanVal(meta.difficulty);
+                const tex = cleanVal(meta.textures);
+                const pills = [
+                  len ? `${len}${/m$/i.test(len) ? "" : "m"}` : "",
+                  elev ? `Δ ${elev}` : "",
+                  cps ? `${cps} CP` : "",
+                  diff,
+                  !len && !cps && tex ? tex : "",
+                ].filter(Boolean);
+                if (pills.length === 0) return null;
+                return (
+                  <div
+                    className={cn(
+                      "rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2",
+                      isDark
+                        ? "bg-zinc-950/70 border-white/[0.08]"
+                        : "bg-zinc-50 border-black/[0.08]",
+                    )}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-mono font-bold uppercase tracking-tight truncate">
+                      <Ruler size={12} className="text-blue-500 shrink-0" />
+                      <span className="truncate">{pills.join("  ·  ")}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleTabSelect("info")}
+                      className="min-h-[44px] sm:min-h-[30px] -my-1 -mr-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider text-blue-500 hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      Specs →
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* Responsive Division & Sort Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <InspectorSegmentedControl

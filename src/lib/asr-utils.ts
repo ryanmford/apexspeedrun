@@ -1431,6 +1431,101 @@ export const resolveVideoEmbed = (url: string | null | undefined): VideoEmbedSpe
   return null;
 };
 
+export const INBOUND_UTM_STORAGE_KEY = "asr_inbound_utm_v1";
+
+const ALLOWED_UTM_KEYS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+] as const;
+
+const UTM_FORWARD_HOSTS = new Set([
+  "apexmovement.co",
+  "www.apexmovement.co",
+  "apexdenver.com",
+  "www.apexdenver.com",
+  "shop.apexmovement.com",
+  "skool.com",
+  "www.skool.com",
+  "apexskillrun.com",
+  "www.apexskillrun.com",
+  "ryanmford.github.io",
+]);
+
+export const captureInboundUtms = (
+  rawSearch?: string,
+): Record<string, string> | null => {
+  const search =
+    rawSearch !== undefined
+      ? rawSearch
+      : typeof window !== "undefined"
+        ? window.location.search
+        : "";
+  if (!search) return null;
+  try {
+    const params = new URLSearchParams(search);
+    const captured: Record<string, string> = {};
+    for (const key of ALLOWED_UTM_KEYS) {
+      const val = params.get(key)?.trim();
+      if (val && val.length <= 128) {
+        captured[key] = val;
+      }
+    }
+    if (Object.keys(captured).length === 0) return null;
+    if (typeof sessionStorage !== "undefined") {
+      try {
+        sessionStorage.setItem(INBOUND_UTM_STORAGE_KEY, JSON.stringify(captured));
+      } catch {
+        // Ignore restricted sessionStorage frames
+      }
+    }
+    return captured;
+  } catch {
+    return null;
+  }
+};
+
+export const getStoredInboundUtms = (): Record<string, string> => {
+  if (typeof sessionStorage === "undefined") return {};
+  try {
+    const raw = sessionStorage.getItem(INBOUND_UTM_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, string> = {};
+    for (const key of ALLOWED_UTM_KEYS) {
+      const val = parsed?.[key];
+      if (typeof val === "string" && val.trim() && val.length <= 128) {
+        clean[key] = val.trim();
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+};
+
+export const forwardStoredUtms = (rawUrl: string): string => {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  const stored = getStoredInboundUtms();
+  if (Object.keys(stored).length === 0) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (!UTM_FORWARD_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return rawUrl;
+    }
+    for (const key of ALLOWED_UTM_KEYS) {
+      if (stored[key] && !parsed.searchParams.has(key)) {
+        parsed.searchParams.set(key, stored[key]);
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+};
+
 export const buildSisterAppUrl = (
   baseUrl: string,
   options?: { path?: string; theme?: "light" | "dark" },
@@ -1438,13 +1533,13 @@ export const buildSisterAppUrl = (
   const trimmedBase = baseUrl.replace(/\/+$/, "");
   const cleanPath = options?.path ? `/${options.path.replace(/^\/+/, "")}` : "";
   const full = `${trimmedBase}${cleanPath}`;
-  if (!options?.theme) return full;
+  if (!options?.theme) return forwardStoredUtms(full);
 
   const hashIdx = full.indexOf("#");
   const withoutHash = hashIdx >= 0 ? full.slice(0, hashIdx) : full;
   const hash = hashIdx >= 0 ? full.slice(hashIdx) : "";
   const sep = withoutHash.includes("?") ? "&" : "?";
-  return `${withoutHash}${sep}theme=${options.theme}${hash}`;
+  return forwardStoredUtms(`${withoutHash}${sep}theme=${options.theme}${hash}`);
 };
 
 export const getSearchShortcutLabel = (): string => {
@@ -1731,4 +1826,34 @@ export const pruneOrphanedDividers = <T extends { isDivider?: boolean }>(
     }
   }
   return result;
+};
+
+export const createTimeoutSignal = (ms: number): AbortSignal => {
+  if (
+    typeof AbortSignal !== "undefined" &&
+    typeof AbortSignal.timeout === "function"
+  ) {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error(`Request timed out after ${ms}ms`)),
+    ms,
+  );
+  if (
+    typeof (timer as unknown as { unref?: () => void })?.unref === "function"
+  ) {
+    (timer as unknown as { unref: () => void }).unref();
+  }
+  return controller.signal;
+};
+
+export const isCoarsePointerDevice = (): boolean => {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  return window.matchMedia("(pointer: coarse)").matches;
 };

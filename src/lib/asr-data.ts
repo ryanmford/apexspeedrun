@@ -12,6 +12,7 @@ import {
   parseCoords,
   normalizeForSearch,
   sanitizeExternalUrl,
+  createTimeoutSignal,
 } from "./asr-utils.ts";
 import type {
   CourseData,
@@ -1100,11 +1101,15 @@ export const fetchGoogleSheetCSV = async (sheetId: string, gid: string): Promise
     }
   })();
 
-  let response = await fetch(directUrl).catch(() => null);
+  let response = await fetch(directUrl, {
+    signal: createTimeoutSignal(15000),
+  }).catch(() => null);
 
   if ((!response || !response.ok) && !isStaticDeploy) {
     const proxyUrl = `/api/proxy-sheet?gid=${gid}&cb=${cacheBucket}`;
-    response = await fetch(proxyUrl);
+    response = await fetch(proxyUrl, {
+      signal: createTimeoutSignal(15000),
+    });
   }
 
   if (!response || !response.ok) {

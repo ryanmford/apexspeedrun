@@ -48,9 +48,8 @@ export default defineConfig(({ mode }) => {
           type: 'module',
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           globIgnores: [
-            '**/assets/aistudio/**',
             '**/posters/**',
             '**/*.mp4',
             '**/og/**',
@@ -107,20 +106,11 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              urlPattern: ({ url }) => /\/posters\/.*\.webp$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'google-fonts-cache',
-                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-                cacheableResponse: { statuses: [0, 200] },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheName: 'asr-hero-posters-cache',
+                expiration: { maxEntries: 15, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
@@ -129,7 +119,14 @@ export default defineConfig(({ mode }) => {
         manifest: false,
       }),
     ],
+    esbuild: {
+      target: 'es2022',
+    },
+    worker: {
+      format: 'es',
+    },
     build: {
+      target: 'es2022',
       rollupOptions: {
         output: {
           manualChunks: {
@@ -142,6 +139,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     optimizeDeps: {
+      esbuildOptions: {
+        target: 'es2022',
+      },
       include: [
         'react',
         'react-dom',

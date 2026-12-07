@@ -11,6 +11,7 @@ import {
   normalizeCountryName,
   isPlaceholderPlayer,
   matchesRegionTarget,
+  createTimeoutSignal,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import {
@@ -139,7 +140,7 @@ async function fetchSheets(): Promise<ComputedASRState> {
       try {
         const res = await fetch(url, {
           headers: { "User-Agent": "Mozilla/5.0" },
-          signal: AbortSignal.timeout(15000),
+          signal: createTimeoutSignal(15000),
         });
         if (res.ok) return await res.text();
       } catch {
@@ -258,6 +259,7 @@ export async function getDynamicSitemap(
   const urls: string[] = [
     `${base}/`,
     `${base}/rankings`,
+    `${base}/setters`,
     `${base}/courses`,
     `${base}/hof`,
   ];
@@ -388,6 +390,9 @@ export function resolvePageMeta(
       if (section === "rankings") {
         title = "RANKINGS — APEX SPEED RUN";
         description = "GLOBAL SPEED PARKOUR LEADERBOARDS, LQ RATINGS, SETTERS, TEAMS & REGIONS.";
+      } else if (section === "setters") {
+        title = "COURSE SETTERS — APEX SPEED RUN";
+        description = "VERIFIED SPEED PARKOUR COURSE SETTERS RANKED BY COMMUNITY IMPACT & TOTAL SETS.";
       } else if (section === "courses") {
         title = "COURSES & MAP — APEX SPEED RUN";
         description = "EXPLORE VERIFIED URBAN SPEED PARKOUR COURSES WORLDWIDE.";

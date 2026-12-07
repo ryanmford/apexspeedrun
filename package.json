@@ -31,7 +31,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "7.18.7",
-    "satori": "^0.26.0",
+    "satori": "^0.64.3",
     "zustand": "5.1.0"
   },
   "devDependencies": {
@@ -52,5 +52,13 @@
     "vite": "6.4.6",
     "vite-plugin-pwa": "^1.2.0",
     "vitest": "^5.1.1"
+  },
+  "overrides": {
+    "cross-spawn": "^7.0.6",
+    "glob": "^15.0.2",
+    "minimatch": "^11.0.10",
+    "tsx": {
+      "esbuild": "^0.28.2"
+    }
   }
 }

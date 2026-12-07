@@ -40,6 +40,7 @@ interface ASRDataTableProps<T = Record<string, unknown>> {
   middleLabel?: string;
   showVideoColumn?: boolean;
   enableMapHighlight?: boolean;
+  highlightedKey?: string | null;
 }
 
 interface VirtualTableRowItem extends Record<string, unknown> {
@@ -74,6 +75,7 @@ interface MemoizedVirtualRowProps<T> {
   onItemClick?: (item: T) => void;
   onItemHover?: (item: T, isHovering: boolean) => void;
   activeCourseId?: string | null;
+  highlightedKey?: string | null;
   measureElement: (node: Element | null) => void;
 }
 
@@ -90,6 +92,7 @@ const MemoizedVirtualRow = React.memo(
     onItemClick,
     onItemHover,
     activeCourseId,
+    highlightedKey,
     measureElement,
   }: MemoizedVirtualRowProps<Record<string, unknown>>) => {
     const absoluteTransform = `translateY(${virtualRow.start}px)`;
@@ -185,11 +188,15 @@ const MemoizedVirtualRow = React.memo(
           onClick={handleClick}
           onHover={(isHovering) => onItemHover && onItemHover(item, isHovering)}
           isHighlighted={
-            !!(
-              activeCourseId &&
-              (item.id === activeCourseId ||
-                item.pKey === activeCourseId ||
-                item.name === activeCourseId)
+            Boolean(
+              (activeCourseId &&
+                (item.id === activeCourseId ||
+                  item.pKey === activeCourseId ||
+                  item.name === activeCourseId)) ||
+                (highlightedKey &&
+                  (item.pKey === highlightedKey ||
+                    item.id === highlightedKey ||
+                    item.name === highlightedKey)),
             )
           }
           showVideoIcon={showVideoColumn}
@@ -220,6 +227,7 @@ export const ASRDataTable = React.memo(
         middleLabel = "PLAYER / DATA",
         showVideoColumn = false,
         enableMapHighlight = false,
+        highlightedKey = null,
         scrollElementRef,
       },
       ref,
@@ -529,6 +537,7 @@ export const ASRDataTable = React.memo(
                     onItemClick={onItemClick}
                     onItemHover={handleItemHover}
                     activeCourseId={activeCourseId}
+                    highlightedKey={highlightedKey}
                     measureElement={virtualizer.measureElement}
                   />
                 );

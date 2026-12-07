@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
-import { cn, copyTextWithFallback } from "../../lib/asr-utils";
+import {
+  cn,
+  copyTextWithFallback,
+  isCoarsePointerDevice,
+} from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
@@ -58,7 +62,9 @@ export const ASRBaseModal = React.memo(
     const breadcrumbsRef = useRef<HTMLDivElement>(null);
     const historyScrollPositions = useRef<Record<string, number>>({});
     const prevRouteKeyRef = useRef<string | null>(null);
-    const [copied, setCopied] = useState(false);
+    const [shareFeedback, setShareFeedback] = useState<
+      "copied" | "shared" | null
+    >(null);
     const [isScrolled, setIsScrolled] = useState(false);
 
     useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
@@ -75,11 +81,11 @@ export const ASRBaseModal = React.memo(
     });
 
     useEffect(() => {
-      if (copied) {
-        const t = window.setTimeout(() => setCopied(false), 2000);
+      if (shareFeedback) {
+        const t = window.setTimeout(() => setShareFeedback(null), 2000);
         return () => window.clearTimeout(t);
       }
-    }, [copied]);
+    }, [shareFeedback]);
 
     useEffect(() => {
       if (!isOpen) setIsScrolled(false);
@@ -162,12 +168,17 @@ export const ASRBaseModal = React.memo(
 
     const handleShare = async () => {
       const url = window.location.href;
-      if (typeof navigator !== "undefined" && navigator.share) {
+      if (
+        typeof navigator !== "undefined" &&
+        isCoarsePointerDevice() &&
+        typeof navigator.share === "function"
+      ) {
         try {
           await navigator.share({
             title: title ? `${title} | Apex Speed Run` : "Apex Speed Run",
             url,
           });
+          setShareFeedback("shared");
           return;
         } catch (err) {
           // User explicitly dismissed native share sheet — do not falsely flash "Link Copied"
@@ -178,7 +189,7 @@ export const ASRBaseModal = React.memo(
         }
       }
       const ok = await copyTextWithFallback(url);
-      if (ok) setCopied(true);
+      if (ok) setShareFeedback("copied");
     };
 
     if (!isOpen) return null;
@@ -357,9 +368,9 @@ export const ASRBaseModal = React.memo(
 
               {/* Custom Actions + Share + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
-                {copied && (
+                {shareFeedback && (
                   <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
-                    Link Copied
+                    {shareFeedback === "shared" ? "Shared" : "Link Copied"}
                   </div>
                 )}
                 {headerActions}
@@ -375,7 +386,7 @@ export const ASRBaseModal = React.memo(
                   title="Share link"
                   aria-label="Share link"
                 >
-                  {copied ? (
+                  {shareFeedback ? (
                     <Check
                       size={18}
                       strokeWidth={2.5}

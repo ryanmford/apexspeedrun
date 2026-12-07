@@ -11,7 +11,9 @@ import {
   formatOgLocation,
   fixCountryEntity,
   isPlaceholderPlayer,
+  createTimeoutSignal,
 } from "../src/lib/asr-utils.ts";
+import { injectStaticCspMeta } from "../src/lib/server-utils.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
 import {
   dehydrateSnapshot,
@@ -59,7 +61,7 @@ const BASE_URL = (process.env.SITE_ORIGIN || process.env.APP_URL || "https://ape
 async function fetchWithRetry(url: string, retries = 2): Promise<string> {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: createTimeoutSignal(15000) });
       if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
       return await res.text();
     } catch (err) {
@@ -123,7 +125,11 @@ async function writeStaticPage(
 ): Promise<void> {
   const targetDir = path.join(DIST_DIR, ...routeSegments);
   await fs.mkdir(targetDir, { recursive: true });
-  await fs.writeFile(path.join(targetDir, "index.html"), html, "utf8");
+  await fs.writeFile(
+    path.join(targetDir, "index.html"),
+    injectStaticCspMeta(html),
+    "utf8",
+  );
 }
 
 async function run() {
@@ -192,6 +198,14 @@ async function run() {
       canonicalUrl: `${BASE_URL}/rankings`,
     },
     {
+      segments: ["setters"],
+      ogFile: "setters.png",
+      ogTitle: "COURSE SETTERS",
+      title: "COURSE SETTERS — APEX SPEED RUN",
+      description: `Official course setter leaderboard ranked by verified community impact and total sets across ${totalCourses} courses.`,
+      canonicalUrl: `${BASE_URL}/setters`,
+    },
+    {
       segments: ["courses"],
       ogFile: "courses.png",
       ogTitle: "COURSE MAP & DIRECTORY",
@@ -238,7 +252,7 @@ async function run() {
         jsonLd: webAppJsonLd,
       });
       if (route.segments.length === 0) {
-        await fs.writeFile(baseHtmlPath, html, "utf8");
+        await fs.writeFile(baseHtmlPath, injectStaticCspMeta(html), "utf8");
       } else {
         await writeStaticPage(route.segments, html);
       }
@@ -258,7 +272,11 @@ async function run() {
     noIndex: true,
     jsonLd: webAppJsonLd,
   });
-  await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf8");
+  await fs.writeFile(
+    path.join(DIST_DIR, "404.html"),
+    injectStaticCspMeta(notFoundHtml),
+    "utf8",
+  );
 
   const allCourses = Object.keys(data.cMet || {});
   const activeBackdropFilenames = new Set<string>();
@@ -288,6 +306,7 @@ async function run() {
   const sitemapUrls: string[] = [
     `${BASE_URL}/`,
     `${BASE_URL}/rankings`,
+    `${BASE_URL}/setters`,
     `${BASE_URL}/courses`,
     `${BASE_URL}/hof`,
   ];

@@ -9,12 +9,15 @@ import { normalizeForSearch, pruneOrphanedDividers } from "../../lib/asr-utils";
 
 interface ListColumnDef<T> {
   key: keyof T | string;
-  label: string;
+  label: React.ReactNode;
   type?: string;
   isRank?: boolean;
   color?: string;
   width?: string;
   getValue?: (item: T) => React.ReactNode;
+  onHeaderClick?: () => void;
+  isActiveSort?: boolean;
+  headerTitle?: string;
 }
 
 interface SearchableListItem {
@@ -46,6 +49,7 @@ interface AnimatedListViewProps<T extends object = Record<string, unknown>> {
   categoryName?: "Players" | "Teams" | "Courses";
   showVideoColumn?: boolean;
   tableRef?: React.RefObject<ASRDataTableRef | null>;
+  highlightedKey?: string | null;
   footer?: React.ReactNode;
   children?:
     | React.ReactNode
@@ -69,6 +73,7 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
   hideTitle = false,
   showVideoColumn = false,
   tableRef,
+  highlightedKey = null,
   footer,
   children,
 }: AnimatedListViewProps<T>) {
@@ -176,16 +181,20 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
             columns={
               (columns || []) as unknown as Array<{
                 key: string;
-                label: string;
+                label: React.ReactNode;
                 type?: string;
                 isRank?: boolean;
                 color?: string;
                 width?: string;
                 getValue?: (item: Record<string, unknown>) => React.ReactNode;
+                onHeaderClick?: () => void;
+                isActiveSort?: boolean;
+                headerTitle?: string;
               }>
             }
             hideSubtitle={hideSubtitle}
             showVideoColumn={showVideoColumn}
+            highlightedKey={highlightedKey}
           />
         </ErrorBoundary>
       )}

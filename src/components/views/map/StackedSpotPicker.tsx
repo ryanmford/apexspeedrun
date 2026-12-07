@@ -1,5 +1,15 @@
-import React, { useRef } from "react";
-import { X, ChevronRight, MapPin, Timer, CheckCircle2, TrendingUp, Navigation } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  X,
+  ChevronRight,
+  MapPin,
+  Timer,
+  CheckCircle2,
+  TrendingUp,
+  Navigation,
+  Plus,
+  Check,
+} from "lucide-react";
 import type { CourseData } from "../../../types";
 import type { CourseBoostTarget } from "../../../lib/asr-data-compute";
 import { cn, formatLocation, getCombinedFlags } from "../../../lib/asr-utils";
@@ -9,8 +19,18 @@ import {
   prefetchCourseDetail,
   cancelPrefetchCourseDetail,
 } from "../../../hooks/useASRData";
+import { useSessionQueueStore } from "../../../store/useSessionQueueStore";
 
 export type StackedCourseItem = CourseData & { distanceKm?: number };
+type SpotSortMode = "runs" | "boost" | "unrun" | "short";
+
+function parseCourseLengthM(raw?: string): number | null {
+  if (!raw) return null;
+  const m = String(raw).match(/(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const v = parseFloat(m[1]);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
 
 interface StackedSpotPickerProps {
   courses: StackedCourseItem[];
@@ -36,6 +56,13 @@ export const StackedSpotPicker = React.memo(
     const containerRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
+    const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
+    const toggleCourse = useSessionQueueStore((s) => s.toggleCourse);
+    const [spotSort, setSpotSort] = useState<SpotSortMode>("runs");
+
+    useEffect(() => {
+      if (!isOpen) setSpotSort("runs");
+    }, [isOpen]);
 
     useModalBehavior(isOpen, onClose, containerRef, { enableBackClose: true });
 
@@ -50,10 +77,70 @@ export const StackedSpotPicker = React.memo(
       onDismiss: onClose,
     });
 
+    const spotCapabilities = useMemo(() => {
+      let hasBoost = false;
+      let hasUnrun = false;
+      let hasLengths = false;
+      for (const c of courses) {
+        const upper = (c.name || "").toUpperCase();
+        if (hasPinnedPlayer && pinnedBoostMap?.[upper]) hasBoost = true;
+        if (hasPinnedPlayer && !clearedSet?.has(upper)) hasUnrun = true;
+        if (parseCourseLengthM(c.length) !== null) hasLengths = true;
+      }
+      return { hasBoost, hasUnrun, hasLengths };
+    }, [courses, hasPinnedPlayer, pinnedBoostMap, clearedSet]);
+
+    const displayedCourses = useMemo(() => {
+      if (courses.length < 3 || spotSort === "runs") {
+        return [...courses].sort(
+          (a, b) =>
+            Number(b.totalAllTimeRuns || b.totalRuns || 0) -
+            Number(a.totalAllTimeRuns || a.totalRuns || 0),
+        );
+      }
+      if (spotSort === "boost") {
+        const boosted = courses.filter((c) =>
+          Boolean(pinnedBoostMap?.[(c.name || "").toUpperCase()]),
+        );
+        const pool = boosted.length > 0 ? boosted : courses;
+        return [...pool].sort((a, b) => {
+          const ga =
+            pinnedBoostMap?.[(a.name || "").toUpperCase()]?.lqGainToWr || 0;
+          const gb =
+            pinnedBoostMap?.[(b.name || "").toUpperCase()]?.lqGainToWr || 0;
+          return gb - ga;
+        });
+      }
+      if (spotSort === "unrun") {
+        const unrun = courses.filter(
+          (c) => !clearedSet?.has((c.name || "").toUpperCase()),
+        );
+        return unrun.length > 0 ? unrun : courses;
+      }
+      return [...courses].sort((a, b) => {
+        const la = parseCourseLengthM(a.length) ?? Number.POSITIVE_INFINITY;
+        const lb = parseCourseLengthM(b.length) ?? Number.POSITIVE_INFINITY;
+        return la - lb;
+      });
+    }, [courses, spotSort, pinnedBoostMap, clearedSet]);
+
     if (!isOpen) return null;
 
     const first = courses[0];
     const spotLocation = formatLocation(first);
+
+    const sortButtons: Array<{ id: SpotSortMode; label: string }> = [
+      { id: "runs", label: "RUNS" },
+      ...(spotCapabilities.hasBoost
+        ? [{ id: "boost" as const, label: "BOOST" }]
+        : []),
+      ...(spotCapabilities.hasUnrun
+        ? [{ id: "unrun" as const, label: "UNRUN" }]
+        : []),
+      ...(spotCapabilities.hasLengths
+        ? [{ id: "short" as const, label: "SHORT" }]
+        : []),
+    ];
 
     return (
       <div
@@ -121,6 +208,38 @@ export const StackedSpotPicker = React.memo(
             </div>
           </div>
 
+          {/* Multi-course spot triage bar when 3+ courses share a spot */}
+          {courses.length >= 3 && sortButtons.length > 1 && (
+            <div
+              className={cn(
+                "flex items-center gap-1.5 px-4 py-2 border-b shrink-0 overflow-x-auto no-scrollbar",
+                theme === "dark" ? "border-white/[0.06]" : "border-black/[0.06]",
+              )}
+            >
+              {sortButtons.map((btn) => {
+                const active = spotSort === btn.id;
+                return (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSpotSort(btn.id)}
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0",
+                      active
+                        ? "bg-blue-600 text-white"
+                        : theme === "dark"
+                          ? "bg-zinc-900 text-zinc-400 hover:text-white"
+                          : "bg-zinc-100 text-zinc-600 hover:text-black",
+                    )}
+                  >
+                    {btn.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Course Rows */}
           <div
             ref={scrollRef}
@@ -129,12 +248,14 @@ export const StackedSpotPicker = React.memo(
               theme === "dark" ? "divide-white/[0.06]" : "divide-black/[0.06]",
             )}
           >
-            {courses.map((c) => {
+            {displayedCourses.map((c) => {
               const runs = Number(c.totalAllTimeRuns || c.totalRuns || 0);
               const flag = getCombinedFlags(c).trim();
               const upperName = (c.name || "").toUpperCase();
               const isCleared = Boolean(hasPinnedPlayer && clearedSet?.has(upperName));
+              const isQueued = queuedCourses.includes(upperName);
               const boostTarget = hasPinnedPlayer ? pinnedBoostMap?.[upperName] : undefined;
+              const lengthM = parseCourseLengthM(c.length);
               const mRec =
                 typeof c.allTimeMRecord === "number" && c.allTimeMRecord > 0
                   ? c.allTimeMRecord
@@ -177,7 +298,7 @@ export const StackedSpotPicker = React.memo(
                       onSelect(c);
                     }}
                     className={cn(
-                      "flex-1 min-w-0 min-h-[60px] pl-4 pr-2 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+                      "flex-1 min-w-0 min-h-[60px] pl-4 pr-2 py-3 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
                       theme === "dark"
                         ? "active:bg-white/[0.07]"
                         : "active:bg-black/[0.06]",
@@ -220,15 +341,14 @@ export const StackedSpotPicker = React.memo(
                           ) : null}
                         </div>
                         <div className="text-[11px] font-mono tabular-nums opacity-65 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
+                          {lengthM !== null && <span>{Math.round(lengthM)}m</span>}
                           {mRec !== null && (
                             <span className="inline-flex items-center gap-1">
                               <Timer size={10} className="text-blue-500" />
                               <span>M {mRec.toFixed(2)}s</span>
                             </span>
                           )}
-                          {fRec !== null && (
-                            <span>W {fRec.toFixed(2)}s</span>
-                          )}
+                          {fRec !== null && <span>W {fRec.toFixed(2)}s</span>}
                           {typeof c.distanceKm === "number" && (
                             <span className="text-blue-500 font-bold opacity-100">
                               {c.distanceKm.toFixed(2)} KM
@@ -239,6 +359,36 @@ export const StackedSpotPicker = React.memo(
                     </div>
                     <ChevronRight size={16} className="opacity-40 shrink-0" />
                   </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={isQueued}
+                    aria-label={
+                      isQueued
+                        ? `Remove ${c.name} from session queue`
+                        : `Add ${c.name} to session queue`
+                    }
+                    title={isQueued ? "Queued for session" : "Add to session queue"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleCourse(c.name);
+                    }}
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isQueued
+                        ? "text-blue-500 bg-blue-500/15"
+                        : theme === "dark"
+                          ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
+                          : "text-zinc-500 hover:text-blue-700 hover:bg-blue-500/10",
+                    )}
+                  >
+                    {isQueued ? (
+                      <Check size={15} strokeWidth={2.7} />
+                    ) : (
+                      <Plus size={16} strokeWidth={2.5} />
+                    )}
+                  </button>
+
                   {directionsUrl && (
                     <a
                       href={directionsUrl}
@@ -247,7 +397,7 @@ export const StackedSpotPicker = React.memo(
                       aria-label={`Walking directions to ${c.name}`}
                       title="Walking directions in Google Maps"
                       className={cn(
-                        "min-w-[44px] min-h-[44px] mr-2 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        "min-w-[44px] min-h-[44px] mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                         theme === "dark"
                           ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
                           : "text-zinc-500 hover:text-blue-700 hover:bg-blue-500/10",
@@ -265,3 +415,4 @@ export const StackedSpotPicker = React.memo(
     );
   },
 );
+

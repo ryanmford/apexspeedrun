@@ -1,0 +1,328 @@
+import React, { useMemo, useState } from "react";
+import {
+  ListChecks,
+  ChevronDown,
+  ChevronUp,
+  ArrowUp,
+  ArrowDown,
+  X,
+  Navigation,
+  UploadCloud,
+  Trash2,
+  CheckCircle2,
+} from "lucide-react";
+import { useSessionQueueStore } from "../../../store/useSessionQueueStore";
+import { useDataStore } from "../../../store/useDataStore";
+import { useAppStore } from "../../../store/useAppStore";
+import {
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../../hooks/useASRData";
+import { computeDistanceKm } from "../../../lib/geo-utils";
+import { cn, formatLocation, getCombinedFlags } from "../../../lib/asr-utils";
+import type { CourseData } from "../../../types";
+
+function parseMeters(raw?: string): number {
+  if (!raw) return 0;
+  const match = String(raw).match(/(\d+(?:\.\d+)?)/);
+  if (!match) return 0;
+  const val = parseFloat(match[1]);
+  return Number.isFinite(val) && val > 0 ? val : 0;
+}
+
+interface SessionQueuePanelProps {
+  theme: "light" | "dark";
+  clearedSet?: Set<string>;
+  hasPinnedPlayer?: boolean;
+  onSelectCourse: (course: CourseData) => void;
+}
+
+export const SessionQueuePanel = React.memo(
+  ({
+    theme,
+    clearedSet,
+    hasPinnedPlayer = false,
+    onSelectCourse,
+  }: SessionQueuePanelProps) => {
+    const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
+    const removeCourse = useSessionQueueStore((s) => s.removeCourse);
+    const moveCourse = useSessionQueueStore((s) => s.moveCourse);
+    const clearQueue = useSessionQueueStore((s) => s.clearQueue);
+    const cMet = useDataStore((s) => s.cMet);
+    const masterCourseList = useDataStore((s) => s.masterCourseList);
+    const userLocation = useAppStore((s) => s.userLocation);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const [expanded, setExpanded] = useState(false);
+    const isDark = theme === "dark";
+
+    const resolvedItems = useMemo(() => {
+      if (queuedCourses.length === 0) return [];
+      const byUpper = new Map<string, CourseData>();
+      for (const c of masterCourseList || []) {
+        if (c?.name) byUpper.set(c.name.toUpperCase(), c);
+      }
+      return queuedCourses.map((upperName) => {
+        const course =
+          byUpper.get(upperName) ||
+          cMet?.[upperName] ||
+          ({ name: upperName } as CourseData);
+        const distanceKm =
+          userLocation && course.parsedCoords
+            ? computeDistanceKm(userLocation, course.parsedCoords)
+            : null;
+        const meters = parseMeters(course.length);
+        const isCleared = Boolean(hasPinnedPlayer && clearedSet?.has(upperName));
+        return {
+          upperName,
+          course,
+          distanceKm,
+          meters,
+          isCleared,
+        };
+      });
+    }, [queuedCourses, masterCourseList, cMet, userLocation, hasPinnedPlayer, clearedSet]);
+
+    const summary = useMemo(() => {
+      let totalMeters = 0;
+      let clearedCount = 0;
+      const validCoords: Array<[number, number]> = [];
+      for (const item of resolvedItems) {
+        totalMeters += item.meters;
+        if (item.isCleared) clearedCount += 1;
+        if (
+          Array.isArray(item.course.parsedCoords) &&
+          item.course.parsedCoords.length === 2
+        ) {
+          validCoords.push(item.course.parsedCoords);
+        }
+      }
+
+      let routeUrl: string | null = null;
+      if (validCoords.length === 1) {
+        const [lat, lng] = validCoords[0];
+        routeUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lng}`)}&travelmode=walking`;
+      } else if (validCoords.length >= 2) {
+        const dest = validCoords[validCoords.length - 1];
+        const waypoints = validCoords
+          .slice(0, -1)
+          .map(([lat, lng]) => `${lat},${lng}`)
+          .join("|");
+        routeUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${dest[0]},${dest[1]}`)}&waypoints=${encodeURIComponent(waypoints)}&travelmode=walking`;
+      }
+
+      return { totalMeters, clearedCount, routeUrl };
+    }, [resolvedItems]);
+
+    if (resolvedItems.length === 0) return null;
+
+    return (
+      <div
+        className={cn(
+          "mb-2 rounded-2xl border overflow-hidden transition-colors",
+          isDark
+            ? "bg-zinc-950/90 border-blue-500/30"
+            : "bg-blue-50/50 border-blue-500/30",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <ListChecks size={13} strokeWidth={2.5} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+                  <span>Session Queue · {resolvedItems.length}</span>
+                  {hasPinnedPlayer && (
+                    <span className="opacity-75 font-mono tabular-nums">
+                      ({summary.clearedCount}/{resolvedItems.length} RUN)
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] font-mono tabular-nums opacity-70 truncate">
+                  {summary.totalMeters > 0
+                    ? `${Math.round(summary.totalMeters)}m total sprint`
+                    : "Tap to plan your course route"}
+                </div>
+              </div>
+            </div>
+            {expanded ? (
+              <ChevronUp size={15} className="opacity-60 shrink-0" />
+            ) : (
+              <ChevronDown size={15} className="opacity-60 shrink-0" />
+            )}
+          </button>
+
+          {summary.routeUrl && (
+            <a
+              href={summary.routeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open walking route for queued courses in Google Maps"
+              title="Open multi-stop walking route"
+              className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              <Navigation size={11} strokeWidth={2.5} />
+              <span>Route</span>
+            </a>
+          )}
+        </div>
+
+        {expanded && (
+          <div
+            className={cn(
+              "border-t divide-y",
+              isDark
+                ? "border-white/[0.08] divide-white/[0.06]"
+                : "border-black/[0.08] divide-black/[0.06]",
+            )}
+          >
+            {resolvedItems.map(({ upperName, course, distanceKm, meters, isCleared }, idx) => {
+              const flag = getCombinedFlags(course).trim();
+              const mRec = course.allTimeMRecord || course.mRecord || null;
+              return (
+                <div
+                  key={upperName}
+                  className="flex items-center justify-between gap-1.5 px-3 py-2"
+                >
+                  <button
+                    type="button"
+                    onMouseEnter={() => prefetchCourseDetail(course.name)}
+                    onMouseLeave={() => cancelPrefetchCourseDetail(course.name)}
+                    onFocus={() => prefetchCourseDetail(course.name)}
+                    onClick={() => onSelectCourse(course)}
+                    className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2.5 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+                  >
+                    <span className="font-mono text-[11px] font-black text-blue-500 w-4 shrink-0 tabular-nums">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {flag && <span className="text-xs shrink-0">{flag}</span>}
+                        <span className="text-xs font-black uppercase tracking-tight truncate">
+                          {course.name}
+                        </span>
+                        {isCleared && (
+                          <CheckCircle2
+                            size={12}
+                            className="text-emerald-500 shrink-0"
+                          />
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono tabular-nums opacity-65 flex flex-wrap items-center gap-x-2">
+                        {meters > 0 && <span>{Math.round(meters)}m</span>}
+                        {typeof mRec === "number" && mRec > 0 && (
+                          <span>CR {mRec.toFixed(2)}s</span>
+                        )}
+                        {typeof distanceKm === "number" && (
+                          <span className="text-blue-500 font-bold opacity-100">
+                            {distanceKm.toFixed(2)} KM
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSubmitModal({
+                          courseName: course.name,
+                          location: formatLocation(course) || undefined,
+                        })
+                      }
+                      aria-label={`Submit run on ${course.name}`}
+                      title="Submit run"
+                      className={cn(
+                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        isDark
+                          ? "text-blue-400 hover:bg-blue-500/15"
+                          : "text-blue-600 hover:bg-blue-500/10",
+                      )}
+                    >
+                      <UploadCloud size={13} />
+                    </button>
+                    {resolvedItems.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveCourse(idx, -1)}
+                          aria-label={`Move ${course.name} up`}
+                          className={cn(
+                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            idx === 0
+                              ? "opacity-25 cursor-default"
+                              : isDark
+                                ? "text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                                : "text-zinc-500 hover:text-black hover:bg-black/5 cursor-pointer",
+                          )}
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === resolvedItems.length - 1}
+                          onClick={() => moveCourse(idx, 1)}
+                          aria-label={`Move ${course.name} down`}
+                          className={cn(
+                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            idx === resolvedItems.length - 1
+                              ? "opacity-25 cursor-default"
+                              : isDark
+                                ? "text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                                : "text-zinc-500 hover:text-black hover:bg-black/5 cursor-pointer",
+                          )}
+                        >
+                          <ArrowDown size={12} />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeCourse(upperName)}
+                      aria-label={`Remove ${course.name} from session queue`}
+                      className={cn(
+                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        isDark
+                          ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                          : "text-zinc-500 hover:text-black hover:bg-black/5",
+                      )}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                Up to 12 courses saved locally
+              </span>
+              <button
+                type="button"
+                onClick={clearQueue}
+                className={cn(
+                  "min-h-[44px] sm:min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  isDark
+                    ? "text-zinc-400 hover:text-red-400 hover:bg-red-500/10"
+                    : "text-zinc-600 hover:text-red-600 hover:bg-red-50",
+                )}
+              >
+                <Trash2 size={11} />
+                <span>Clear Queue</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  },
+);
