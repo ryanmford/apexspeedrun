@@ -73,7 +73,6 @@ const ASRSubmitModal = lazyWithRetry(() => import("./components/common/ASRSubmit
 const RankingsView = lazyWithRetry(() => import("./components/views/RankingsView").then(m => ({ default: m.RankingsView })));
 const HomeView = lazyWithRetry(() => import("./components/views/HomeView").then(m => ({ default: m.HomeView })));
 const MapCoursesView = lazyWithRetry(() => import("./components/views/MapCoursesView").then(m => ({ default: m.MapCoursesView })));
-const ASRHOF = lazyWithRetry(() => import("./components/views/ASRHOF").then(m => ({ default: m.ASRHOF })));
 const ASRVideoAnnotator = lazyWithRetry(() => import("./components/views/ASRVideoAnnotator").then(m => ({ default: m.ASRVideoAnnotator })));
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
@@ -109,6 +108,19 @@ function LegacyMapRedirect() {
   const location = useLocation();
   const target = id ? `/courses/${encodeURIComponent(id)}` : "/courses";
   return <Navigate to={`${target}${location.search}`} replace />;
+}
+
+function LegacyHofRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set("mode", "hof");
+  const qs = params.toString();
+  return (
+    <Navigate
+      to={`/rankings${qs ? `?${qs}` : ""}${location.hash || ""}`}
+      replace
+    />
+  );
 }
 
 function getInitialTheme(): "light" | "dark" {
@@ -397,8 +409,12 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
             view === "hof" ||
             view === "setters" ||
             (view === "rankings" &&
-              new URLSearchParams(backgroundLocation.search).get("mode") ===
-                "setters") ||
+              (new URLSearchParams(backgroundLocation.search).get("mode") ===
+                "setters" ||
+                new URLSearchParams(backgroundLocation.search).get("mode") ===
+                  "hof" ||
+                new URLSearchParams(backgroundLocation.search).get("mode") ===
+                  "records")) ||
             view === "home" ||
             view === "admin"
           }
@@ -435,6 +451,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
               >
                 <div
                   aria-hidden={view !== "courses"}
+                  inert={view !== "courses" ? true : undefined}
                   className={cn(
                     "flex-1 flex flex-col",
                     view === "courses" ? "asr-fade-in" : "hidden",
@@ -490,14 +507,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 <Route path="/home" element={<Navigate to="/" replace />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route path="/courses/:id?" element={null} />
-                <Route path="/hof" element={
-                  <div className="flex flex-col asr-fade-in">
-                    <ASRHOF
-                      theme={theme}
-                      onEntityClick={navigateToEntity}
-                    />
-                  </div>
-                } />
+                <Route path="/hof" element={<LegacyHofRedirect />} />
                 <Route path="/admin/annotator" element={
                   <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
                     <ASRVideoAnnotator theme={theme} />

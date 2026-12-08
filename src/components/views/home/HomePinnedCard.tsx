@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   Pin,
   X,
-  ArrowUpRight,
   ArrowLeftRight,
   Map as MapIcon,
   TrendingUp,
@@ -197,7 +196,7 @@ export const HomePinnedCard = React.memo(
     return (
       <section
         aria-label="Pinned athlete record"
-        className="w-full max-w-4xl mx-auto mt-3 mb-1 px-1"
+        className="w-full"
       >
         <div
           className={cn(
@@ -319,38 +318,22 @@ export const HomePinnedCard = React.memo(
                 )}
               </p>
 
-              {(topBoost || nearestActionCourse) && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {topBoost && remainingToQualify === 0 && !isHydratingPinned && (
+              {!isHydratingPinned &&
+                (nearestActionCourse ? (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onMouseEnter={() => prefetchCourseDetail(topBoost.courseName)}
-                      onMouseLeave={() => cancelPrefetchCourseDetail(topBoost.courseName)}
-                      onFocus={() => prefetchCourseDetail(topBoost.courseName)}
-                      onClick={() => handleOpenCourse(topBoost.courseName)}
-                      className={cn(
-                        "relative z-10 inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                        theme === "dark"
-                          ? "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:border-amber-500/45 hover:text-amber-400"
-                          : "bg-zinc-50 border-black/[0.08] text-zinc-800 hover:border-amber-500/45 hover:text-amber-700",
-                      )}
-                    >
-                      <TrendingUp size={11} className="text-amber-500 shrink-0" />
-                      <span className="uppercase truncate max-w-[180px] sm:max-w-[240px]">
-                        Top gain: {topBoost.courseName}
-                      </span>
-                      <span className="text-amber-500 font-black shrink-0">
-                        +{topBoost.lqGainToWr.toFixed(2)} LQ
-                      </span>
-                    </button>
-                  )}
-
-                  {nearestActionCourse && !isHydratingPinned && (
-                    <button
-                      type="button"
-                      onMouseEnter={() => prefetchCourseDetail(nearestActionCourse.course.name)}
-                      onMouseLeave={() => cancelPrefetchCourseDetail(nearestActionCourse.course.name)}
-                      onFocus={() => prefetchCourseDetail(nearestActionCourse.course.name)}
+                      onMouseEnter={() =>
+                        prefetchCourseDetail(nearestActionCourse.course.name)
+                      }
+                      onMouseLeave={() =>
+                        cancelPrefetchCourseDetail(
+                          nearestActionCourse.course.name,
+                        )
+                      }
+                      onFocus={() =>
+                        prefetchCourseDetail(nearestActionCourse.course.name)
+                      }
                       onClick={() =>
                         handleOpenCourse(
                           nearestActionCourse.course.name,
@@ -364,18 +347,54 @@ export const HomePinnedCard = React.memo(
                           : "bg-zinc-50 border-black/[0.08] text-zinc-800 hover:border-orange-500/45 hover:text-orange-600",
                       )}
                     >
-                      <Navigation size={11} className="text-orange-500 shrink-0" />
+                      <Navigation
+                        size={11}
+                        className="text-orange-500 shrink-0"
+                      />
                       <span className="uppercase truncate max-w-[190px] sm:max-w-[260px]">
-                        Nearest {nearestActionCourse.kind === "boost" ? "boost" : "unrun"}:{" "}
-                        {nearestActionCourse.course.name}
+                        Nearest{" "}
+                        {nearestActionCourse.kind === "boost"
+                          ? "boost"
+                          : "unrun"}
+                        : {nearestActionCourse.course.name}
                       </span>
                       <span className="text-orange-500 font-black shrink-0">
                         {nearestActionCourse.distanceKm.toFixed(2)} km
                       </span>
                     </button>
-                  )}
-                </div>
-              )}
+                  </div>
+                ) : topBoost && remainingToQualify === 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onMouseEnter={() =>
+                        prefetchCourseDetail(topBoost.courseName)
+                      }
+                      onMouseLeave={() =>
+                        cancelPrefetchCourseDetail(topBoost.courseName)
+                      }
+                      onFocus={() => prefetchCourseDetail(topBoost.courseName)}
+                      onClick={() => handleOpenCourse(topBoost.courseName)}
+                      className={cn(
+                        "relative z-10 inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                        theme === "dark"
+                          ? "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:border-amber-500/45 hover:text-amber-400"
+                          : "bg-zinc-50 border-black/[0.08] text-zinc-800 hover:border-amber-500/45 hover:text-amber-700",
+                      )}
+                    >
+                      <TrendingUp
+                        size={11}
+                        className="text-amber-500 shrink-0"
+                      />
+                      <span className="uppercase truncate max-w-[180px] sm:max-w-[240px]">
+                        Top gain: {topBoost.courseName}
+                      </span>
+                      <span className="text-amber-500 font-black shrink-0">
+                        +{topBoost.lqGainToWr.toFixed(2)} LQ
+                      </span>
+                    </button>
+                  </div>
+                ) : null)}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -398,6 +417,7 @@ export const HomePinnedCard = React.memo(
               <button
                 type="button"
                 onClick={handleOpenCompare}
+                aria-label={`Head-to-head comparison for ${player.name}`}
                 className={cn(
                   "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
@@ -406,23 +426,7 @@ export const HomePinnedCard = React.memo(
                 )}
               >
                 <ArrowLeftRight size={13} />
-                <span>Compare</span>
-              </button>
-              <button
-                type="button"
-                onMouseEnter={handlePrefetch}
-                onMouseLeave={handleCancelPrefetch}
-                onFocus={handlePrefetch}
-                onClick={handleOpenProfile}
-                className={cn(
-                  "relative z-10 min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                  theme === "dark"
-                    ? "border-white/12 text-zinc-300 hover:bg-white/8"
-                    : "border-black/12 text-zinc-700 hover:bg-black/5",
-                )}
-              >
-                <span>Profile</span>
-                <ArrowUpRight size={13} />
+                <span>H2H</span>
               </button>
             </div>
           </div>

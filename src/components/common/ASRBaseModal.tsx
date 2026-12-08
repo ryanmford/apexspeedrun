@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { useLocation } from "react-router-dom";
-import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
+import {
+  Share,
+  CornerUpLeft,
+  CornerUpRight,
+  X,
+  Check,
+  ImageDown,
+  Link2,
+  Loader2,
+} from "lucide-react";
 import {
   cn,
   copyTextWithFallback,
@@ -34,12 +43,22 @@ interface ASRBaseModalProps {
   canForward?: boolean;
 }
 
+export interface ModalStoryAction {
+  label?: string;
+  status: "idle" | "busy" | "shared" | "saved";
+  onTrigger: () => void;
+}
+
 export const ModalScrollContext = React.createContext<
   React.RefObject<HTMLDivElement | null>
 >({ current: null });
 
 export const ModalHeaderActionsContext =
   React.createContext<HTMLDivElement | null>(null);
+
+export const ModalStoryActionContext = React.createContext<
+  ((action: ModalStoryAction | null) => void) | null
+>(null);
 
 export const ASRBaseModal = React.memo(
   ({
@@ -63,6 +82,7 @@ export const ASRBaseModal = React.memo(
     const backdropRef = useRef<HTMLDivElement>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const breadcrumbsRef = useRef<HTMLDivElement>(null);
+    const shareMenuContainerRef = useRef<HTMLDivElement>(null);
     const historyScrollPositions = useRef<Record<string, number>>({});
     const prevRouteKeyRef = useRef<string | null>(null);
     const [shareFeedback, setShareFeedback] = useState<
@@ -71,6 +91,10 @@ export const ASRBaseModal = React.memo(
     const [isScrolled, setIsScrolled] = useState(false);
     const [headerActionsNode, setHeaderActionsNode] =
       useState<HTMLDivElement | null>(null);
+    const [storyAction, setStoryAction] = useState<ModalStoryAction | null>(
+      null,
+    );
+    const [isShareMenuOpen, setIsShareMenuOpen] = useState(false);
 
     useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
 
@@ -93,8 +117,37 @@ export const ASRBaseModal = React.memo(
     }, [shareFeedback]);
 
     useEffect(() => {
-      if (!isOpen) setIsScrolled(false);
+      if (!isOpen) {
+        setIsScrolled(false);
+        setStoryAction(null);
+      }
+      setIsShareMenuOpen(false);
     }, [isOpen, routeKey]);
+
+    useEffect(() => {
+      if (!isShareMenuOpen) return;
+      const handlePointerDown = (e: PointerEvent) => {
+        if (
+          shareMenuContainerRef.current &&
+          !shareMenuContainerRef.current.contains(e.target as Node)
+        ) {
+          setIsShareMenuOpen(false);
+        }
+      };
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsShareMenuOpen(false);
+        }
+      };
+      document.addEventListener("pointerdown", handlePointerDown);
+      window.addEventListener("keydown", handleKeyDown, true);
+      return () => {
+        document.removeEventListener("pointerdown", handlePointerDown);
+        window.removeEventListener("keydown", handleKeyDown, true);
+      };
+    }, [isShareMenuOpen]);
 
     useLayoutEffect(() => {
       const el = breadcrumbsRef.current;
@@ -199,6 +252,19 @@ export const ASRBaseModal = React.memo(
 
     if (!isOpen) return null;
 
+    const isDark = theme === "dark";
+    const storyStatus = storyAction?.status || "idle";
+    const activeShareToast =
+      storyStatus === "shared"
+        ? "Story Shared"
+        : storyStatus === "saved"
+          ? "Story Saved"
+          : shareFeedback === "shared"
+            ? "Shared"
+            : shareFeedback === "copied"
+              ? "Link Copied"
+              : null;
+
     return (
       <div
         role="dialog"
@@ -218,7 +284,7 @@ export const ASRBaseModal = React.memo(
           {...swipeHandlers}
           className={cn(
             "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:h-[86vh] sm:max-h-[840px] sm:max-w-[520px] mx-auto sm:rounded-2xl overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
-            theme === "dark"
+            isDark
               ? "bg-[#030303] sm:ring-white/[0.08]"
               : "bg-white sm:ring-black/[0.08]",
           )}
@@ -228,11 +294,11 @@ export const ASRBaseModal = React.memo(
             data-swipe-handle="true"
             className={cn(
               "sticky top-0 z-50 px-3 sm:px-4 pb-2.5 flex flex-col border-b sm:backdrop-blur-sm pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 transition-shadow duration-200",
-              theme === "dark"
+              isDark
                 ? "bg-[#030303]/95 sm:bg-zinc-950/90 border-white/[0.08]"
                 : "bg-white/95 sm:bg-white/90 border-black/[0.08]",
               isScrolled &&
-                (theme === "dark"
+                (isDark
                   ? "shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
                   : "shadow-[0_6px_20px_rgba(0,0,0,0.08)]"),
             )}
@@ -242,7 +308,7 @@ export const ASRBaseModal = React.memo(
               <div
                 className={cn(
                   "w-10 h-1 rounded-full",
-                  theme === "dark" ? "bg-white/20" : "bg-black/15",
+                  isDark ? "bg-white/20" : "bg-black/15",
                 )}
               />
             </div>
@@ -263,7 +329,7 @@ export const ASRBaseModal = React.memo(
                       }}
                       className={cn(
                         "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
-                        theme === "dark"
+                        isDark
                           ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                           : "text-zinc-500 hover:text-black hover:bg-zinc-100",
                       )}
@@ -279,7 +345,7 @@ export const ASRBaseModal = React.memo(
                       onClick={() => onForward?.()}
                       className={cn(
                         "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
-                        theme === "dark"
+                        isDark
                           ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                           : "text-zinc-500 hover:text-black hover:bg-zinc-100",
                       )}
@@ -331,12 +397,12 @@ export const ASRBaseModal = React.memo(
                               className={cn(
                                 "text-[11px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-wider transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
                                 isLast
-                                  ? theme === "dark"
+                                  ? isDark
                                     ? "text-white"
                                     : "text-zinc-900"
                                   : cn(
                                       "cursor-pointer",
-                                      theme === "dark"
+                                      isDark
                                         ? "text-zinc-400 hover:text-white"
                                         : "text-zinc-500 hover:text-zinc-900",
                                     ),
@@ -360,8 +426,10 @@ export const ASRBaseModal = React.memo(
                     <span
                       className={cn(
                         "text-[11px] font-black uppercase tracking-widest truncate px-1.5 transition-opacity duration-200",
-                        isScrolled ? "opacity-100" : "opacity-0 pointer-events-none",
-                        theme === "dark" ? "text-white" : "text-zinc-900",
+                        isScrolled
+                          ? "opacity-100"
+                          : "opacity-0 pointer-events-none",
+                        isDark ? "text-white" : "text-zinc-900",
                       )}
                       aria-hidden={!isScrolled}
                     >
@@ -371,43 +439,142 @@ export const ASRBaseModal = React.memo(
                 </div>
               </div>
 
-              {/* Custom Actions + Share + Close */}
+              {/* Custom Actions + Unified Share / Story Menu + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
-                {shareFeedback && (
-                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
-                    {shareFeedback === "shared" ? "Shared" : "Link Copied"}
+                {activeShareToast && !isShareMenuOpen && (
+                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
+                    {activeShareToast}
                   </div>
                 )}
                 <div ref={setHeaderActionsNode} className="contents" />
                 {headerActions}
-                <button
-                  type="button"
-                  onClick={handleShare}
-                  className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
-                    theme === "dark"
-                      ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                      : "text-zinc-500 hover:text-black hover:bg-zinc-100",
+
+                <div ref={shareMenuContainerRef} className="relative flex">
+                  <button
+                    type="button"
+                    aria-haspopup={storyAction ? "menu" : undefined}
+                    aria-expanded={storyAction ? isShareMenuOpen : undefined}
+                    onClick={() => {
+                      if (storyAction) {
+                        setIsShareMenuOpen((prev) => !prev);
+                      } else {
+                        void handleShare();
+                      }
+                    }}
+                    className={cn(
+                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+                      isShareMenuOpen
+                        ? isDark
+                          ? "bg-white/10 text-white"
+                          : "bg-black/8 text-black"
+                        : isDark
+                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                          : "text-zinc-500 hover:text-black hover:bg-zinc-100",
+                    )}
+                    title={
+                      storyAction ? "Share link or 9:16 Story Card" : "Share link"
+                    }
+                    aria-label={
+                      storyAction ? "Share link or 9:16 Story Card" : "Share link"
+                    }
+                  >
+                    {storyStatus === "busy" ? (
+                      <Loader2
+                        size={18}
+                        className="animate-spin text-orange-500"
+                      />
+                    ) : shareFeedback ||
+                      storyStatus === "shared" ||
+                      storyStatus === "saved" ? (
+                      <Check
+                        size={18}
+                        strokeWidth={2.5}
+                        className="text-emerald-500"
+                      />
+                    ) : (
+                      <Share size={18} strokeWidth={2.5} />
+                    )}
+                  </button>
+
+                  {isShareMenuOpen && storyAction && (
+                    <div
+                      role="menu"
+                      aria-label="Share options"
+                      className={cn(
+                        "absolute top-full right-0 mt-1.5 z-50 min-w-[224px] rounded-2xl border p-1.5 shadow-2xl asr-fade-in",
+                        isDark
+                          ? "bg-zinc-950 border-white/15"
+                          : "bg-white border-black/12",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsShareMenuOpen(false);
+                          void handleShare();
+                        }}
+                        className={cn(
+                          "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                          isDark
+                            ? "text-zinc-100 hover:bg-white/[0.07]"
+                            : "text-zinc-900 hover:bg-black/[0.05]",
+                        )}
+                      >
+                        <Link2
+                          size={15}
+                          strokeWidth={2.4}
+                          className="text-orange-500 shrink-0"
+                        />
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[11px] font-black uppercase tracking-wider leading-tight">
+                            Share / Copy Link
+                          </span>
+                          <span className="text-[10px] font-medium opacity-55 leading-tight mt-0.5">
+                            Direct profile URL
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={storyStatus === "busy"}
+                        onClick={() => {
+                          setIsShareMenuOpen(false);
+                          storyAction.onTrigger();
+                        }}
+                        className={cn(
+                          "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50",
+                          isDark
+                            ? "text-zinc-100 hover:bg-white/[0.07]"
+                            : "text-zinc-900 hover:bg-black/[0.05]",
+                        )}
+                      >
+                        <ImageDown
+                          size={15}
+                          strokeWidth={2.4}
+                          className="text-orange-500 shrink-0"
+                        />
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[11px] font-black uppercase tracking-wider leading-tight">
+                            {storyAction.label || "Save 9:16 Story Card"}
+                          </span>
+                          <span className="text-[10px] font-medium opacity-55 leading-tight mt-0.5">
+                            Export high-res PNG
+                          </span>
+                        </div>
+                      </button>
+                    </div>
                   )}
-                  title="Share link"
-                  aria-label="Share link"
-                >
-                  {shareFeedback ? (
-                    <Check
-                      size={18}
-                      strokeWidth={2.5}
-                      className="text-emerald-500"
-                    />
-                  ) : (
-                    <Share size={18} strokeWidth={2.5} />
-                  )}
-                </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={onClose}
                   className={cn(
                     "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
-                    theme === "dark"
+                    isDark
                       ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                       : "text-zinc-500 hover:text-black hover:bg-zinc-100",
                   )}
@@ -435,7 +602,9 @@ export const ASRBaseModal = React.memo(
             >
               <ModalScrollContext.Provider value={scrollContainerRef}>
                 <ModalHeaderActionsContext.Provider value={headerActionsNode}>
-                  {children}
+                  <ModalStoryActionContext.Provider value={setStoryAction}>
+                    {children}
+                  </ModalStoryActionContext.Provider>
                 </ModalHeaderActionsContext.Provider>
               </ModalScrollContext.Provider>
             </div>
@@ -446,7 +615,7 @@ export const ASRBaseModal = React.memo(
             <div
               className={cn(
                 "p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] border-t shrink-0",
-                theme === "dark"
+                isDark
                   ? "bg-zinc-950/60 border-white/[0.08]"
                   : "bg-zinc-50/80 border-black/[0.08]",
               )}

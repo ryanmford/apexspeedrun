@@ -8,6 +8,7 @@ import {
 export type TrackingMode = "idle" | "follow" | "compass";
 
 export interface UseUserLocationOptions {
+  isActive?: boolean;
   onFirstFix?: (coords: [number, number]) => void;
   onFollowUpdate?: (coords: [number, number]) => void;
 }
@@ -26,6 +27,7 @@ function classifyGeoError(err: GeolocationPositionError): string {
 }
 
 export function useUserLocation(options: UseUserLocationOptions = {}) {
+  const { isActive = true } = options;
   const userLocation = useAppStore((s) => s.userLocation);
   const setUserLocation = useAppStore((s) => s.setUserLocation);
   const userLocationAccuracy = useAppStore((s) => s.userLocationAccuracy);
@@ -37,11 +39,20 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
   const [trackingMode, setTrackingMode] = useState<TrackingMode>("idle");
   const [heading, setHeading] = useState<number | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const [isPageVisible, setIsPageVisible] = useState<boolean>(() =>
+    typeof document === "undefined"
+      ? true
+      : document.visibilityState === "visible",
+  );
 
   const trackingModeRef = useRef<TrackingMode>(trackingMode);
   trackingModeRef.current = trackingMode;
 
   const watchIdRef = useRef<number | null>(null);
+  const watchDesiredRef = useRef(false);
+  const lastHighAccuracyRef = useRef(true);
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
   const smoothedHeadingRef = useRef<number | null>(null);
   const lastHeadingEmitRef = useRef(0);
   const hasAbsoluteOrientationRef = useRef(false);
@@ -83,13 +94,31 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
     }
   }, []);
 
+  const clearActiveWatch = useCallback(() => {
+    if (
+      watchIdRef.current !== null &&
+      typeof navigator !== "undefined" &&
+      navigator.geolocation
+    ) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  }, []);
+
   const startWatch = useCallback(
     (highAccuracy: boolean) => {
+      watchDesiredRef.current = true;
+      lastHighAccuracyRef.current = highAccuracy;
       if (typeof navigator === "undefined" || !navigator.geolocation) return;
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
+      if (
+        !isActiveRef.current ||
+        (typeof document !== "undefined" &&
+          document.visibilityState !== "visible")
+      ) {
+        clearActiveWatch();
+        return;
       }
+      clearActiveWatch();
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
@@ -132,7 +161,12 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
         },
       );
     },
-    [emitSmoothedHeading, setUserLocation, setUserLocationAccuracy],
+    [
+      clearActiveWatch,
+      emitSmoothedHeading,
+      setUserLocation,
+      setUserLocationAccuracy,
+    ],
   );
 
   const acquireLocation = useCallback(
@@ -219,7 +253,28 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
   }, []);
 
   useEffect(() => {
-    if (!userLocation) return;
+    if (typeof document === "undefined") return;
+    const onVisChange = () => {
+      setIsPageVisible(document.visibilityState === "visible");
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => document.removeEventListener("visibilitychange", onVisChange);
+  }, []);
+
+  const sensorsLive = Boolean(userLocation && isActive && isPageVisible);
+
+  useEffect(() => {
+    if (!isActive || !isPageVisible) {
+      clearActiveWatch();
+      return;
+    }
+    if (watchDesiredRef.current && watchIdRef.current === null) {
+      startWatch(lastHighAccuracyRef.current);
+    }
+  }, [isActive, isPageVisible, clearActiveWatch, startWatch]);
+
+  useEffect(() => {
+    if (!sensorsLive) return;
 
     const handleAbsolute = (e: DeviceOrientationEvent) => {
       if (typeof e.alpha === "number" && Number.isFinite(e.alpha)) {
@@ -259,20 +314,13 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
       );
       window.removeEventListener("deviceorientation", handleStandard, true);
     };
-  }, [userLocation, emitSmoothedHeading]);
+  }, [sensorsLive, emitSmoothedHeading]);
 
   useEffect(() => {
     return () => {
-      if (
-        watchIdRef.current !== null &&
-        typeof navigator !== "undefined" &&
-        navigator.geolocation
-      ) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      clearActiveWatch();
     };
-  }, []);
+  }, [clearActiveWatch]);
 
   return {
     userLocation,

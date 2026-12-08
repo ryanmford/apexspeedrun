@@ -7,7 +7,12 @@ import {
   getSafeHostFromHeaders,
   isValidSheetGid,
 } from "../server-utils";
-import { computeDistanceKm } from "../geo-utils";
+import {
+  computeDistanceKm,
+  computeCircuitDistanceKm,
+  optimizeNearestNeighborCircuit,
+} from "../geo-utils";
+import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import { buildApwEntityPath, sanitizeExternalUrl } from "../asr-utils";
 import {
   detectImageMimeFromMagicBytes,
@@ -61,6 +66,58 @@ describe("geo-utils & cross-app url helpers", () => {
     expect(dist).toBeGreaterThan(35);
     expect(dist).toBeLessThan(45);
     expect(computeDistanceKm([40, -105], [40, -105])).toBe(0);
+  });
+
+  it("computes total circuit distance and optimizes stop order via nearest-neighbor", () => {
+    const start: [number, number] = [39.7392, -104.9903]; // Downtown Denver
+    const near: [number, number] = [39.742, -104.992]; // ~0.34 km away
+    const mid: [number, number] = [39.78, -105.05]; // ~6.8 km away
+    const far: [number, number] = [40.015, -105.2705]; // Boulder (~39 km away)
+
+    const unoptimized = [
+      { name: "BOULDER FAR", coords: far as [number, number] | null },
+      { name: "DENVER NEAR", coords: near as [number, number] | null },
+      { name: "NO GPS", coords: null },
+      { name: "HIGHLANDS MID", coords: mid as [number, number] | null },
+    ];
+
+    const optimized = optimizeNearestNeighborCircuit(
+      unoptimized,
+      (s) => s.coords,
+      start,
+    );
+
+    expect(optimized.map((s) => s.name)).toEqual([
+      "DENVER NEAR",
+      "HIGHLANDS MID",
+      "BOULDER FAR",
+      "NO GPS",
+    ]);
+
+    const rawKm = computeCircuitDistanceKm([far, near, mid], start);
+    const optKm = computeCircuitDistanceKm([near, mid, far], start);
+    expect(optKm).toBeGreaterThan(0);
+    expect(optKm).toBeLessThan(rawKm);
+    expect(computeCircuitDistanceKm([])).toBe(0);
+  });
+
+  it("reorders session queue safely while preserving unmentioned items and deduplicating", () => {
+    const store = useSessionQueueStore.getState();
+    store.clearQueue();
+    store.toggleCourse("Course A");
+    store.toggleCourse("Course B");
+    store.toggleCourse("Course C");
+
+    useSessionQueueStore
+      .getState()
+      .reorderQueue(["course c", "COURSE A", "NON_EXISTENT", "course c"]);
+
+    expect(useSessionQueueStore.getState().queuedCourses).toEqual([
+      "COURSE C",
+      "COURSE A",
+      "COURSE B",
+    ]);
+    useSessionQueueStore.getState().clearQueue();
   });
 
   it("routes APW entity deep links to /players/:slug or /setters/:slug (never /athletes/)", () => {

@@ -186,8 +186,8 @@ async function fetchSheets(): Promise<ComputedASRState> {
   }
 
   cachedData = parsedState;
-  cachedBundle = await buildSnapshotBundle(parsedState);
   lastFetchTime = Date.now();
+  cachedBundle = await buildSnapshotBundle(parsedState);
   return cachedData;
 }
 
@@ -716,11 +716,23 @@ export function resolvePageMeta(
   return { title, description, ogType, ogStats, ogMapCoords, jsonLd, notFound };
 }
 
+function isStaticTopLevelPath(urlPath: string): boolean {
+  const cleanedPath = urlPath.replace(/^\/+|\/+$/g, "");
+  if (cleanedPath === "admin/annotator") return true;
+  const parts = cleanedPath ? cleanedPath.split("/") : [""];
+  return parts.length === 1;
+}
+
 export async function getPageMeta(
   urlPath: string,
   searchParams: URLSearchParams,
   origin = "https://apexspeedrun.com",
+  opts?: { nonBlocking?: boolean },
 ): Promise<MetaData> {
+  if (!cachedData && (opts?.nonBlocking || isStaticTopLevelPath(urlPath))) {
+    warmSnapshotCache();
+    return resolvePageMeta(null, urlPath, searchParams, origin);
+  }
   const data = await ensureCachedData();
   return resolvePageMeta(data, urlPath, searchParams, origin);
 }

@@ -7,7 +7,6 @@ import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { ThemeContext } from "../../theme-context";
 import {
   getCombinedFlags,
-  getSafeScrollBehavior,
   isPlaceholderPlayer,
   parseCalendarDate,
 } from "../../lib/asr-utils";
@@ -55,7 +54,7 @@ export const HomeView = React.memo(() => {
   const setHomeVisibleRuns = useAppStore((s) => s.setHomeVisibleRuns);
   const homeVisibleSets = useAppStore((s) => s.homeVisibleSets);
   const setHomeVisibleSets = useAppStore((s) => s.setHomeVisibleSets);
-  const setTeamCategory = useAppStore((s) => s.setTeamCategory);
+  const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
   const { navigateToEntity } = useAppNavigation();
 
   const courseList_AT = useDataStore((s) => s.courseList_AT);
@@ -96,16 +95,6 @@ export const HomeView = React.memo(() => {
       .filter((c): c is CourseData & { dateSet: string } => Boolean(c.dateSet))
       .map((c) => ({ date: c.dateSet }));
   }, [masterCourseList]);
-
-  const handleJumpToContent = useCallback(() => {
-    const behavior = getSafeScrollBehavior();
-    const el = document.getElementById("home-content");
-    if (el) {
-      el.scrollIntoView({ behavior, block: "start" });
-    } else {
-      window.scrollTo({ top: window.innerHeight, behavior });
-    }
-  }, []);
 
   const recentSets = useMemo<RecentSetItem[]>(() => {
     if (!masterCourseList || !masterCourseList.length) return [];
@@ -379,12 +368,14 @@ export const HomeView = React.memo(() => {
     [navigate],
   );
   const handleNavigateTeams = useCallback(() => {
-    setTeamCategory("gyms");
-    navigate("/gyms");
-  }, [setTeamCategory, navigate]);
-  const handleNavigateHof = useCallback(() => navigate("/hof"), [navigate]);
+    setIsSearchOpen(true);
+  }, [setIsSearchOpen]);
+  const handleNavigateHof = useCallback(
+    () => navigate("/rankings?mode=hof"),
+    [navigate],
+  );
   const handleNavigateRegions = useCallback(
-    () => navigate("/hof#hof-medals"),
+    () => navigate("/rankings?mode=hof#hof-medals"),
     [navigate],
   );
   const handleShowMoreSets = useCallback(
@@ -409,21 +400,21 @@ export const HomeView = React.memo(() => {
         <HomeHero
           theme={theme}
           onGetStarted={handleGetStarted}
-          onJumpToContent={handleJumpToContent}
         />
-        <ASRLiveTicker
-          theme={theme}
-          onEntityClick={navigateToEntity}
-        />
+        <div className="hidden md:block">
+          <ASRLiveTicker
+            theme={theme}
+            onEntityClick={navigateToEntity}
+          />
+        </div>
       </div>
 
-      <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col gap-2 sm:gap-4">
-        <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
-
+      <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 flex flex-col gap-3 sm:gap-5">
         <HomePinnedCard theme={theme} />
         <HomePinPromptCard theme={theme} />
 
         <OfTheDaySection
+          theme={theme}
           topPlayer={topPlayer}
           topCourse={topCourse}
           dailyRecord={dailyRecord}
@@ -464,9 +455,7 @@ export const HomeView = React.memo(() => {
           onNavigateEntity={navigateToEntity}
         />
 
-        <div className="pt-2">
-          <CompactPromoFooter scope="page" entityKey="page:home" theme={theme} />
-        </div>
+        <CompactPromoFooter scope="page" entityKey="page:home" theme={theme} />
       </div>
     </div>
   );

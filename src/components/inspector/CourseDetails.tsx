@@ -12,12 +12,7 @@ import {
   ArrowUpRight,
   Coins,
   Heart,
-  Calculator,
   Bookmark,
-  ImageDown,
-  Loader2,
-  Ruler,
-  Video,
 } from "lucide-react";
 import {
   cn,
@@ -37,7 +32,6 @@ import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import {
   ProfileHeader,
   ASRPatronPill,
-  CompactKpiStrip,
   CompactPromoFooter,
   AdoptCourseStrip,
   SectionTitle,
@@ -51,10 +45,10 @@ import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { CourseChampions } from "./CourseChampions";
 import { ASRTimeSimulator } from "./ASRTimeSimulator";
-import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import {
   ModalHeaderActionsContext,
   ModalScrollContext,
+  ModalStoryActionContext,
 } from "../common/ASRBaseModal";
 import { CourseData, ASRDataContext } from "../../types";
 import { SetterDisplay } from "./SetterDisplay";
@@ -94,11 +88,9 @@ export const CourseDetails = React.memo(
     const [storyStatus, setStoryStatus] = useState<
       "idle" | "busy" | "shared" | "saved"
     >("idle");
-    const [simOpenSignal, setSimOpenSignal] = useState(0);
     const copiedTimerRef = useRef<number | null>(null);
     const queueTimerRef = useRef<number | null>(null);
     const storyTimerRef = useRef<number | null>(null);
-    const simContainerRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
       return () => {
@@ -128,6 +120,7 @@ export const CourseDetails = React.memo(
 
     const scrollRef = React.useContext(ModalScrollContext);
     const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
+    const setModalStoryAction = React.useContext(ModalStoryActionContext);
 
     const scrollToTop = useCallback(() => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
@@ -554,6 +547,36 @@ export const CourseDetails = React.memo(
         );
       };
       const items: InspectorSpecItem[] = [];
+      if (crTimeM > 0) {
+        items.push({
+          label: "Men's Record",
+          value: <span className="normal-case">{crTimeM.toFixed(2)}s</span>,
+        });
+      }
+      if (crTimeF > 0) {
+        items.push({
+          label: "Women's Record",
+          value: <span className="normal-case">{crTimeF.toFixed(2)}s</span>,
+        });
+      }
+      const allTimeAthletesCount =
+        nonInterimRecordsM.length + nonInterimRecordsF.length ||
+        Number(meta.totalAllTimeAthletes || 0);
+      if (allTimeAthletesCount > 0) {
+        items.push({
+          label: "Players",
+          value: allTimeAthletesCount.toLocaleString(),
+        });
+      }
+      const allTimeRunsCount = Number(
+        meta.totalAllTimeRuns || meta.totalRuns || allTimeAthletesCount || 0,
+      );
+      if (allTimeRunsCount > 0) {
+        items.push({
+          label: "Total Runs",
+          value: allTimeRunsCount.toLocaleString(),
+        });
+      }
       if (meta.difficulty) items.push({ label: "Difficulty", value: String(meta.difficulty) });
       const parsedLength = parseMetricNum(meta.length);
       if (parsedLength !== null && parsedLength > 0) {
@@ -608,7 +631,17 @@ export const CourseDetails = React.memo(
         });
       }
       return items;
-    }, [meta, destinationParam, handleCopyGps, copiedGps, isDark]);
+    }, [
+      crTimeM,
+      crTimeF,
+      nonInterimRecordsM.length,
+      nonInterimRecordsF.length,
+      meta,
+      destinationParam,
+      handleCopyGps,
+      copiedGps,
+      isDark,
+    ]);
 
     const directionsUrl = destinationParam
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
@@ -802,32 +835,28 @@ export const CourseDetails = React.memo(
       });
     };
 
-    const handleOpenSimulator = () => {
-      setUiTab("info");
-      setContentTab("info");
-      syncUrlParams({ tab: "info" });
-      setSimOpenSignal((prev) => prev + 1);
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          simContainerRef.current?.scrollIntoView({
-            behavior: "smooth",
-            block: "center",
-          });
-        });
+    const exportStoryRef = useRef(handleExportCourseStory);
+    exportStoryRef.current = handleExportCourseStory;
+
+    useEffect(() => {
+      if (!setModalStoryAction) return;
+      setModalStoryAction({
+        label: "Save 9:16 Course Story",
+        status: storyStatus,
+        onTrigger: () => {
+          void exportStoryRef.current();
+        },
       });
-    };
+      return () => setModalStoryAction(null);
+    }, [setModalStoryAction, storyStatus]);
 
     const hasPaidSponsor = Boolean(meta.sponsorName);
     const activeToastText =
-      storyStatus === "shared"
-        ? "Story Shared"
-        : storyStatus === "saved"
-          ? "Story Saved"
-          : queueFeedback === "queued"
-            ? "Added to Queue"
-            : queueFeedback === "removed"
-              ? "Removed from Queue"
-              : null;
+      queueFeedback === "queued"
+        ? "Added to Queue"
+        : queueFeedback === "removed"
+          ? "Removed from Queue"
+          : null;
 
     const headerUtilityActions = (
       <div className="flex items-center gap-0.5 shrink-0 relative">
@@ -864,29 +893,6 @@ export const CourseDetails = React.memo(
             strokeWidth={2.5}
             className={cn(isQueued && "fill-current")}
           />
-        </button>
-        <button
-          type="button"
-          onClick={handleExportCourseStory}
-          disabled={storyStatus === "busy"}
-          title="Export 9:16 Course Story Card PNG"
-          aria-label="Export 9:16 Course Story Card PNG"
-          className={cn(
-            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-60",
-            storyStatus === "shared" || storyStatus === "saved"
-              ? "text-emerald-500"
-              : isDark
-                ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                : "text-zinc-500 hover:text-black hover:bg-zinc-100",
-          )}
-        >
-          {storyStatus === "busy" ? (
-            <Loader2 size={18} className="animate-spin text-orange-500" />
-          ) : storyStatus === "shared" || storyStatus === "saved" ? (
-            <Check size={18} strokeWidth={2.5} />
-          ) : (
-            <ImageDown size={18} strokeWidth={2.5} />
-          )}
         </button>
       </div>
     );
@@ -961,39 +967,6 @@ export const CourseDetails = React.memo(
             </div>
           }
         />
-
-        {/* Quick Vitals Strip — CR cells jump straight to Men's / Women's leaderboard */}
-        <div className="px-4 pb-3">
-          <CompactKpiStrip
-            theme={theme}
-            items={[
-              {
-                label: uiMode === "2026" ? "26 Best (M)" : "CR (M)",
-                value: activeCrTimeM > 0 ? `${activeCrTimeM.toFixed(2)}s` : "—",
-                hint:
-                  uiMode === "2026"
-                    ? "View 2026 Men's Leaderboard"
-                    : "View Men's Leaderboard (100.00 LQ baseline)",
-                active: uiTab === "leaderboard" && division === "M",
-                onClick: () => handleDivisionSelect("M", true),
-              },
-              {
-                label: uiMode === "2026" ? "26 Best (W)" : "CR (W)",
-                value: activeCrTimeF > 0 ? `${activeCrTimeF.toFixed(2)}s` : "—",
-                hint:
-                  uiMode === "2026"
-                    ? "View 2026 Women's Leaderboard"
-                    : "View Women's Leaderboard (100.00 LQ baseline)",
-                active: uiTab === "leaderboard" && division === "F",
-                onClick: () => handleDivisionSelect("F", true),
-              },
-              {
-                label: "Players",
-                value: activeTotalPlayers,
-              },
-            ]}
-          />
-        </div>
 
         {/* Single-Row Dynamic Action Bar — hides unavailable links instead of dead disabled buttons */}
         <div
@@ -1111,41 +1084,27 @@ export const CourseDetails = React.memo(
           </div>
         )}
 
-        {/* Single Sticky Primary Tab Bar paired with inline Season Toggle on LEADERBOARDS */}
+        {/* Single Full-Width Sticky Primary Tab Bar */}
         <div
           className={cn(
-            "flex items-center gap-2 border-y sticky top-0 z-30 transition-colors py-2 px-4",
+            "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
             isDark
               ? "border-white/[0.06] bg-zinc-950/95"
               : "border-black/[0.06] bg-white/95",
           )}
         >
-          <ASRNeonToggle
+          <InspectorSegmentedControl<"leaderboard" | "info">
             options={[
               { label: "LEADERBOARDS", value: "leaderboard" },
               { label: "INFO", value: "info" },
             ]}
-            activeOption={uiTab}
-            onChange={(t) => handleTabSelect(t as "leaderboard" | "info")}
+            value={uiTab}
+            onChange={(t) => handleTabSelect(t)}
             theme={theme}
-            className="flex-1 min-w-0"
+            fullWidth
             roleVariant="tablist"
             ariaLabel="Course sections"
           />
-          {uiTab === "leaderboard" && (
-            <InspectorSegmentedControl
-              ariaLabel="Season"
-              theme={theme}
-              tone="subtle"
-              className="shrink-0"
-              value={uiMode}
-              onChange={handleModeSelect}
-              options={[
-                { value: "all-time", label: "ALL-TIME" },
-                { value: "2026", label: "2026" },
-              ]}
-            />
-          )}
         </div>
 
         <div
@@ -1155,62 +1114,36 @@ export const CourseDetails = React.memo(
           )}
         >
           {contentTab === "leaderboard" && (
-            <div className="asr-fade-in flex flex-col px-4 py-4 gap-3.5">
-              {/* Compact Course DNA Scouting Strip */}
-              {(() => {
-                const cleanVal = (v?: string) => {
-                  const s = String(v || "").trim();
-                  return s && s !== "-" && s.toUpperCase() !== "N/A" ? s : "";
-                };
-                const len = cleanVal(meta.length);
-                const elev = cleanVal(meta.elevation);
-                const cps = cleanVal(meta.checkpoints);
-                const diff = cleanVal(meta.difficulty);
-                const tex = cleanVal(meta.textures);
-                const pills = [
-                  len ? `${len}${/m$/i.test(len) ? "" : "m"}` : "",
-                  elev ? `Δ ${elev}` : "",
-                  cps ? `${cps} CP` : "",
-                  diff,
-                  !len && !cps && tex ? tex : "",
-                ].filter(Boolean);
-                if (pills.length === 0) return null;
-                return (
-                  <div
-                    className={cn(
-                      "rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2",
-                      isDark
-                        ? "bg-zinc-950/70 border-white/[0.08]"
-                        : "bg-zinc-50 border-black/[0.08]",
-                    )}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-mono font-bold uppercase tracking-tight truncate">
-                      <Ruler size={12} className="text-orange-500 shrink-0" />
-                      <span className="truncate">{pills.join("  ·  ")}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleTabSelect("info")}
-                      className="min-h-[44px] sm:min-h-[30px] -my-1 -mr-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                    >
-                      Specs →
-                    </button>
-                  </div>
-                );
-              })()}
+            <InspectorTabContainer tight>
+              {/* Single-Row Season, Division & Sort Sub-Toolbar (matches RankingsView) */}
+              <div className="flex items-center justify-between gap-1.5 w-full">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <InspectorSegmentedControl<"all-time" | "2026">
+                    ariaLabel="Season"
+                    roleVariant="tablist"
+                    theme={theme}
+                    value={uiMode}
+                    onChange={handleModeSelect}
+                    className="shrink-0"
+                    options={[
+                      { value: "all-time", label: "ALL-TIME" },
+                      { value: "2026", label: "2026" },
+                    ]}
+                  />
 
-              {/* Responsive Division & Sort Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <InspectorSegmentedControl
-                  ariaLabel="Division"
-                  theme={theme}
-                  value={division}
-                  onChange={(next) => handleDivisionSelect(next)}
-                  options={[
-                    { value: "M", label: "Men" },
-                    { value: "F", label: "Women" },
-                  ]}
-                />
+                  <InspectorSegmentedControl<"M" | "F">
+                    ariaLabel="Division"
+                    roleVariant="tablist"
+                    theme={theme}
+                    value={division}
+                    onChange={(next) => handleDivisionSelect(next)}
+                    className="shrink-0"
+                    options={[
+                      { value: "M", label: "MEN", ariaLabel: "Men's division" },
+                      { value: "F", label: "WOMEN", ariaLabel: "Women's division" },
+                    ]}
+                  />
+                </div>
 
                 <InspectorSortMenu
                   ariaLabel="Sort course runs"
@@ -1319,25 +1252,18 @@ export const CourseDetails = React.memo(
               )}
 
               {(crTimeM > 0 || crTimeF > 0) && (
-                <button
-                  type="button"
-                  onClick={handleOpenSimulator}
-                  className={cn(
-                    "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    isDark
-                      ? "bg-zinc-950/70 border-white/[0.08] hover:border-orange-500/35 hover:bg-orange-500/[0.05]"
-                      : "bg-zinc-50 border-black/[0.08] hover:border-orange-500/35 hover:bg-orange-50/50",
-                  )}
-                >
-                  <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider min-w-0">
-                    <Calculator size={14} className="text-orange-500 shrink-0" />
-                    <span className="truncate">Simulate your time on this course</span>
-                  </span>
-                  <ArrowUpRight size={14} className="text-orange-500 shrink-0" />
-                </button>
+                <ASRTimeSimulator
+                  theme={theme}
+                  courseRecordM={crTimeM}
+                  courseRecordF={crTimeF}
+                  recordsM={nonInterimRecordsM}
+                  recordsF={nonInterimRecordsF}
+                  dataContext={dataContext}
+                  cName={cName}
+                  activeDivision={division}
+                />
               )}
-
-            </div>
+            </InspectorTabContainer>
           )}
 
           {contentTab === "info" && (
@@ -1345,7 +1271,7 @@ export const CourseDetails = React.memo(
               {/* Unified Course Specs & Surface Literacy Table */}
               {courseSpecs.length > 0 && (
                 <div className="flex flex-col gap-2.5">
-                  <SectionTitle>Course Specs &amp; DNA</SectionTitle>
+                  <SectionTitle noPadding>Course Specs</SectionTitle>
                   <InspectorSpecGrid items={courseSpecs} theme={theme} />
                 </div>
               )}
@@ -1390,7 +1316,7 @@ export const CourseDetails = React.memo(
               {/* Setters & Tip (flat hairline rows, zero card-in-card nesting) */}
               {(meta.leadSetters || meta.assistantsetters || meta.setter) && (
                 <div className="flex flex-col gap-2.5 text-left w-full">
-                  <SectionTitle>Setters</SectionTitle>
+                  <SectionTitle noPadding>Setters</SectionTitle>
                   <div
                     className={cn(
                       "rounded-2xl border overflow-hidden divide-y",
@@ -1452,51 +1378,9 @@ export const CourseDetails = React.memo(
                 </div>
               )}
 
-              {/* Collapsed Stat Simulator */}
-              <div ref={simContainerRef}>
-                <ASRTimeSimulator
-                  theme={theme}
-                  courseRecordM={crTimeM}
-                  courseRecordF={crTimeF}
-                  recordsM={nonInterimRecordsM}
-                  recordsF={nonInterimRecordsF}
-                  dataContext={dataContext}
-                  cName={cName}
-                  openSignal={simOpenSignal}
-                />
-              </div>
-
-              {/* Setter & Official Timing / 4K Rules Video Studio Entry */}
-              <button
-                type="button"
-                onClick={() => {
-                  navigate(
-                    `/admin/annotator?course=${encodeURIComponent(
-                      meta.name || course.name || cName,
-                    )}`,
-                  );
-                }}
-                className={cn(
-                  "w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                  isDark
-                    ? "bg-zinc-950/70 border-white/[0.08] text-zinc-300 hover:text-white hover:border-white/20"
-                    : "bg-zinc-50/80 border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:border-black/20",
-                )}
-              >
-                <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider min-w-0">
-                  <Video size={14} className="text-orange-500 shrink-0" />
-                  <span className="truncate">
-                    {rulesUrl
-                      ? "Open Rules Video & Timing Studio"
-                      : "Build Course Rules Video in Studio"}
-                  </span>
-                </span>
-                <ArrowUpRight size={14} className="text-orange-500 shrink-0" />
-              </button>
-
               {/* Record Progression Timeline */}
               <div className="flex flex-col gap-2.5 text-left w-full">
-                <SectionTitle>Record History</SectionTitle>
+                <SectionTitle noPadding>Record History</SectionTitle>
                 {isCourseHydrating && allCourseRuns.length === 0 ? (
                   <div
                     className={cn(

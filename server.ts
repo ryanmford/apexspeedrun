@@ -674,18 +674,29 @@ async function startServer() {
   const STATIC_EXT_REGEX = /\.(png|jpe?g|gif|webp|svg|ico|css|js|json|xml|txt|map|woff2?|ttf|eot|mp4|webm)$/i;
 
   if (!isProd) {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "custom",
+    const vitePromise = import("vite").then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: { middlewareMode: true },
+        appType: "custom",
+      }),
+    );
+
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        return vite.middlewares(req, res, next);
+      } catch (err) {
+        return next(err);
+      }
     });
-    app.use(vite.middlewares);
 
     app.get("*", async (req, res, next) => {
       if (STATIC_EXT_REGEX.test(req.path)) {
         return res.status(404).end();
       }
+      let vite: Awaited<typeof vitePromise> | null = null;
       try {
+        vite = await vitePromise;
         const url = req.originalUrl;
         let template = await fs.readFile(path.join(process.cwd(), "index.html"), "utf-8");
         template = await vite.transformIndexHtml(url, template);
@@ -694,7 +705,9 @@ async function startServer() {
         const searchParams = getRequestSearchParams(req.query);
         const canonQuery = buildCanonicalQueryString(searchParams);
         const canonicalParams = new URLSearchParams(canonQuery);
-        const meta = await getPageMeta(req.path, canonicalParams, origin);
+        const meta = await getPageMeta(req.path, canonicalParams, origin, {
+          nonBlocking: true,
+        });
         const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
         const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
 
@@ -713,7 +726,7 @@ async function startServer() {
           .set({ "Content-Type": "text/html", "Cache-Control": "no-cache" })
           .end(template);
       } catch (e: unknown) {
-        if (e instanceof Error) vite.ssrFixStacktrace(e);
+        if (vite && e instanceof Error) vite.ssrFixStacktrace(e);
         return next(e);
       }
     });

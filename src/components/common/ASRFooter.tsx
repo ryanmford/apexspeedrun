@@ -1,5 +1,4 @@
 import React, { useContext, useState } from "react";
-import { Link as RouterLink } from "react-router-dom";
 import {
   Instagram,
   Youtube,
@@ -200,12 +199,6 @@ export const ASRFooter = React.memo(() => {
           </div>
 
           <div className="flex items-center justify-center gap-2 sm:gap-4 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase shrink-0 whitespace-nowrap">
-            <RouterLink
-              to="/admin/annotator"
-              className="min-h-[44px] sm:min-h-[32px] px-2 inline-flex items-center rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-            >
-              Rules Studio
-            </RouterLink>
             <button
               type="button"
               onClick={() => setActiveModal("about")}

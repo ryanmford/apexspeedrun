@@ -5,7 +5,11 @@ import { PageHeader } from "../common/PageHeader";
 import { ASRSearchInput } from "./ASRSearchInput";
 import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { normalizeForSearch, pruneOrphanedDividers } from "../../lib/asr-utils";
+import {
+  cn,
+  normalizeForSearch,
+  pruneOrphanedDividers,
+} from "../../lib/asr-utils";
 
 interface ListColumnDef<T> {
   key: keyof T | string;
@@ -18,6 +22,7 @@ interface ListColumnDef<T> {
   onHeaderClick?: () => void;
   isActiveSort?: boolean;
   headerTitle?: string;
+  headerControl?: React.ReactNode;
 }
 
 interface SearchableListItem {
@@ -80,7 +85,10 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const legacySearchKey = `q_${title}`;
-  const search = searchParams.get("q") || searchParams.get(legacySearchKey) || "";
+  const isSearchEnabled = Boolean(searchPlaceholder);
+  const search = isSearchEnabled
+    ? searchParams.get("q") || searchParams.get(legacySearchKey) || ""
+    : "";
 
   const setSearch = (val: string) => {
     startTransition(() => {
@@ -101,7 +109,7 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
   };
 
   const debouncedRaw = useDebounce(search, 250);
-  const debouncedSearch = search ? debouncedRaw : "";
+  const debouncedSearch = isSearchEnabled && search ? debouncedRaw : "";
 
   const searchedData = useMemo(() => {
     const term = normalizeForSearch(String(debouncedSearch || ""));
@@ -129,27 +137,34 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
     <div className="flex flex-col flex-1 w-full max-w-5xl mx-auto">
       <PageHeader title={hideTitle ? undefined : title} theme={theme}>
         <div className="flex flex-col gap-2 w-full">
-          <div className="flex flex-col md:flex-row md:items-center gap-2 w-full">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 w-full">
             {topControls && (
               <div className="flex justify-center md:justify-start shrink-0">
                 {topControls}
               </div>
             )}
-            <div className="flex flex-1 min-w-0 gap-2 items-center">
-              {searchPlaceholder && (
-                <ASRSearchInput
-                  value={search}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                    setSearch(e.target.value)
-                  }
-                  placeholder={searchPlaceholder}
-                  ariaLabel={searchPlaceholder}
-                  theme={theme}
-                  className="flex-1 min-w-0"
-                />
-              )}
-              {headerControls}
-            </div>
+            {(searchPlaceholder || headerControls) && (
+              <div
+                className={cn(
+                  "flex min-w-0 gap-2 items-center",
+                  searchPlaceholder ? "flex-1" : "w-full md:w-auto md:justify-end",
+                )}
+              >
+                {searchPlaceholder && (
+                  <ASRSearchInput
+                    value={search}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setSearch(e.target.value)
+                    }
+                    placeholder={searchPlaceholder}
+                    ariaLabel={searchPlaceholder}
+                    theme={theme}
+                    className="flex-1 min-w-0"
+                  />
+                )}
+                {headerControls}
+              </div>
+            )}
           </div>
           {searchSubtext && (
             <div>
@@ -190,6 +205,7 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
                 onHeaderClick?: () => void;
                 isActiveSort?: boolean;
                 headerTitle?: string;
+                headerControl?: React.ReactNode;
               }>
             }
             hideSubtitle={hideSubtitle}

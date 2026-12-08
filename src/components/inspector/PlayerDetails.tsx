@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useCallback, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRLocationsCard } from "./ASRLocationsCard";
@@ -15,9 +16,6 @@ import {
   Map as MapIcon,
   Zap,
   Globe,
-  Share2,
-  Check,
-  Loader2,
 } from "lucide-react";
 import {
   cn,
@@ -36,7 +34,6 @@ import {
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { BioRow } from "./BioComponents";
-import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
   ProfileHeader,
@@ -51,7 +48,11 @@ import {
 import { ASRCompareDrawer } from "./ASRRivalryDrawer";
 import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
-import { ModalScrollContext } from "../common/ASRBaseModal";
+import {
+  ModalHeaderActionsContext,
+  ModalScrollContext,
+  ModalStoryActionContext,
+} from "../common/ASRBaseModal";
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
 import { useAppStore } from "../../store/useAppStore";
@@ -249,6 +250,8 @@ export const PlayerDetails = React.memo(
     );
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
+    const setModalStoryAction = React.useContext(ModalStoryActionContext);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
@@ -430,9 +433,53 @@ export const PlayerDetails = React.memo(
       }
     };
 
+    const exportStoryRef = React.useRef(handleExportStoryCard);
+    exportStoryRef.current = handleExportStoryCard;
+
+    useEffect(() => {
+      if (!setModalStoryAction) return;
+      setModalStoryAction({
+        label: isSetterStoryContext
+          ? "Save 9:16 Setter Story"
+          : "Save 9:16 Athlete Story",
+        status: storyStatus,
+        onTrigger: () => {
+          void exportStoryRef.current();
+        },
+      });
+      return () => setModalStoryAction(null);
+    }, [setModalStoryAction, isSetterStoryContext, storyStatus]);
+
+    const hasSetterActivity =
+      coursesSet.length > 0 ||
+      Boolean(computedSetterLevel) ||
+      Boolean(setterInfo?.sets) ||
+      Boolean(meta?.certLevel);
+    const showSetsTab =
+      hasSetterActivity ||
+      ((urlTab === "sets" || initialTab === "sets") && isPlayerHydrating);
+    const effectiveUiTab = !showSetsTab && uiTab === "sets" ? "runs" : uiTab;
+    const effectiveContentTab =
+      !showSetsTab && contentTab === "sets" ? "runs" : contentTab;
+
+    const playerTabs = useMemo(
+      () =>
+        showSetsTab
+          ? [
+              { label: "RUNS", value: "runs" },
+              { label: "SETS", value: "sets" },
+              { label: "BIO", value: "bio" },
+            ]
+          : [
+              { label: "RUNS", value: "runs" },
+              { label: "BIO", value: "bio" },
+            ],
+      [showSetsTab],
+    );
+
     const playerSlug = createSlug(meta?.name || player.name || "");
     const apwEntityKind =
-      uiTab === "sets" || (coursesSet.length > 0 && allRuns.length === 0)
+      effectiveUiTab === "sets" || (coursesSet.length > 0 && allRuns.length === 0)
         ? "setter"
         : "player";
     const skillRunProfileUrl = buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
@@ -605,7 +652,7 @@ export const PlayerDetails = React.memo(
 
     // Lazy-compute Joined date only when BIO tab is active (avoids full courseRunsHistory scan on mount)
     const memberSince = useMemo(() => {
-      if (contentTab !== "bio") return "";
+      if (effectiveContentTab !== "bio") return "";
       const dates: Date[] = [];
       allRuns.forEach((r: Record<string, unknown>) => {
         const d = parseCalendarDate(r.date as string | number | Date | null | undefined);
@@ -633,7 +680,7 @@ export const PlayerDetails = React.memo(
       if (dates.length === 0) return "";
       dates.sort((a, b) => a.getTime() - b.getTime());
       return formatYYYYMMDD(dates[0]);
-    }, [contentTab, allRuns, rankListSets, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
+    }, [effectiveContentTab, allRuns, rankListSets, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
 
     const wrPct =
       (stats.courses || stats.runs) > 0
@@ -683,6 +730,63 @@ export const PlayerDetails = React.memo(
       [allRuns, mappedSetsChartData],
     );
 
+    const headerUtilityActions = (
+      <div className="flex items-center gap-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={handleTogglePin}
+          aria-pressed={isPinned}
+          aria-label={isPinned ? "Unpin player" : "Pin player"}
+          title={
+            isPinned
+              ? "Pinned across Home & Course Map (click to unpin)"
+              : "Pin player to track across Home & Course Map"
+          }
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+            isPinned
+              ? "text-orange-500 bg-orange-500/12"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                : "text-zinc-500 hover:text-black hover:bg-zinc-100",
+          )}
+        >
+          <Pin
+            size={18}
+            strokeWidth={2.4}
+            className={cn(isPinned && "fill-current")}
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleToggleCompare}
+          aria-pressed={isCompareOpen}
+          aria-label={
+            isCompareOpen
+              ? "Close head-to-head comparison"
+              : "Head-to-head comparison"
+          }
+          title={
+            isCompareOpen
+              ? "Close head-to-head comparison"
+              : "Head-to-head comparison (H2H)"
+          }
+          className={cn(
+            "px-2.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl text-[10px] font-black uppercase tracking-wider active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+            isCompareOpen
+              ? "text-white bg-orange-600"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                : "text-zinc-600 hover:text-black hover:bg-zinc-100",
+          )}
+        >
+          <ArrowLeftRight size={15} strokeWidth={2.4} className="shrink-0" />
+          <span>H2H</span>
+        </button>
+      </div>
+    );
+
     return (
       <div
         className={cn(
@@ -690,6 +794,10 @@ export const PlayerDetails = React.memo(
           isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
+        {headerActionsSlot
+          ? createPortal(headerUtilityActions, headerActionsSlot)
+          : null}
+
         <ProfileHeader
           theme={theme}
           noBorder
@@ -708,79 +816,48 @@ export const PlayerDetails = React.memo(
           }
         />
 
-        {/* Labeled 3-Button Utility Bar (Pin + Head-to-Head + Story Card) */}
-        <div className="px-4 pb-3 grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={handleTogglePin}
-            aria-pressed={isPinned}
-            className={cn(
-              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-              isPinned
-                ? "bg-orange-600/15 border-orange-500/40 text-orange-500"
-                : isDark
-                  ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                  : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
-            )}
-          >
-            <Pin
-              size={14}
-              strokeWidth={2.4}
-              className={cn("shrink-0", isPinned ? "fill-orange-500" : "")}
-            />
-            <span className="truncate">{isPinned ? "Pinned" : "Pin"}</span>
-          </button>
+        {/* Standalone fallback utility bar when rendered outside ASRBaseModal */}
+        {!headerActionsSlot && (
+          <div className="px-4 pb-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleTogglePin}
+              aria-pressed={isPinned}
+              className={cn(
+                "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                isPinned
+                  ? "bg-orange-600/15 border-orange-500/40 text-orange-500"
+                  : isDark
+                    ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                    : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+              )}
+            >
+              <Pin
+                size={14}
+                strokeWidth={2.4}
+                className={cn("shrink-0", isPinned ? "fill-orange-500" : "")}
+              />
+              <span className="truncate">{isPinned ? "Pinned" : "Pin"}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleToggleCompare}
-            aria-pressed={isCompareOpen}
-            className={cn(
-              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-              isCompareOpen
-                ? "bg-orange-600 text-white border-orange-500"
-                : isDark
-                  ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                  : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
-            )}
-          >
-            <ArrowLeftRight size={14} strokeWidth={2.4} className="shrink-0" />
-            <span className="truncate">{isCompareOpen ? "Close H2H" : "H2H"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportStoryCard}
-            disabled={storyStatus === "busy"}
-            aria-label="Export 9:16 athlete story card PNG"
-            title="Share or download 9:16 Story Card"
-            className={cn(
-              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-              storyStatus === "shared" || storyStatus === "saved"
-                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
-                : isDark
-                  ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                  : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
-            )}
-          >
-            {storyStatus === "busy" ? (
-              <Loader2 size={14} className="animate-spin shrink-0" />
-            ) : storyStatus === "shared" || storyStatus === "saved" ? (
-              <Check size={14} strokeWidth={2.5} className="shrink-0" />
-            ) : (
-              <Share2 size={14} strokeWidth={2.4} className="shrink-0" />
-            )}
-            <span className="truncate">
-              {storyStatus === "busy"
-                ? "Saving"
-                : storyStatus === "shared"
-                  ? "Shared"
-                  : storyStatus === "saved"
-                    ? "Saved"
-                    : "Story"}
-            </span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleToggleCompare}
+              aria-pressed={isCompareOpen}
+              className={cn(
+                "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                isCompareOpen
+                  ? "bg-orange-600 text-white border-orange-500"
+                  : isDark
+                    ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                    : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+              )}
+            >
+              <ArrowLeftRight size={14} strokeWidth={2.4} className="shrink-0" />
+              <span className="truncate">{isCompareOpen ? "Close H2H" : "H2H"}</span>
+            </button>
+          </div>
+        )}
 
         {/* When Head-to-Head is open, let it cleanly own the modal body */}
         {compareParam ? (
@@ -803,13 +880,9 @@ export const PlayerDetails = React.memo(
                   : "border-black/[0.06] bg-white/95",
               )}
             >
-              <ASRNeonToggle
-                options={[
-                  { label: "RUNS", value: "runs" },
-                  { label: "SETS", value: "sets" },
-                  { label: "BIO", value: "bio" },
-                ]}
-                activeOption={uiTab}
+              <InspectorSegmentedControl
+                options={playerTabs}
+                value={effectiveUiTab}
                 onChange={(t) => {
                   setUiTab(t);
                   React.startTransition(() => {
@@ -819,7 +892,7 @@ export const PlayerDetails = React.memo(
                   scrollToTop();
                 }}
                 theme={theme}
-                className="w-full"
+                fullWidth
                 roleVariant="tablist"
                 ariaLabel="Player sections"
               />
@@ -831,13 +904,15 @@ export const PlayerDetails = React.memo(
                 isDark ? "bg-[#030303]" : "bg-white",
               )}
             >
-              {contentTab === "runs" && (
-                <div className="asr-fade-in flex flex-col px-4 py-4 gap-3.5">
+              {effectiveContentTab === "runs" && (
+                <InspectorTabContainer tight>
                   {/* Inline Season + Sort Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 w-full">
                     <InspectorSegmentedControl
                       ariaLabel="Season"
+                      roleVariant="tablist"
                       theme={theme}
+                      className="shrink-0"
                       value={uiMode}
                       onChange={(nextMode) => {
                         setUiMode(nextMode);
@@ -847,7 +922,7 @@ export const PlayerDetails = React.memo(
                         syncUrlParams({ mode: nextMode });
                       }}
                       options={[
-                        { value: "all-time", label: "All-Time" },
+                        { value: "all-time", label: "ALL-TIME" },
                         { value: "2026", label: "2026" },
                       ]}
                     />
@@ -1024,11 +1099,62 @@ export const PlayerDetails = React.memo(
                     />
                   )}
 
-                </div>
+                </InspectorTabContainer>
               )}
 
-              {contentTab === "sets" && (
-                <div className="asr-fade-in flex flex-col px-4 py-4 gap-3.5">
+              {effectiveContentTab === "sets" && (
+                <InspectorTabContainer tight>
+                  {(rankListSets.length > 1 || coursesSet.length > 0) && (
+                    <div
+                      className={cn(
+                        "flex items-center gap-2 w-full",
+                        coursesSet.length > 0 ? "justify-between" : "justify-end",
+                      )}
+                    >
+                      {coursesSet.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenFilteredMap(
+                              setLocFilter.country,
+                              setLocFilter.city,
+                              meta?.name || player.name,
+                            )
+                          }
+                          className={cn(
+                            "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                            isDark
+                              ? "bg-zinc-900 border-white/[0.08] text-zinc-200 hover:bg-zinc-800"
+                              : "bg-zinc-100 border-black/[0.08] text-zinc-800 hover:bg-zinc-200",
+                          )}
+                        >
+                          <MapIcon size={12} />
+                          <span>Map ({filteredRankListSets.length})</span>
+                        </button>
+                      )}
+                      {rankListSets.length > 1 && (
+                        <InspectorSortMenu
+                          theme={theme}
+                          ariaLabel="Sort verified sets"
+                          value={setSort}
+                          direction={setSortDir}
+                          options={[
+                            { value: "impact", label: "Impact", desc: "Most verified runs" },
+                            { value: "date", label: "Date", desc: "Date course was set" },
+                            { value: "name", label: "Name", desc: "Alphabetical" },
+                          ]}
+                          onSelect={(next) => {
+                            setSetSort(next);
+                            setSetSortDir(next === "name" ? "asc" : "desc");
+                          }}
+                          onToggleDirection={() =>
+                            setSetSortDir((d) => (d === "desc" ? "asc" : "desc"))
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+
                   <CompactKpiStrip
                     theme={theme}
                     items={[
@@ -1083,53 +1209,6 @@ export const PlayerDetails = React.memo(
                     />
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <SectionTitle noPadding>Verified Sets</SectionTitle>
-                    <div className="flex items-center gap-1.5">
-                      {rankListSets.length > 1 && (
-                        <InspectorSortMenu
-                          theme={theme}
-                          ariaLabel="Sort verified sets"
-                          value={setSort}
-                          direction={setSortDir}
-                          options={[
-                            { value: "impact", label: "Impact", desc: "Most verified runs" },
-                            { value: "date", label: "Date", desc: "Date course was set" },
-                            { value: "name", label: "Name", desc: "Alphabetical" },
-                          ]}
-                          onSelect={(next) => {
-                            setSetSort(next);
-                            setSetSortDir(next === "name" ? "asc" : "desc");
-                          }}
-                          onToggleDirection={() =>
-                            setSetSortDir((d) => (d === "desc" ? "asc" : "desc"))
-                          }
-                        />
-                      )}
-                      {coursesSet.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleOpenFilteredMap(
-                              setLocFilter.country,
-                              setLocFilter.city,
-                              meta?.name || player.name,
-                            )
-                          }
-                          className={cn(
-                            "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                            isDark
-                              ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                              : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
-                          )}
-                        >
-                          <MapIcon size={12} />
-                          <span>Map ({filteredRankListSets.length})</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
                   {filteredRankListSets.length > 0 ? (
                     <ASRRankList
                       athletes={filteredRankListSets}
@@ -1164,21 +1243,20 @@ export const PlayerDetails = React.memo(
                       message="No official courses set by this athlete yet."
                     />
                   )}
-
-                </div>
+                </InspectorTabContainer>
               )}
 
-              {contentTab === "bio" && (
+              {effectiveContentTab === "bio" && (
                 <InspectorTabContainer tight>
                   {/* Secondary Career Stats */}
                   <div className="flex flex-col gap-2.5">
-                    <SectionTitle>Career Details</SectionTitle>
+                    <SectionTitle noPadding>Career Details</SectionTitle>
                     <InspectorSpecGrid items={careerSpecs} theme={theme} />
                   </div>
 
                   {/* Socials & Affiliations */}
                   <div className="flex flex-col gap-2.5">
-                    <SectionTitle>Affiliations &amp; Gear</SectionTitle>
+                    <SectionTitle noPadding>Affiliations &amp; Gear</SectionTitle>
                     <div className="flex flex-col gap-2">
                       {meta.igHandle && (() => {
                         const igUrl = normalizeSocialUrl("instagram", meta.igHandle);

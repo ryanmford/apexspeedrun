@@ -513,7 +513,7 @@ export const ASRCompareDrawer = React.memo(
                 <span className="flex items-center gap-2 min-w-0">
                   <Pin size={13} className="text-orange-500 fill-orange-500 shrink-0" />
                   <span className="text-xs font-black uppercase tracking-wide truncate">
-                    Compare vs {pinnedCandidate.name}
+                    H2H vs {pinnedCandidate.name}
                   </span>
                 </span>
                 <span className="font-mono text-[11px] font-black tabular-nums text-orange-500 shrink-0">
@@ -534,7 +534,7 @@ export const ASRCompareDrawer = React.memo(
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={`Compare ${baseRecord.name} against...`}
+                placeholder={`H2H ${baseRecord.name} against...`}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -882,15 +882,15 @@ export const ASRCompareDrawer = React.memo(
                   options={[
                     {
                       value: "shared" as MatrixTab,
-                      label: `Shared (${comparison.shared.length})`,
+                      label: `SHARED (${comparison.shared.length})`,
                     },
                     {
                       value: "onlyBase" as MatrixTab,
-                      label: `Only A (${comparison.onlyBase.length})`,
+                      label: `ONLY A (${comparison.onlyBase.length})`,
                     },
                     {
                       value: "onlyOpp" as MatrixTab,
-                      label: `Only B (${comparison.onlyOpp.length})`,
+                      label: `ONLY B (${comparison.onlyOpp.length})`,
                     },
                   ]}
                 />

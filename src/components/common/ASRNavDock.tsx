@@ -1,5 +1,5 @@
 import React, { startTransition, useEffect, useState } from "react";
-import { MapPin, Trophy, Plus, Home, Users } from "lucide-react";
+import { MapPin, Trophy, Plus, Home, Search } from "lucide-react";
 import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
@@ -12,23 +12,24 @@ interface ASRNavDockProps {
 }
 
 const NAV_ITEMS = [
-  { id: "home", icon: Home, label: "HOME" },
-  { id: "courses", icon: MapPin, label: "COURSES" },
-  { id: "submit", icon: Plus, label: "SUBMIT" },
-  { id: "rankings", icon: Users, label: "RANKINGS" },
-  { id: "hof", icon: Trophy, label: "HOF" },
+  { id: "home", icon: Home, label: "Home" },
+  { id: "courses", icon: MapPin, label: "Courses" },
+  { id: "submit", icon: Plus, label: "Submit" },
+  { id: "rankings", icon: Trophy, label: "Rankings" },
+  { id: "search", icon: Search, label: "Search" },
 ] as const;
 
-function resolveNavIndex(view: string): number {
+function resolveNavIndex(view: string, isSearchOpen: boolean): number {
+  if (isSearchOpen) return 4;
   if (view === "home") return 0;
   if (view === "courses" || view === "map") return 1;
   if (
     view === "rankings" ||
+    view === "hof" ||
     ["players", "teams", "gyms", "regions", "setters"].includes(view)
   ) {
     return 3;
   }
-  if (view === "hof") return 4;
   return -1;
 }
 
@@ -39,6 +40,8 @@ export const ASRNavDock = React.memo(
     const isKeyboardOpen = useAppStore((s) => s.isKeyboardOpen);
     const setIsKeyboardOpen = useAppStore((s) => s.setIsKeyboardOpen);
     const isMapInspectorOpen = useAppStore((s) => s.isMapInspectorOpen);
+    const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+    const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
     const triggerMapReset = useAppStore((s) => s.triggerMapReset);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
@@ -170,8 +173,8 @@ export const ASRNavDock = React.memo(
     }, [setIsCompact]);
 
     const effectiveView = optimisticView ?? currentView;
-    const activeIndex = resolveNavIndex(effectiveView);
-    const isHidden = isKeyboardOpen || isMapInspectorOpen;
+    const activeIndex = resolveNavIndex(effectiveView, isSearchOpen);
+    const isHidden = (isKeyboardOpen && !isSearchOpen) || isMapInspectorOpen;
 
     return (
       <div
@@ -216,22 +219,44 @@ export const ASRNavDock = React.memo(
             {NAV_ITEMS.map((item, idx) => {
               const isActive = idx === activeIndex;
               const Icon = item.icon;
+              const isActionTrigger = item.id === "submit" || item.id === "search";
 
               return (
                 <button
                   key={item.id}
                   type="button"
-                  aria-label={`View ${item.label}`}
-                  aria-current={isActive ? "page" : undefined}
-                  onMouseEnter={() => preloadRouteChunk(item.id)}
-                  onFocus={() => preloadRouteChunk(item.id)}
-                  onTouchStart={() => preloadRouteChunk(item.id)}
+                  aria-label={
+                    item.id === "search"
+                      ? "Open Global Search"
+                      : item.id === "submit"
+                        ? "Submit Run or Course"
+                        : `View ${item.label}`
+                  }
+                  aria-current={!isActionTrigger && isActive ? "page" : undefined}
+                  aria-expanded={item.id === "search" ? isSearchOpen : undefined}
+                  onMouseEnter={() => {
+                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                  }}
+                  onFocus={() => {
+                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                  }}
+                  onTouchStart={() => {
+                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                  }}
                   onClick={() => {
                     if (item.id === "submit") {
+                      setIsSearchOpen(false);
                       setIsSubmitModalOpen(true);
                       return;
                     }
-                    if (isActive || (item.id === "hof" && currentView === "hof")) {
+                    if (item.id === "search") {
+                      setIsSearchOpen(!isSearchOpen);
+                      return;
+                    }
+                    if (isSearchOpen) {
+                      setIsSearchOpen(false);
+                    }
+                    if (isActive && !isSearchOpen) {
                       if (item.id === "courses") {
                         setIsCompact(false);
                         triggerMapReset();

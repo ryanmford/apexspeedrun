@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   MapPin,
   ChevronDown,
@@ -22,6 +22,7 @@ import {
 } from "../../../hooks/useASRData";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
 import { ASREmptyState } from "../../common/ASREmptyState";
+import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import type { CourseData, RecentFeedItem } from "../../../types";
 
 export interface RecentSetItem extends CourseData {
@@ -61,7 +62,11 @@ function computeRunLq(item: RecentFeedItem): string | null {
     typeof item.time === "number" && Number.isFinite(item.time) && item.time > 0
       ? item.time
       : (() => {
-          const parsed = Number(String(item.result || "").replace(/s$/i, "").trim());
+          const parsed = Number(
+            String(item.result || "")
+              .replace(/s$/i, "")
+              .trim(),
+          );
           return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
         })();
   if (!runTime || !item.course) return null;
@@ -85,108 +90,6 @@ function buildLocationLabel(
     .join(", ");
 }
 
-interface RecentFeedPanelProps {
-  title: string;
-  icon: React.ReactNode;
-  iconBgClass: string;
-  chartType: "set" | "run";
-  chartColor: "emerald" | "pink";
-  chartData: { date: string; count?: number }[];
-  isLoading: boolean;
-  isEmpty: boolean;
-  emptyTitle: string;
-  emptyMessage: string;
-  theme: "light" | "dark";
-  hasMore: boolean;
-  onShowMore: () => void;
-  loadMoreHoverClass: string;
-  children: React.ReactNode;
-}
-
-function RecentFeedPanel({
-  title,
-  icon,
-  iconBgClass,
-  chartType,
-  chartColor,
-  chartData,
-  isLoading,
-  isEmpty,
-  emptyTitle,
-  emptyMessage,
-  theme,
-  hasMore,
-  onShowMore,
-  loadMoreHoverClass,
-  children,
-}: RecentFeedPanelProps) {
-  return (
-    <div className="mt-8 sm:mt-10 mb-4 sm:mb-8 w-full max-w-4xl mx-auto px-2">
-      <div className="flex flex-col bg-white dark:bg-zinc-950/70 border border-black/[0.08] dark:border-white/[0.08] rounded-2xl overflow-hidden">
-        <div className="p-4 sm:p-6 pb-5 sm:pb-6 border-b border-black/[0.06] dark:border-white/[0.06]">
-          <div className="flex items-center gap-3 mb-5">
-            <div className={cn("p-2 rounded-xl", iconBgClass)}>{icon}</div>
-            <h3 className="font-display text-lg sm:text-xl font-black uppercase tracking-tight text-zinc-900 dark:text-white leading-none">
-              {title}
-            </h3>
-          </div>
-
-          <ASRWeeklyActivityChart
-            runs={chartData}
-            type={chartType}
-            themeColor={chartColor}
-            isLoading={isLoading}
-          />
-        </div>
-
-        {!isLoading && isEmpty ? (
-          <div className="p-6">
-            <ASREmptyState
-              theme={theme}
-              title={emptyTitle}
-              message={emptyMessage}
-            />
-          </div>
-        ) : (
-          <div className="flex flex-col divide-y divide-black/[0.06] dark:divide-white/[0.06]">
-            {isLoading
-              ? Array.from({ length: 4 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-3 px-4 sm:px-6 py-3.5 animate-pulse"
-                  >
-                    <div className="w-8 h-8 rounded-lg bg-black/[0.05] dark:bg-white/[0.06] shrink-0" />
-                    <div className="flex-1 flex flex-col gap-1.5">
-                      <div className="h-3.5 w-40 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-                      <div className="h-2.5 w-28 rounded bg-black/[0.04] dark:bg-white/[0.05]" />
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] shrink-0" />
-                  </div>
-                ))
-              : children}
-
-            {!isLoading && hasMore && (
-              <div className="p-2.5 sm:p-3 flex justify-center">
-                <button
-                  type="button"
-                  className={cn(
-                    "group w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.99] text-[11px] font-black tracking-[0.14em] uppercase text-zinc-600 dark:text-zinc-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    loadMoreHoverClass,
-                  )}
-                  onClick={onShowMore}
-                >
-                  <ChevronDown className="w-4 h-4 group-hover:translate-y-0.5 transition-transform" />
-                  <span>Load More</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export const RecentActivitySection = React.memo(
   ({
     isLoading,
@@ -202,387 +105,498 @@ export const RecentActivitySection = React.memo(
     onPlayVideo,
     onNavigateEntity,
   }: RecentActivitySectionProps) => {
+    const [activeTab, setActiveTab] = useState<"runs" | "sets">("runs");
+
+    const isRunsTab = activeTab === "runs";
+    const isEmpty = isRunsTab
+      ? recentFeed.length === 0
+      : recentSets.length === 0;
+    const hasMore = isRunsTab
+      ? recentFeed.length > homeVisibleRuns
+      : recentSets.length > homeVisibleSets;
+
     return (
-      <>
-        {/* Unified Sets Section */}
-        <RecentFeedPanel
-          title="Recent Sets"
-          icon={<MapPin className="w-5 h-5 text-emerald-500" />}
-          iconBgClass="bg-emerald-500/10"
-          chartType="set"
-          chartColor="emerald"
-          chartData={allSetsWithDates}
-          isLoading={isLoading}
-          isEmpty={recentSets.length === 0}
-          emptyTitle="NO RECENT SETS"
-          emptyMessage="Newly added courses will appear here once synced."
-          theme={theme}
-          hasMore={recentSets.length > homeVisibleSets}
-          onShowMore={onShowMoreSets}
-          loadMoreHoverClass="hover:text-emerald-500"
-        >
-          {(() => {
-            let currentMonth = "";
-            return recentSets.slice(0, homeVisibleSets).map((item, idx) => {
-              const dateObj = new Date(item.timestamp);
-              const dayStr = dateObj.getDate().toString();
-              const monthStr = `${dateObj.toLocaleString("default", {
-                month: "short",
-              })} ${dateObj.getFullYear()}`;
-              const isNewMonth =
-                Boolean(monthStr) && monthStr !== currentMonth;
-              if (isNewMonth) {
-                currentMonth = monthStr;
-              }
-              const courseFlag = fixCountryEntity(
-                item.country || "",
-                item.flag || "",
-              ).flag;
+      <div className="w-full">
+        <div className="flex flex-col bg-white dark:bg-zinc-950/70 border border-black/[0.08] dark:border-white/[0.08] rounded-2xl overflow-hidden">
+          {/* Unified Header + Segmented Activity Tab Toggle */}
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/60 dark:bg-white/[0.015]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Activity
+                className={cn(
+                  "w-4 h-4 shrink-0",
+                  isRunsTab ? "text-orange-500" : "text-emerald-500",
+                )}
+              />
+              <span className="text-[11px] sm:text-xs font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white truncate">
+                Recent Activity
+              </span>
+            </div>
 
-              const setterNames: string[] = (
-                Array.isArray(item.leadSetters)
-                  ? item.leadSetters
-                  : String(item.leadSetters || item.setter || "Local Community").split(",")
-              )
-                .map((s) => s.trim())
-                .filter(Boolean);
-              const setterLabel = setterNames.join(", ");
+            <InspectorSegmentedControl<"runs" | "sets">
+              ariaLabel="Recent activity feed"
+              roleVariant="tablist"
+              size="sm"
+              theme={theme}
+              className="shrink-0"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={[
+                { value: "runs", label: "RUNS", ariaLabel: "Recent Runs" },
+                { value: "sets", label: "SETS", ariaLabel: "Recent Sets" },
+              ]}
+            />
+          </div>
 
-              const videoLink = item.videoUrl || item.demoVideo;
-              const locLabel = buildLocationLabel(
-                item.city,
-                item.stateProv,
-                item.country,
-              );
+          {/* Default-Visible 52-Week Activity Heatmap */}
+          <div className="p-4 sm:p-6 border-b border-black/[0.06] dark:border-white/[0.06]">
+            <ASRWeeklyActivityChart
+              runs={isRunsTab ? allRunsWithDates : allSetsWithDates}
+              type={isRunsTab ? "run" : "set"}
+              themeColor={isRunsTab ? "orange" : "emerald"}
+              isLoading={isLoading}
+            />
+          </div>
 
-              return (
-                <React.Fragment key={`set-${item.name}-${idx}`}>
-                  {isNewMonth && (
-                    <div className="px-4 sm:px-6 py-1.5 bg-black/[0.02] dark:bg-white/[0.02]">
-                      <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
-                        {monthStr}
-                      </span>
-                    </div>
-                  )}
-                  <div
-                    className="relative group/card flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 hover:bg-black/[0.025] dark:hover:bg-white/[0.03] active:bg-black/[0.04] dark:active:bg-white/[0.05] transition-colors min-w-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-emerald-500"
-                    onMouseEnter={() => {
-                      if (item.name) prefetchCourseDetail(item.name);
-                    }}
-                    onMouseLeave={() => {
-                      if (item.name) cancelPrefetchCourseDetail(item.name);
-                    }}
-                  >
-                    <button
-                      type="button"
-                      aria-label={`Inspect course ${item.name}`}
-                      onFocus={() => {
-                        if (item.name) prefetchCourseDetail(item.name);
-                      }}
-                      onBlur={() => {
-                        if (item.name) cancelPrefetchCourseDetail(item.name);
-                      }}
-                      onClick={() =>
-                        onNavigateEntity(
-                          "course",
-                          item as unknown as Record<string, unknown>,
-                        )
-                      }
-                      className="absolute inset-0 z-10 cursor-pointer outline-none"
-                    />
-
-                    <div className="relative z-10 pointer-events-none flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
-                      <div className="w-8 h-8 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-emerald-500/40">
-                        <span className="text-xs font-mono font-black tabular-nums text-zinc-900 dark:text-white">
-                          {dayStr}
-                        </span>
+          {/* Feed Body */}
+          {!isLoading && isEmpty ? (
+            <div className="p-6">
+              <ASREmptyState
+                theme={theme}
+                title={isRunsTab ? "NO RECENT RUNS" : "NO RECENT SETS"}
+                message={
+                  isRunsTab
+                    ? "Verified runs will appear here once synced."
+                    : "Newly added courses will appear here once synced."
+                }
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col divide-y divide-black/[0.06] dark:divide-white/[0.06]">
+              {isLoading
+                ? Array.from({ length: 4 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-3 px-4 sm:px-6 py-3.5 animate-pulse"
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-black/[0.05] dark:bg-white/[0.06] shrink-0" />
+                      <div className="flex-1 flex flex-col gap-1.5">
+                        <div className="h-3.5 w-40 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
+                        <div className="h-2.5 w-28 rounded bg-black/[0.04] dark:bg-white/[0.05]" />
                       </div>
+                      <div className="w-10 h-10 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] shrink-0" />
+                    </div>
+                  ))
+                : isRunsTab
+                  ? (() => {
+                      let currentMonth = "";
+                      return recentFeed
+                        .slice(0, homeVisibleRuns)
+                        .map((item, idx) => {
+                          const fires = item.fireCount || 0;
+                          const rank = item.rank || 0;
+                          const playerName = String(item.name || "").trim();
+                          const courseName = String(
+                            item.courseName ||
+                              item.course?.name ||
+                              "UNKNOWN COURSE",
+                          ).trim();
+                          const resultVal = formatRunTimeResult(
+                            item.result,
+                            item.time,
+                          );
+                          const lqVal = computeRunLq(item);
 
-                      <div className="flex flex-col items-start text-left gap-0.5 min-w-0 flex-1">
-                        <span className="text-sm sm:text-[15px] font-black text-zinc-900 dark:text-white uppercase transition-colors flex items-center gap-1.5 min-w-0 max-w-full group-hover/card:text-emerald-500">
-                          {courseFlag && (
-                            <span className="text-[12px] opacity-90 shrink-0">
-                              {courseFlag}
-                            </span>
-                          )}
-                          <span className="truncate">{item.name}</span>
-                        </span>
+                          const athleteFlag = item.athlete
+                            ? getCombinedFlags(item.athlete).trim()
+                            : "";
 
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 max-w-full min-w-0">
-                          {locLabel && (
-                            <span className="inline-flex items-center gap-1 truncate max-w-full">
-                              <MapPin className="w-3 h-3 shrink-0 opacity-75" />
-                              <span className="truncate">{locLabel}</span>
-                            </span>
-                          )}
-                          {setterLabel && (
-                            setterNames.length > 0 &&
-                            setterLabel.toLowerCase() !== "local community" ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onNavigateEntity("setter", {
-                                    name: setterNames[0],
-                                  })
-                                }
-                                aria-label={`View setter profile for ${setterNames[0]}`}
-                                className="relative z-20 pointer-events-auto inline-flex items-center gap-1 truncate max-w-full text-zinc-600 dark:text-zinc-300 hover:text-emerald-500 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                          const rankBadge =
+                            rank === 1
+                              ? { icon: "🥇" }
+                              : rank === 2
+                                ? { icon: "🥈" }
+                                : rank === 3
+                                  ? { icon: "🥉" }
+                                  : null;
+
+                          const dateObj =
+                            item.timeString && item.timeString !== "LATEST"
+                              ? parseCalendarDate(item.timeString)
+                              : null;
+                          const dayStr =
+                            dateObj && !isNaN(dateObj.getTime())
+                              ? dateObj.getDate().toString()
+                              : "";
+                          const monthStr =
+                            dateObj && !isNaN(dateObj.getTime())
+                              ? `${dateObj.toLocaleString("default", {
+                                  month: "short",
+                                })} ${dateObj.getFullYear()}`
+                              : "";
+
+                          const isNewMonth =
+                            Boolean(monthStr) && monthStr !== currentMonth;
+                          if (isNewMonth) {
+                            currentMonth = monthStr;
+                          }
+
+                          const videoLink =
+                            item.videoUrl || item.course?.demoVideo;
+                          const runPlayerKey = normalizeName(
+                            item.athlete?.pKey ||
+                              item.athlete?.name ||
+                              item.name ||
+                              "",
+                          );
+                          const runCourseName =
+                            item.course?.name || item.courseName || "";
+                          const courseCity = item.course?.city
+                            ? `, ${item.course.city}`
+                            : "";
+
+                          return (
+                            <React.Fragment key={`${item.id}-${idx}`}>
+                              {isNewMonth && (
+                                <div className="px-4 sm:px-6 py-1.5 bg-black/[0.02] dark:bg-white/[0.02]">
+                                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
+                                    {monthStr}
+                                  </span>
+                                </div>
+                              )}
+                              <div
+                                className="relative group/card flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 hover:bg-black/[0.025] dark:hover:bg-white/[0.03] active:bg-black/[0.04] dark:active:bg-white/[0.05] transition-colors min-w-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-orange-500"
+                                onMouseEnter={() => {
+                                  if (runPlayerKey)
+                                    prefetchPlayerDetail(runPlayerKey);
+                                  if (runCourseName)
+                                    prefetchCourseDetail(runCourseName);
+                                }}
+                                onMouseLeave={() => {
+                                  if (runPlayerKey)
+                                    cancelPrefetchPlayerDetail(runPlayerKey);
+                                  if (runCourseName)
+                                    cancelPrefetchCourseDetail(runCourseName);
+                                }}
                               >
-                                <Waypoints className="w-3 h-3 shrink-0 opacity-75" />
-                                <span className="truncate">{setterLabel}</span>
-                              </button>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 truncate max-w-full text-zinc-600 dark:text-zinc-300">
-                                <Waypoints className="w-3 h-3 shrink-0 opacity-75" />
-                                <span className="truncate">{setterLabel}</span>
-                              </span>
-                            )
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                                <button
+                                  type="button"
+                                  aria-label={`View athlete profile for ${playerName}`}
+                                  onFocus={() => {
+                                    if (runPlayerKey)
+                                      prefetchPlayerDetail(runPlayerKey);
+                                  }}
+                                  onBlur={() => {
+                                    if (runPlayerKey)
+                                      cancelPrefetchPlayerDetail(runPlayerKey);
+                                  }}
+                                  onClick={() =>
+                                    onNavigateEntity(
+                                      "player",
+                                      (item.athlete || {
+                                        name: item.name,
+                                      }) as unknown as Record<string, unknown>,
+                                    )
+                                  }
+                                  className="absolute inset-0 z-10 cursor-pointer outline-none"
+                                />
 
-                    {videoLink && (
-                      <div className="relative z-20 flex items-center justify-center shrink-0">
-                        <button
-                          type="button"
-                          aria-label={`Watch rules video for ${item.name}`}
-                          className="min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                          onClick={() =>
-                            onPlayVideo(videoLink, `${item.name} · Course Rules`)
+                                <div className="relative z-10 pointer-events-none flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
+                                  <div className="w-8 h-8 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-orange-500/40">
+                                    {dayStr ? (
+                                      <span className="text-xs font-mono font-black tabular-nums text-zinc-900 dark:text-white">
+                                        {dayStr}
+                                      </span>
+                                    ) : (
+                                      <Activity className="w-3.5 h-3.5 text-orange-500/70" />
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-col items-start text-left gap-0.5 min-w-0 flex-1">
+                                    <span className="text-sm sm:text-[15px] font-black text-zinc-900 dark:text-white uppercase transition-colors flex items-center gap-1.5 min-w-0 max-w-full group-hover/card:text-orange-500">
+                                      {athleteFlag && (
+                                        <span className="text-[12px] opacity-90 shrink-0">
+                                          {athleteFlag}
+                                        </span>
+                                      )}
+                                      <span className="truncate">
+                                        {playerName}
+                                      </span>
+                                    </span>
+
+                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 max-w-full min-w-0">
+                                      {runCourseName ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onNavigateEntity(
+                                              "course",
+                                              (item.course || {
+                                                name: runCourseName,
+                                              }) as unknown as Record<
+                                                string,
+                                                unknown
+                                              >,
+                                            )
+                                          }
+                                          aria-label={`Inspect course ${courseName}`}
+                                          className="relative z-20 pointer-events-auto inline-flex items-center gap-1 truncate max-w-full hover:text-orange-600 dark:hover:text-orange-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                                        >
+                                          <MapPin className="w-3 h-3 shrink-0 opacity-75" />
+                                          <span className="truncate">
+                                            {courseName}
+                                            {courseCity}
+                                          </span>
+                                        </button>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 truncate max-w-full">
+                                          <MapPin className="w-3 h-3 shrink-0 opacity-75" />
+                                          <span className="truncate">
+                                            {courseName}
+                                            {courseCity}
+                                          </span>
+                                        </span>
+                                      )}
+
+                                      <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-zinc-700 dark:text-zinc-300 shrink-0">
+                                        <Timer className="w-3 h-3 shrink-0 opacity-75" />
+                                        <span>{resultVal}</span>
+                                        {lqVal && (
+                                          <span className="text-zinc-500 dark:text-zinc-400">
+                                            · {lqVal}
+                                          </span>
+                                        )}
+                                        {rankBadge && (
+                                          <span className="text-[13px] leading-none">
+                                            {rankBadge.icon}
+                                          </span>
+                                        )}
+                                        {fires > 0 && (
+                                          <span className="text-[11px] leading-none tracking-[0.15em]">
+                                            {"🔥".repeat(Math.min(3, fires))}
+                                          </span>
+                                        )}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {videoLink && (
+                                  <div className="relative z-20 flex items-center justify-center shrink-0">
+                                    <button
+                                      type="button"
+                                      aria-label={`Watch run video by ${playerName} on ${courseName}`}
+                                      className="min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-orange-500 hover:bg-orange-500/10 active:scale-95 flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                                      onClick={() =>
+                                        onPlayVideo(
+                                          videoLink,
+                                          `${playerName} · ${courseName} (${resultVal})`,
+                                        )
+                                      }
+                                    >
+                                      <Play
+                                        className="w-[18px] h-[18px]"
+                                        strokeWidth={2.75}
+                                      />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </React.Fragment>
+                          );
+                        });
+                    })()
+                  : (() => {
+                      let currentMonth = "";
+                      return recentSets
+                        .slice(0, homeVisibleSets)
+                        .map((item, idx) => {
+                          const dateObj = new Date(item.timestamp);
+                          const dayStr = dateObj.getDate().toString();
+                          const monthStr = `${dateObj.toLocaleString(
+                            "default",
+                            {
+                              month: "short",
+                            },
+                          )} ${dateObj.getFullYear()}`;
+                          const isNewMonth =
+                            Boolean(monthStr) && monthStr !== currentMonth;
+                          if (isNewMonth) {
+                            currentMonth = monthStr;
                           }
-                        >
-                          <Play
-                            className="w-[18px] h-[18px]"
-                            strokeWidth={2.75}
-                          />
-                        </button>
-                      </div>
+                          const courseFlag = fixCountryEntity(
+                            item.country || "",
+                            item.flag || "",
+                          ).flag;
+
+                          const setterNames: string[] = (
+                            Array.isArray(item.leadSetters)
+                              ? item.leadSetters
+                              : String(
+                                  item.leadSetters ||
+                                    item.setter ||
+                                    "Local Community",
+                                ).split(",")
+                          )
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const setterLabel = setterNames.join(", ");
+
+                          const videoLink = item.videoUrl || item.demoVideo;
+                          const locLabel = buildLocationLabel(
+                            item.city,
+                            item.stateProv,
+                            item.country,
+                          );
+
+                          return (
+                            <React.Fragment key={`set-${item.name}-${idx}`}>
+                              {isNewMonth && (
+                                <div className="px-4 sm:px-6 py-1.5 bg-black/[0.02] dark:bg-white/[0.02]">
+                                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
+                                    {monthStr}
+                                  </span>
+                                </div>
+                              )}
+                              <div
+                                className="relative group/card flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 hover:bg-black/[0.025] dark:hover:bg-white/[0.03] active:bg-black/[0.04] dark:active:bg-white/[0.05] transition-colors min-w-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-emerald-500"
+                                onMouseEnter={() => {
+                                  if (item.name)
+                                    prefetchCourseDetail(item.name);
+                                }}
+                                onMouseLeave={() => {
+                                  if (item.name)
+                                    cancelPrefetchCourseDetail(item.name);
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Inspect course ${item.name}`}
+                                  onFocus={() => {
+                                    if (item.name)
+                                      prefetchCourseDetail(item.name);
+                                  }}
+                                  onBlur={() => {
+                                    if (item.name)
+                                      cancelPrefetchCourseDetail(item.name);
+                                  }}
+                                  onClick={() =>
+                                    onNavigateEntity(
+                                      "course",
+                                      item as unknown as Record<
+                                        string,
+                                        unknown
+                                      >,
+                                    )
+                                  }
+                                  className="absolute inset-0 z-10 cursor-pointer outline-none"
+                                />
+
+                                <div className="relative z-10 pointer-events-none flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
+                                  <div className="w-8 h-8 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-emerald-500/40">
+                                    <span className="text-xs font-mono font-black tabular-nums text-zinc-900 dark:text-white">
+                                      {dayStr}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-col items-start text-left gap-0.5 min-w-0 flex-1">
+                                    <span className="text-sm sm:text-[15px] font-black text-zinc-900 dark:text-white uppercase transition-colors flex items-center gap-1.5 min-w-0 max-w-full group-hover/card:text-emerald-500">
+                                      {courseFlag && (
+                                        <span className="text-[12px] opacity-90 shrink-0">
+                                          {courseFlag}
+                                        </span>
+                                      )}
+                                      <span className="truncate">
+                                        {item.name}
+                                      </span>
+                                    </span>
+
+                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 max-w-full min-w-0">
+                                      {locLabel && (
+                                        <span className="inline-flex items-center gap-1 truncate max-w-full">
+                                          <MapPin className="w-3 h-3 shrink-0 opacity-75" />
+                                          <span className="truncate">
+                                            {locLabel}
+                                          </span>
+                                        </span>
+                                      )}
+                                      {setterLabel &&
+                                        (setterNames.length > 0 &&
+                                        setterLabel.toLowerCase() !==
+                                          "local community" ? (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              onNavigateEntity("setter", {
+                                                name: setterNames[0],
+                                              })
+                                            }
+                                            aria-label={`View setter profile for ${setterNames[0]}`}
+                                            className="relative z-20 pointer-events-auto inline-flex items-center gap-1 truncate max-w-full text-zinc-600 dark:text-zinc-300 hover:text-emerald-500 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                          >
+                                            <Waypoints className="w-3 h-3 shrink-0 opacity-75" />
+                                            <span className="truncate">
+                                              {setterLabel}
+                                            </span>
+                                          </button>
+                                        ) : (
+                                          <span className="inline-flex items-center gap-1 truncate max-w-full text-zinc-600 dark:text-zinc-300">
+                                            <Waypoints className="w-3 h-3 shrink-0 opacity-75" />
+                                            <span className="truncate">
+                                              {setterLabel}
+                                            </span>
+                                          </span>
+                                        ))}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {videoLink && (
+                                  <div className="relative z-20 flex items-center justify-center shrink-0">
+                                    <button
+                                      type="button"
+                                      aria-label={`Watch rules video for ${item.name}`}
+                                      className="min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                      onClick={() =>
+                                        onPlayVideo(
+                                          videoLink,
+                                          `${item.name} · Course Rules`,
+                                        )
+                                      }
+                                    >
+                                      <Play
+                                        className="w-[18px] h-[18px]"
+                                        strokeWidth={2.75}
+                                      />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </React.Fragment>
+                          );
+                        });
+                    })()}
+
+              {!isLoading && hasMore && (
+                <div className="p-2.5 sm:p-3 flex justify-center">
+                  <button
+                    type="button"
+                    className={cn(
+                      "group w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.99] text-[11px] font-black tracking-[0.14em] uppercase text-zinc-600 dark:text-zinc-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      isRunsTab
+                        ? "hover:text-orange-500"
+                        : "hover:text-emerald-500",
                     )}
-                  </div>
-                </React.Fragment>
-              );
-            });
-          })()}
-        </RecentFeedPanel>
-
-        {/* Unified Runs Section */}
-        <RecentFeedPanel
-          title="Recent Runs"
-          icon={<Timer className="w-5 h-5 text-pink-500" />}
-          iconBgClass="bg-pink-500/10"
-          chartType="run"
-          chartColor="pink"
-          chartData={allRunsWithDates}
-          isLoading={isLoading}
-          isEmpty={recentFeed.length === 0}
-          emptyTitle="NO RECENT RUNS"
-          emptyMessage="Verified runs will appear here once synced."
-          theme={theme}
-          hasMore={recentFeed.length > homeVisibleRuns}
-          onShowMore={onShowMoreRuns}
-          loadMoreHoverClass="hover:text-pink-500"
-        >
-          {(() => {
-            let currentMonth = "";
-            return recentFeed.slice(0, homeVisibleRuns).map((item, idx) => {
-              const fires = item.fireCount || 0;
-              const rank = item.rank || 0;
-              const playerName = String(item.name || "").trim();
-              const courseName = String(
-                item.courseName || item.course?.name || "UNKNOWN COURSE",
-              ).trim();
-              const resultVal = formatRunTimeResult(item.result, item.time);
-              const lqVal = computeRunLq(item);
-
-              const athleteFlag = item.athlete
-                ? getCombinedFlags(item.athlete).trim()
-                : "";
-
-              const rankBadge =
-                rank === 1
-                  ? { icon: "🥇" }
-                  : rank === 2
-                    ? { icon: "🥈" }
-                    : rank === 3
-                      ? { icon: "🥉" }
-                      : null;
-
-              const dateObj =
-                item.timeString && item.timeString !== "LATEST"
-                  ? parseCalendarDate(item.timeString)
-                  : null;
-              const dayStr =
-                dateObj && !isNaN(dateObj.getTime())
-                  ? dateObj.getDate().toString()
-                  : "";
-              const monthStr =
-                dateObj && !isNaN(dateObj.getTime())
-                  ? `${dateObj.toLocaleString("default", {
-                      month: "short",
-                    })} ${dateObj.getFullYear()}`
-                  : "";
-
-              const isNewMonth =
-                Boolean(monthStr) && monthStr !== currentMonth;
-              if (isNewMonth) {
-                currentMonth = monthStr;
-              }
-
-              const videoLink = item.videoUrl || item.course?.demoVideo;
-              const runPlayerKey = normalizeName(
-                item.athlete?.pKey || item.athlete?.name || item.name || "",
-              );
-              const runCourseName = item.course?.name || item.courseName || "";
-              const courseCity = item.course?.city
-                ? `, ${item.course.city}`
-                : "";
-
-              return (
-                <React.Fragment key={`${item.id}-${idx}`}>
-                  {isNewMonth && (
-                    <div className="px-4 sm:px-6 py-1.5 bg-black/[0.02] dark:bg-white/[0.02]">
-                      <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
-                        {monthStr}
-                      </span>
-                    </div>
-                  )}
-                  <div
-                    className="relative group/card flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 hover:bg-black/[0.025] dark:hover:bg-white/[0.03] active:bg-black/[0.04] dark:active:bg-white/[0.05] transition-colors min-w-0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-pink-500"
-                    onMouseEnter={() => {
-                      if (runPlayerKey) prefetchPlayerDetail(runPlayerKey);
-                      if (runCourseName) prefetchCourseDetail(runCourseName);
-                    }}
-                    onMouseLeave={() => {
-                      if (runPlayerKey)
-                        cancelPrefetchPlayerDetail(runPlayerKey);
-                      if (runCourseName)
-                        cancelPrefetchCourseDetail(runCourseName);
-                    }}
+                    onClick={isRunsTab ? onShowMoreRuns : onShowMoreSets}
                   >
-                    <button
-                      type="button"
-                      aria-label={`View athlete profile for ${playerName}`}
-                      onFocus={() => {
-                        if (runPlayerKey) prefetchPlayerDetail(runPlayerKey);
-                      }}
-                      onBlur={() => {
-                        if (runPlayerKey)
-                          cancelPrefetchPlayerDetail(runPlayerKey);
-                      }}
-                      onClick={() =>
-                        onNavigateEntity(
-                          "player",
-                          (item.athlete || {
-                            name: item.name,
-                          }) as unknown as Record<string, unknown>,
-                        )
-                      }
-                      className="absolute inset-0 z-10 cursor-pointer outline-none"
-                    />
-
-                    <div className="relative z-10 pointer-events-none flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
-                      <div className="w-8 h-8 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-pink-500/40">
-                        {dayStr ? (
-                          <span className="text-xs font-mono font-black tabular-nums text-zinc-900 dark:text-white">
-                            {dayStr}
-                          </span>
-                        ) : (
-                          <Activity className="w-3.5 h-3.5 text-pink-500/70" />
-                        )}
-                      </div>
-
-                      <div className="flex flex-col items-start text-left gap-0.5 min-w-0 flex-1">
-                        <span className="text-sm sm:text-[15px] font-black text-zinc-900 dark:text-white uppercase transition-colors flex items-center gap-1.5 min-w-0 max-w-full group-hover/card:text-pink-500">
-                          {athleteFlag && (
-                            <span className="text-[12px] opacity-90 shrink-0">
-                              {athleteFlag}
-                            </span>
-                          )}
-                          <span className="truncate">{playerName}</span>
-                        </span>
-
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 max-w-full min-w-0">
-                          {runCourseName ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onNavigateEntity(
-                                  "course",
-                                  (item.course || {
-                                    name: runCourseName,
-                                  }) as unknown as Record<string, unknown>,
-                                )
-                              }
-                              aria-label={`Inspect course ${courseName}`}
-                              className="relative z-20 pointer-events-auto inline-flex items-center gap-1 truncate max-w-full hover:text-pink-500 dark:hover:text-pink-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
-                            >
-                              <MapPin className="w-3 h-3 shrink-0 opacity-75" />
-                              <span className="truncate">
-                                {courseName}
-                                {courseCity}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 truncate max-w-full">
-                              <MapPin className="w-3 h-3 shrink-0 opacity-75" />
-                              <span className="truncate">
-                                {courseName}
-                                {courseCity}
-                              </span>
-                            </span>
-                          )}
-
-                          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-zinc-700 dark:text-zinc-300 shrink-0">
-                            <Timer className="w-3 h-3 shrink-0 opacity-75" />
-                            <span>{resultVal}</span>
-                            {lqVal && (
-                              <span className="text-zinc-500 dark:text-zinc-400">
-                                · {lqVal}
-                              </span>
-                            )}
-                            {rankBadge && (
-                              <span className="text-[13px] leading-none">
-                                {rankBadge.icon}
-                              </span>
-                            )}
-                            {fires > 0 && (
-                              <span className="text-[11px] leading-none tracking-[0.15em]">
-                                {"🔥".repeat(Math.min(3, fires))}
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {videoLink && (
-                      <div className="relative z-20 flex items-center justify-center shrink-0">
-                        <button
-                          type="button"
-                          aria-label={`Watch run video by ${playerName} on ${courseName}`}
-                          className="min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-pink-500 hover:bg-pink-500/10 active:scale-95 flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
-                          onClick={() =>
-                            onPlayVideo(
-                              videoLink,
-                              `${playerName} · ${courseName} (${resultVal})`,
-                            )
-                          }
-                        >
-                          <Play
-                            className="w-[18px] h-[18px]"
-                            strokeWidth={2.75}
-                          />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </React.Fragment>
-              );
-            });
-          })()}
-        </RecentFeedPanel>
-      </>
+                    <ChevronDown className="w-4 h-4 group-hover:translate-y-0.5 transition-transform" />
+                    <span>Load More</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     );
   },
 );

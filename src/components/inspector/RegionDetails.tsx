@@ -18,7 +18,6 @@ import {
   InspectorSortMenu,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { useDataStore } from "../../store/useDataStore";
@@ -446,15 +445,15 @@ export const RegionDetails = React.memo(
               : "border-black/[0.06] bg-white/95",
           )}
         >
-          <ASRNeonToggle
+          <InspectorSegmentedControl
             options={[
               { label: "PLAYERS", value: "players" },
               { label: "COURSES", value: "courses" },
             ]}
-            activeOption={uiTab}
+            value={uiTab}
             onChange={handleTabChange}
             theme={theme}
-            className="w-full"
+            fullWidth
             roleVariant="tablist"
             ariaLabel="Region sections"
           />
@@ -469,8 +468,13 @@ export const RegionDetails = React.memo(
           {contentTab === "players" && (
             <InspectorTabContainer tight>
               {regionalPlayers.length > 0 && (
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  {hasBothGenders ? (
+                <div
+                  className={cn(
+                    "flex items-center gap-2 flex-wrap",
+                    hasBothGenders ? "justify-between" : "justify-end",
+                  )}
+                >
+                  {hasBothGenders && (
                     <InspectorSegmentedControl
                       ariaLabel="Division filter"
                       theme={theme}
@@ -480,15 +484,11 @@ export const RegionDetails = React.memo(
                         syncUrlParams({ div: next });
                       }}
                       options={[
-                        { value: "ALL", label: "All" },
-                        { value: "M", label: "Men" },
-                        { value: "F", label: "Women" },
+                        { value: "ALL", label: "ALL" },
+                        { value: "M", label: "MEN" },
+                        { value: "F", label: "WOMEN" },
                       ]}
                     />
-                  ) : (
-                    <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
-                      {regionalPlayerRows.length} Ranked
-                    </span>
                   )}
                   <InspectorSortMenu
                     theme={theme}
@@ -540,10 +540,7 @@ export const RegionDetails = React.memo(
           {contentTab === "courses" && (
             <InspectorTabContainer tight>
               {regionalCourses.length > 1 && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
-                    {regionalCourses.length} Courses
-                  </span>
+                <div className="flex items-center justify-end gap-2">
                   <InspectorSortMenu
                     theme={theme}
                     ariaLabel="Sort regional courses"

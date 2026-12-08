@@ -73,6 +73,7 @@ interface ASRTimeSimulatorProps {
   dataContext?: ASRDataContext;
   cName?: string;
   openSignal?: number;
+  activeDivision?: "M" | "F";
 }
 
 const EMPTY_PLAYERS: PlayerProfile[] = [];
@@ -86,6 +87,7 @@ export const ASRTimeSimulator = ({
   dataContext,
   cName,
   openSignal = 0,
+  activeDivision,
 }: ASRTimeSimulatorProps) => {
   const [isOpen, setIsOpen] = useState(openSignal > 0);
   useEffect(() => {
@@ -118,6 +120,14 @@ export const ASRTimeSimulator = ({
     if (courseRecordF > 0 && recordsF.length > 0) return "F";
     return courseRecordM > 0 ? "M" : "F";
   });
+
+  useEffect(() => {
+    if (activeDivision === "M" && courseRecordM > 0) {
+      setSimGender("M");
+    } else if (activeDivision === "F" && courseRecordF > 0) {
+      setSimGender("F");
+    }
+  }, [activeDivision, courseRecordM, courseRecordF]);
 
   useEffect(() => {
     if (simGender === "M" && !courseRecordM && courseRecordF > 0) {
@@ -209,8 +219,8 @@ export const ASRTimeSimulator = ({
               value={mode}
               onChange={setMode}
               options={[
-                { value: "slider", label: "What-If" },
-                { value: "goal", label: "Goal" },
+                { value: "slider", label: "WHAT-IF" },
+                { value: "goal", label: "GOAL" },
               ]}
             />
             {hasBothDivisions ? (
@@ -221,8 +231,8 @@ export const ASRTimeSimulator = ({
                 value={simGender}
                 onChange={setSimGender}
                 options={[
-                  { value: "M", label: "M", ariaLabel: "Men's division" },
-                  { value: "F", label: "W", ariaLabel: "Women's division" },
+                  { value: "M", label: "MEN", ariaLabel: "Men's division" },
+                  { value: "F", label: "WOMEN", ariaLabel: "Women's division" },
                 ]}
               />
             ) : (

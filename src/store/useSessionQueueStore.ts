@@ -48,6 +48,7 @@ export interface SessionQueueState {
   toggleCourse: (courseName: string) => boolean;
   removeCourse: (courseName: string) => void;
   moveCourse: (index: number, direction: -1 | 1) => void;
+  reorderQueue: (orderedNames: string[]) => void;
   clearQueue: () => void;
 }
 
@@ -99,8 +100,33 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     set({ queuedCourses: next });
   },
 
+  reorderQueue: (orderedNames: string[]) => {
+    const current = get().queuedCourses;
+    if (current.length <= 1) return;
+    const currentSet = new Set(current);
+    const seen = new Set<string>();
+    const next: string[] = [];
+    for (const raw of orderedNames) {
+      const norm = normalizeQueueName(raw);
+      if (norm && currentSet.has(norm) && !seen.has(norm)) {
+        seen.add(norm);
+        next.push(norm);
+      }
+    }
+    for (const existing of current) {
+      if (!seen.has(existing)) {
+        seen.add(existing);
+        next.push(existing);
+      }
+    }
+    const capped = next.slice(0, MAX_SESSION_QUEUE_COURSES);
+    persistQueue(capped);
+    set({ queuedCourses: capped });
+  },
+
   clearQueue: () => {
     persistQueue([]);
     set({ queuedCourses: [] });
   },
 }));
+

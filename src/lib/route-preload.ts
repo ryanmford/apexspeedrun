@@ -45,7 +45,7 @@ export function resolveInitialRouteKeys(
     return parts.length >= 2 ? ["rankings", "inspector"] : ["rankings"];
   }
   if (firstSegment === "rankings") return ["rankings"];
-  if (firstSegment === "hof") return ["hof"];
+  if (firstSegment === "hof") return ["rankings", "hof"];
   return [];
 }
 
@@ -82,7 +82,11 @@ export function preloadRouteChunk(itemId: string): void {
     if (preloadedChunks.has("rankings")) return;
     preloadedChunks.add("rankings");
     void import("../components/views/RankingsView");
-  } else if (itemId === "hof") {
+  } else if (itemId === "hof" || itemId === "records") {
+    if (!preloadedChunks.has("rankings")) {
+      preloadedChunks.add("rankings");
+      void import("../components/views/RankingsView");
+    }
     if (preloadedChunks.has("hof")) return;
     preloadedChunks.add("hof");
     void import("../components/views/ASRHOF");

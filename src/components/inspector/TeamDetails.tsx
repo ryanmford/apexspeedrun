@@ -24,7 +24,6 @@ import {
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
-import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { TokenChip } from "./VaultComponents";
 import { TeamProfile, ASRDataContext } from "../../types";
@@ -40,8 +39,24 @@ interface TeamDetailsProps {
   initialMode?: "all-time" | "2026";
 }
 
-const VALID_TEAM_TABS = ["players", "athletes", "setters", "vault", "bio"] as const;
+const VALID_TEAM_TABS = [
+  "players",
+  "athletes",
+  "setters",
+  "vault",
+  "bio",
+  "info",
+] as const;
 const VALID_TEAM_MODES = ["all-time", "2026"] as const;
+
+function normalizeTeamTab(raw: string | null): string {
+  if (!raw || !(VALID_TEAM_TABS as readonly string[]).includes(raw)) {
+    return "players";
+  }
+  if (raw === "athletes") return "players";
+  if (raw === "vault" || raw === "bio" || raw === "info") return "info";
+  return raw;
+}
 
 export const TeamDetails = React.memo(
   ({
@@ -57,13 +72,7 @@ export const TeamDetails = React.memo(
 
     const urlTab = searchParams.get("tab");
 
-    const initialTabSafe = (VALID_TEAM_TABS as readonly string[]).includes(
-      urlTab as string,
-    )
-      ? urlTab === "athletes"
-        ? "players"
-        : (urlTab as string)
-      : "players";
+    const initialTabSafe = normalizeTeamTab(urlTab);
     const [uiTab, setUiTab] = useState<string>(initialTabSafe);
     const [contentTab, setContentTab] = useState<string>(initialTabSafe);
 
@@ -101,13 +110,7 @@ export const TeamDetails = React.memo(
     );
 
     useEffect(() => {
-      const nextTab = (VALID_TEAM_TABS as readonly string[]).includes(
-        urlTab as string,
-      )
-        ? urlTab === "athletes"
-          ? "players"
-          : (urlTab as string)
-        : "players";
+      const nextTab = normalizeTeamTab(urlTab);
       setUiTab((prev) => (prev === nextTab ? prev : nextTab));
       React.startTransition(() => {
         setContentTab((prev) => (prev === nextTab ? prev : nextTab));
@@ -202,7 +205,13 @@ export const TeamDetails = React.memo(
       setterStats,
       setterTuples,
       vaultItems,
-    } = useTeamDetailsData(team, contentMode, dataContext, contentTab === "vault");
+    } = useTeamDetailsData(team, contentMode, dataContext, contentTab === "info");
+
+    const hasTeamSetters = setters.length > 0;
+    const effectiveUiTab =
+      !hasTeamSetters && uiTab === "setters" ? "players" : uiTab;
+    const effectiveContentTab =
+      !hasTeamSetters && contentTab === "setters" ? "players" : contentTab;
 
     const sortedPlayerRows = useMemo(() => {
       const atMet = dataContext.atMet || {};
@@ -340,7 +349,7 @@ export const TeamDetails = React.memo(
           }
         />
 
-        {/* Single Sticky Tab Bar */}
+        {/* Single Sticky Tab Bar (hides 0-state SETTERS; folds VAULT into INFO) */}
         <div
           className={cn(
             "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
@@ -349,14 +358,15 @@ export const TeamDetails = React.memo(
               : "border-black/[0.06] bg-white/95",
           )}
         >
-          <ASRNeonToggle
+          <InspectorSegmentedControl
             options={[
               { label: "PLAYERS", value: "players" },
-              { label: "SETTERS", value: "setters" },
-              { label: "VAULT", value: "vault" },
-              { label: "BIO", value: "bio" },
+              ...(hasTeamSetters
+                ? [{ label: "SETTERS", value: "setters" }]
+                : []),
+              { label: "INFO", value: "info" },
             ]}
-            activeOption={uiTab}
+            value={effectiveUiTab}
             onChange={(t) => {
               setUiTab(t);
               React.startTransition(() => {
@@ -366,7 +376,7 @@ export const TeamDetails = React.memo(
               scrollToTop();
             }}
             theme={theme}
-            className="w-full"
+            fullWidth
             roleVariant="tablist"
             ariaLabel="Team sections"
           />
@@ -378,52 +388,49 @@ export const TeamDetails = React.memo(
             isDark ? "bg-[#030303]" : "bg-white",
           )}
         >
-          {contentTab === "players" && (
+          {effectiveContentTab === "players" && (
             <InspectorTabContainer tight>
               {/* Inline Season Switcher & Sort */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <SectionTitle noPadding>Verified Players</SectionTitle>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <InspectorSegmentedControl
-                    ariaLabel="Season"
+                <InspectorSegmentedControl
+                  ariaLabel="Season"
+                  theme={theme}
+                  value={uiMode}
+                  onChange={(nextMode) => {
+                    setUiMode(nextMode);
+                    React.startTransition(() => {
+                      setContentMode(nextMode);
+                    });
+                    syncUrlParams({ mode: nextMode });
+                  }}
+                  options={[
+                    { value: "all-time", label: "ALL-TIME" },
+                    { value: "2026", label: "2026" },
+                  ]}
+                />
+                {players.length > 1 && (
+                  <InspectorSortMenu
                     theme={theme}
-                    value={uiMode}
-                    onChange={(nextMode) => {
-                      setUiMode(nextMode);
-                      React.startTransition(() => {
-                        setContentMode(nextMode);
-                      });
-                      syncUrlParams({ mode: nextMode });
-                    }}
+                    ariaLabel="Sort roster"
+                    value={playerSort}
+                    direction={playerSortDir}
                     options={[
-                      { value: "all-time", label: "All-Time" },
-                      { value: "2026", label: "2026" },
+                      { value: "points", label: "Points" },
+                      { value: "lq", label: "LQ" },
+                      { value: "runs", label: "Runs" },
                     ]}
+                    onSelect={(next) => {
+                      setPlayerSort(next);
+                      setPlayerSortDir("desc");
+                      syncUrlParams({ sort: next, dir: "desc" });
+                    }}
+                    onToggleDirection={() => {
+                      const nextDir = playerSortDir === "desc" ? "asc" : "desc";
+                      setPlayerSortDir(nextDir);
+                      syncUrlParams({ dir: nextDir });
+                    }}
                   />
-                  {players.length > 1 && (
-                    <InspectorSortMenu
-                      theme={theme}
-                      ariaLabel="Sort roster"
-                      value={playerSort}
-                      direction={playerSortDir}
-                      options={[
-                        { value: "points", label: "Points" },
-                        { value: "lq", label: "LQ" },
-                        { value: "runs", label: "Runs" },
-                      ]}
-                      onSelect={(next) => {
-                        setPlayerSort(next);
-                        setPlayerSortDir("desc");
-                        syncUrlParams({ sort: next, dir: "desc" });
-                      }}
-                      onToggleDirection={() => {
-                        const nextDir = playerSortDir === "desc" ? "asc" : "desc";
-                        setPlayerSortDir(nextDir);
-                        syncUrlParams({ dir: nextDir });
-                      }}
-                    />
-                  )}
-                </div>
+                )}
               </div>
 
               <CompactKpiStrip
@@ -475,7 +482,7 @@ export const TeamDetails = React.memo(
             </InspectorTabContainer>
           )}
 
-          {contentTab === "setters" && (
+          {effectiveContentTab === "setters" && (
             <InspectorTabContainer tight>
               <CompactKpiStrip
                 theme={theme}
@@ -496,7 +503,6 @@ export const TeamDetails = React.memo(
                 ]}
               />
 
-              <SectionTitle noPadding>Verified Setters</SectionTitle>
               {setterTuples.length > 0 ? (
                 <ASRRankList
                   athletes={setterTuples}
@@ -515,14 +521,40 @@ export const TeamDetails = React.memo(
                   message="No official courses set by affiliated members yet."
                 />
               )}
-
             </InspectorTabContainer>
           )}
 
-          {contentTab === "vault" && (
-            <InspectorTabContainer tight className="text-center">
-              <div className="flex flex-col gap-3">
-                <SectionTitle noPadding>Medals</SectionTitle>
+          {effectiveContentTab === "info" && (
+            <InspectorTabContainer tight>
+              <div className="flex flex-col gap-2">
+                <SectionTitle noPadding>Summary</SectionTitle>
+                <InspectorSpecGrid
+                  theme={theme}
+                  items={[
+                    ...(teamLocation
+                      ? [
+                          {
+                            label: "Location",
+                            value: teamLocation,
+                            fullWidth: true,
+                          },
+                        ]
+                      : []),
+                    { label: "Players", value: allTimePlayerStats.count },
+                    { label: "Setters", value: setters.length },
+                    { label: "Total Runs", value: allTimePlayerStats.runs },
+                    {
+                      label: "Points",
+                      value: allTimePlayerStats.points.toFixed(2),
+                    },
+                  ]}
+                />
+              </div>
+
+              <div className="flex flex-col gap-2.5 text-center">
+                <SectionTitle noPadding className="text-left">
+                  Medals
+                </SectionTitle>
                 {isVaultHydrating ? (
                   <div
                     className="grid grid-cols-3 gap-2.5"
@@ -573,39 +605,20 @@ export const TeamDetails = React.memo(
                 )}
               </div>
 
-              <div className="flex flex-col gap-3">
-                <SectionTitle noPadding>Bonuses</SectionTitle>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {vaultItems.tokens.map((token) => (
-                    <TokenChip key={token.id} token={token} theme={theme} />
-                  ))}
+              {vaultItems.tokens.length > 0 && (
+                <div className="flex flex-col gap-2.5 text-center">
+                  <SectionTitle noPadding className="text-left">
+                    Bonuses
+                  </SectionTitle>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {vaultItems.tokens.map((token) => (
+                      <TokenChip key={token.id} token={token} theme={theme} />
+                    ))}
+                  </div>
                 </div>
-              </div>
-            </InspectorTabContainer>
-          )}
+              )}
 
-          {contentTab === "bio" && (
-            <InspectorTabContainer tight>
-              <div className="flex flex-col gap-2">
-                <SectionTitle noPadding>Summary</SectionTitle>
-                <InspectorSpecGrid
-                  theme={theme}
-                  items={[
-                    ...(teamLocation
-                      ? [{ label: "Location", value: teamLocation, fullWidth: true }]
-                      : []),
-                    { label: "Players", value: allTimePlayerStats.count },
-                    { label: "Setters", value: setters.length },
-                    { label: "Total Runs", value: allTimePlayerStats.runs },
-                    {
-                      label: "Points",
-                      value: allTimePlayerStats.points.toFixed(2),
-                    },
-                  ]}
-                />
-              </div>
-
-              {hasBioLinks ? (
+              {hasBioLinks && (
                 <div className="flex flex-col gap-2.5">
                   <SectionTitle noPadding>Links</SectionTitle>
                   <div className="flex flex-col gap-2">
@@ -638,14 +651,7 @@ export const TeamDetails = React.memo(
                     )}
                   </div>
                 </div>
-              ) : (
-                <ASREmptyState
-                  theme={theme}
-                  title="No team links"
-                  message="No website or social channels listed yet."
-                />
               )}
-
             </InspectorTabContainer>
           )}
 

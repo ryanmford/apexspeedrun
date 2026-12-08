@@ -105,7 +105,7 @@ export const HomePinPromptCard = React.memo(
       return (
         <div
           className={cn(
-            "flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border",
+            "flex items-center justify-between gap-2 px-3 py-1 rounded-xl border",
             isDark
               ? "bg-zinc-900/70 border-orange-500/20 text-zinc-200"
               : "bg-orange-50/70 border-orange-500/20 text-zinc-800",
@@ -114,7 +114,7 @@ export const HomePinPromptCard = React.memo(
           <button
             type="button"
             onClick={() => setIsExpanded(true)}
-            className="flex items-center gap-1.5 min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+            className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
           >
             <Pin size={12} className="shrink-0" />
             <span>Pin Your Profile — Unlock LQ Boosts &amp; H2H</span>
@@ -124,7 +124,7 @@ export const HomePinPromptCard = React.memo(
             onClick={handleDismiss}
             aria-label="Dismiss pin athlete prompt"
             className={cn(
-              "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] -mr-1.5 sm:mr-0 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
               isDark
                 ? "text-zinc-500 hover:text-white hover:bg-white/10"
                 : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
@@ -139,10 +139,7 @@ export const HomePinPromptCard = React.memo(
     return (
       <section
         aria-label="Pin your athlete profile"
-        className={cn(
-          "w-full",
-          compact ? "mt-1" : "max-w-4xl mx-auto mt-3 mb-1 px-1",
-        )}
+        className={cn("w-full", compact && "mt-1")}
       >
         <div
           className={cn(

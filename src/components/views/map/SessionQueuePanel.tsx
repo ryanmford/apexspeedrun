@@ -3,8 +3,7 @@ import {
   ListChecks,
   ChevronDown,
   ChevronUp,
-  ArrowUp,
-  ArrowDown,
+  Route,
   X,
   Navigation,
   UploadCloud,
@@ -18,7 +17,11 @@ import {
   prefetchCourseDetail,
   cancelPrefetchCourseDetail,
 } from "../../../hooks/useASRData";
-import { computeDistanceKm } from "../../../lib/geo-utils";
+import {
+  computeCircuitDistanceKm,
+  computeDistanceKm,
+  optimizeNearestNeighborCircuit,
+} from "../../../lib/geo-utils";
 import { cn, formatLocation, getCombinedFlags } from "../../../lib/asr-utils";
 import type { CourseData } from "../../../types";
 
@@ -46,7 +49,7 @@ export const SessionQueuePanel = React.memo(
   }: SessionQueuePanelProps) => {
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
     const removeCourse = useSessionQueueStore((s) => s.removeCourse);
-    const moveCourse = useSessionQueueStore((s) => s.moveCourse);
+    const reorderQueue = useSessionQueueStore((s) => s.reorderQueue);
     const clearQueue = useSessionQueueStore((s) => s.clearQueue);
     const cMet = useDataStore((s) => s.cMet);
     const masterCourseList = useDataStore((s) => s.masterCourseList);
@@ -110,10 +113,44 @@ export const SessionQueuePanel = React.memo(
         routeUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${dest[0]},${dest[1]}`)}&waypoints=${encodeURIComponent(waypoints)}&travelmode=walking`;
       }
 
-      return { totalMeters, clearedCount, routeUrl };
-    }, [resolvedItems]);
+      const circuitKm =
+        validCoords.length >= 2 || (userLocation && validCoords.length >= 1)
+          ? computeCircuitDistanceKm(validCoords, userLocation)
+          : 0;
+
+      const optimizedNames =
+        validCoords.length >= 2
+          ? optimizeNearestNeighborCircuit(
+              resolvedItems,
+              (item) => item.course.parsedCoords,
+              userLocation,
+            ).map((item) => item.upperName)
+          : [];
+
+      const canOptimize =
+        optimizedNames.length >= 2 &&
+        optimizedNames.some((name, idx) => name !== queuedCourses[idx]);
+
+      return {
+        totalMeters,
+        clearedCount,
+        routeUrl,
+        circuitKm,
+        validCoordCount: validCoords.length,
+        optimizedNames,
+        canOptimize,
+      };
+    }, [resolvedItems, userLocation, queuedCourses]);
 
     if (resolvedItems.length === 0) return null;
+
+    const subtitleParts: string[] = [];
+    if (summary.totalMeters > 0) {
+      subtitleParts.push(`${Math.round(summary.totalMeters)}m sprint`);
+    }
+    if (summary.circuitKm > 0) {
+      subtitleParts.push(`${summary.circuitKm.toFixed(2)} km circuit`);
+    }
 
     return (
       <div
@@ -124,7 +161,7 @@ export const SessionQueuePanel = React.memo(
             : "bg-orange-50/50 border-orange-500/30",
         )}
       >
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+        <div className="flex items-center justify-between gap-1.5 px-3 py-1.5">
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
@@ -145,8 +182,8 @@ export const SessionQueuePanel = React.memo(
                   )}
                 </div>
                 <div className="text-[11px] font-mono tabular-nums opacity-70 truncate">
-                  {summary.totalMeters > 0
-                    ? `${Math.round(summary.totalMeters)}m total sprint`
+                  {subtitleParts.length > 0
+                    ? subtitleParts.join(" · ")
                     : "Tap to plan your course route"}
                 </div>
               </div>
@@ -157,6 +194,24 @@ export const SessionQueuePanel = React.memo(
               <ChevronDown size={15} className="opacity-60 shrink-0" />
             )}
           </button>
+
+          {summary.canOptimize && (
+            <button
+              type="button"
+              onClick={() => reorderQueue(summary.optimizedNames)}
+              aria-label="Optimize walking route order across queued courses"
+              title="Reorder stops into shortest nearest-neighbor circuit"
+              className={cn(
+                "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                isDark
+                  ? "bg-zinc-900 border-orange-500/35 text-orange-400 hover:bg-orange-500/15"
+                  : "bg-white border-orange-500/35 text-orange-600 hover:bg-orange-50",
+              )}
+            >
+              <Route size={11} strokeWidth={2.5} />
+              <span>Optimize</span>
+            </button>
+          )}
 
           {summary.routeUrl && (
             <a
@@ -240,62 +295,26 @@ export const SessionQueuePanel = React.memo(
                       aria-label={`Submit run on ${course.name}`}
                       title="Submit run"
                       className={cn(
-                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                        "min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isDark
                           ? "text-orange-400 hover:bg-orange-500/15"
                           : "text-orange-600 hover:bg-orange-500/10",
                       )}
                     >
-                      <UploadCloud size={13} />
+                      <UploadCloud size={14} />
                     </button>
-                    {resolvedItems.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveCourse(idx, -1)}
-                          aria-label={`Move ${course.name} up`}
-                          className={cn(
-                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                            idx === 0
-                              ? "opacity-25 cursor-default"
-                              : isDark
-                                ? "text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                                : "text-zinc-500 hover:text-black hover:bg-black/5 cursor-pointer",
-                          )}
-                        >
-                          <ArrowUp size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === resolvedItems.length - 1}
-                          onClick={() => moveCourse(idx, 1)}
-                          aria-label={`Move ${course.name} down`}
-                          className={cn(
-                            "min-w-[36px] min-h-[44px] sm:min-w-[28px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                            idx === resolvedItems.length - 1
-                              ? "opacity-25 cursor-default"
-                              : isDark
-                                ? "text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-                                : "text-zinc-500 hover:text-black hover:bg-black/5 cursor-pointer",
-                          )}
-                        >
-                          <ArrowDown size={12} />
-                        </button>
-                      </>
-                    )}
                     <button
                       type="button"
                       onClick={() => removeCourse(upperName)}
                       aria-label={`Remove ${course.name} from session queue`}
                       className={cn(
-                        "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                        "min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isDark
                           ? "text-zinc-400 hover:text-white hover:bg-white/10"
                           : "text-zinc-500 hover:text-black hover:bg-black/5",
                       )}
                     >
-                      <X size={13} />
+                      <X size={14} />
                     </button>
                   </div>
                 </div>
@@ -304,7 +323,9 @@ export const SessionQueuePanel = React.memo(
 
             <div className="px-3 py-2 flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Up to 12 courses saved locally
+                {summary.validCoordCount >= 2 && !summary.canOptimize
+                  ? "Shortest circuit active · up to 12 stops"
+                  : "Up to 12 courses saved locally"}
               </span>
               <button
                 type="button"
@@ -326,3 +347,4 @@ export const SessionQueuePanel = React.memo(
     );
   },
 );
+

@@ -316,8 +316,8 @@ export const ASRGlobalSearch = React.memo(
           out.push({
             id: "pinned-compare",
             section: "Pinned Record",
-            label: "Compare My Stats",
-            meta: `Head-to-head matchup for ${pinnedPlayer.name}`,
+            label: "H2H Matchup",
+            meta: `Head-to-head comparison for ${pinnedPlayer.name}`,
             icon: <ArrowLeftRight size={15} className="text-orange-500" />,
             prefetchPlayerKey: pinnedNormKey,
             onSelect: () => {
@@ -451,9 +451,9 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-rankings",
             section: "Quick Jumps",
-            label: "Global Rankings",
-            meta: "Players, Setters, Gyms, and Teams",
-            icon: <Users size={15} className="opacity-65" />,
+            label: "Rankings",
+            meta: "Players, Setters & Hall of Fame",
+            icon: <Trophy size={15} className="opacity-65" />,
             onSelect: () => {
               handleClose();
               navigate("/rankings");
@@ -473,12 +473,12 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-hof",
             section: "Quick Jumps",
-            label: "Hall of Fame",
-            meta: "All-time milestones & world records",
-            icon: <Trophy size={15} className="opacity-65" />,
+            label: "Hall of Fame (HOF)",
+            meta: "All-time milestones, streaks & country medals",
+            icon: <Trophy size={15} className="text-orange-500" />,
             onSelect: () => {
               handleClose();
-              navigate("/hof");
+              navigate("/rankings?mode=hof");
             },
           },
           {
@@ -690,7 +690,7 @@ export const ASRGlobalSearch = React.memo(
             },
           },
           tertiaryAction: {
-            label: `Compare ${p.name} head-to-head`,
+            label: `Head-to-head (H2H): ${p.name}`,
             icon: <ArrowLeftRight size={14} />,
             onClick: () => {
               addRecentSearchItem({

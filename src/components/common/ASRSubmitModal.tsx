@@ -148,11 +148,11 @@ export function ASRSubmitModal() {
       theme={theme}
       maxWidthClass="max-w-md"
     >
-      <div className="p-4 sm:p-5 space-y-4">
+      <div className="p-3.5 sm:p-5 space-y-3">
         {resolvedCourseName ? (
           <div
             className={cn(
-              "rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2",
+              "rounded-xl border px-3 py-2 flex items-center justify-between gap-2",
               isDark
                 ? "bg-orange-500/10 border-orange-500/25"
                 : "bg-orange-50 border-orange-200",
@@ -166,8 +166,8 @@ export function ASRSubmitModal() {
                 {resolvedCourseName}
               </div>
               {resolvedLocation && (
-                <div className="mt-0.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider opacity-65 truncate">
-                  <MapPin size={11} className="shrink-0" />
+                <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider opacity-65 truncate">
+                  <MapPin size={10} className="shrink-0" />
                   <span className="truncate">{resolvedLocation}</span>
                 </div>
               )}
@@ -187,7 +187,7 @@ export function ASRSubmitModal() {
                   }}
                   aria-label="Clear selected course"
                   className={cn(
-                    "min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                    "min-w-[44px] min-h-[44px] -mr-1.5 -my-1 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     isDark
                       ? "text-zinc-400 hover:text-white hover:bg-white/10"
                       : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
@@ -249,7 +249,7 @@ export function ASRSubmitModal() {
               )}
               {courseQuery.trim().length >= 2 && matchingCourses.length === 0 && (
                 <p className="px-1 text-[11px] opacity-60">
-                  No matching courses — you can still enter a new course name in your audit post.
+                  No match — enter a new course name in your audit post.
                 </p>
               )}
             </div>
@@ -258,7 +258,7 @@ export function ASRSubmitModal() {
 
         <div
           className={cn(
-            "rounded-xl border p-3.5 space-y-2.5",
+            "rounded-xl border p-3 space-y-1.5",
             submitDraft
               ? isDark
                 ? "bg-emerald-500/10 border-emerald-500/25"
@@ -269,138 +269,128 @@ export function ASRSubmitModal() {
           )}
         >
           <div className="flex items-center justify-between gap-2">
-            <span
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={cn(
+                  "text-[10px] font-black uppercase tracking-widest truncate",
+                  submitDraft ? "text-emerald-500" : "text-orange-500",
+                )}
+              >
+                {submitDraft ? "ANNOTATOR AUDIT TEMPLATE" : "AUDIT TEMPLATE"}
+              </span>
+              {typeof submitDraft?.runTimeSec === "number" && !resolvedCourseName && (
+                <span className="font-mono text-xs font-black tabular-nums text-emerald-500 shrink-0">
+                  {submitDraft.runTimeSec.toFixed(2)}s
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyTemplate}
+              aria-label="Copy audit template"
               className={cn(
-                "text-[10px] font-black uppercase tracking-widest",
-                submitDraft ? "text-emerald-500" : "text-orange-500",
+                "shrink-0 inline-flex items-center gap-1.5 min-h-[36px] -my-1 px-2.5 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                isDark
+                  ? "bg-zinc-950 border-white/[0.12] text-zinc-100 hover:bg-zinc-800"
+                  : "bg-white border-black/[0.12] text-zinc-900 hover:bg-zinc-100",
               )}
             >
-              {submitDraft ? "ANNOTATOR AUDIT TEMPLATE" : "SKOOL AUDIT POST TEMPLATE"}
-            </span>
-            {typeof submitDraft?.runTimeSec === "number" && !resolvedCourseName && (
-              <span className="font-mono text-xs font-black tabular-nums text-emerald-500">
-                {submitDraft.runTimeSec.toFixed(2)}s
-              </span>
-            )}
+              {copiedTemplate ? (
+                <Check size={12} className="text-emerald-500 shrink-0" />
+              ) : (
+                <Copy size={12} className="shrink-0" />
+              )}
+              <span>{copiedTemplate ? "COPIED" : "COPY"}</span>
+            </button>
           </div>
-          <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words opacity-85 m-0">
+          <pre className="font-mono text-[11px] leading-snug whitespace-pre-wrap break-words opacity-85 m-0">
             {auditTemplateText}
           </pre>
-          <button
-            type="button"
-            onClick={handleCopyTemplate}
-            className={cn(
-              "w-full flex items-center justify-center gap-2 min-h-[44px] rounded-xl border font-mono text-[10px] font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-              isDark
-                ? "bg-zinc-950 border-white/[0.12] text-white hover:bg-zinc-800"
-                : "bg-white border-black/[0.12] text-zinc-900 hover:bg-zinc-100",
-            )}
-          >
-            {copiedTemplate ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-            <span>{copiedTemplate ? "TEMPLATE COPIED" : "COPY AUDIT TEMPLATE"}</span>
-          </button>
         </div>
-        <div className="space-y-3.5">
+
+        <div className="space-y-2">
           {/* Step 1 */}
-          <div className="flex gap-3 items-start">
+          <div className="flex gap-2.5 items-start">
             <div
               className={cn(
-                "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full",
                 isDark
                   ? "bg-orange-500/15 text-orange-400"
                   : "bg-orange-500/10 text-orange-600",
               )}
             >
-              <Eye size={15} />
+              <Eye size={13} />
             </div>
             <div className="min-w-0">
-              <h3 className="font-display text-xs font-black uppercase tracking-wide">
+              <h3 className="font-display text-[11px] font-black uppercase tracking-wide">
                 1. Film Clean Proof
               </h3>
-              <p className={cn("mt-0.5 text-[13px] leading-snug", bodyTextCls)}>
-                Raw, uncut video (4K, 24–60fps preferred). Keep start/stop
-                touches and every mid-course checkpoint clearly in frame.
+              <p className={cn("text-xs leading-snug", bodyTextCls)}>
+                Raw, uncut video (4K, 24–60fps). Keep start, checkpoints, and stop touches in frame.
               </p>
             </div>
           </div>
 
           {/* Step 2 */}
-          <div className="flex gap-3 items-start">
+          <div className="flex gap-2.5 items-start">
             <div
               className={cn(
-                "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full",
                 isDark
                   ? "bg-amber-500/15 text-amber-400"
                   : "bg-amber-500/10 text-amber-600",
               )}
             >
-              <UploadCloud size={15} />
+              <UploadCloud size={13} />
             </div>
             <div className="min-w-0">
-              <h3 className="font-display text-xs font-black uppercase tracking-wide">
+              <h3 className="font-display text-[11px] font-black uppercase tracking-wide">
                 2. Upload Raw Video
               </h3>
-              <p className={cn("mt-0.5 text-[13px] leading-snug", bodyTextCls)}>
-                Drop your uncut clip in the public{" "}
-                <a
-                  href={CONFIG.LINKS.DRIVE_UPLOAD}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-orange-500 hover:text-orange-400 hover:underline focus-visible:underline outline-none"
-                >
-                  Apex Speed Run Google Drive
-                </a>
-                .
+              <p className={cn("text-xs leading-snug", bodyTextCls)}>
+                Drop your uncut clip in the public ASR Google Drive folder.
               </p>
             </div>
           </div>
 
           {/* Step 3 */}
-          <div className="flex gap-3 items-start">
+          <div className="flex gap-2.5 items-start">
             <div
               className={cn(
-                "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full",
                 isDark
                   ? "bg-emerald-500/15 text-emerald-400"
                   : "bg-emerald-500/10 text-emerald-600",
               )}
             >
-              <Network size={15} />
+              <Network size={13} />
             </div>
             <div className="min-w-0">
-              <h3 className="font-display text-xs font-black uppercase tracking-wide">
+              <h3 className="font-display text-[11px] font-black uppercase tracking-wide">
                 3. Post For Audit
               </h3>
-              <p className={cn("mt-0.5 text-[13px] leading-snug", bodyTextCls)}>
-                Share your run time and video link in the{" "}
-                <a
-                  href={skoolAuditUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-orange-500 hover:text-orange-400 hover:underline focus-visible:underline outline-none"
-                >
-                  Apex Skool
-                </a>{" "}
-                audit thread to land on the leaderboard.
+              <p className={cn("text-xs leading-snug", bodyTextCls)}>
+                Paste the template and your Drive link in Apex Skool.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
           <a
             href={CONFIG.LINKS.DRIVE_UPLOAD}
             target="_blank"
             rel="noopener noreferrer"
             className={cn(
-              "min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              "min-h-[44px] flex w-full items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
               isDark
                 ? "bg-zinc-900 border-white/[0.08] text-zinc-100 hover:bg-zinc-800"
                 : "bg-zinc-100 border-black/[0.08] text-zinc-900 hover:bg-zinc-200",
             )}
           >
-            <UploadCloud size={14} />
-            <span>Open Google Drive</span>
+            <UploadCloud size={13} className="shrink-0" />
+            <span>1. Upload Drive</span>
           </a>
           <a
             href={skoolAuditUrl}
@@ -409,10 +399,10 @@ export function ASRSubmitModal() {
             onClick={() => {
               void handleCopyTemplate();
             }}
-            className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            className="min-h-[44px] flex w-full items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 bg-orange-600 hover:bg-orange-500 text-white font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
           >
-            <span>Copy &amp; Open Skool</span>
-            <ExternalLink size={14} />
+            <span>2. Copy &amp; Skool</span>
+            <ExternalLink size={13} className="shrink-0" />
           </a>
         </div>
       </div>

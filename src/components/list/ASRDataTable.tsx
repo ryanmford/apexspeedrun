@@ -25,6 +25,7 @@ interface ColumnDef<T> {
   onHeaderClick?: () => void;
   isActiveSort?: boolean;
   headerTitle?: string;
+  headerControl?: React.ReactNode;
 }
 
 interface ASRDataTableProps<T = Record<string, unknown>> {
@@ -438,14 +439,20 @@ export const ASRDataTable = React.memo(
         );
       }
 
+      const hasHeaderControl = statColumns.some((c) => Boolean(c.headerControl));
+
       const headerRow = showRankings ? (
         <div
           className={cn(
-            "flex items-center text-[10px] font-black uppercase tracking-[0.14em] select-none text-zinc-500 border-b",
+            "relative z-20 rounded-t-2xl flex items-center text-[10px] font-black uppercase tracking-[0.14em] select-none text-zinc-500 border-b",
             isDark
               ? "bg-white/[0.02] border-white/[0.06]"
               : "bg-zinc-50/90 border-black/[0.06]",
-            isCompact ? "px-3 py-1.5 sm:py-2" : "px-3 sm:px-4 py-2.5",
+            hasHeaderControl
+              ? "px-3 sm:px-4 py-1 sm:py-1.5"
+              : isCompact
+                ? "px-3 py-1.5 sm:py-2"
+                : "px-3 sm:px-4 py-2.5",
           )}
         >
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
@@ -475,7 +482,9 @@ export const ASRDataTable = React.memo(
                       : "min-w-[58px] sm:min-w-[76px]",
                 )}
               >
-                {c.onHeaderClick ? (
+                {c.headerControl ? (
+                  c.headerControl
+                ) : c.onHeaderClick ? (
                   <button
                     type="button"
                     onClick={c.onHeaderClick}
@@ -507,7 +516,7 @@ export const ASRDataTable = React.memo(
         <div className={cn("flex flex-col w-full", outerSpacingCls)}>
           <div
             className={cn(
-              "rounded-2xl border overflow-hidden w-full",
+              "rounded-2xl border w-full",
               isDark
                 ? "bg-zinc-950/70 border-white/[0.08]"
                 : "bg-white border-black/[0.08]",
@@ -515,6 +524,10 @@ export const ASRDataTable = React.memo(
           >
             {headerRow}
             <div
+              className={cn(
+                "overflow-hidden",
+                showRankings ? "rounded-b-2xl" : "rounded-2xl",
+              )}
               style={{
                 width: "100%",
                 position: "relative",

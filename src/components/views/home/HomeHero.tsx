@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, MapPin, Users } from "lucide-react";
+import { MapPin, Trophy } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import { preloadRouteChunk } from "../../../lib/route-preload";
 import { useDataStore } from "../../../store/useDataStore";
@@ -32,11 +32,10 @@ const HERO_CROSSFADE_LEAD_S = 0.35;
 interface HomeHeroProps {
   theme: "light" | "dark";
   onGetStarted: () => void;
-  onJumpToContent: () => void;
 }
 
 export const HomeHero = React.memo(
-  ({ theme, onGetStarted, onJumpToContent }: HomeHeroProps) => {
+  ({ theme, onGetStarted }: HomeHeroProps) => {
     const navigate = useNavigate();
     const kpiStats = useDataStore((s) => s.kpiStats);
     const [failedSources, setFailedSources] = React.useState<string[]>([]);
@@ -457,7 +456,7 @@ export const HomeHero = React.memo(
 
         {/* Center-Lower Headline, Live Stats & Dual Action CTAs */}
         <div
-          className="relative z-20 w-full max-w-4xl mx-auto px-5 pb-[148px] sm:pb-[160px] md:pb-[92px] flex flex-col items-center text-center gap-5 sm:gap-6 pointer-events-none"
+          className="relative z-20 w-full max-w-4xl mx-auto px-5 pb-[108px] sm:pb-[120px] md:pb-[72px] flex flex-col items-center text-center gap-5 sm:gap-6 pointer-events-none"
           style={{
             marginBottom: "env(safe-area-inset-bottom, 0px)",
           }}
@@ -492,8 +491,8 @@ export const HomeHero = React.memo(
               onClick={() => navigate("/rankings")}
               className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
-              <Users size={16} strokeWidth={2.5} />
-              <span>Leaderboards</span>
+              <Trophy size={16} strokeWidth={2.5} />
+              <span>Rankings</span>
             </button>
           </div>
 
@@ -503,23 +502,6 @@ export const HomeHero = React.memo(
             className="pointer-events-auto min-h-[44px] px-3 text-[11px] font-black uppercase tracking-[0.18em] text-zinc-200/85 hover:text-white underline underline-offset-4 decoration-white/40 hover:decoration-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-lg cursor-pointer"
           >
             How it works
-          </button>
-        </div>
-
-        {/* Bottom Scroll Indicator (static, zero animate-bounce) */}
-        <div
-          className="absolute left-0 right-0 w-full mx-auto px-4 z-20 flex justify-center bottom-[88px] sm:bottom-[96px] md:bottom-5 pointer-events-auto select-none"
-          style={{
-            marginBottom: "env(safe-area-inset-bottom, 0px)",
-          }}
-        >
-          <button
-            type="button"
-            onClick={onJumpToContent}
-            aria-label="Jump to next section"
-            className="flex items-center justify-center w-11 h-11 text-zinc-300/80 hover:text-white active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-full"
-          >
-            <ChevronDown size={24} strokeWidth={2.25} />
           </button>
         </div>
       </div>

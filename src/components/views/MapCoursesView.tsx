@@ -24,8 +24,6 @@ import { ensureMapboxPreconnect } from "../../lib/route-preload";
 import { filterCoursesByLocationAndSetter } from "../../lib/asr-snapshot";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import {
-  prefetchCourseDetail,
-  cancelPrefetchCourseDetail,
   prefetchPlayerDetail,
   cancelPrefetchPlayerDetail,
 } from "../../hooks/useASRData";
@@ -38,9 +36,9 @@ import {
   MapPin,
   Pin,
   Play,
+  SlidersHorizontal,
   User,
   X,
-  TrendingUp,
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -55,7 +53,6 @@ import {
   hasActiveCourseDnaFilter,
   matchesCourseDnaFilter,
   type CourseDifficultyTier,
-  type CourseDistanceTier,
   type CourseDnaFilterState,
   type SessionRouteStop,
 } from "./map/map-utils";
@@ -88,12 +85,6 @@ const VALID_DNA_DIFF = new Set<CourseDifficultyTier>([
   "green",
   "blue",
   "black",
-]);
-const VALID_DNA_DIST = new Set<CourseDistanceTier>([
-  "all",
-  "short",
-  "mid",
-  "long",
 ]);
 
 function useIsDesktop(): boolean {
@@ -150,7 +141,6 @@ export const MapCoursesView = React.memo(
       urlFilterRaw: "",
       mode: null as string | null,
       dnaDiff: "all" as CourseDifficultyTier,
-      dnaDist: "all" as CourseDistanceTier,
       dnaVideo: false,
       dnaBounty: false,
     });
@@ -159,9 +149,6 @@ export const MapCoursesView = React.memo(
       const rawDiff = (searchParams.get("diff") || "")
         .trim()
         .toLowerCase() as CourseDifficultyTier;
-      const rawDist = (searchParams.get("dist") || "")
-        .trim()
-        .toLowerCase() as CourseDistanceTier;
       lastActiveParamsRef.current = {
         search: searchParams.get("q") || searchParams.get(searchKey) || "",
         urlCountry: (searchParams.get("country") || "").trim(),
@@ -171,7 +158,6 @@ export const MapCoursesView = React.memo(
         urlFilterRaw: (searchParams.get("filter") || "").trim().toLowerCase(),
         mode: searchParams.get("mode"),
         dnaDiff: VALID_DNA_DIFF.has(rawDiff) ? rawDiff : "all",
-        dnaDist: VALID_DNA_DIST.has(rawDist) ? rawDist : "all",
         dnaVideo: searchParams.get("video") === "1",
         dnaBounty: searchParams.get("bounty") === "1",
       };
@@ -186,7 +172,6 @@ export const MapCoursesView = React.memo(
       urlFilterRaw,
       mode: activeUrlMode,
       dnaDiff,
-      dnaDist,
       dnaVideo,
       dnaBounty,
     } = lastActiveParamsRef.current;
@@ -194,11 +179,11 @@ export const MapCoursesView = React.memo(
     const dnaFilter = useMemo<CourseDnaFilterState>(
       () => ({
         difficulty: dnaDiff,
-        distance: dnaDist,
+        distance: "all",
         hasVideo: dnaVideo,
         hasBounty: dnaBounty,
       }),
-      [dnaDiff, dnaDist, dnaVideo, dnaBounty],
+      [dnaDiff, dnaVideo, dnaBounty],
     );
     const hasDnaFilter = hasActiveCourseDnaFilter(dnaFilter);
 
@@ -209,13 +194,11 @@ export const MapCoursesView = React.memo(
             (prev) => {
               const next = new URLSearchParams(prev);
               const nextDiff = patch.difficulty ?? dnaDiff;
-              const nextDist = patch.distance ?? dnaDist;
               const nextVideo = patch.hasVideo ?? dnaVideo;
               const nextBounty = patch.hasBounty ?? dnaBounty;
+              next.delete("dist");
               if (nextDiff === "all") next.delete("diff");
               else next.set("diff", nextDiff);
-              if (nextDist === "all") next.delete("dist");
-              else next.set("dist", nextDist);
               if (!nextVideo) next.delete("video");
               else next.set("video", "1");
               if (!nextBounty) next.delete("bounty");
@@ -226,13 +209,12 @@ export const MapCoursesView = React.memo(
           );
         });
       },
-      [setSearchParams, dnaDiff, dnaDist, dnaVideo, dnaBounty, location.state],
+      [setSearchParams, dnaDiff, dnaVideo, dnaBounty, location.state],
     );
 
     const clearDnaFilter = React.useCallback(() => {
       updateDnaFilter({
         difficulty: "all",
-        distance: "all",
         hasVideo: false,
         hasBounty: false,
       });
@@ -242,6 +224,7 @@ export const MapCoursesView = React.memo(
       StackedCourseItem[]
     >([]);
     const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
+    const [isFiltersOpen, setIsFiltersOpen] = React.useState(false);
     const listRefDesktop = useRef<ASRDataTableRef>(null);
     const listRefMobile = useRef<ASRDataTableRef>(null);
     const scrollContainerRefDesktop = React.useRef<HTMLDivElement>(null);
@@ -797,28 +780,6 @@ export const MapCoursesView = React.memo(
       return pruneOrphanedDividers(filtered);
     }, [searchedData, visibleBounds, userLocation, sortMode, runKey]);
 
-    const bestNextBoost = useMemo(() => {
-      const top = pinnedRadar?.sortedBoostTargets?.[0];
-      if (!top) return null;
-      const course = coursesWithDistance.find(
-        (c) => !c.isDivider && (c.name || "").toUpperCase() === top.courseKey,
-      );
-      if (!course || !course.parsedCoords) return null;
-      return {
-        target: top,
-        course,
-      };
-    }, [pinnedRadar, coursesWithDistance]);
-
-    const handleFocusBestBoost = React.useCallback(() => {
-      if (!bestNextBoost?.course?.parsedCoords) return;
-      if (debouncedSearch) setSearch("");
-      setMapFilterMode("boost");
-      setActiveCourseId(bestNextBoost.course.name || null);
-      setSnap(0.5);
-      mapRef.current?.flyToCoords(bestNextBoost.course.parsedCoords, 14);
-    }, [bestNextBoost, debouncedSearch, setSearch, setMapFilterMode, setActiveCourseId]);
-
     const handleJumpToNearest = React.useCallback(() => {
       if (!nearestOverallCourse) return;
       if (debouncedSearch) {
@@ -916,17 +877,244 @@ export const MapCoursesView = React.memo(
           : []),
       ];
 
+      const activeFilterCount =
+        (eventType === "2026" ? 1 : 0) +
+        (dnaDiff !== "all" ? 1 : 0) +
+        (dnaVideo ? 1 : 0) +
+        (dnaBounty ? 1 : 0);
+
       return (
         <div className="flex flex-col h-full bg-transparent">
           <div className="px-3 sm:px-4 pb-2 pt-2 shrink-0 pointer-events-auto flex flex-col gap-2">
-            <ASRSearchInput
-              value={search}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                setSearch(e.target.value)
-              }
-              theme={theme}
-              placeholder={`Search ${courseCount} courses...`}
-            />
+            {/* Compact Top Row: Search + Nearest + Filters Drawer Toggle */}
+            <div className="flex items-center gap-1.5 w-full">
+              <ASRSearchInput
+                value={search}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  setSearch(e.target.value)
+                }
+                theme={theme}
+                placeholder={`Search ${courseCount} courses...`}
+                className="flex-1 min-w-0"
+              />
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!userLocation) {
+                    mapRef.current?.locateUser?.();
+                  } else {
+                    setSortMode(
+                      sortMode === "nearest" ? "runs_desc" : "nearest",
+                    );
+                  }
+                }}
+                title={
+                  userLocation && sortMode === "nearest"
+                    ? "Sorted by Nearest (tap to sort by Most Runs)"
+                    : "Sort by Nearest"
+                }
+                aria-pressed={Boolean(userLocation && sortMode === "nearest")}
+                className={cn(
+                  "shrink-0 inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[44px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+                  userLocation && sortMode === "nearest"
+                    ? "bg-orange-600 border-orange-500 text-white"
+                    : isDark
+                      ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                      : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                )}
+              >
+                <Navigation
+                  size={12}
+                  strokeWidth={2.5}
+                  className={cn(
+                    userLocation && sortMode === "nearest"
+                      ? "fill-current"
+                      : "",
+                  )}
+                />
+                <span className="hidden sm:inline">Nearest</span>
+              </button>
+
+              <button
+                type="button"
+                aria-expanded={isFiltersOpen}
+                aria-label="Toggle course filters"
+                onClick={() => setIsFiltersOpen((prev) => !prev)}
+                className={cn(
+                  "shrink-0 inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[44px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+                  isFiltersOpen || activeFilterCount > 0
+                    ? isDark
+                      ? "bg-orange-500/15 border-orange-500/40 text-orange-400"
+                      : "bg-orange-50 border-orange-500/40 text-orange-700"
+                    : isDark
+                      ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                      : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                )}
+              >
+                <SlidersHorizontal size={13} strokeWidth={2.5} />
+                {activeFilterCount > 0 && (
+                  <span className="min-w-[16px] h-4 px-1 rounded-full bg-orange-600 text-white font-mono text-[9px] font-black flex items-center justify-center leading-none">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Collapsible Season + Course DNA & Bounty Drawer */}
+            {isFiltersOpen ? (
+              <div
+                className={cn(
+                  "rounded-2xl border p-2.5 flex flex-col gap-2 asr-fade-in",
+                  isDark
+                    ? "bg-zinc-950/90 border-white/[0.08]"
+                    : "bg-zinc-50/90 border-black/[0.08]",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <InspectorSegmentedControl
+                      options={[
+                        {
+                          label: "ALL-TIME",
+                          value: "all-time",
+                          ariaLabel: "All-Time courses",
+                        },
+                        {
+                          label: "2026",
+                          value: "2026",
+                          ariaLabel: "2026 season courses",
+                        },
+                      ]}
+                      value={eventType}
+                      onChange={setEventType}
+                      theme={theme}
+                      ariaLabel="Course season filter"
+                      roleVariant="tablist"
+                      className="shrink-0"
+                    />
+                    <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 tabular-nums truncate">
+                      {visibleRealCoursesCount} IN VIEW
+                    </span>
+                  </div>
+
+                  {(hasDnaFilter || eventType === "2026") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearDnaFilter();
+                        if (eventType === "2026") setEventType("all-time");
+                      }}
+                      className={cn(
+                        "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                        isDark
+                          ? "bg-white/10 border-white/20 text-white hover:bg-white/15"
+                          : "bg-zinc-900 border-zinc-900 text-white hover:bg-zinc-800",
+                      )}
+                    >
+                      <X size={11} strokeWidth={2.5} />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Filter courses by difficulty, rules video, or bounty"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {(bountyCourseCount > 0 || dnaBounty) && (
+                    <button
+                      type="button"
+                      aria-pressed={dnaBounty}
+                      onClick={() => updateDnaFilter({ hasBounty: !dnaBounty })}
+                      className={cn(
+                        "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+                        dnaBounty
+                          ? "bg-amber-500 border-amber-400 text-zinc-950"
+                          : isDark
+                            ? "bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/18"
+                            : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100",
+                      )}
+                    >
+                      <Coins size={10} strokeWidth={2.5} />
+                      <span>
+                        BOUNTY
+                        {bountyCourseCount > 0 ? ` (${bountyCourseCount})` : ""}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={dnaVideo}
+                    onClick={() => updateDnaFilter({ hasVideo: !dnaVideo })}
+                    className={cn(
+                      "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      dnaVideo
+                        ? "bg-orange-600 border-orange-500 text-white"
+                        : isDark
+                          ? "bg-zinc-900 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                          : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                    )}
+                  >
+                    <Play size={9} strokeWidth={2.5} />
+                    <span>RULES</span>
+                  </button>
+                  {(
+                    [
+                      { id: "green" as const, label: "🟢 GREEN" },
+                      { id: "blue" as const, label: "🔵 BLUE" },
+                      { id: "black" as const, label: "⚫ BLACK" },
+                    ]
+                  ).map((tier) => {
+                    const active = dnaDiff === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          updateDnaFilter({
+                            difficulty: active ? "all" : tier.id,
+                          })
+                        }
+                        className={cn(
+                          "shrink-0 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                          active
+                            ? "bg-orange-600 border-orange-500 text-white"
+                            : isDark
+                              ? "bg-zinc-900 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                              : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                        )}
+                      >
+                        {tier.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : !hasPinnedFilter ? (
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 tabular-nums">
+                  {visibleRealCoursesCount} IN VIEW
+                  {eventType === "2026" ? " · 2026" : ""}
+                </span>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearDnaFilter();
+                      if (eventType === "2026") setEventType("all-time");
+                    }}
+                    className="min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 inline-flex items-center text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                  >
+                    Clear {activeFilterCount} filter
+                    {activeFilterCount > 1 ? "s" : ""} ×
+                  </button>
+                )}
+              </div>
+            ) : null}
+
             {(urlCountry || urlCity || urlSetter) && (
               <div className="flex flex-wrap items-center gap-1.5 px-0.5">
                 {(urlCountry || urlCity) && (
@@ -937,7 +1125,9 @@ export const MapCoursesView = React.memo(
                     title="Clear location filter"
                   >
                     <MapPin size={10} />
-                    <span>{[urlCity, urlCountry].filter(Boolean).join(", ")}</span>
+                    <span>
+                      {[urlCity, urlCountry].filter(Boolean).join(", ")}
+                    </span>
                     <X size={11} />
                   </button>
                 )}
@@ -969,274 +1159,126 @@ export const MapCoursesView = React.memo(
                 )}
               </div>
             )}
-            {hasPinnedFilter && (() => {
-              const pinnedProfile = pinnedPlayerKey ? atMet?.[pinnedPlayerKey] : null;
-              const pinnedDisplayName = pinnedProfile?.name || pinnedPlayerKey || "";
-              return (
-                <div
-                  role="group"
-                  aria-label={`Filter courses by pinned athlete ${pinnedDisplayName}`}
-                  className={cn(
-                    "flex flex-col gap-1.5 rounded-2xl border p-1.5",
-                    isDark
-                      ? "bg-zinc-900/70 border-orange-500/20"
-                      : "bg-white/90 border-orange-500/20",
-                  )}
-                >
-                  {pinnedDisplayName && (
-                    <div className="flex items-center justify-between gap-1.5 pl-1">
-                      <button
-                        type="button"
-                        onMouseEnter={() => {
-                          if (pinnedPlayerKey) prefetchPlayerDetail(pinnedPlayerKey);
-                        }}
-                        onMouseLeave={() => {
-                          if (pinnedPlayerKey) cancelPrefetchPlayerDetail(pinnedPlayerKey);
-                        }}
-                        onFocus={() => {
-                          if (pinnedPlayerKey) prefetchPlayerDetail(pinnedPlayerKey);
-                        }}
-                        onClick={() =>
-                          navigateToEntity(
-                            "player",
-                            (pinnedProfile || {
-                              name: pinnedDisplayName,
-                              pKey: pinnedPlayerKey,
-                            }) as unknown as Record<string, unknown>,
-                          )
-                        }
-                        title={`Open ${pinnedDisplayName}'s profile`}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] px-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                          isDark
-                            ? "text-zinc-100 hover:bg-white/8 hover:text-orange-400"
-                            : "text-zinc-900 hover:bg-black/5 hover:text-orange-600",
-                        )}
-                      >
-                        <Pin size={11} className="text-orange-500 fill-orange-500 shrink-0" />
-                        <span className="truncate">{pinnedDisplayName}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPinnedPlayerKey(null);
-                          setMapFilterMode("all");
-                        }}
-                        aria-label={`Unpin ${pinnedDisplayName}`}
-                        title={`Unpin ${pinnedDisplayName}`}
-                        className={cn(
-                          "min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                          isDark
-                            ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                            : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
-                        )}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  )}
-                  <InspectorSegmentedControl
-                    options={filterOptions}
-                    value={mapFilterMode}
-                    onChange={setMapFilterMode}
-                    theme={theme}
-                    ariaLabel="Pinned athlete course filter"
-                    fullWidth
-                  />
-                </div>
-              );
-            })()}
-            <div className="flex items-center justify-between gap-2 px-0.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <InspectorSegmentedControl
-                  options={[
-                    { label: "AT", value: "all-time", ariaLabel: "All-Time courses" },
-                    { label: "2026", value: "2026", ariaLabel: "2026 season courses" },
-                  ]}
-                  value={eventType}
-                  onChange={setEventType}
-                  theme={theme}
-                  ariaLabel="Course season filter"
-                  roleVariant="tablist"
-                  className="shrink-0"
-                />
-                <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 tabular-nums truncate">
-                  {visibleRealCoursesCount} IN VIEW
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!userLocation) {
-                      mapRef.current?.locateUser?.();
-                    } else {
-                      setSortMode(
-                        sortMode === "nearest" ? "runs_desc" : "nearest",
-                      );
-                    }
-                  }}
-                  className={cn(
-                    "flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
-                    userLocation && sortMode === "nearest"
-                      ? "bg-orange-600 border-orange-500 text-white"
-                      : isDark
-                        ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
-                        : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
-                  )}
-                >
-                  <Navigation
-                    size={10}
-                    strokeWidth={2.5}
+
+            {/* Compact Pinned Athlete Radar Strip */}
+            {hasPinnedFilter &&
+              (() => {
+                const pinnedProfile = pinnedPlayerKey
+                  ? atMet?.[pinnedPlayerKey]
+                  : null;
+                const pinnedDisplayName =
+                  pinnedProfile?.name || pinnedPlayerKey || "";
+                return (
+                  <div
+                    role="group"
+                    aria-label={`Filter courses by pinned athlete ${pinnedDisplayName}`}
                     className={cn(
-                      userLocation && sortMode === "nearest"
-                        ? "fill-current"
-                        : "",
-                    )}
-                  />
-                  <span>
-                    {userLocation && sortMode === "nearest"
-                      ? "SORT: NEAREST"
-                      : "NEAREST"}
-                  </span>
-                </button>
-                {userLocation && sortMode === "nearest" && (
-                  <button
-                    type="button"
-                    onClick={() => setSortMode("runs_desc")}
-                    className={cn(
-                      "px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+                      "flex flex-col gap-1 rounded-2xl border p-1.5",
                       isDark
-                        ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
-                        : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                        ? "bg-zinc-900/70 border-orange-500/20"
+                        : "bg-white/90 border-orange-500/20",
                     )}
                   >
-                    RUNS
-                  </button>
-                )}
-              </div>
-            </div>
-            {/* Course DNA & Bounty Quick Filter Strip */}
-            <div
-              role="group"
-              aria-label="Filter courses by difficulty, distance, rules video, or bounty"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5 py-0.5"
-            >
-              {hasDnaFilter && (
-                <button
-                  type="button"
-                  onClick={clearDnaFilter}
-                  aria-label="Clear Course DNA filters"
-                  className={cn(
-                    "shrink-0 inline-flex items-center gap-1 px-2 min-h-[36px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    isDark
-                      ? "bg-white/10 border-white/20 text-white hover:bg-white/15"
-                      : "bg-zinc-900 border-zinc-900 text-white hover:bg-zinc-800",
-                  )}
-                >
-                  <X size={11} strokeWidth={2.5} />
-                  <span>RESET</span>
-                </button>
-              )}
-              {(bountyCourseCount > 0 || dnaBounty) && (
-                <button
-                  type="button"
-                  aria-pressed={dnaBounty}
-                  onClick={() => updateDnaFilter({ hasBounty: !dnaBounty })}
-                  className={cn(
-                    "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[36px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
-                    dnaBounty
-                      ? "bg-amber-500 border-amber-400 text-zinc-950"
-                      : isDark
-                        ? "bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/18"
-                        : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100",
-                  )}
-                >
-                  <Coins size={10} strokeWidth={2.5} />
-                  <span>
-                    BOUNTY{bountyCourseCount > 0 ? ` (${bountyCourseCount})` : ""}
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                aria-pressed={dnaVideo}
-                onClick={() => updateDnaFilter({ hasVideo: !dnaVideo })}
-                className={cn(
-                  "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[36px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                  dnaVideo
-                    ? "bg-orange-600 border-orange-500 text-white"
-                    : isDark
-                      ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
-                      : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
-                )}
-              >
-                <Play size={9} strokeWidth={2.5} />
-                <span>RULES</span>
-              </button>
-              {(
-                [
-                  { id: "green" as const, label: "🟢 GREEN" },
-                  { id: "blue" as const, label: "🔵 BLUE" },
-                  { id: "black" as const, label: "⚫ BLACK" },
-                ]
-              ).map((tier) => {
-                const active = dnaDiff === tier.id;
-                return (
-                  <button
-                    key={tier.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
-                      updateDnaFilter({
-                        difficulty: active ? "all" : tier.id,
-                      })
-                    }
-                    className={cn(
-                      "shrink-0 px-2.5 min-h-[36px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                      active
-                        ? "bg-orange-600 border-orange-500 text-white"
-                        : isDark
-                          ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
-                          : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                    {pinnedDisplayName && (
+                      <div className="flex items-center justify-between gap-1.5 pl-1">
+                        <button
+                          type="button"
+                          onMouseEnter={() => {
+                            if (pinnedPlayerKey)
+                              prefetchPlayerDetail(pinnedPlayerKey);
+                          }}
+                          onMouseLeave={() => {
+                            if (pinnedPlayerKey)
+                              cancelPrefetchPlayerDetail(pinnedPlayerKey);
+                          }}
+                          onFocus={() => {
+                            if (pinnedPlayerKey)
+                              prefetchPlayerDetail(pinnedPlayerKey);
+                          }}
+                          onClick={() =>
+                            navigateToEntity(
+                              "player",
+                              (pinnedProfile || {
+                                name: pinnedDisplayName,
+                                pKey: pinnedPlayerKey,
+                              }) as unknown as Record<string, unknown>,
+                            )
+                          }
+                          title={`Open ${pinnedDisplayName}'s profile`}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[28px] px-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                            isDark
+                              ? "text-zinc-100 hover:bg-white/8 hover:text-orange-400"
+                              : "text-zinc-900 hover:bg-black/5 hover:text-orange-600",
+                          )}
+                        >
+                          <Pin
+                            size={11}
+                            className="text-orange-500 fill-orange-500 shrink-0"
+                          />
+                          <span className="truncate">{pinnedDisplayName}</span>
+                          {pinnedRadar && !pinnedRadar.isQualified && (
+                            <span className="font-mono text-[10px] text-amber-500 shrink-0">
+                              · {pinnedRadar.currentCourses}/
+                              {pinnedRadar.requiredCourses} QUAL
+                            </span>
+                          )}
+                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!isFiltersOpen && (
+                            <>
+                              <span className="text-[10px] font-black uppercase tracking-[0.12em] text-zinc-500 tabular-nums whitespace-nowrap">
+                                {visibleRealCoursesCount} IN VIEW
+                                {eventType === "2026" ? " · 2026" : ""}
+                              </span>
+                              {activeFilterCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    clearDnaFilter();
+                                    if (eventType === "2026")
+                                      setEventType("all-time");
+                                  }}
+                                  className="text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                                >
+                                  Clear {activeFilterCount}×
+                                </button>
+                              )}
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPinnedPlayerKey(null);
+                              setMapFilterMode("all");
+                            }}
+                            aria-label={`Unpin ${pinnedDisplayName}`}
+                            title={`Unpin ${pinnedDisplayName}`}
+                            className={cn(
+                              "min-w-[40px] min-h-[40px] sm:min-w-[28px] sm:min-h-[28px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                              isDark
+                                ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+                            )}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
                     )}
-                  >
-                    {tier.label}
-                  </button>
+                    <InspectorSegmentedControl
+                      options={filterOptions}
+                      value={mapFilterMode}
+                      onChange={setMapFilterMode}
+                      theme={theme}
+                      ariaLabel="Pinned athlete course filter"
+                      size="sm"
+                      fullWidth
+                    />
+                  </div>
                 );
-              })}
-              {(
-                [
-                  { id: "short" as const, label: "<30M" },
-                  { id: "mid" as const, label: "30–75M" },
-                  { id: "long" as const, label: "75M+" },
-                ]
-              ).map((tier) => {
-                const active = dnaDist === tier.id;
-                return (
-                  <button
-                    key={tier.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
-                      updateDnaFilter({
-                        distance: active ? "all" : tier.id,
-                      })
-                    }
-                    className={cn(
-                      "shrink-0 px-2.5 min-h-[36px] sm:min-h-[30px] rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                      active
-                        ? "bg-orange-600 border-orange-500 text-white"
-                        : isDark
-                          ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
-                          : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
-                    )}
-                  >
-                    {tier.label}
-                  </button>
-                );
-              })}
-            </div>
+              })()}
           </div>
           <div
             ref={scrollRef}
@@ -1266,56 +1308,6 @@ export const MapCoursesView = React.memo(
               hasPinnedPlayer={Boolean(pinnedPlayerKey)}
               onSelectCourse={handlePinClick}
             />
-            {(pinnedRadar && !pinnedRadar.isQualified) || (hasPinnedFilter && bestNextBoost) ? (
-              <div className="flex flex-col gap-2 pb-2">
-                {pinnedRadar && !pinnedRadar.isQualified && (
-                  <button
-                    type="button"
-                    onClick={() => setMapFilterMode("unrun")}
-                    className={cn(
-                      "flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl border text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
-                      isDark
-                        ? "bg-amber-500/10 border-amber-500/25 hover:bg-amber-500/15"
-                        : "bg-amber-50 border-amber-200 hover:bg-amber-100/70",
-                    )}
-                  >
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-500">
-                      QUALIFY: {pinnedRadar.currentCourses}/{pinnedRadar.requiredCourses} COURSES
-                    </span>
-                    <span className="text-[10px] font-mono font-bold opacity-75">
-                      {pinnedRadar.remainingToQualify} LEFT →
-                    </span>
-                  </button>
-                )}
-                {hasPinnedFilter && bestNextBoost && (
-                  <button
-                    type="button"
-                    onMouseEnter={() => prefetchCourseDetail(bestNextBoost.course.name)}
-                    onMouseLeave={() => cancelPrefetchCourseDetail(bestNextBoost.course.name)}
-                    onFocus={() => prefetchCourseDetail(bestNextBoost.course.name)}
-                    onClick={handleFocusBestBoost}
-                    className={cn(
-                      "w-full min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
-                      isDark
-                        ? "bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/18"
-                        : "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100/80",
-                    )}
-                  >
-                    <span className="inline-flex items-center gap-1.5 min-w-0 text-[10px] font-black uppercase tracking-wider">
-                      <TrendingUp size={12} className="text-amber-500 shrink-0" />
-                      <span className="opacity-75 shrink-0">BEST NEXT BOOST:</span>
-                      <span className="truncate">{bestNextBoost.course.name}</span>
-                    </span>
-                    <span className="font-mono text-[10px] font-black tabular-nums text-amber-500 shrink-0">
-                      +{bestNextBoost.target.lqGainToWr.toFixed(2)} LQ
-                      {typeof bestNextBoost.course.distanceKm === "number"
-                        ? ` · ${bestNextBoost.course.distanceKm.toFixed(2)} km`
-                        : ""}
-                    </span>
-                  </button>
-                )}
-              </div>
-            ) : null}
             <ErrorBoundary fallbackMessage="Failed to render the data list.">
               {!isLoading &&
               !(isPinnedHydrating && mapFilterMode !== "all") &&
@@ -1451,7 +1443,7 @@ export const MapCoursesView = React.memo(
                 urlSetter ||
                 mapFilterMode !== "all" ||
                 hasDnaFilter
-                  ? `${urlCountry}|${urlCity}|${urlSetter}|${mapFilterMode}|${dnaDiff}|${dnaDist}|${dnaVideo ? 1 : 0}|${dnaBounty ? 1 : 0}`
+                  ? `${urlCountry}|${urlCity}|${urlSetter}|${mapFilterMode}|${dnaDiff}|${dnaVideo ? 1 : 0}|${dnaBounty ? 1 : 0}`
                   : ""
               }
               clearedSet={clearedSet}

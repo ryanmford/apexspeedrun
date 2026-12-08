@@ -337,6 +337,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       cycleTrackingMode,
       stopTracking,
     } = useUserLocation({
+      isActive,
       onFirstFix: ([lat, lng]) => {
         const map = mapRef.current;
         if (!map) return;

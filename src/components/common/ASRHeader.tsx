@@ -42,7 +42,6 @@ const DESKTOP_NAV_ITEMS = [
   { id: "home", label: "Home" },
   { id: "courses", label: "Courses" },
   { id: "rankings", label: "Rankings" },
-  { id: "hof", label: "HOF" },
 ] as const;
 
 export const ASRHeader = React.memo(
@@ -448,7 +447,7 @@ export const ASRHeader = React.memo(
               const isActive =
                 currentView === item.id ||
                 (item.id === "rankings" &&
-                  ["players", "teams", "gyms", "regions", "setters"].includes(
+                  ["hof", "players", "teams", "gyms", "regions", "setters"].includes(
                     currentView,
                   ));
               return (
@@ -487,7 +486,7 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "w-11 h-11 sm:w-auto sm:min-h-[44px] sm:px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                "hidden md:inline-flex min-h-[44px] px-3 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-orange-400/70"
                   : theme === "dark"

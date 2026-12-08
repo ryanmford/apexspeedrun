@@ -527,6 +527,7 @@ export function InspectorSegmentedControl<T extends string>({
   fullWidth = false,
   roleVariant = "group",
   tone = "primary",
+  size = "md",
 }: {
   options: ReadonlyArray<SegmentedOption<T>>;
   value: T;
@@ -537,6 +538,7 @@ export function InspectorSegmentedControl<T extends string>({
   fullWidth?: boolean;
   roleVariant?: "group" | "tablist";
   tone?: "primary" | "subtle";
+  size?: "sm" | "md";
 }) {
   const isDark = theme === "dark";
   const isTablist = roleVariant === "tablist";
@@ -588,7 +590,15 @@ export function InspectorSegmentedControl<T extends string>({
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
-              "px-2.5 sm:px-3 min-h-[44px] sm:min-h-[36px] rounded-[10px] text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
+              options.length >= 5 && fullWidth
+                ? "px-1.5 sm:px-3"
+                : fullWidth
+                  ? "px-2.5 sm:px-3"
+                  : "px-2 sm:px-3",
+              size === "sm"
+                ? "min-h-[44px] sm:min-h-[30px]"
+                : "min-h-[44px] sm:min-h-[36px]",
+              "rounded-[10px] text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
               fullWidth && "flex-1 min-w-0 flex items-center justify-center",
               isActive
                 ? isSubtle
@@ -610,6 +620,8 @@ export function InspectorSegmentedControl<T extends string>({
     </div>
   );
 }
+
+export const ASRSegmentedControl = InspectorSegmentedControl;
 
 export interface InspectorSpecItem {
   label: string;
@@ -731,6 +743,7 @@ export function InspectorSortMenu<T extends string>({
   onToggleDirection,
   theme,
   ariaLabel = "Sort order",
+  size = "md",
 }: {
   options: ReadonlyArray<InspectorSortOption<T>>;
   value: T;
@@ -739,6 +752,7 @@ export function InspectorSortMenu<T extends string>({
   onToggleDirection: () => void;
   theme: "light" | "dark";
   ariaLabel?: string;
+  size?: "sm" | "md";
 }) {
   const [open, setOpen] = useState(false);
   const [alignLeft, setAlignLeft] = useState(false);
@@ -747,6 +761,7 @@ export function InspectorSortMenu<T extends string>({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const isDark = theme === "dark";
+  const isSmall = size === "sm";
 
   const activeLabel =
     options.find((o) => o.value === value)?.label || String(value);
@@ -819,7 +834,8 @@ export function InspectorSortMenu<T extends string>({
     <div ref={containerRef} className="relative flex items-center shrink-0">
       <div
         className={cn(
-          "inline-flex items-center rounded-xl border overflow-hidden",
+          "inline-flex items-center border overflow-hidden",
+          isSmall ? "rounded-lg" : "rounded-xl",
           isDark
             ? "bg-zinc-900 border-white/[0.08]"
             : "bg-zinc-100 border-black/[0.08]",
@@ -839,7 +855,10 @@ export function InspectorSortMenu<T extends string>({
             }
           }}
           className={cn(
-            "pl-2.5 pr-2 min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
+            isSmall
+              ? "pl-2 pr-1.5 min-h-[44px] sm:min-h-[28px]"
+              : "pl-2.5 pr-2 min-h-[44px] sm:min-h-[36px]",
+            "inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
             isDark
               ? "text-zinc-200 hover:bg-white/[0.06]"
               : "text-zinc-800 hover:bg-black/[0.05]",
@@ -860,16 +879,19 @@ export function InspectorSortMenu<T extends string>({
           aria-label={`Sort direction: ${direction === "asc" ? "ascending" : "descending"}`}
           title={direction === "asc" ? "Ascending" : "Descending"}
           className={cn(
-            "min-w-[40px] sm:min-w-[34px] min-h-[44px] sm:min-h-[36px] flex items-center justify-center border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
+            isSmall
+              ? "min-w-[34px] sm:min-w-[28px] min-h-[44px] sm:min-h-[28px]"
+              : "min-w-[36px] sm:min-w-[34px] min-h-[44px] sm:min-h-[36px]",
+            "flex items-center justify-center border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
             isDark
               ? "border-white/[0.08] text-zinc-300 hover:bg-white/[0.06]"
               : "border-black/[0.08] text-zinc-700 hover:bg-black/[0.05]",
           )}
         >
           {direction === "asc" ? (
-            <ArrowUp size={13} strokeWidth={2.5} />
+            <ArrowUp size={isSmall ? 12 : 13} strokeWidth={2.5} />
           ) : (
-            <ArrowDown size={13} strokeWidth={2.5} />
+            <ArrowDown size={isSmall ? 12 : 13} strokeWidth={2.5} />
           )}
         </button>
       </div>

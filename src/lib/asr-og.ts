@@ -1,9 +1,23 @@
 import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
-import satori from "satori";
-import { Resvg } from "@resvg/resvg-js";
+import type satoriType from "satori";
 import { createTimeoutSignal } from "./asr-utils.ts";
+
+let ogEnginesPromise: Promise<{
+  satori: typeof satoriType;
+  Resvg: typeof import("@resvg/resvg-js").Resvg;
+}> | null = null;
+
+function loadOgEngines() {
+  if (!ogEnginesPromise) {
+    ogEnginesPromise = Promise.all([
+      import("satori").then((m) => m.default),
+      import("@resvg/resvg-js").then((m) => m.Resvg),
+    ]).then(([satori, Resvg]) => ({ satori, Resvg }));
+  }
+  return ogEnginesPromise;
+}
 
 export const MAPBOX_OG_ZOOM = 13;
 export const MAPBOX_OG_WIDTH = 1200;
@@ -764,7 +778,7 @@ export function getOgImageSvg(
         },
       ],
     },
-  } as Parameters<typeof satori>[0];
+  } as Parameters<typeof satoriType>[0];
 }
 
 export async function generateOgPngBuffer(opts: {
@@ -777,6 +791,7 @@ export async function generateOgPngBuffer(opts: {
   flagCacheDir?: string;
   onFlagCacheWrite?: () => void;
 }): Promise<Buffer> {
+  const { satori, Resvg } = await loadOgEngines();
   const svg = await satori(
     getOgImageSvg(opts.title, opts.desc, opts.type, opts.stats, opts.mapImageDataUri),
     {

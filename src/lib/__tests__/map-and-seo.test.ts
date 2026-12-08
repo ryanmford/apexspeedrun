@@ -945,4 +945,53 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       ).toBe(true);
     }
   });
+
+  it("unifies 5-slot nav with thumb Search, merges HOF into Rankings HOF tab with ALL 15 default, and keeps /admin/annotator internal [SPEED-041/044]", () => {
+    expect(resolveInitialRouteKeys("/hof")).toEqual(["rankings", "hof"]);
+
+    const root = process.cwd();
+    const navDockSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRNavDock.tsx"),
+      "utf-8",
+    );
+    expect(navDockSrc).toContain('label: "Rankings"');
+    expect(navDockSrc).toContain('label: "Search"');
+    expect(navDockSrc).not.toContain('label: "HOF"');
+
+    const appSrc = fs.readFileSync(path.join(root, "src", "App.tsx"), "utf-8");
+    expect(appSrc).toContain('path="/admin/annotator"');
+    expect(appSrc).toContain('params.set("mode", "hof")');
+
+    const rankingsSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "RankingsView.tsx"),
+      "utf-8",
+    );
+    expect(rankingsSrc).toContain('{ label: "HOF", value: "hof" }');
+    expect(rankingsSrc).not.toContain('{ label: "GYMS"');
+    expect(rankingsSrc).not.toContain('{ label: "TEAMS"');
+    expect(rankingsSrc).not.toContain("All Countries");
+    expect(rankingsSrc).toContain("headerControl: sortControl");
+
+    const hofSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "ASRHOF.tsx"),
+      "utf-8",
+    );
+    expect(hofSrc).toMatch(
+      /RECORD_CATEGORY_OPTIONS[\s\S]*?\{\s*value:\s*"all",\s*label:\s*"ALL 15"\s*\}/,
+    );
+    expect(hofSrc).toContain(': "all";');
+
+    const footerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRFooter.tsx"),
+      "utf-8",
+    );
+    expect(footerSrc).not.toContain("/admin/annotator");
+
+    const courseDetailsSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
+      "utf-8",
+    );
+    expect(courseDetailsSrc).not.toContain("/admin/annotator");
+  });
 });
+
