@@ -108,6 +108,7 @@ const CourseInspectorContainer = React.memo(
     const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
     const courseRecords_M_2026 = useDataStore((s) => s.courseRecords_M_2026);
     const courseRecords_F_2026 = useDataStore((s) => s.courseRecords_F_2026);
+    const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
     const { setterMet } = useSettersDerived();
 
     const dataContext = React.useMemo(
@@ -125,6 +126,7 @@ const CourseInspectorContainer = React.memo(
         courseRecords_F_AT,
         courseRecords_M_2026,
         courseRecords_F_2026,
+        courseRunsHistory,
       }),
       [
         dataCore,
@@ -139,6 +141,7 @@ const CourseInspectorContainer = React.memo(
         courseRecords_F_AT,
         courseRecords_M_2026,
         courseRecords_F_2026,
+        courseRunsHistory,
       ],
     );
 

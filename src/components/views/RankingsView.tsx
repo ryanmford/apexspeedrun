@@ -998,7 +998,7 @@ export const RankingsView = React.memo(
                 ? uiClubType === "teams"
                   ? "search teams, crews, athletes..."
                   : "search gyms, cities, athletes..."
-                : "search athletes, cities, teams..."
+                : "search players, teams, cities, etc..."
         }
         searchSubtext={searchSubtext}
         isLoading={isLoading}

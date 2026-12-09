@@ -10,12 +10,12 @@ interface FallbackAvatarProps {
 }
 
 const GRADIENTS = [
-  ["#cf4108", "#fe732c"],
+  ["#d65317", "#f4792f"],
   ["#059669", "#10b981"],
-  ["#e11d48", "#ff9840"],
+  ["#e11d48", "#f99b52"],
   ["#7c3aed", "#a855f7"],
   ["#d97706", "#eab308"],
-  ["#a83206", "#ff9840"],
+  ["#b04110", "#f99b52"],
 ];
 
 const stringToHash = (str: string) => {

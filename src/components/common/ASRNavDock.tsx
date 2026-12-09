@@ -12,11 +12,11 @@ interface ASRNavDockProps {
 }
 
 const NAV_ITEMS = [
-  { id: "home", icon: Home, label: "Home", shortLabel: "Home" },
-  { id: "courses", icon: MapPin, label: "Courses", shortLabel: "Map" },
-  { id: "submit", icon: Plus, label: "Submit", shortLabel: "Submit" },
-  { id: "rankings", icon: Trophy, label: "Rankings", shortLabel: "Ranks" },
-  { id: "search", icon: Search, label: "Search", shortLabel: "Search" },
+  { id: "home", icon: Home, label: "Home" },
+  { id: "courses", icon: MapPin, label: "Map" },
+  { id: "submit", icon: Plus, label: "Submit" },
+  { id: "rankings", icon: Trophy, label: "Stats" },
+  { id: "search", icon: Search, label: "Search" },
 ] as const;
 
 function resolveNavIndex(view: string, isSearchOpen: boolean): number {
@@ -25,6 +25,7 @@ function resolveNavIndex(view: string, isSearchOpen: boolean): number {
   if (view === "courses" || view === "map") return 1;
   if (
     view === "rankings" ||
+    view === "stats" ||
     view === "hof" ||
     ["players", "teams", "gyms", "regions", "setters"].includes(view)
   ) {
@@ -178,14 +179,14 @@ export const ASRNavDock = React.memo(
     return (
       <div
         className={cn(
-          "md:hidden fixed left-1/2 -translate-x-1/2 z-[100] px-4 w-full max-w-[392px] pointer-events-none transition-[transform,opacity] duration-200 ease-out flex justify-center items-center",
+          "md:hidden fixed left-1/2 -translate-x-1/2 z-[100] px-4 w-full max-w-[360px] pointer-events-none transition-[transform,opacity] duration-200 ease-out flex justify-center items-center",
           isHidden
             ? "translate-y-24 opacity-0 pointer-events-none"
             : "translate-y-0 opacity-100",
         )}
         style={{
           bottom: "max(16px, calc(env(safe-area-inset-bottom, 0px) - 6px))",
-          height: "58px",
+          height: "54px",
         }}
       >
         <div
@@ -206,7 +207,9 @@ export const ASRNavDock = React.memo(
               aria-hidden="true"
               className={cn(
                 "asr-dock-pill pointer-events-none absolute top-1 bottom-1 left-1 rounded-full",
-                theme === "dark" ? "bg-orange-500/18" : "bg-orange-500/12",
+                theme === "dark"
+                  ? "bg-orange-500/[0.13] ring-1 ring-inset ring-orange-400/22"
+                  : "bg-orange-500/[0.10] ring-1 ring-inset ring-orange-500/20",
                 activeIndex < 0 ? "opacity-0" : "opacity-100",
               )}
               style={{
@@ -274,36 +277,37 @@ export const ASRNavDock = React.memo(
                   }}
                   style={{ WebkitTapHighlightColor: "transparent" }}
                   className={cn(
-                    "relative z-10 flex flex-col items-center justify-center h-12 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer active:scale-90 transition-transform duration-150",
+                    "relative z-10 flex items-center justify-center h-11 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer active:scale-90 transition-transform duration-150",
                   )}
                 >
                   <div
                     className={cn(
-                      "flex flex-col items-center justify-center gap-0.5 transition-transform duration-200 pointer-events-none",
+                      "flex items-center justify-center transition-transform duration-200 pointer-events-none",
                       isActive
-                        ? "-translate-y-[0.5px] text-orange-500"
+                        ? theme === "dark"
+                          ? "text-orange-400"
+                          : "text-orange-600"
                         : item.id === "submit"
-                          ? "text-orange-500"
+                          ? theme === "dark"
+                            ? "text-orange-400/90"
+                            : "text-orange-600/90"
                           : theme === "dark"
                             ? "text-zinc-400"
                             : "text-zinc-500",
                     )}
                   >
                     <Icon
-                      size={item.id === "submit" ? 19 : 18}
+                      size={item.id === "submit" ? 21 : 20}
                       strokeWidth={
                         item.id === "submit" || isActive ? 2.5 : 2
                       }
                       className={cn(
                         "transition-shadow duration-200",
                         isActive && theme === "dark"
-                          ? "drop-shadow-[0_0_8px_rgba(254,115,44,0.65)]"
+                          ? "drop-shadow-[0_0_6px_rgba(244,121,47,0.38)]"
                           : "",
                       )}
                     />
-                    <span className="text-[9px] font-black uppercase tracking-wider leading-none whitespace-nowrap">
-                      {item.shortLabel}
-                    </span>
                   </div>
                 </button>
               );

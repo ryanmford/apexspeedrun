@@ -448,7 +448,7 @@ export const OfTheDaySection = React.memo(
             </div>
 
             <div className="w-full relative flex items-end justify-between gap-3 mt-5 sm:mt-6 pointer-events-none">
-              <div className="flex items-center flex-wrap gap-4 sm:gap-6 min-w-0 flex-1">
+              <div className="flex items-start flex-wrap gap-4 sm:gap-6 min-w-0 flex-1">
                 {feat.metrics.map((m, i) => {
                   const valStr =
                     typeof m.value === "string" || typeof m.value === "number"
@@ -460,11 +460,11 @@ export const OfTheDaySection = React.memo(
                       ? "text-xs sm:text-sm md:text-base leading-tight"
                       : len > 10
                         ? "text-sm sm:text-base md:text-lg leading-tight"
-                        : "text-base sm:text-lg md:text-xl";
+                        : "text-base sm:text-lg md:text-xl leading-tight";
 
                   return (
                     <div key={i} className="flex flex-col min-w-0 flex-shrink">
-                      <span className="text-[10px] font-bold uppercase tracking-widest break-words w-full text-zinc-500">
+                      <span className="text-[10px] leading-none font-bold uppercase tracking-widest break-words w-full text-zinc-500">
                         {m.label}
                       </span>
                       {m.onClick ? (
@@ -493,7 +493,7 @@ export const OfTheDaySection = React.memo(
                           }}
                           aria-label={m.ariaLabel || `Open ${valStr}`}
                           className={cn(
-                            "relative z-20 pointer-events-auto text-left font-black inline-flex flex-wrap items-center min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 mt-0.5 leading-none break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-orange-600 dark:hover:text-orange-400 underline decoration-current/30 hover:decoration-orange-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                            "relative z-20 pointer-events-auto text-left font-black inline-flex flex-wrap items-center mt-1.5 min-h-[24px] sm:min-h-[28px] after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5 break-words max-w-[160px] sm:max-w-[220px] text-zinc-900 dark:text-white tabular-nums hover:text-orange-600 dark:hover:text-orange-400 underline decoration-current/30 hover:decoration-orange-500 underline-offset-4 transition-colors cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             valueSizeCls,
                           )}
                         >
@@ -502,7 +502,7 @@ export const OfTheDaySection = React.memo(
                       ) : (
                         <span
                           className={cn(
-                            "font-black flex flex-wrap items-center mt-0.5 leading-none break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white tabular-nums",
+                            "font-black inline-flex flex-wrap items-center mt-1.5 min-h-[24px] sm:min-h-[28px] break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white tabular-nums",
                             valueSizeCls,
                           )}
                         >

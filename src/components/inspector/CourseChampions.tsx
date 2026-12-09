@@ -5,60 +5,66 @@ import { useAppNavigation } from "../../hooks/useDerivedData";
 import { useAppStore } from "../../store/useAppStore";
 import { ASREmptyState } from "../common/ASREmptyState";
 
-interface CourseChampionRun {
- num?: number;
- time?: number;
- gender?: string;
- date?: string | number | Date;
- pKey?: string;
- athlete?: string;
- country?: string;
- flag?: string;
- videoUrl?: string;
- demoVideo?: string;
- isInterim?: boolean;
+export interface CourseChampionRun {
+  num?: number | string;
+  time?: number | string;
+  gender?: string;
+  date?: string | number | Date | null;
+  pKey?: string;
+  athlete?: string;
+  country?: string;
+  flag?: string;
+  videoUrl?: string;
+  demoVideo?: string;
+  isInterim?: boolean;
 }
 
-interface ChampionEntry {
- time: number;
- date: string;
- dateMs: number;
- pKey?: string;
- athlete: string;
- country?: string;
- flag?: string;
- videoUrl?: string;
- isInterim?: boolean;
- daysHeld: number;
+export interface ChampionEntry {
+  time: number;
+  date: string;
+  dateMs: number;
+  pKey?: string;
+  athlete: string;
+  country?: string;
+  flag?: string;
+  videoUrl?: string;
+  isInterim?: boolean;
+  daysHeld: number;
 }
 
 interface ChampionsProps {
- runs: CourseChampionRun[];
- theme: "light" | "dark";
+  runs: CourseChampionRun[];
+  theme: "light" | "dark";
 }
 
-function computeCourseChampions(
+function parseChampionTime(r: CourseChampionRun): number {
+  const raw = r.num ?? r.time;
+  const parsed =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string"
+        ? Number.parseFloat(raw)
+        : 0;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function normalizeChampionGender(raw?: string): "M" | "F" {
+  const upper = String(raw || "").trim().toUpperCase();
+  return upper.startsWith("F") || upper.startsWith("W") ? "F" : "M";
+}
+
+export function computeCourseChampions(
   runs: CourseChampionRun[],
-  genderFilter: string,
+  genderFilter: "M" | "F",
 ): ChampionEntry[] {
   const valid = runs
     .filter((r) => {
-      const timeVal =
-        typeof r.num === "number"
-          ? r.num
-          : typeof r.time === "number"
-            ? r.time
-            : 0;
-      return timeVal > 0 && r.gender === genderFilter;
+      const timeVal = parseChampionTime(r);
+      return timeVal > 0 && normalizeChampionGender(r.gender) === genderFilter;
     })
     .map((r) => {
-      const timeVal =
-        typeof r.num === "number"
-          ? r.num
-          : typeof r.time === "number"
-            ? r.time
-            : 0;
-      const validDate = parseCalendarDate(r.date);
+      const timeVal = parseChampionTime(r);
+      const validDate = parseCalendarDate(r.date ?? undefined);
       return {
         ...r,
         timeVal,

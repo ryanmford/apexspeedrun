@@ -155,9 +155,9 @@ export function buildCoursesGeoJson(
       (acc, item) => acc + Number(item.totalAllTimeRuns || item.totalRuns || 0),
       0,
     );
-    // Fire Orange tier intensity based on course activity (iPhone Fire Emoji ramp)
+    // Calibrated flame-gradient orange tier intensity based on course activity
     const pinColor =
-      runs >= 50 ? "#cf4108" : runs >= 15 ? "#fe732c" : "#ff9840";
+      runs >= 50 ? "#d65317" : runs >= 15 ? "#f4792f" : "#f99b52";
     const clearedCount =
       clearedSet && clearedSet.size > 0
         ? stack.reduce(

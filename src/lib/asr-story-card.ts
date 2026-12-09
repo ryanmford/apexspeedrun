@@ -128,8 +128,8 @@ function drawObsidianStoryBase(
   ctx.fillRect(0, 0, width, height);
 
   const topGlow = ctx.createRadialGradient(540, 260, 40, 540, 260, 760);
-  topGlow.addColorStop(0, "rgba(254, 115, 44, 0.24)");
-  topGlow.addColorStop(0.55, "rgba(207, 65, 8, 0.08)");
+  topGlow.addColorStop(0, "rgba(244, 121, 47, 0.25)");
+  topGlow.addColorStop(0.55, "rgba(214, 83, 23, 0.09)");
   topGlow.addColorStop(1, "rgba(3, 3, 3, 0)");
   ctx.fillStyle = topGlow;
   ctx.fillRect(0, 0, width, height);
@@ -148,7 +148,7 @@ function drawObsidianStoryBase(
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.fillStyle = "#fe732c";
+  ctx.fillStyle = "#f4792f";
   drawRoundedRect(ctx, 96, 108, 14, 42, 7);
   ctx.fill();
 
@@ -163,12 +163,12 @@ function drawObsidianStoryBase(
   const badgeW = badgeTextW + 44;
   const badgeX = width - 96 - badgeW;
   drawRoundedRect(ctx, badgeX, 102, badgeW, 54, 16);
-  ctx.fillStyle = "rgba(254, 115, 44, 0.14)";
+  ctx.fillStyle = "rgba(244, 121, 47, 0.14)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(254, 115, 44, 0.45)";
+  ctx.strokeStyle = "rgba(244, 121, 47, 0.45)";
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = "#ff9840";
+  ctx.fillStyle = "#f99b52";
   ctx.fillText(badgeText, badgeX + 22, 129);
   ctx.textBaseline = "alphabetic";
 }
@@ -193,7 +193,7 @@ function drawStoryFooter(
 
   ctx.textAlign = "right";
   ctx.font = `800 22px ${SANS_FONT}`;
-  ctx.fillStyle = "#fe732c";
+  ctx.fillStyle = "#f4792f";
   ctx.fillText("EVERYBODY OWNS THE MAP", width - 96, footerY);
   ctx.textAlign = "left";
 }
@@ -307,12 +307,12 @@ export async function renderAthleteStoryCardBlob(
   drawRoundedRect(ctx, 96, 376, width - 192, 330, 32);
   ctx.fillStyle = "rgba(24, 24, 27, 0.85)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(254, 115, 44, 0.35)";
+  ctx.strokeStyle = "rgba(244, 121, 47, 0.35)";
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.font = `800 22px ${MONO_FONT}`;
-  ctx.fillStyle = "#ff9840";
+  ctx.fillStyle = "#f99b52";
   ctx.fillText("LOCOMOTIVE QUOTIENT (LQ)", 140, 434);
 
   ctx.font = `800 148px ${MONO_FONT}`;
@@ -327,7 +327,7 @@ export async function renderAthleteStoryCardBlob(
   ctx.fillText("GLOBAL RANK", width - 140, 434);
 
   ctx.font = `800 96px ${DISPLAY_FONT}`;
-  ctx.fillStyle = rankStr === "UR" ? "#71717a" : "#fe732c";
+  ctx.fillStyle = rankStr === "UR" ? "#71717a" : "#f4792f";
   ctx.fillText(rankStr, width - 140, 560);
 
   const wrRate =
@@ -358,7 +358,7 @@ export async function renderAthleteStoryCardBlob(
     {
       label: "WORLD RECORDS",
       value: String(input.wins || 0),
-      accent: "#fe732c",
+      accent: "#f4792f",
     },
   ];
 
@@ -401,11 +401,11 @@ export async function renderAthleteStoryCardBlob(
       const isWr = Number(run.rank) === 1 || run.lq >= 99.995;
       drawRoundedRect(ctx, 96, rowY, width - 192, 142, 24);
       ctx.fillStyle = isWr
-        ? "rgba(254, 115, 44, 0.1)"
+        ? "rgba(244, 121, 47, 0.1)"
         : "rgba(24, 24, 27, 0.68)";
       ctx.fill();
       ctx.strokeStyle = isWr
-        ? "rgba(254, 115, 44, 0.35)"
+        ? "rgba(244, 121, 47, 0.35)"
         : "rgba(255, 255, 255, 0.08)";
       ctx.lineWidth = 2;
       ctx.stroke();
@@ -418,7 +418,7 @@ export async function renderAthleteStoryCardBlob(
           : `#${idx + 1}`;
 
       ctx.font = `800 24px ${MONO_FONT}`;
-      ctx.fillStyle = isWr ? "#ff9840" : "#a1a1aa";
+      ctx.fillStyle = isWr ? "#f99b52" : "#a1a1aa";
       ctx.fillText(rankBadge, 132, rowY + 60);
 
       ctx.font = `800 34px ${DISPLAY_FONT}`;
@@ -502,12 +502,12 @@ export async function renderSetterStoryCardBlob(
   drawRoundedRect(ctx, 96, 376, width - 192, 330, 32);
   ctx.fillStyle = "rgba(24, 24, 27, 0.85)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(254, 115, 44, 0.35)";
+  ctx.strokeStyle = "rgba(244, 121, 47, 0.35)";
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.font = `800 22px ${MONO_FONT}`;
-  ctx.fillStyle = "#ff9840";
+  ctx.fillStyle = "#f99b52";
   ctx.fillText("SETTER IMPACT (VERIFIED RUNS)", 140, 434);
 
   ctx.font = `800 144px ${MONO_FONT}`;
@@ -528,7 +528,7 @@ export async function renderSetterStoryCardBlob(
   ctx.fillText("SETTER RANK", width - 140, 434);
 
   ctx.font = `800 ${hasRank ? 94 : 58}px ${DISPLAY_FONT}`;
-  ctx.fillStyle = "#fe732c";
+  ctx.fillStyle = "#f4792f";
   ctx.fillText(rankStr, width - 140, hasRank ? 560 : 542);
 
   ctx.font = `700 23px ${MONO_FONT}`;
@@ -566,7 +566,7 @@ export async function renderSetterStoryCardBlob(
         Number(input.avgLengthMeters || 0) > 0
           ? `${Number(input.avgLengthMeters).toFixed(2)}m`
           : "—",
-      accent: "#fe732c",
+      accent: "#f4792f",
     },
   ];
 
@@ -614,16 +614,16 @@ export async function renderSetterStoryCardBlob(
       const isLead = String(setItem.role || "LEAD").toUpperCase() === "LEAD";
       drawRoundedRect(ctx, 96, rowY, width - 192, 142, 24);
       ctx.fillStyle =
-        idx === 0 ? "rgba(254, 115, 44, 0.1)" : "rgba(24, 24, 27, 0.68)";
+        idx === 0 ? "rgba(244, 121, 47, 0.1)" : "rgba(24, 24, 27, 0.68)";
       ctx.fill();
       ctx.strokeStyle =
-        idx === 0 ? "rgba(254, 115, 44, 0.35)" : "rgba(255, 255, 255, 0.08)";
+        idx === 0 ? "rgba(244, 121, 47, 0.35)" : "rgba(255, 255, 255, 0.08)";
       ctx.lineWidth = 2;
       ctx.stroke();
 
       const roleTag = isLead ? `#${idx + 1} · LEAD` : `#${idx + 1} · ASSIST`;
       ctx.font = `800 22px ${MONO_FONT}`;
-      ctx.fillStyle = isLead ? "#ff9840" : "#a1a1aa";
+      ctx.fillStyle = isLead ? "#f99b52" : "#a1a1aa";
       ctx.fillText(roleTag, 132, rowY + 56);
 
       ctx.font = `800 34px ${DISPLAY_FONT}`;
@@ -748,13 +748,13 @@ export async function renderCourseStoryCardBlob(
       : "rgba(24, 24, 27, 0.72)";
     ctx.fill();
     ctx.strokeStyle = card.active
-      ? "rgba(254, 115, 44, 0.45)"
+      ? "rgba(244, 121, 47, 0.45)"
       : "rgba(255, 255, 255, 0.1)";
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.font = `800 20px ${MONO_FONT}`;
-    ctx.fillStyle = card.active ? "#ff9840" : "#a1a1aa";
+    ctx.fillStyle = card.active ? "#f99b52" : "#a1a1aa";
     ctx.fillText(card.label, x + 32, recCardY + 54);
 
     const hasTime = Number(card.timeSec) > 0 && Number.isFinite(card.timeSec);
@@ -862,18 +862,18 @@ export async function renderCourseStoryCardBlob(
       const isFirst = Number(leader.rank) === 1;
       drawRoundedRect(ctx, 96, rowY, width - 192, 148, 24);
       ctx.fillStyle = isFirst
-        ? "rgba(254, 115, 44, 0.1)"
+        ? "rgba(244, 121, 47, 0.1)"
         : "rgba(24, 24, 27, 0.68)";
       ctx.fill();
       ctx.strokeStyle = isFirst
-        ? "rgba(254, 115, 44, 0.35)"
+        ? "rgba(244, 121, 47, 0.35)"
         : "rgba(255, 255, 255, 0.08)";
       ctx.lineWidth = 2;
       ctx.stroke();
 
       const rankBadge = isFirst ? "#1 CR" : `#${leader.rank}`;
       ctx.font = `800 24px ${MONO_FONT}`;
-      ctx.fillStyle = isFirst ? "#ff9840" : "#a1a1aa";
+      ctx.fillStyle = isFirst ? "#f99b52" : "#a1a1aa";
       ctx.fillText(rankBadge, 132, rowY + 60);
 
       const athleteLabel = leader.flags
@@ -893,7 +893,7 @@ export async function renderCourseStoryCardBlob(
       );
 
       ctx.font = `700 25px ${MONO_FONT}`;
-      ctx.fillStyle = isFirst ? "#ff9840" : "#a1a1aa";
+      ctx.fillStyle = isFirst ? "#f99b52" : "#a1a1aa";
       ctx.fillText(
         `${Number(leader.lq || 0).toFixed(2)} LQ`,
         width - 132,
@@ -1013,9 +1013,9 @@ export async function renderRivalryStoryCardBlob(
 
   // Left Athlete A Card
   drawRoundedRect(ctx, leftX, cardY, cardW, cardH, 28);
-  ctx.fillStyle = "rgba(254, 115, 44, 0.09)";
+  ctx.fillStyle = "rgba(244, 121, 47, 0.09)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(254, 115, 44, 0.38)";
+  ctx.strokeStyle = "rgba(244, 121, 47, 0.38)";
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -1027,7 +1027,7 @@ export async function renderRivalryStoryCardBlob(
         ? `#${input.playerA.rank}`
         : "ATHLETE A";
   ctx.font = `800 20px ${MONO_FONT}`;
-  ctx.fillStyle = "#ff9840";
+  ctx.fillStyle = "#f99b52";
   ctx.fillText(
     fitText(ctx, flagsA ? `${flagsA}  ${rankA}` : String(rankA), cardW - 56),
     leftX + 28,
@@ -1049,7 +1049,7 @@ export async function renderRivalryStoryCardBlob(
   ctx.fillText("LOCOMOTIVE QUOTIENT", leftX + 28, cardY + 196);
 
   ctx.font = `800 64px ${MONO_FONT}`;
-  ctx.fillStyle = "#fe732c";
+  ctx.fillStyle = "#f4792f";
   ctx.fillText(Number(input.lqA || 0).toFixed(2), leftX + 28, cardY + 278);
 
   // Right Athlete B Card
@@ -1185,7 +1185,7 @@ export async function renderRivalryStoryCardBlob(
     const wB = Math.max(8, Math.min(halfBarW, (m.b / maxVal) * halfBarW));
 
     ctx.font = `800 24px ${MONO_FONT}`;
-    ctx.fillStyle = aWins ? "#fe732c" : "#a1a1aa";
+    ctx.fillStyle = aWins ? "#f4792f" : "#a1a1aa";
     ctx.fillText(m.fmtA, 96, y);
 
     ctx.textAlign = "center";
@@ -1205,7 +1205,7 @@ export async function renderRivalryStoryCardBlob(
     ctx.fill();
 
     drawRoundedRect(ctx, 96 + halfBarW - wA, trackY, wA, 12, 6);
-    ctx.fillStyle = aWins ? "#fe732c" : "#52525b";
+    ctx.fillStyle = aWins ? "#f4792f" : "#52525b";
     ctx.fill();
 
     const rightTrackX = 96 + halfBarW + 20;
@@ -1251,13 +1251,13 @@ export async function renderRivalryStoryCardBlob(
       const isB = row.winner === "B";
       drawRoundedRect(ctx, 96, rowY, width - 192, 138, 24);
       ctx.fillStyle = isA
-        ? "rgba(254, 115, 44, 0.08)"
+        ? "rgba(244, 121, 47, 0.08)"
         : isB
           ? "rgba(16, 185, 129, 0.08)"
           : "rgba(24, 24, 27, 0.68)";
       ctx.fill();
       ctx.strokeStyle = isA
-        ? "rgba(254, 115, 44, 0.3)"
+        ? "rgba(244, 121, 47, 0.3)"
         : isB
           ? "rgba(16, 185, 129, 0.3)"
           : "rgba(255, 255, 255, 0.08)";
@@ -1273,7 +1273,7 @@ export async function renderRivalryStoryCardBlob(
       );
 
       ctx.font = `700 24px ${MONO_FONT}`;
-      ctx.fillStyle = isA ? "#ff9840" : "#a1a1aa";
+      ctx.fillStyle = isA ? "#f99b52" : "#a1a1aa";
       const timeAText = `${Number(row.timeA || 0).toFixed(2)}s`;
       ctx.fillText(timeAText, 132, rowY + 106);
 
@@ -1291,7 +1291,7 @@ export async function renderRivalryStoryCardBlob(
           : `${row.delta > 0 ? "+" : ""}${Number(row.delta).toFixed(2)}s`;
       ctx.textAlign = "right";
       ctx.font = `800 36px ${MONO_FONT}`;
-      ctx.fillStyle = isA ? "#fe732c" : isB ? "#10b981" : "#a1a1aa";
+      ctx.fillStyle = isA ? "#f4792f" : isB ? "#10b981" : "#a1a1aa";
       ctx.fillText(deltaStr, width - 132, rowY + 84);
       ctx.textAlign = "left";
     });

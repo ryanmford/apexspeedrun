@@ -623,7 +623,7 @@ export function getOgImageSvg(
                         style: {
                           width: "14px",
                           height: "36px",
-                          backgroundColor: "#fe732c",
+                          backgroundColor: "#f4792f",
                           borderRadius: "4px",
                         },
                       },

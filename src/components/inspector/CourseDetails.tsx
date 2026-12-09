@@ -293,8 +293,9 @@ export const CourseDetails = React.memo(
     const allCourseRuns = useMemo(() => {
       if (contentTab !== "info") return [];
       let runList: Record<string, unknown>[] = [];
-      if (courseRunsHistory[cName]) {
-        runList = courseRunsHistory[cName].map((r) => {
+      const historyRuns = courseRunsHistory[cName];
+      if (Array.isArray(historyRuns) && historyRuns.length > 0) {
+        runList = historyRuns.map((r) => {
           const pMeta = atMet[r.pKey];
           return {
             ...r,
@@ -305,8 +306,12 @@ export const CourseDetails = React.memo(
           };
         });
       } else {
-        const allTimePlayers = pRaw["all-time"] || {};
-        Object.entries(allTimePlayers).forEach(
+        const rawAllTime = pRaw["all-time"];
+        const allTimePlayers =
+          rawAllTime && Object.keys(rawAllTime).length > 0
+            ? rawAllTime
+            : atPerfs;
+        Object.entries(allTimePlayers || {}).forEach(
           ([pKey, playerRuns]: [string, unknown]) => {
             if (Array.isArray(playerRuns)) {
               const filtered = (playerRuns as Record<string, unknown>[]).filter(
@@ -326,6 +331,55 @@ export const CourseDetails = React.memo(
             }
           },
         );
+      }
+
+      // If chronological run history is empty after hydration, ensure verified leaderboard records still surface
+      if (!isCourseHydrating) {
+        const hasVerifiedM = runList.some(
+          (r) => r.gender === "M" && !r.isInterim,
+        );
+        if (!hasVerifiedM) {
+          (dataContext.courseRecords_M_AT?.[cName] || [])
+            .filter((r) => !r.isInterim && r.time > 0)
+            .forEach((r) => {
+              const pMeta = atMet[r.pKey];
+              runList.push({
+                ...r,
+                pKey: r.pKey,
+                athlete: pMeta?.name || r.name || r.athlete || r.pKey,
+                gender: "M",
+                num: r.time,
+                time: r.time,
+                date: r.date || undefined,
+                videoUrl: r.videoUrl,
+                country: pMeta?.countryName || "",
+                flag: pMeta?.region || pMeta?.flag || "",
+              });
+            });
+        }
+
+        const hasVerifiedF = runList.some(
+          (r) => r.gender === "F" && !r.isInterim,
+        );
+        if (!hasVerifiedF) {
+          (dataContext.courseRecords_F_AT?.[cName] || [])
+            .filter((r) => !r.isInterim && r.time > 0)
+            .forEach((r) => {
+              const pMeta = atMet[r.pKey];
+              runList.push({
+                ...r,
+                pKey: r.pKey,
+                athlete: pMeta?.name || r.name || r.athlete || r.pKey,
+                gender: "F",
+                num: r.time,
+                time: r.time,
+                date: r.date || undefined,
+                videoUrl: r.videoUrl,
+                country: pMeta?.countryName || "",
+                flag: pMeta?.region || pMeta?.flag || "",
+              });
+            });
+        }
       }
 
       const mInterims = (dataContext.courseRecords_M_AT?.[cName] || []).filter((r) => r.isInterim);
@@ -355,9 +409,11 @@ export const CourseDetails = React.memo(
     }, [
       contentTab,
       pRaw,
+      atPerfs,
       cName,
       atMet,
       courseRunsHistory,
+      isCourseHydrating,
       dataContext.courseRecords_M_AT,
       dataContext.courseRecords_F_AT,
     ]);
@@ -1333,7 +1389,7 @@ export const CourseDetails = React.memo(
               >
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,rgba(254,115,44,0.18),transparent_60%)]"
+                  className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,rgba(244,121,47,0.16),transparent_60%)]"
                 />
                 {activeShowcaseYtId && !failedVideoThumbs[activeShowcaseYtId] && (
                   <img
@@ -1634,7 +1690,7 @@ export const CourseDetails = React.memo(
               {/* Record Progression Timeline */}
               <div className="flex flex-col gap-2.5 text-left w-full">
                 <SectionTitle noPadding>Record History</SectionTitle>
-                {isCourseHydrating && allCourseRuns.length === 0 ? (
+                {isCourseHydrating && !courseRunsHistory[cName]?.length ? (
                   <div
                     className={cn(
                       "rounded-2xl border overflow-hidden divide-y",

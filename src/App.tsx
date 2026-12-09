@@ -126,6 +126,16 @@ function LegacyHofRedirect() {
   );
 }
 
+function LegacyStatsRedirect() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={`/rankings${location.search}${location.hash || ""}`}
+      replace
+    />
+  );
+}
+
 function EntityRouteBackground({
   theme,
   canonicalMode,
@@ -577,6 +587,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 <Route path="/home" element={<Navigate to="/" replace />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route path="/courses/:id?" element={null} />
+                <Route path="/stats" element={<LegacyStatsRedirect />} />
                 <Route path="/hof" element={<LegacyHofRedirect />} />
                 <Route path="/admin/annotator" element={
                   <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">

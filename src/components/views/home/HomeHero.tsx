@@ -472,7 +472,7 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("courses")}
               onTouchStart={() => preloadRouteChunk("courses")}
               onClick={() => navigate("/courses")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_12px_32px_rgba(207,65,8,0.45)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
+              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-orange-600/90 hover:bg-orange-500/95 border border-orange-300/25 text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(214,83,23,0.32)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
               <MapPin size={16} strokeWidth={2.5} />
               <span>Explore Map</span>
@@ -487,7 +487,7 @@ export const HomeHero = React.memo(
               className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
               <Trophy size={16} strokeWidth={2.5} />
-              <span>Rankings</span>
+              <span>See Stats</span>
             </button>
           </div>
 

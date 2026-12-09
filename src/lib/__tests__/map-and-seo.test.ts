@@ -21,6 +21,7 @@ import {
 } from "../asr-utils";
 import { calculateWofStats } from "../asr-data";
 import { getInspectorDataForPath } from "../../hooks/useDerivedData";
+import { computeCourseChampions } from "../../components/inspector/CourseChampions";
 import {
   escapeHtml,
   escapeJsonLd,
@@ -831,14 +832,14 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(resolveInitialRouteKeys("/rankings")).toEqual(["rankings"]);
   });
 
-  it("defines Apple Color Emoji Fire Orange @theme tokens and course pin color while preserving GPS puck distinction [SPEED-039]", () => {
+  it("defines calibrated flame-gradient orange @theme tokens and course pin colors while preserving GPS puck distinction [SPEED-039/052]", () => {
     const css = fs.readFileSync(
       path.join(process.cwd(), "src", "index.css"),
       "utf-8",
     );
-    expect(css).toContain("--color-orange-400: #ff9840");
-    expect(css).toContain("--color-orange-500: #fe732c");
-    expect(css).toContain("--color-orange-600: #cf4108");
+    expect(css).toContain("--color-orange-400: #f99b52");
+    expect(css).toContain("--color-orange-500: #f4792f");
+    expect(css).toContain("--color-orange-600: #d65317");
     // OS GPS location puck stays distinct blue
     expect(css).toContain("#4285f4");
 
@@ -848,9 +849,9 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       { name: "Tier Deep", parsedCoords: [39.751, -105.012], totalAllTimeRuns: 60 },
     ]);
     expect(geojson.features).toHaveLength(3);
-    expect(geojson.features[0]?.properties?.pinColor).toBe("#ff9840");
-    expect(geojson.features[1]?.properties?.pinColor).toBe("#fe732c");
-    expect(geojson.features[2]?.properties?.pinColor).toBe("#cf4108");
+    expect(geojson.features[0]?.properties?.pinColor).toBe("#f99b52");
+    expect(geojson.features[1]?.properties?.pinColor).toBe("#f4792f");
+    expect(geojson.features[2]?.properties?.pinColor).toBe("#d65317");
   });
 
   it("enables YouTube JS postMessage API, filters courses by DNA/Bounty, builds Session Queue route polylines, and modularizes Rules Studio [SPEED-040]", () => {
@@ -960,12 +961,22 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "common", "ASRNavDock.tsx"),
       "utf-8",
     );
-    expect(navDockSrc).toContain('label: "Rankings"');
-    expect(navDockSrc).toContain('label: "Search"');
+    expect(navDockSrc).toContain('{ id: "home", icon: Home, label: "Home" }');
+    expect(navDockSrc).toContain('{ id: "courses", icon: MapPin, label: "Map" }');
+    expect(navDockSrc).toContain('{ id: "submit", icon: Plus, label: "Submit" }');
+    expect(navDockSrc).toContain('{ id: "rankings", icon: Trophy, label: "Stats" }');
+    expect(navDockSrc).toContain('{ id: "search", icon: Search, label: "Search" }');
+    // Strictly icon-only mobile dock (never render visible text titles under dock icons)
+    expect(navDockSrc).not.toContain("shortLabel");
+    expect(navDockSrc).not.toContain("text-[9px]");
     expect(navDockSrc).not.toContain('label: "HOF"');
+
+    const agentsMd = fs.readFileSync(path.join(root, "AGENTS.md"), "utf-8");
+    expect(agentsMd).toContain("Icon-Only Mobile Bottom Nav (`ASRNavDock`)");
 
     const appSrc = fs.readFileSync(path.join(root, "src", "App.tsx"), "utf-8");
     expect(appSrc).toContain('path="/admin/annotator"');
+    expect(appSrc).toContain('path="/stats"');
     expect(appSrc).toContain('params.set("mode", "hof")');
 
     const rankingsSrc = fs.readFileSync(
@@ -1211,7 +1222,11 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     );
     expect(headerSrc).toContain("APEX APPS");
     expect(headerSrc).not.toContain("APEX ECOSYSTEM");
-    expect(headerSrc).not.toContain("ChevronDown");
+    expect(headerSrc).toContain("ChevronDown");
+    expect(headerSrc).not.toContain("LayoutGrid");
+    expect(headerSrc).toContain('{ id: "home", label: "Home" }');
+    expect(headerSrc).toContain('{ id: "courses", label: "Map" }');
+    expect(headerSrc).toContain('{ id: "rankings", label: "Stats" }');
 
     const sliderSrc = fs.readFileSync(
       path.join(root, "src", "components", "inspector", "ASRWhatIfSlider.tsx"),
@@ -1237,6 +1252,8 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     );
     expect(heroSrc).not.toContain("Touch start");
     expect(heroSrc).toContain("whitespace-nowrap");
+    expect(heroSrc).toContain("<span>See Stats</span>");
+    expect(heroSrc).not.toContain("<span>Rankings</span>");
 
     const homePinPromptSrc = fs.readFileSync(
       path.join(
@@ -1281,10 +1298,45 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       "utf-8",
     );
     expect(ofTheDaySrc).toContain("previewVideoUrl: topPlayer.bestVideoUrl");
+    expect(ofTheDaySrc).toContain("flex items-start flex-wrap gap-4 sm:gap-6 min-w-0 flex-1");
     expect(ofTheDaySrc).not.toContain("Watch Best Run");
     expect(ofTheDaySrc).not.toContain("Watch Walkthrough");
     expect(ofTheDaySrc).not.toContain("Watch Verified Run");
     expect(ofTheDaySrc).not.toContain("Verified Video Proof");
+
+    const inspectorBodySrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "InspectorBody.tsx"),
+      "utf-8",
+    );
+    // Ensure CourseInspectorContainer passes courseRunsHistory into CourseDetails so Record History works
+    const courseContainerSlice = inspectorBodySrc.slice(
+      inspectorBodySrc.indexOf("const CourseInspectorContainer"),
+      inspectorBodySrc.indexOf("const TeamInspectorContainer"),
+    );
+    expect(courseContainerSlice).toContain("courseRunsHistory");
+
+    const champsM = computeCourseChampions(
+      [
+        { athlete: "Runner A", gender: "M", num: 12.4, date: "2026-02-01" },
+        { athlete: "Runner B", gender: "Men", time: "11.15", date: "2026-04-10" },
+        { athlete: "Runner C", gender: "M", num: 11.8, date: "2026-05-01" },
+        { athlete: "Runner W", gender: "Women", num: 13.5, date: "2026-03-15" },
+      ],
+      "M",
+    );
+    expect(champsM.map((c) => [c.athlete, c.time])).toEqual([
+      ["Runner B", 11.15],
+      ["Runner A", 12.4],
+    ]);
+    const champsF = computeCourseChampions(
+      [
+        { athlete: "Runner W", gender: "Women", num: "13.50", date: "2026-03-15" },
+      ],
+      "F",
+    );
+    expect(champsF.map((c) => [c.athlete, c.time])).toEqual([
+      ["Runner W", 13.5],
+    ]);
 
     const rankingsSrc = fs.readFileSync(
       path.join(root, "src", "components", "views", "RankingsView.tsx"),
@@ -1294,7 +1346,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(rankingsSrc).not.toContain("courses to rank (else UR)");
     expect(rankingsSrc).toContain('{ label: "TEAMS", value: "teams" }');
     expect(rankingsSrc).not.toContain('{ label: "CLUBS", value: "clubs" }');
-    expect(rankingsSrc).toContain('"search athletes, cities, teams..."');
+    expect(rankingsSrc).toContain('"search players, teams, cities, etc..."');
 
     const searchSrc = fs.readFileSync(
       path.join(root, "src", "components", "common", "ASRGlobalSearch.tsx"),

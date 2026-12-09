@@ -560,7 +560,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 ],
               ],
               "#10b981",
-              "#fe732c",
+              "#f4792f",
             ],
           },
         });
@@ -748,7 +748,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           type: "circle",
           source: SOURCE_SELECTED,
           paint: {
-            "circle-color": "rgba(254, 115, 44, 0.24)",
+            "circle-color": "rgba(244, 121, 47, 0.22)",
             "circle-radius": [
               "interpolate",
               ["linear"],
@@ -776,7 +776,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             "circle-color": "#ffffff",
             "circle-radius": 6.5,
             "circle-stroke-width": 2.5,
-            "circle-stroke-color": "#cf4108",
+            "circle-stroke-color": "#d65317",
           },
         });
       }

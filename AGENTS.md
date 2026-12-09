@@ -51,6 +51,7 @@ This file (`AGENTS.md`) is automatically read by the AI assistant at the start o
 * **Motion & Feedback:** Animations (like `AnimatedListView` or `CountUp`) must be punchy, precise, and fast—exactly like the sport. Avoid slow, floaty fades or generic bouncing.
 * **States & Loading:** Never flash blank screens or raw, unstyled data. Always default to `Skeletons` during data fetch cycles and specifically use `ASREmptyState` for null results so the UI never feels broken.
 * **UI Complexity Control:** Keep buttons, toggles, and atomic UI components simple. Do not let them creep into over-complexity. Avoid heavy nesting, excessive absolute layers (e.g., metallic sweeps, multiple z-indexed glows), or heavy blurring (`backdrop-blur`) inside repeated UI elements, which will cause freezing, lagging, and glitching on mobile rendering engines.
+* **Icon-Only Mobile Bottom Nav (`ASRNavDock`):** Never add visible text titles, labels, or captions under the icons in the mobile bottom navigation bar (`ASRNavDock`). Keep the 5-button mobile dock (`Home`, `Map`, `Submit`, `Stats`, `Search`) strictly icon-only (retaining `aria-label` attributes for screen-reader accessibility) so the chrome stays minimalist and respects users' ability to recognize each tab at a glance.
 
 ## Technical & Architecture Principles
 * **Mobile-First Reality:** The core navigation relies on bottom-heavy ergonomics (`ASRNavDock` and `ASRBottomSheet`). Always design layouts starting from thumb-reachability on mobile touch screens. Desktop serves as a widescreen expansion of this, not the baseline.
