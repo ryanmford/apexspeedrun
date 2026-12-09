@@ -497,7 +497,7 @@ export const ASRGlobalSearch = React.memo(
             id: "jump-rankings",
             section: "Quick jumps",
             label: "Rankings",
-            meta: "Players, setters, teams & hall of fame",
+            meta: "Players, setters, teams & Hall of Fame",
             icon: <Trophy size={15} className="opacity-65" />,
             onSelect: () => {
               handleClose();
@@ -529,7 +529,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-hof",
             section: "Quick jumps",
-            label: "Hall of fame (HOF)",
+            label: "Hall of Fame (HOF)",
             meta: "All-time milestones, streaks & country medals",
             icon: <Trophy size={15} className="text-orange-500" />,
             onSelect: () => {
