@@ -322,8 +322,8 @@ export const SessionQueuePanel = React.memo(
                       className={cn(
                         "min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isDark
-                          ? "text-orange-400 hover:bg-orange-500/15"
-                          : "text-orange-600 hover:bg-orange-500/10",
+                          ? "text-white hover:bg-white/10"
+                          : "text-zinc-700 hover:text-black hover:bg-black/5",
                       )}
                     >
                       <Plus size={15} strokeWidth={2.5} />

@@ -525,10 +525,10 @@ export const ASRHeader = React.memo(
               className={cn(
                 "md:hidden w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                 isOverDarkHero
-                  ? "bg-black/40 border-white/20 text-orange-400 hover:bg-black/60 hover:text-orange-300"
+                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/[0.08] text-orange-400 hover:text-orange-300 hover:bg-zinc-800"
-                    : "bg-white border-black/[0.08] text-orange-600 hover:text-orange-500 hover:bg-zinc-50",
+                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:text-white hover:bg-zinc-800"
+                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50",
               )}
             >
               <Plus size={18} strokeWidth={2.4} />

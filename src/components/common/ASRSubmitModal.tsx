@@ -582,8 +582,8 @@ export function ASRSubmitModal() {
               className={cn(
                 "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full",
                 isDark
-                  ? "bg-amber-500/15 text-amber-400"
-                  : "bg-amber-500/10 text-amber-600",
+                  ? "bg-white/10 text-white"
+                  : "bg-black/[0.06] text-zinc-900",
               )}
             >
               <Plus size={14} strokeWidth={2.5} />

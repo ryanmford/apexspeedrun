@@ -262,8 +262,8 @@ export const ASRLqOpportunities = React.memo(
                             className={cn(
                               "min-w-[44px] min-h-[52px] border-l flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
                               isDark
-                                ? "border-white/[0.06] text-orange-400 hover:bg-orange-500/15"
-                                : "border-black/[0.06] text-orange-600 hover:bg-orange-50",
+                                ? "border-white/[0.06] text-white hover:bg-white/10"
+                                : "border-black/[0.06] text-zinc-700 hover:text-black hover:bg-black/5",
                             )}
                           >
                             <Plus size={16} strokeWidth={2.5} />

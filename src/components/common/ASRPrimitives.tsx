@@ -213,7 +213,7 @@ export interface CompactPromoFooterProps {
 }
 
 const PROMO_ICON_MAP: Record<PromoIconName, React.ReactNode> = {
-  upload: <Plus size={16} strokeWidth={2.5} />,
+  upload: <Plus size={16} strokeWidth={2.5} className="text-zinc-900 dark:text-white" />,
   network: <Network size={15} />,
   "map-pin": <MapPin size={15} />,
   zap: <Zap size={15} />,

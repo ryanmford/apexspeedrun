@@ -287,13 +287,9 @@ export const ASRNavDock = React.memo(
                         ? theme === "dark"
                           ? "text-orange-400"
                           : "text-orange-600"
-                        : item.id === "submit"
-                          ? theme === "dark"
-                            ? "text-orange-400/90"
-                            : "text-orange-600/90"
-                          : theme === "dark"
-                            ? "text-zinc-400"
-                            : "text-zinc-500",
+                        : theme === "dark"
+                          ? "text-zinc-300"
+                          : "text-zinc-600",
                     )}
                   >
                     <Icon

@@ -542,7 +542,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Quick jumps",
             label: "Submit a run or course",
             meta: "Raw video proof & Apex Skool audit",
-            icon: <Plus size={15} className="text-orange-500" />,
+            icon: <Plus size={15} className="text-zinc-800 dark:text-white" />,
             onSelect: () => {
               handleClose();
               setIsSubmitModalOpen(true);

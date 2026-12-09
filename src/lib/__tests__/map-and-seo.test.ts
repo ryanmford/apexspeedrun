@@ -1311,6 +1311,13 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(headerSrc).toContain(
       "md:hidden w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border",
     );
+    expect(headerSrc).not.toContain("hover:text-orange-300");
+
+    const navDockSrcCheck = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRNavDock.tsx"),
+      "utf-8",
+    );
+    expect(navDockSrcCheck).not.toContain("text-orange-400/90");
 
     const appSrc = fs.readFileSync(
       path.join(root, "src", "App.tsx"),
