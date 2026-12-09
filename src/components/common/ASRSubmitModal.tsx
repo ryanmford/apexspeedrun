@@ -17,6 +17,7 @@ import {
   cn,
   copyTextWithFallback,
   buildAuditPostTemplate,
+  buildCourseSetAuditTemplate,
   formatLocation,
   forwardStoredUtms,
   normalizeForSearch,
@@ -24,6 +25,7 @@ import {
 } from "../../lib/asr-utils";
 import { ASRModalShell } from "./ASRModalShell";
 import { ASRSearchInput } from "./ASRSearchInput";
+import { InspectorSegmentedControl } from "./ASRPrimitives";
 import type { CourseData } from "../../types";
 
 export function ASRSubmitModal() {
@@ -36,20 +38,60 @@ export function ASRSubmitModal() {
   const masterCourseList = useDataStore((s) => s.masterCourseList);
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
   const isDark = theme === "dark";
+  const [submitMode, setSubmitMode] = useState<"run" | "course">("run");
   const [copiedTemplate, setCopiedTemplate] = useState(false);
   const [courseQuery, setCourseQuery] = useState("");
   const [pickedCourse, setPickedCourse] = useState<{
     name: string;
     location?: string;
   } | null>(null);
+  const [newCourseName, setNewCourseName] = useState("");
+  const [newCourseLocation, setNewCourseLocation] = useState("");
+  const [newCourseCoords, setNewCourseCoords] = useState("");
+  const [newCourseLength, setNewCourseLength] = useState("");
+  const [newCourseElevation, setNewCourseElevation] = useState("");
+  const [newCourseCheckpoints, setNewCourseCheckpoints] = useState("");
+  const [athleteNameInput, setAthleteNameInput] = useState("");
+  const [runTimeInput, setRunTimeInput] = useState("");
+  const [runDivision, setRunDivision] = useState<"M" | "F">("M");
+  const [videoLinkInput, setVideoLinkInput] = useState("");
   const copyTimerRef = useRef<number | null>(null);
 
+  const pinnedAthleteProfile = useMemo(() => {
+    if (!pinnedPlayerKey) return undefined;
+    return atMet?.[pinnedPlayerKey];
+  }, [pinnedPlayerKey, atMet]);
+
+  const pinnedAthleteName = useMemo(() => {
+    if (!pinnedPlayerKey) return undefined;
+    return pinnedAthleteProfile?.name || pinnedPlayerKey;
+  }, [pinnedPlayerKey, pinnedAthleteProfile]);
+
   useEffect(() => {
-    if (!isOpen) {
+    if (isOpen) {
+      setAthleteNameInput(pinnedAthleteName || "");
+      setRunDivision(pinnedAthleteProfile?.gender === "F" ? "F" : "M");
+    } else {
+      setSubmitMode("run");
       setCourseQuery("");
       setPickedCourse(null);
+      setNewCourseName("");
+      setNewCourseLocation("");
+      setNewCourseCoords("");
+      setNewCourseLength("");
+      setNewCourseElevation("");
+      setNewCourseCheckpoints("");
+      setAthleteNameInput("");
+      setRunTimeInput("");
+      setVideoLinkInput("");
     }
-  }, [isOpen]);
+  }, [isOpen, pinnedAthleteName, pinnedAthleteProfile?.gender]);
+
+  useEffect(() => {
+    if (isOpen && (submitDraft || submitContext?.courseName)) {
+      setSubmitMode("run");
+    }
+  }, [isOpen, submitDraft, submitContext?.courseName]);
 
   useEffect(() => {
     return () => {
@@ -60,11 +102,12 @@ export function ASRSubmitModal() {
   }, []);
 
   const bodyTextCls = isDark ? "text-zinc-400" : "text-zinc-600";
-
-  const pinnedAthleteName = useMemo(() => {
-    if (!pinnedPlayerKey) return undefined;
-    return atMet?.[pinnedPlayerKey]?.name || pinnedPlayerKey;
-  }, [pinnedPlayerKey, atMet]);
+  const inputCls = cn(
+    "w-full min-h-[42px] px-3 rounded-xl border text-[16px] font-medium outline-none transition-colors focus:border-orange-500/70 placeholder:opacity-45",
+    isDark
+      ? "bg-zinc-900/90 border-white/[0.1] text-white"
+      : "bg-zinc-50 border-black/[0.1] text-zinc-900",
+  );
 
   const contextCourseName =
     submitDraft?.courseName?.trim() || submitContext?.courseName?.trim() || undefined;
@@ -73,9 +116,10 @@ export function ASRSubmitModal() {
 
   const resolvedCourseName = contextCourseName || pickedCourse?.name;
   const resolvedLocation = contextLocation || pickedCourse?.location;
+  const isCourseSetMode = submitMode === "course";
 
   const matchingCourses = useMemo<CourseData[]>(() => {
-    if (contextCourseName || pickedCourse) return [];
+    if (isCourseSetMode || contextCourseName || pickedCourse) return [];
     const term = normalizeForSearch(courseQuery.trim());
     if (term.length < 2) return [];
     const tokens = term.split(/[\s,]+/).filter(Boolean);
@@ -96,29 +140,64 @@ export function ASRSubmitModal() {
       return b.runs - a.runs;
     });
     return matches.slice(0, 5).map((m) => m.course);
-  }, [contextCourseName, pickedCourse, courseQuery, masterCourseList]);
+  }, [isCourseSetMode, contextCourseName, pickedCourse, courseQuery, masterCourseList]);
 
-  const auditTemplateText = useMemo(
-    () =>
-      buildAuditPostTemplate({
-        athleteName: pinnedAthleteName,
-        courseName: resolvedCourseName,
-        location: resolvedLocation,
-        runTimeSec: submitDraft?.runTimeSec,
-        filename: submitDraft?.filename,
-        fps: submitDraft?.fps,
-        checkpointCount: submitDraft?.checkpointCount,
-      }),
-    [
-      pinnedAthleteName,
-      resolvedCourseName,
-      resolvedLocation,
-      submitDraft?.runTimeSec,
-      submitDraft?.filename,
-      submitDraft?.fps,
-      submitDraft?.checkpointCount,
-    ],
-  );
+  const resolvedRunTimeSec = useMemo(() => {
+    if (
+      typeof submitDraft?.runTimeSec === "number" &&
+      Number.isFinite(submitDraft.runTimeSec)
+    ) {
+      return submitDraft.runTimeSec;
+    }
+    const cleaned = runTimeInput.trim().replace(/s$/i, "");
+    if (!cleaned) return undefined;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }, [submitDraft?.runTimeSec, runTimeInput]);
+
+  const effectivePersonName = athleteNameInput.trim() || pinnedAthleteName;
+
+  const auditTemplateText = useMemo(() => {
+    if (isCourseSetMode) {
+      return buildCourseSetAuditTemplate({
+        setterName: effectivePersonName,
+        courseName: newCourseName,
+        location: newCourseLocation,
+        coordinates: newCourseCoords,
+        lengthMeters: newCourseLength,
+        elevationMeters: newCourseElevation,
+        checkpoints: newCourseCheckpoints,
+      });
+    }
+    return buildAuditPostTemplate({
+      athleteName: effectivePersonName,
+      courseName: resolvedCourseName,
+      location: resolvedLocation,
+      runTimeSec: resolvedRunTimeSec,
+      division: runDivision,
+      videoUrl: videoLinkInput.trim() || undefined,
+      filename: submitDraft?.filename,
+      fps: submitDraft?.fps,
+      checkpointCount: submitDraft?.checkpointCount,
+    });
+  }, [
+    isCourseSetMode,
+    effectivePersonName,
+    newCourseName,
+    newCourseLocation,
+    newCourseCoords,
+    newCourseLength,
+    newCourseElevation,
+    newCourseCheckpoints,
+    resolvedCourseName,
+    resolvedLocation,
+    resolvedRunTimeSec,
+    runDivision,
+    videoLinkInput,
+    submitDraft?.filename,
+    submitDraft?.fps,
+    submitDraft?.checkpointCount,
+  ]);
 
   const skoolAuditUrl = useMemo(
     () => forwardStoredUtms(CONFIG.LINKS.SKOOL_AUDIT),
@@ -143,13 +222,107 @@ export function ASRSubmitModal() {
     <ASRModalShell
       isOpen={isOpen}
       onClose={() => setIsOpen(false)}
-      title={resolvedCourseName ? `Verify Run — ${resolvedCourseName}` : "Verify Your Run"}
-      subtitle="You against the clock. Raw video audited in public."
+      title={
+        isCourseSetMode
+          ? "Set a New Course"
+          : resolvedCourseName
+            ? `Verify Run — ${resolvedCourseName}`
+            : "Verify Your Run"
+      }
+      subtitle={
+        isCourseSetMode
+          ? "Everybody owns the map. Permanent urban geometry."
+          : "You against the clock. Raw video audited in public."
+      }
       theme={theme}
       maxWidthClass="max-w-md"
     >
       <div className="p-3.5 sm:p-5 space-y-3">
-        {resolvedCourseName ? (
+        {!submitDraft && (
+          <InspectorSegmentedControl<"run" | "course">
+            ariaLabel="Submission type"
+            roleVariant="tablist"
+            fullWidth
+            theme={theme}
+            value={submitMode}
+            onChange={setSubmitMode}
+            options={[
+              { value: "run", label: "LOG A RUN" },
+              { value: "course", label: "SET A COURSE" },
+            ]}
+          />
+        )}
+
+        <p className={cn("text-[11px] leading-snug", bodyTextCls)}>
+          Free public audit via Google Drive + Apex Skool. Your first verified post creates your ASR profile automatically.
+        </p>
+
+        {isCourseSetMode ? (
+          <div className="space-y-2">
+            <input
+              type="text"
+              value={athleteNameInput}
+              onChange={(e) => setAthleteNameInput(e.target.value)}
+              placeholder="Lead setter name"
+              aria-label="Lead setter name"
+              className={inputCls}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={newCourseName}
+                onChange={(e) => setNewCourseName(e.target.value)}
+                placeholder="Course name"
+                aria-label="New course name"
+                className={inputCls}
+              />
+              <input
+                type="text"
+                value={newCourseLocation}
+                onChange={(e) => setNewCourseLocation(e.target.value)}
+                placeholder="City, Country"
+                aria-label="City and country"
+                className={inputCls}
+              />
+            </div>
+            <input
+              type="text"
+              value={newCourseCoords}
+              onChange={(e) => setNewCourseCoords(e.target.value)}
+              placeholder="GPS coordinates (e.g. 39.7392, -104.9903)"
+              aria-label="GPS coordinates"
+              className={inputCls}
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={newCourseLength}
+                onChange={(e) => setNewCourseLength(e.target.value)}
+                placeholder="Length (m)"
+                aria-label="Course length in meters"
+                className={inputCls}
+              />
+              <input
+                type="text"
+                value={newCourseElevation}
+                onChange={(e) => setNewCourseElevation(e.target.value)}
+                placeholder="Elev (+/-m)"
+                aria-label="Course elevation change in meters"
+                className={inputCls}
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                value={newCourseCheckpoints}
+                onChange={(e) => setNewCourseCheckpoints(e.target.value)}
+                placeholder="CPs"
+                aria-label="Checkpoint count"
+                className={inputCls}
+              />
+            </div>
+          </div>
+        ) : resolvedCourseName ? (
           <div
             className={cn(
               "rounded-xl border px-3 py-2 flex items-center justify-between gap-2",
@@ -248,12 +421,73 @@ export function ASRSubmitModal() {
                 </div>
               )}
               {courseQuery.trim().length >= 2 && matchingCourses.length === 0 && (
-                <p className="px-1 text-[11px] opacity-60">
-                  No match — enter a new course name in your audit post.
-                </p>
+                <div className="px-1 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="opacity-65 truncate">
+                    No existing match for &ldquo;{courseQuery.trim()}&rdquo;.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewCourseName(courseQuery.trim());
+                      setSubmitMode("course");
+                    }}
+                    className="min-h-[36px] shrink-0 font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                  >
+                    Set New Course →
+                  </button>
+                </div>
               )}
             </div>
           )
+        )}
+
+        {!isCourseSetMode && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={athleteNameInput}
+                onChange={(e) => setAthleteNameInput(e.target.value)}
+                placeholder="Athlete name"
+                aria-label="Athlete name"
+                className={cn(inputCls, "flex-1 min-w-0")}
+              />
+              <InspectorSegmentedControl<"M" | "F">
+                ariaLabel="Division"
+                roleVariant="tablist"
+                theme={theme}
+                value={runDivision}
+                onChange={setRunDivision}
+                className="shrink-0"
+                options={[
+                  { value: "M", label: "MEN" },
+                  { value: "F", label: "WOMEN" },
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {!submitDraft && (
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={runTimeInput}
+                  onChange={(e) => setRunTimeInput(e.target.value)}
+                  placeholder="Time in sec (e.g. 14.20)"
+                  aria-label="Run time in seconds"
+                  className={inputCls}
+                />
+              )}
+              <input
+                type="url"
+                value={videoLinkInput}
+                onChange={(e) => setVideoLinkInput(e.target.value)}
+                placeholder="Drive / video URL (optional)"
+                aria-label="Google Drive or raw video URL"
+                className={cn(inputCls, submitDraft && "sm:col-span-2")}
+              />
+            </div>
+          </div>
         )}
 
         <div
@@ -276,13 +510,19 @@ export function ASRSubmitModal() {
                   submitDraft ? "text-emerald-500" : "text-orange-500",
                 )}
               >
-                {submitDraft ? "ANNOTATOR AUDIT TEMPLATE" : "AUDIT TEMPLATE"}
+                {submitDraft
+                  ? "ANNOTATOR AUDIT TEMPLATE"
+                  : isCourseSetMode
+                    ? "COURSE SET TEMPLATE"
+                    : "RUN AUDIT TEMPLATE"}
               </span>
-              {typeof submitDraft?.runTimeSec === "number" && !resolvedCourseName && (
-                <span className="font-mono text-xs font-black tabular-nums text-emerald-500 shrink-0">
-                  {submitDraft.runTimeSec.toFixed(2)}s
-                </span>
-              )}
+              {!isCourseSetMode &&
+                typeof submitDraft?.runTimeSec === "number" &&
+                !resolvedCourseName && (
+                  <span className="font-mono text-xs font-black tabular-nums text-emerald-500 shrink-0">
+                    {submitDraft.runTimeSec.toFixed(2)}s
+                  </span>
+                )}
             </div>
 
             <button
@@ -324,10 +564,14 @@ export function ASRSubmitModal() {
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-[11px] font-black uppercase tracking-wide">
-                1. Film Clean Proof
+                {isCourseSetMode
+                  ? "1. Film Walkthrough & Shunt Test"
+                  : "1. Film Clean Proof"}
               </h3>
               <p className={cn("text-xs leading-snug", bodyTextCls)}>
-                Raw, uncut video (4K, 24–60fps). Keep start, checkpoints, and stop touches in frame.
+                {isCourseSetMode
+                  ? "Show permanent start block, exact urban checkpoints, structural integrity, and stop block."
+                  : "Raw, uncut video (4K, 24–60fps). Keep start, checkpoints, and stop touches in frame."}
               </p>
             </div>
           </div>
@@ -346,7 +590,7 @@ export function ASRSubmitModal() {
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-[11px] font-black uppercase tracking-wide">
-                2. Upload Raw Video
+                {isCourseSetMode ? "2. Upload Walkthrough" : "2. Upload Raw Video"}
               </h3>
               <p className={cn("text-xs leading-snug", bodyTextCls)}>
                 Drop your uncut clip in the public ASR Google Drive folder.
@@ -368,7 +612,7 @@ export function ASRSubmitModal() {
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-[11px] font-black uppercase tracking-wide">
-                3. Post For Audit
+                {isCourseSetMode ? "3. Post Course For Audit" : "3. Post For Audit"}
               </h3>
               <p className={cn("text-xs leading-snug", bodyTextCls)}>
                 Paste the template and your Drive link in Apex Skool.

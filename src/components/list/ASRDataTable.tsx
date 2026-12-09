@@ -76,6 +76,7 @@ interface MemoizedVirtualRowProps<T> {
   onItemClick?: (item: T) => void;
   onItemHover?: (item: T, isHovering: boolean) => void;
   activeCourseId?: string | null;
+  hoveredCourseId?: string | null;
   highlightedKey?: string | null;
   measureElement: (node: Element | null) => void;
 }
@@ -93,6 +94,7 @@ const MemoizedVirtualRow = React.memo(
     onItemClick,
     onItemHover,
     activeCourseId,
+    hoveredCourseId,
     highlightedKey,
     measureElement,
   }: MemoizedVirtualRowProps<Record<string, unknown>>) => {
@@ -194,6 +196,10 @@ const MemoizedVirtualRow = React.memo(
                 (item.id === activeCourseId ||
                   item.pKey === activeCourseId ||
                   item.name === activeCourseId)) ||
+                (hoveredCourseId &&
+                  (item.id === hoveredCourseId ||
+                    item.pKey === hoveredCourseId ||
+                    item.name === hoveredCourseId)) ||
                 (highlightedKey &&
                   (item.pKey === highlightedKey ||
                     item.id === highlightedKey ||
@@ -240,7 +246,17 @@ export const ASRDataTable = React.memo(
       const activeCourseId = useAppStore((s) =>
         enableMapHighlight ? s.activeCourseId : null,
       );
-      const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
+      const hoveredCourseId = useAppStore((s) =>
+        enableMapHighlight ? s.hoveredCourseId : null,
+      );
+      const setHoveredCourseId = useAppStore((s) => s.setHoveredCourseId);
+
+      React.useEffect(() => {
+        if (!enableMapHighlight) return;
+        return () => {
+          setHoveredCourseId(null);
+        };
+      }, [enableMapHighlight, setHoveredCourseId]);
 
       const handleItemHover = React.useCallback(
         (item: Record<string, unknown>, isHovering: boolean) => {
@@ -262,7 +278,7 @@ export const ASRDataTable = React.memo(
               prefetchPlayerDetail(itemPKey || itemName);
             }
             if (enableMapHighlight) {
-              setActiveCourseId(
+              setHoveredCourseId(
                 (item?.id as string) ||
                   (item?.pKey as string) ||
                   itemName ||
@@ -276,11 +292,11 @@ export const ASRDataTable = React.memo(
               cancelPrefetchPlayerDetail(itemPKey || itemName);
             }
             if (enableMapHighlight) {
-              setActiveCourseId(null);
+              setHoveredCourseId(null);
             }
           }
         },
-        [prefetchEntity, setActiveCourseId, enableMapHighlight],
+        [prefetchEntity, setHoveredCourseId, enableMapHighlight],
       );
 
       const estimateSize = React.useCallback(() => {
@@ -550,6 +566,7 @@ export const ASRDataTable = React.memo(
                     onItemClick={onItemClick}
                     onItemHover={handleItemHover}
                     activeCourseId={activeCourseId}
+                    hoveredCourseId={hoveredCourseId}
                     highlightedKey={highlightedKey}
                     measureElement={virtualizer.measureElement}
                   />

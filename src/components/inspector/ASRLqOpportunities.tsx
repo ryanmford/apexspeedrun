@@ -227,7 +227,7 @@ export const ASRLqOpportunities = React.memo(
                               +{target.lqGainToWr.toFixed(2)} LQ
                             </span>
                             <span className="text-[10px] font-bold opacity-60">
-                              -{target.timeToShaveForWr.toFixed(2)}s to WR
+                              -{target.timeToShaveForWr.toFixed(2)}s to CR
                             </span>
                           </div>
                         </button>

@@ -395,7 +395,7 @@ export const HomeHero = React.memo(
       <div
         ref={heroContainerRef}
         className={cn(
-          "relative h-[100dvh] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-500 group z-10",
+          "relative h-[82dvh] min-h-[500px] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-500 group z-10",
           theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
         )}
       >
@@ -455,18 +455,16 @@ export const HomeHero = React.memo(
         </div>
 
         {/* Center-Lower Headline, Live Stats & Dual Action CTAs */}
-        <div
-          className="relative z-20 w-full max-w-4xl mx-auto px-5 pb-[108px] sm:pb-[120px] md:pb-[72px] flex flex-col items-center text-center gap-5 sm:gap-6 pointer-events-none"
-          style={{
-            marginBottom: "env(safe-area-inset-bottom, 0px)",
-          }}
-        >
-          <div className="flex flex-col items-center gap-2.5 sm:gap-3">
-            <h1 className="font-display text-4xl xs:text-5xl sm:text-6xl md:text-7xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] max-w-3xl">
+        <div className="relative z-20 w-full max-w-4xl mx-auto px-5 pb-8 sm:pb-12 md:pb-[72px] flex flex-col items-center text-center gap-4 sm:gap-6 pointer-events-none">
+          <div className="flex flex-col items-center gap-2 sm:gap-2.5">
+            <h1 className="font-display text-4xl xs:text-5xl sm:text-6xl md:text-7xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] max-w-3xl [text-wrap:balance]">
               FINDING THE FASTEST HUMANS IRL.
             </h1>
             <p className="font-mono text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-zinc-200/90 tabular-nums drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
               {subtitleText}
+            </p>
+            <p className="text-xs sm:text-[13px] font-semibold text-zinc-200/90 tracking-wide drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+              Touch start · Clear checkpoints · Touch stop · Raw video proof · 100.00 LQ = Course Record
             </p>
           </div>
 

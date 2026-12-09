@@ -2067,6 +2067,8 @@ export const buildAuditPostTemplate = (opts: {
   courseName?: string;
   location?: string;
   runTimeSec?: number;
+  division?: "M" | "F";
+  videoUrl?: string;
   filename?: string;
   fps?: number;
   checkpointCount?: number;
@@ -2075,6 +2077,9 @@ export const buildAuditPostTemplate = (opts: {
     `Athlete: ${opts.athleteName?.trim() || "[Your Name]"}`,
     `Course: ${opts.courseName?.trim() || "[Course Name]"}`,
   ];
+  if (opts.division === "M" || opts.division === "F") {
+    lines.push(`Division: ${opts.division === "F" ? "Women's" : "Men's"}`);
+  }
   if (opts.location?.trim()) {
     lines.push(`Location: ${opts.location.trim()}`);
   }
@@ -2091,7 +2096,40 @@ export const buildAuditPostTemplate = (opts: {
     ].filter(Boolean);
     lines.push(metaParts.join(" | "));
   }
-  lines.push("Video Link: [Paste Google Drive / Raw Video URL]");
+  lines.push(
+    `Video Link: ${opts.videoUrl?.trim() || "[Paste Google Drive / Raw Video URL]"}`,
+  );
+  return lines.join("\n");
+};
+
+export const buildCourseSetAuditTemplate = (opts: {
+  setterName?: string;
+  courseName?: string;
+  location?: string;
+  coordinates?: string;
+  lengthMeters?: string;
+  elevationMeters?: string;
+  checkpoints?: string;
+  surfaceNotes?: string;
+}): string => {
+  const lines: string[] = [
+    `Lead Setter: ${opts.setterName?.trim() || "[Your Name]"}`,
+    `Course: ${opts.courseName?.trim() || "[New Course Name]"}`,
+    `Location: ${opts.location?.trim() || "[City, Country]"}`,
+    `GPS: ${opts.coordinates?.trim() || "[Lat, Lng]"}`,
+  ];
+  const dnaParts = [
+    opts.lengthMeters?.trim() ? `${opts.lengthMeters.trim()}m` : "[Length m]",
+    opts.elevationMeters?.trim()
+      ? `Δ ${opts.elevationMeters.trim()}m`
+      : "[Elevation +/- m]",
+    opts.checkpoints?.trim() ? `${opts.checkpoints.trim()} CPs` : "[CP Count]",
+  ];
+  lines.push(`Course DNA: ${dnaParts.join(" | ")}`);
+  if (opts.surfaceNotes?.trim()) {
+    lines.push(`Surface / Rules: ${opts.surfaceNotes.trim()}`);
+  }
+  lines.push("Walkthrough Video: [Paste Google Drive / Raw Video URL]");
   return lines.join("\n");
 };
 

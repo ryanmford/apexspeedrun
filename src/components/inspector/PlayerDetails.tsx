@@ -16,6 +16,7 @@ import {
   Map as MapIcon,
   Zap,
   Globe,
+  Play,
 } from "lucide-react";
 import {
   cn,
@@ -28,6 +29,7 @@ import {
   getCombinedFlags,
   getSetterLevel,
   formatYYYYMMDD,
+  isSafeHttpUrl,
   parseCalendarDate,
   normalizeCountryKey,
   normalizeSocialUrl,
@@ -255,6 +257,7 @@ export const PlayerDetails = React.memo(
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
 
     const scrollToTop = () => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
@@ -498,7 +501,7 @@ export const PlayerDetails = React.memo(
       setMapFilterMode("unrun");
       navigate(
         contentMode === "2026"
-          ? "/courses?filter=unrun&mode=2026"
+          ? "/courses?filter=unrun&eventType=2026"
           : "/courses?filter=unrun",
       );
     }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, setMapFilterMode, navigate, contentMode]);
@@ -510,7 +513,7 @@ export const PlayerDetails = React.memo(
       setMapFilterMode("boost");
       navigate(
         contentMode === "2026"
-          ? "/courses?filter=boost&mode=2026"
+          ? "/courses?filter=boost&eventType=2026"
           : "/courses?filter=boost",
       );
     }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, setMapFilterMode, navigate, contentMode]);
@@ -696,7 +699,7 @@ export const PlayerDetails = React.memo(
       const rows: Array<{ label: string; value: string }> = [
         { label: "Total Points", value: allTimeStats.pts.toFixed(2) },
         { label: "Verified Runs", value: String(allTimeStats.runs) },
-        { label: "WR %", value: allTimeWrPct },
+        { label: "CR %", value: allTimeWrPct },
         { label: "Fire Runs (🔥)", value: String(allTimeStats.fires) },
       ];
       if (coursesSet.length > 0 || (meta.films || 0) > 0) {
@@ -729,6 +732,51 @@ export const PlayerDetails = React.memo(
       () => [...allRuns, ...mappedSetsChartData],
       [allRuns, mappedSetsChartData],
     );
+
+    const featuredVideoRun = useMemo(() => {
+      const pool = rankListRuns.length > 0 ? rankListRuns : allRuns;
+      const candidates = pool.filter((item) => {
+        const rec = item as Record<string, unknown>;
+        return (
+          isSafeHttpUrl(rec.videoUrl as string | undefined) &&
+          Number(rec._sortTime ?? rec.time ?? 0) > 0
+        );
+      });
+      if (candidates.length === 0) return null;
+
+      const sorted = [...candidates].sort((a, b) => {
+        const aRec = a as Record<string, unknown>;
+        const bRec = b as Record<string, unknown>;
+        const aPts = Number(aRec._sortPts ?? aRec.pts ?? aRec.value ?? 0);
+        const bPts = Number(bRec._sortPts ?? bRec.pts ?? bRec.value ?? 0);
+        if (bPts !== aPts) return bPts - aPts;
+        const aRank = Number(aRec.rank || 999);
+        const bRank = Number(bRec.rank || 999);
+        if (aRank !== bRank) return aRank - bRank;
+        return (
+          Number(aRec._sortTime ?? aRec.time ?? 0) -
+          Number(bRec._sortTime ?? bRec.time ?? 0)
+        );
+      });
+
+      const best = sorted[0] as Record<string, unknown>;
+      const courseName = String(
+        best.course || best.label || best.name || "Course",
+      ).trim();
+      const timeSec = Number(best._sortTime ?? best.time ?? 0);
+      const lq = Number(best._sortPts ?? best.pts ?? best.value ?? 0);
+      const rank = Number(best.rank || 0);
+      const videoUrl = String(best.videoUrl || "").trim();
+
+      return {
+        courseName,
+        timeSec,
+        lq,
+        rank,
+        isCR: rank === 1,
+        videoUrl,
+      };
+    }, [rankListRuns, allRuns]);
 
     const headerUtilityActions = (
       <div className="flex items-center gap-0.5 shrink-0">
@@ -871,6 +919,53 @@ export const PlayerDetails = React.memo(
           />
         ) : (
           <>
+            {featuredVideoRun && (
+              <div className="px-4 pb-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPlayingVideoUrl(
+                      featuredVideoRun.videoUrl,
+                      `${meta?.name || player.name} · ${featuredVideoRun.courseName} (${featuredVideoRun.timeSec.toFixed(2)}s)`,
+                    )
+                  }
+                  aria-label={`Watch ${meta?.name || player.name} run on ${featuredVideoRun.courseName}`}
+                  className={cn(
+                    "w-full min-h-[48px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 group",
+                    isDark
+                      ? "bg-zinc-950/90 border-white/[0.09] hover:border-orange-500/40 hover:bg-zinc-900/90"
+                      : "bg-zinc-50 border-black/[0.09] hover:border-orange-500/40 hover:bg-zinc-100/90",
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 text-white flex items-center justify-center shrink-0 transition-colors">
+                      <Play size={14} strokeWidth={2.6} className="fill-current ml-0.5" />
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-none">
+                        {featuredVideoRun.isCR
+                          ? "Course Record Proof"
+                          : "Best Verified Run"}
+                      </span>
+                      <span className="text-xs font-black uppercase tracking-tight truncate mt-1 leading-none">
+                        {featuredVideoRun.courseName}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
+                    <span className="text-xs font-black">
+                      {featuredVideoRun.timeSec.toFixed(2)}s
+                    </span>
+                    <span className="text-[10px] font-bold text-orange-500 mt-0.5">
+                      {featuredVideoRun.lq > 0
+                        ? `${featuredVideoRun.lq.toFixed(2)} LQ`
+                        : "Watch"}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            )}
+
             {/* Single Sticky Tab Bar */}
             <div
               className={cn(
@@ -963,16 +1058,16 @@ export const PlayerDetails = React.memo(
                       {
                         label: "LQ",
                         value: stats.rating.toFixed(2),
-                        hint: "Locomotive Quotient = Points / Courses (100.00 = WR pace)",
+                        hint: "Locomotive Quotient = Points / Courses (100.00 = CR pace)",
                         accentClass: "text-orange-500",
                       },
                       {
-                        label: "WR",
+                        label: "CR",
                         value: stats.wins,
                         hint:
                           contentMode === "2026"
-                            ? `2026 course records held (${wrPct} WR rate)`
-                            : `All-time course records held (${wrPct} WR rate)`,
+                            ? `2026 course records held (${wrPct} CR rate)`
+                            : `All-time course records held (${wrPct} CR rate)`,
                       },
                       {
                         label: "Courses",

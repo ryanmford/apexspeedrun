@@ -348,7 +348,7 @@ export const ASRRankList = ({
                         : "--:--";
 
               if (isUnclaimedItem) {
-                stats.push({ value: "---", label: "PTS" });
+                stats.push({ value: "---", label: "LQ" });
                 stats.push({
                   value: (
                     <span className="inline-flex items-center justify-end gap-[0.2em] baseline-normal">
@@ -368,7 +368,7 @@ export const ASRRankList = ({
               ) {
                 stats.push({
                   value: (cleanNumeric(points) || 0).toFixed(2),
-                  label: "PTS",
+                  label: "LQ",
                 });
                 stats.push({
                   value: (
@@ -516,6 +516,15 @@ export const ASRRankList = ({
                         })()
                       ) : (
                           (() => {
+                            const resolvedCity = !isArray
+                              ? (item.city || meta.city || courseMeta.city)
+                              : meta.city;
+                            const resolvedState =
+                              meta.stateProv || courseMeta.stateProv;
+                            const resolvedCountry =
+                              meta.country ||
+                              meta.countryName ||
+                              courseMeta.country;
                             const locText = isArray
                               ? meta.location || meta.countryName || null
                               : item.city ||
@@ -523,13 +532,29 @@ export const ASRRankList = ({
                                 meta.location ||
                                 meta.city;
                             if (!locText || locText === "UNKNOWN") return null;
+                            const fullRegionName = [
+                              resolvedCity,
+                              resolvedState,
+                              resolvedCountry,
+                            ]
+                              .filter(
+                                (v): v is string =>
+                                  typeof v === "string" &&
+                                  v.trim().length > 0 &&
+                                  v.toUpperCase() !== "UNKNOWN",
+                              )
+                              .join(", ");
                             return (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onEntityClick("region", {
-                                    name: String(locText),
+                                    name: fullRegionName || String(locText),
+                                    city: resolvedCity,
+                                    stateProv: resolvedState,
+                                    country: resolvedCountry,
+                                    flag: getCombinedFlags(item, meta),
                                   });
                                 }}
                                 className="pointer-events-auto hover:underline active:opacity-50 transition-all text-left truncate cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded px-1 -mx-1 py-1 -my-1"

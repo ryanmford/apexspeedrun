@@ -15,6 +15,8 @@ export interface DailyRecordFeature {
   athlete?: PlayerProfile;
   time: string;
   pts: string;
+  rank?: number;
+  isCR?: boolean;
   videoUrl: string;
   courseName: string;
   course: CourseData;
@@ -92,7 +94,11 @@ export const OfTheDaySection = React.memo(
         videoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} · ${dailyRecord.course.name} (${dailyRecord.time}s)`,
         entityData: courseEntity,
         displayName: dailyRecord.athleteName,
-        label: "Run of the Day",
+        label: dailyRecord.isCR
+          ? "Run of the Day · Course Record"
+          : dailyRecord.rank
+            ? `Run of the Day · #${dailyRecord.rank}`
+            : "Run of the Day",
         color: "text-orange-500",
         bg: "bg-orange-500/10",
         hoverBg: "group-hover:bg-orange-500",
@@ -410,22 +416,34 @@ export const OfTheDaySection = React.memo(
                 })}
               </div>
 
-              <div
-                aria-hidden="true"
-                className={cn(
-                  "w-10 h-10 sm:w-11 sm:h-11 rounded-full flex flex-shrink-0 items-center justify-center transition-colors shrink-0 self-end ml-3",
-                  feat.bg,
-                  feat.color,
-                  feat.hoverBg,
-                  "group-hover:text-white",
-                )}
-              >
-                {hasVideo ? (
-                  <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current ml-0.5" />
-                ) : (
+              {hasVideo ? (
+                <div
+                  aria-hidden="true"
+                  className={cn(
+                    "min-h-[40px] sm:min-h-[44px] px-3.5 rounded-full flex flex-shrink-0 items-center justify-center gap-1.5 transition-colors shrink-0 self-end ml-3 text-[10px] sm:text-[11px] font-black uppercase tracking-wider",
+                    feat.bg,
+                    feat.color,
+                    feat.hoverBg,
+                    "group-hover:text-white",
+                  )}
+                >
+                  <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+                  <span>Watch</span>
+                </div>
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className={cn(
+                    "w-10 h-10 sm:w-11 sm:h-11 rounded-full flex flex-shrink-0 items-center justify-center transition-colors shrink-0 self-end ml-3",
+                    feat.bg,
+                    feat.color,
+                    feat.hoverBg,
+                    "group-hover:text-white",
+                  )}
+                >
                   <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

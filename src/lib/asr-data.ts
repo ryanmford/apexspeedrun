@@ -819,6 +819,7 @@ export const calculateWofStats = (
   settersWithImpact: SetterProfile[],
   cMet?: Record<string, CourseData>,
   courseRunsHistory?: Record<string, CourseRunEntry[]>,
+  divisionFilter: "ALL" | "M" | "F" = "ALL",
 ) => {
   try {
     if (!data || !data.length) return null;
@@ -839,8 +840,20 @@ export const calculateWofStats = (
       });
     }
 
+    const minCourses = divisionFilter === "F" ? 4 : 10;
+    const matchesDivision = (gender?: string) => {
+      if (divisionFilter === "ALL") return true;
+      if (divisionFilter === "F") return gender === "F";
+      return gender !== "F";
+    };
+
     const qualifiedAthletes = data
-      .filter((p) => !isPlaceholderPlayer(p.name) && (p.courses || 0) >= 10)
+      .filter(
+        (p) =>
+          !isPlaceholderPlayer(p.name) &&
+          matchesDivision(p.gender) &&
+          (p.courses || 0) >= minCourses,
+      )
       .map((p) => {
         const performances = atPerfs?.[p.pKey] || [];
         const calculatedFires = performances.reduce((sum, run) => sum + (run.fireCount || 0), 0);
@@ -916,8 +929,8 @@ export const calculateWofStats = (
         });
       });
     };
-    processMedals(lbAT?.M);
-    processMedals(lbAT?.F);
+    if (divisionFilter !== "F") processMedals(lbAT?.M);
+    if (divisionFilter !== "M") processMedals(lbAT?.F);
 
     const sortedMedalCount = Object.values(medalsBase)
       .sort((a, b) => b.gold - a.gold || b.silver - a.silver || b.bronze - a.bronze)
@@ -979,11 +992,21 @@ export const calculateWofStats = (
           .sort((a, b) => (b.wins || 0) - (a.wins || 0))
           .slice(0, 20),
         impact: [...(settersWithImpact || [])]
-          .filter((a) => (a.impact || 0) > 0)
+          .filter((a) => {
+            if ((a.impact || 0) <= 0) return false;
+            if (divisionFilter === "ALL") return true;
+            const g = (a.pKey && atMet?.[a.pKey]?.gender) || undefined;
+            return divisionFilter === "F" ? g === "F" : g !== "F";
+          })
           .sort((a, b) => (b.impact || 0) - (a.impact || 0))
           .slice(0, 20),
         sets: [...(settersWithImpact || [])]
-          .filter((a) => (a.sets || 0) > 0)
+          .filter((a) => {
+            if ((a.sets || 0) <= 0) return false;
+            if (divisionFilter === "ALL") return true;
+            const g = (a.pKey && atMet?.[a.pKey]?.gender) || undefined;
+            return divisionFilter === "F" ? g === "F" : g !== "F";
+          })
           .sort((a, b) => b.sets - a.sets)
           .slice(0, 20),
         contributionScore: [...qualifiedAthletes]

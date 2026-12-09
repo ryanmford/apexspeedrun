@@ -6,7 +6,6 @@ import { ASRSearchInput } from "./ASRSearchInput";
 import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "./ErrorBoundary";
 import {
-  cn,
   normalizeForSearch,
   pruneOrphanedDividers,
 } from "../../lib/asr-utils";
@@ -137,35 +136,20 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
     <div className="flex flex-col flex-1 w-full max-w-5xl mx-auto">
       <PageHeader title={hideTitle ? undefined : title} theme={theme}>
         <div className="flex flex-col gap-2 w-full">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 w-full">
-            {topControls && (
-              <div className="flex justify-center md:justify-start shrink-0">
-                {topControls}
-              </div>
-            )}
-            {(searchPlaceholder || headerControls) && (
-              <div
-                className={cn(
-                  "flex min-w-0 gap-2 items-center",
-                  searchPlaceholder ? "flex-1" : "w-full md:w-auto md:justify-end",
-                )}
-              >
-                {searchPlaceholder && (
-                  <ASRSearchInput
-                    value={search}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setSearch(e.target.value)
-                    }
-                    placeholder={searchPlaceholder}
-                    ariaLabel={searchPlaceholder}
-                    theme={theme}
-                    className="flex-1 min-w-0"
-                  />
-                )}
-                {headerControls}
-              </div>
-            )}
-          </div>
+          {(topControls || headerControls) && (
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 w-full">
+              {topControls && (
+                <div className="flex justify-center md:justify-start shrink-0">
+                  {topControls}
+                </div>
+              )}
+              {headerControls && (
+                <div className="flex items-center justify-between md:justify-end w-full md:w-auto shrink-0">
+                  {headerControls}
+                </div>
+              )}
+            </div>
+          )}
           {searchSubtext && (
             <div>
               {typeof searchSubtext === "function"
@@ -176,6 +160,18 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
                   })
                 : searchSubtext}
             </div>
+          )}
+          {searchPlaceholder && (
+            <ASRSearchInput
+              value={search}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setSearch(e.target.value)
+              }
+              placeholder={searchPlaceholder}
+              ariaLabel={searchPlaceholder}
+              theme={theme}
+              className="w-full"
+            />
           )}
         </div>
       </PageHeader>

@@ -199,6 +199,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const isDark = theme === "dark";
 
     const activeCourseId = useAppStore((s) => s.activeCourseId);
+    const hoveredCourseId = useAppStore((s) => s.hoveredCourseId);
     const pendingMapFocus = useAppStore((s) => s.pendingMapFocus);
     const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
     const mapReady = useAppStore((s) => s.isMapReady);
@@ -270,17 +271,18 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     );
 
     const selectedCourse = useMemo(() => {
-      if (!activeCourseId) return null;
+      const targetId = activeCourseId || hoveredCourseId;
+      if (!targetId) return null;
       return (
         courses.find(
           (c) =>
             c &&
             !c.isDivider &&
-            (c.name === activeCourseId ||
-              c.name.toUpperCase() === activeCourseId.toUpperCase()),
+            (c.name === targetId ||
+              c.name.toUpperCase() === targetId.toUpperCase()),
         ) || null
       );
-    }, [courses, activeCourseId]);
+    }, [courses, activeCourseId, hoveredCourseId]);
 
     const selectedGeoJson = useMemo(
       () => buildSelectedCourseGeoJson(selectedCourse),

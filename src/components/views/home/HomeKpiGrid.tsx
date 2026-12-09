@@ -152,8 +152,8 @@ export const HomeKpiGrid = React.memo(
               <span className="text-[11px] sm:text-xs font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white truncate">
                 Global Network
               </span>
-              <span className="hidden sm:inline text-[10px] font-mono tabular-nums uppercase tracking-widest text-zinc-500">
-                · 100 · 1K · 1K · 10K
+              <span className="hidden md:inline text-[10px] font-mono tabular-nums uppercase tracking-wider text-zinc-500 truncate">
+                · GOAL: 100 COUNTRIES · 1K PLAYERS · 1K COURSES · 10K RUNS
               </span>
             </div>
 

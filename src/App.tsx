@@ -123,6 +123,42 @@ function LegacyHofRedirect() {
   );
 }
 
+function EntityRouteBackground({
+  theme,
+  canonicalMode,
+  canonicalClubType,
+}: {
+  theme: "light" | "dark";
+  canonicalMode?: "players" | "setters" | "clubs";
+  canonicalClubType?: "teams" | "gyms";
+}) {
+  const { id } = useParams();
+  const location = useLocation();
+
+  if (!id) {
+    const params = new URLSearchParams(location.search);
+    if (canonicalMode && canonicalMode !== "players") {
+      params.set("mode", canonicalMode);
+    }
+    if (canonicalClubType) {
+      params.set("clubType", canonicalClubType);
+    }
+    const qs = params.toString();
+    return (
+      <Navigate
+        to={`/rankings${qs ? `?${qs}` : ""}${location.hash || ""}`}
+        replace
+      />
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col asr-fade-in">
+      <RankingsView theme={theme} />
+    </div>
+  );
+}
+
 function getInitialTheme(): "light" | "dark" {
   if (typeof document !== "undefined" && document.documentElement) {
     if (document.documentElement.classList.contains("dark")) return "dark";
@@ -302,8 +338,8 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       const heroBottom =
         window.innerWidth >= 768
           ? window.innerHeight - 44
-          : window.innerHeight;
-      const threshold = Math.max(heroBottom - 72, 240);
+          : Math.max(window.innerHeight * 0.82, 500);
+      const threshold = Math.max(heroBottom - 72, 220);
       setIsOverDarkHero(window.scrollY < threshold);
     };
     updateHeroOverlap();
@@ -409,12 +445,10 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
             view === "hof" ||
             view === "setters" ||
             (view === "rankings" &&
-              (new URLSearchParams(backgroundLocation.search).get("mode") ===
-                "setters" ||
-                new URLSearchParams(backgroundLocation.search).get("mode") ===
-                  "hof" ||
-                new URLSearchParams(backgroundLocation.search).get("mode") ===
-                  "records")) ||
+              ["setters", "clubs", "hof", "records"].includes(
+                new URLSearchParams(backgroundLocation.search).get("mode") ||
+                  "",
+              )) ||
             view === "home" ||
             view === "admin"
           }
@@ -479,31 +513,49 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                     <RankingsView theme={theme} />
                   </div>
                 } />
-                <Route path="/players/:id?" element={
-                  <div className="flex-1 flex flex-col asr-fade-in">
-                    <RankingsView theme={theme} />
-                  </div>
-                } />
-                <Route path="/teams/:id?" element={
-                  <div className="flex-1 flex flex-col asr-fade-in">
-                    <RankingsView theme={theme} />
-                  </div>
-                } />
-                <Route path="/gyms/:id?" element={
-                  <div className="flex-1 flex flex-col asr-fade-in">
-                    <RankingsView theme={theme} />
-                  </div>
-                } />
+                <Route
+                  path="/players/:id?"
+                  element={
+                    <EntityRouteBackground
+                      theme={theme}
+                      canonicalMode="players"
+                    />
+                  }
+                />
+                <Route
+                  path="/teams/:id?"
+                  element={
+                    <EntityRouteBackground
+                      theme={theme}
+                      canonicalMode="clubs"
+                      canonicalClubType="teams"
+                    />
+                  }
+                />
+                <Route
+                  path="/gyms/:id?"
+                  element={
+                    <EntityRouteBackground
+                      theme={theme}
+                      canonicalMode="clubs"
+                      canonicalClubType="gyms"
+                    />
+                  }
+                />
                 <Route path="/regions/:id?" element={
                   <div className="flex-1 flex flex-col asr-fade-in">
                     <RankingsView theme={theme} />
                   </div>
                 } />
-                <Route path="/setters/:id?" element={
-                  <div className="flex-1 flex flex-col asr-fade-in">
-                    <RankingsView theme={theme} />
-                  </div>
-                } />
+                <Route
+                  path="/setters/:id?"
+                  element={
+                    <EntityRouteBackground
+                      theme={theme}
+                      canonicalMode="setters"
+                    />
+                  }
+                />
                 <Route path="/home" element={<Navigate to="/" replace />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route path="/courses/:id?" element={null} />

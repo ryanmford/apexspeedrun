@@ -26,6 +26,7 @@ import {
   TrendingUp,
   ArrowLeftRight,
   Map as MapIcon,
+  Building2,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, type RecentSearchItem } from "../../store/useAppStore";
@@ -83,6 +84,8 @@ export const ASRGlobalSearch = React.memo(
   ({ theme }: { theme: "light" | "dark" }) => {
     const isSearchOpen = useAppStore((s) => s.isSearchOpen);
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
+    const searchScope = useAppStore((s) => s.searchScope);
+    const setSearchScope = useAppStore((s) => s.setSearchScope);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const recentSearchItems = useAppStore((s) => s.recentSearchItems);
@@ -237,7 +240,14 @@ export const ASRGlobalSearch = React.memo(
 
     const selectEntity = useCallback(
       (
-        type: "player" | "course" | "setter" | "team" | "gym" | "location",
+        type:
+          | "player"
+          | "course"
+          | "setter"
+          | "team"
+          | "gym"
+          | "region"
+          | "location",
         data: Record<string, unknown>,
         recentMeta?: RecentSearchItem,
       ) => {
@@ -250,9 +260,66 @@ export const ASRGlobalSearch = React.memo(
       [addRecentSearchItem, handleClose, navigateToEntity],
     );
 
+    const totalGroupsCount =
+      (teamsAggregated?.gyms?.allTime?.length || 0) +
+      (teamsAggregated?.teams?.allTime?.length || 0);
+
     const items = useMemo<CommandItem[]>(() => {
       const trimmed = deferredQuery.trim();
       const out: CommandItem[] = [];
+
+      if (searchScope === "groups") {
+        const rankedGyms = [...(teamsAggregated?.gyms?.allTime || [])].sort(
+          (a, b) => Number(b.pts || 0) - Number(a.pts || 0),
+        );
+        const rankedTeams = [...(teamsAggregated?.teams?.allTime || [])].sort(
+          (a, b) => Number(b.pts || 0) - Number(a.pts || 0),
+        );
+        const qGroup = normalizeForSearch(trimmed);
+        const groupTerms = qGroup ? qGroup.split(/[\s,]+/).filter(Boolean) : [];
+
+        rankedGyms.forEach((g, idx) => {
+          if (groupTerms.length > 0) {
+            const key = g.searchKey || normalizeForSearch(g.name);
+            if (!groupTerms.every((term) => key.includes(term))) return;
+          }
+          out.push({
+            id: `dir-gym-${g.name}`,
+            section: `Gyms (${rankedGyms.length})`,
+            label: g.name,
+            meta: `#${idx + 1} · ${Number(g.pts || 0).toFixed(2)} PTS`,
+            icon: <Building2 size={15} className="text-orange-400" />,
+            onSelect: () =>
+              selectEntity(
+                "gym",
+                { ...g, category: "gyms" } as unknown as Record<string, unknown>,
+                { type: "gym", name: g.name, flag: g.flag },
+              ),
+          });
+        });
+
+        rankedTeams.forEach((t, idx) => {
+          if (groupTerms.length > 0) {
+            const key = t.searchKey || normalizeForSearch(t.name);
+            if (!groupTerms.every((term) => key.includes(term))) return;
+          }
+          out.push({
+            id: `dir-team-${t.name}`,
+            section: `Teams & Clubs (${rankedTeams.length})`,
+            label: t.name,
+            meta: `#${idx + 1} · ${Number(t.pts || 0).toFixed(2)} PTS`,
+            icon: <Users size={15} className="text-indigo-400" />,
+            onSelect: () =>
+              selectEntity(
+                "team",
+                { ...t, category: "teams" } as unknown as Record<string, unknown>,
+                { type: "team", name: t.name, flag: t.flag },
+              ),
+          });
+        });
+
+        return out;
+      }
 
       if (!trimmed) {
         // 1. Pinned Athlete + Quick Actions
@@ -335,10 +402,16 @@ export const ASRGlobalSearch = React.memo(
                   state: location.state,
                 });
               } else {
-                const prevIdx =
-                  (location.state as { customIdx?: number } | null)?.customIdx || 0;
+                const stateObj = location.state as {
+                  backgroundLocation?: typeof location;
+                  customIdx?: number;
+                } | null;
+                const rootBg = stateObj?.backgroundLocation || location;
+                const isAlreadyInModal = Boolean(stateObj?.backgroundLocation);
+                const prevIdx = stateObj?.customIdx || 0;
                 navigate(`${targetPath}?${params.toString()}`, {
-                  state: { backgroundLocation: location, customIdx: prevIdx + 1 },
+                  state: { backgroundLocation: rootBg, customIdx: prevIdx + 1 },
+                  replace: isAlreadyInModal,
                 });
               }
             },
@@ -398,13 +471,13 @@ export const ASRGlobalSearch = React.memo(
                 const found = indexedLocations.find(
                   (l) => l.name === recent.name,
                 );
-                selectEntity(
-                  "location",
-                  (found || { name: recent.name }) as unknown as Record<
-                    string,
-                    unknown
-                  >,
-                );
+                selectEntity("region", {
+                  name: found?.name || recent.name,
+                  city: found?.city,
+                  stateProv: found?.stateProv,
+                  country: found?.country,
+                  flag: found?.flag || recent.flag,
+                });
               } else {
                 const gymsArr = teamsAggregated?.gyms?.allTime || [];
                 const teamsArr = teamsAggregated?.teams?.allTime || [];
@@ -452,7 +525,7 @@ export const ASRGlobalSearch = React.memo(
             id: "jump-rankings",
             section: "Quick Jumps",
             label: "Rankings",
-            meta: "Players, Setters & Hall of Fame",
+            meta: "Players, Setters, Clubs & Hall of Fame",
             icon: <Trophy size={15} className="opacity-65" />,
             onSelect: () => {
               handleClose();
@@ -467,7 +540,18 @@ export const ASRGlobalSearch = React.memo(
             icon: <Hammer size={15} className="text-amber-500" />,
             onSelect: () => {
               handleClose();
-              navigate("/setters");
+              navigate("/rankings?mode=setters");
+            },
+          },
+          {
+            id: "jump-groups",
+            section: "Quick Jumps",
+            label: "Clubs & Gyms Leaderboard",
+            meta: `${teamsAggregated?.gyms?.allTime?.length || 0} gyms · ${teamsAggregated?.teams?.allTime?.length || 0} teams ranked by points`,
+            icon: <Building2 size={15} className="text-indigo-400" />,
+            onSelect: () => {
+              handleClose();
+              navigate("/rankings?mode=clubs");
             },
           },
           {
@@ -484,7 +568,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-submit",
             section: "Quick Jumps",
-            label: "Submit a Run",
+            label: "Submit a Run or Course",
             meta: "Raw video proof & Apex Skool audit",
             icon: <Plus size={15} className="text-orange-500" />,
             onSelect: () => {
@@ -555,12 +639,18 @@ export const ASRGlobalSearch = React.memo(
             id: `loc-${l.name}`,
             section: "Locations",
             label: l.name,
-            meta: `${l.courseCount} ${l.courseCount === 1 ? "Course" : "Courses"}`,
+            meta: `${l.courseCount} ${l.courseCount === 1 ? "Course" : "Courses"} · Open Region Hub`,
             icon: <Globe size={15} className="text-emerald-500" />,
             onSelect: () =>
               selectEntity(
-                "location",
-                l as unknown as Record<string, unknown>,
+                "region",
+                {
+                  name: l.name,
+                  city: l.city,
+                  stateProv: l.stateProv,
+                  country: l.country,
+                  flag: l.flag,
+                },
                 { type: "location", name: l.name, flag: l.flag },
               ),
             secondaryAction: {
@@ -705,10 +795,16 @@ export const ASRGlobalSearch = React.memo(
                 pinnedPlayer && !isRowPinned
                   ? createSlug(pinnedPlayer.name)
                   : "open";
-              const prevIdx =
-                (location.state as { customIdx?: number } | null)?.customIdx || 0;
+              const stateObj = location.state as {
+                backgroundLocation?: typeof location;
+                customIdx?: number;
+              } | null;
+              const rootBg = stateObj?.backgroundLocation || location;
+              const isAlreadyInModal = Boolean(stateObj?.backgroundLocation);
+              const prevIdx = stateObj?.customIdx || 0;
               navigate(`/players/${slug}?compare=${encodeURIComponent(compareTarget)}`, {
-                state: { backgroundLocation: location, customIdx: prevIdx + 1 },
+                state: { backgroundLocation: rootBg, customIdx: prevIdx + 1 },
+                replace: isAlreadyInModal,
               });
             },
           },
@@ -811,11 +907,12 @@ export const ASRGlobalSearch = React.memo(
       setPinnedPlayerKey,
       setIsSubmitModalOpen,
       setMapFilterMode,
+      searchScope,
     ]);
 
     useEffect(() => {
       setActiveIndex(0);
-    }, [deferredQuery]);
+    }, [deferredQuery, searchScope]);
 
     // Group flat items by section for clean visual headers while preserving flat keyboard index
     const grouped = useMemo(() => {
@@ -934,7 +1031,11 @@ export const ASRGlobalSearch = React.memo(
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search courses, athletes, setters, cities..."
+              placeholder={
+                searchScope === "groups"
+                  ? "Filter gyms & teams by name..."
+                  : "Search courses, athletes, setters, cities..."
+              }
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
@@ -975,6 +1076,51 @@ export const ASRGlobalSearch = React.memo(
                 ESC
               </button>
             )}
+          </div>
+
+          {/* Scope Filter Tabs: Universal Search vs. Ranked Gyms & Teams Directory */}
+          <div
+            role="tablist"
+            aria-label="Search scope"
+            className={cn(
+              "flex items-center gap-1.5 px-4 sm:px-5 py-2 border-b shrink-0",
+              theme === "dark"
+                ? "border-white/10 bg-zinc-900/40"
+                : "border-black/6 bg-zinc-50/80",
+            )}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchScope === "all"}
+              onClick={() => setSearchScope("all")}
+              className={cn(
+                "px-3 min-h-[44px] sm:min-h-[32px] rounded-lg text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                searchScope === "all"
+                  ? "bg-orange-600 text-white"
+                  : theme === "dark"
+                    ? "text-zinc-400 hover:text-white hover:bg-white/6"
+                    : "text-zinc-600 hover:text-zinc-950 hover:bg-black/5",
+              )}
+            >
+              All Search
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchScope === "groups"}
+              onClick={() => setSearchScope("groups")}
+              className={cn(
+                "px-3 min-h-[44px] sm:min-h-[32px] rounded-lg text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                searchScope === "groups"
+                  ? "bg-orange-600 text-white"
+                  : theme === "dark"
+                    ? "text-zinc-400 hover:text-white hover:bg-white/6"
+                    : "text-zinc-600 hover:text-zinc-950 hover:bg-black/5",
+              )}
+            >
+              Gyms &amp; Teams{totalGroupsCount > 0 ? ` (${totalGroupsCount})` : ""}
+            </button>
           </div>
 
           {/* Results Body */}

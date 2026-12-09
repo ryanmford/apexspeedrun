@@ -388,13 +388,13 @@ export const ASRCompareDrawer = React.memo(
           fmt: (v: number) => v.toFixed(2),
         },
         {
-          label: "World Records",
+          label: "Course Records",
           a: baseWRs,
           b: oppWRs,
           fmt: (v: number) => String(Math.round(v)),
         },
         {
-          label: "WR %",
+          label: "CR %",
           a: baseWRPct,
           b: oppWRPct,
           fmt: (v: number) => `${v.toFixed(2)}%`,

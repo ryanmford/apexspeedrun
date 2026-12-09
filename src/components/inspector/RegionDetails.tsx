@@ -24,7 +24,14 @@ import { useDataStore } from "../../store/useDataStore";
 import { ASRDataContext, CourseData, PlayerProfile } from "../../types";
 
 interface RegionDetailsProps {
-  region: { name: string; flag?: string; type?: string };
+  region: {
+    name: string;
+    flag?: string;
+    type?: string;
+    city?: string;
+    stateProv?: string;
+    country?: string;
+  };
   dataContext: ASRDataContext;
   onEntityClick: (
     type: string,
@@ -229,13 +236,6 @@ export const RegionDetails = React.memo(
       .split(",")
       .map((p) => p.trim())
       .filter(Boolean);
-    const potentialCountry = parts[parts.length - 1] || "";
-    const potentialCity = parts.length > 1 ? parts[0] : "";
-    const computedFlagInfo = fixCountryEntity(potentialCountry, region.flag || "");
-    const finalFlag =
-      computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️"
-        ? computedFlagInfo.flag
-        : getCombinedFlags(region.name);
 
     const regionalCourses = useMemo(() => {
       const allCourses: CourseData[] = dataContext.masterCourseList || [];
@@ -250,6 +250,54 @@ export const RegionDetails = React.memo(
         .map((c, idx) => ({ ...c, rank: idx + 1 }));
     }, [dataContext.masterCourseList, region]);
 
+    const inferredCourseCountry = useMemo(() => {
+      if (regionalCourses.length === 0) return "";
+      const countries = new Set(
+        regionalCourses
+          .map((c) => (c.country || "").trim().toUpperCase())
+          .filter((c) => Boolean(c) && c !== "UNKNOWN"),
+      );
+      return countries.size === 1 ? Array.from(countries)[0] : "";
+    }, [regionalCourses]);
+
+    const inferredCourseCity = useMemo(() => {
+      if (regionalCourses.length === 0) return "";
+      const cities = new Set(
+        regionalCourses
+          .map((c) => (c.city || "").trim().toUpperCase())
+          .filter((c) => Boolean(c) && c !== "UNKNOWN"),
+      );
+      return cities.size === 1 ? Array.from(cities)[0] : "";
+    }, [regionalCourses]);
+
+    const singlePartIsKnownCountry =
+      parts.length === 1 && fixCountryEntity(parts[0], "").flag !== "🏳️";
+
+    const potentialCountry =
+      (region.country || "").trim().toUpperCase() ||
+      (parts.length > 1
+        ? parts[parts.length - 1]
+        : singlePartIsKnownCountry
+          ? parts[0]
+          : inferredCourseCountry);
+
+    const potentialCity =
+      (region.city || "").trim().toUpperCase() ||
+      (parts.length > 1
+        ? parts[0]
+        : !singlePartIsKnownCountry && region.type !== "country"
+          ? inferredCourseCity || parts[0] || ""
+          : "");
+
+    const computedFlagInfo = fixCountryEntity(
+      potentialCountry,
+      region.flag || regionalCourses[0]?.flag || "",
+    );
+    const finalFlag =
+      computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️"
+        ? computedFlagInfo.flag
+        : getCombinedFlags(region.name, region.flag, regionalCourses[0]?.flag);
+
     const sortedRegionalCourses = useMemo(() => {
       const list = [...regionalCourses];
       const dir = courseSortDir === "asc" ? 1 : -1;
@@ -263,18 +311,27 @@ export const RegionDetails = React.memo(
 
     const handleViewOnMap = () => {
       const params = new URLSearchParams();
-      if (potentialCountry) {
-        params.set("country", computedFlagInfo.name || potentialCountry);
+      if (
+        potentialCountry &&
+        computedFlagInfo.name &&
+        computedFlagInfo.name !== "UNKNOWN"
+      ) {
+        params.set("country", computedFlagInfo.name);
+      } else if (potentialCountry && fixCountryEntity(potentialCountry, "").flag !== "🏳️") {
+        params.set("country", potentialCountry);
       }
       if (potentialCity) {
-        const matchesActualCity = regionalCourses.some(
+        const matchedCityCourse = regionalCourses.find(
           (c) => c.city && c.city.toUpperCase().trim() === potentialCity,
         );
-        if (matchesActualCity) {
-          params.set("city", potentialCity);
+        if (matchedCityCourse?.city) {
+          params.set("city", matchedCityCourse.city);
         } else {
           params.set("q", potentialCity);
         }
+      }
+      if (!params.toString() && region.name) {
+        params.set("q", region.name);
       }
       const qs = params.toString();
       navigate(qs ? `/courses?${qs}` : "/courses");
@@ -315,15 +372,29 @@ export const RegionDetails = React.memo(
             ? storeData
             : Object.values(atMet);
 
+      const seen = new Set<string>();
       return playersPool
         .filter((p: PlayerProfile) => {
+          if (!p || p.isDivider || !p.name) return false;
           const pKey = p.pKey || normalizeName(p.name);
-          if (!allTimeRankedPKeys.has(pKey)) return false;
+          if (!pKey || seen.has(pKey)) return false;
           const isFromRegion = matchesRegionTarget(region, p);
           const competedHere = competedPKeys.has(pKey);
-          return isFromRegion || competedHere;
+          if (!isFromRegion && !competedHere) return false;
+          if (!allTimeRankedPKeys.has(pKey) && (p.runs || 0) <= 0) return false;
+          seen.add(pKey);
+          return true;
         })
-        .sort((a, b) => (b.rating || 0) - (a.rating || 0));
+        .sort((a, b) => {
+          const aKey = a.pKey || normalizeName(a.name);
+          const bKey = b.pKey || normalizeName(b.name);
+          const aRanked = allTimeRankedPKeys.has(aKey) ? 1 : 0;
+          const bRanked = allTimeRankedPKeys.has(bKey) ? 1 : 0;
+          if (bRanked !== aRanked) return bRanked - aRanked;
+          const ratingDiff = (b.rating || 0) - (a.rating || 0);
+          if (ratingDiff !== 0) return ratingDiff;
+          return (b.runs || 0) - (a.runs || 0);
+        });
     }, [
       contextData,
       storeData,
@@ -333,6 +404,14 @@ export const RegionDetails = React.memo(
       allTimeRankedPKeys,
     ]);
 
+    const rankedRegionalCount = useMemo(
+      () =>
+        regionalPlayers.filter((p) =>
+          allTimeRankedPKeys.has(p.pKey || normalizeName(p.name)),
+        ).length,
+      [regionalPlayers, allTimeRankedPKeys],
+    );
+
     const hasBothGenders = useMemo(() => {
       const hasM = regionalPlayers.some((p) => p.gender !== "F");
       const hasF = regionalPlayers.some((p) => p.gender === "F");
@@ -340,17 +419,24 @@ export const RegionDetails = React.memo(
     }, [regionalPlayers]);
 
     const regionalPlayerRows = useMemo(() => {
-      // regionalPlayers is already sorted by rating desc; establish canonical regional rank per active division
+      // Establish canonical regional rank for qualified athletes; keep grassroots newcomers as "UR"
+      let nextRankedIdx = 1;
       const filteredWithRank = regionalPlayers
         .filter((p) => {
           if (playerDiv === "M") return p.gender !== "F";
           if (playerDiv === "F") return p.gender === "F";
           return true;
         })
-        .map((p, idx) => ({
-          p,
-          canonicalRank: idx + 1,
-        }));
+        .map((p) => {
+          const pKey = p.pKey || normalizeName(p.name);
+          const isRanked = allTimeRankedPKeys.has(pKey);
+          const canonicalRank: number | "UR" = isRanked ? nextRankedIdx++ : "UR";
+          return {
+            p,
+            isRanked,
+            canonicalRank,
+          };
+        });
       const dir = playerSortDir === "asc" ? 1 : -1;
       const sorted = [...filteredWithRank].sort((a, b) => {
         if (playerSort === "runs") {
@@ -360,6 +446,9 @@ export const RegionDetails = React.memo(
         if (playerSort === "name") {
           return (a.p.name || "").localeCompare(b.p.name || "") * dir;
         }
+        if (a.isRanked !== b.isRanked) {
+          return a.isRanked ? -1 : 1;
+        }
         return ((a.p.rating || 0) - (b.p.rating || 0)) * dir;
       });
       return sorted.map(({ p, canonicalRank }) => ({
@@ -368,7 +457,7 @@ export const RegionDetails = React.memo(
         rank: canonicalRank,
         value: playerSort === "runs" ? p.runs || 0 : p.rating || 0,
       }));
-    }, [regionalPlayers, playerDiv, playerSort, playerSortDir]);
+    }, [regionalPlayers, allTimeRankedPKeys, playerDiv, playerSort, playerSortDir]);
 
     return (
       <div
@@ -416,9 +505,12 @@ export const RegionDetails = React.memo(
             theme={theme}
             items={[
               {
-                label: "Ranked",
+                label: "Players",
                 value: regionalPlayers.length,
-                hint: "All-time ranked players from or competing in this region",
+                hint:
+                  rankedRegionalCount < regionalPlayers.length
+                    ? `${rankedRegionalCount} ranked · ${regionalPlayers.length - rankedRegionalCount} unranked (UR)`
+                    : "Athletes from or competing in this region",
                 active: uiTab === "players",
                 onClick: () => handleTabChange("players"),
               },

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pin, Search, X } from "lucide-react";
+import { Pin, Search, UploadCloud, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import {
@@ -38,6 +38,7 @@ export const HomePinPromptCard = React.memo(
   }) => {
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
+    const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
     const isLoading = useDataStore((s) => s.isLoading);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
@@ -59,6 +60,11 @@ export const HomePinPromptCard = React.memo(
       }
       return out;
     }, [playerList_M_AT, playerList_F_AT]);
+
+    const topAthlete = useMemo(() => {
+      if (allPlayers.length === 0) return null;
+      return [...allPlayers].sort((a, b) => (b.rating || 0) - (a.rating || 0))[0] || allPlayers[0];
+    }, [allPlayers]);
 
     const matches = useMemo(() => {
       const term = normalizeForSearch(query.trim());
@@ -114,10 +120,10 @@ export const HomePinPromptCard = React.memo(
           <button
             type="button"
             onClick={() => setIsExpanded(true)}
-            className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+            className="flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
           >
             <Pin size={12} className="shrink-0" />
-            <span>Pin Your Profile — Unlock LQ Boosts &amp; H2H</span>
+            <span className="truncate">Pin Athlete — Unlock LQ Boosts &amp; H2H</span>
           </button>
           <button
             type="button"
@@ -135,6 +141,8 @@ export const HomePinPromptCard = React.memo(
         </div>
       );
     }
+
+    const showZeroMatchGuidance = query.trim().length >= 2 && matches.length === 0;
 
     return (
       <section
@@ -154,7 +162,7 @@ export const HomePinPromptCard = React.memo(
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
                 <Pin size={12} className="shrink-0" />
-                <span>Track Your LQ &amp; Unrun Courses</span>
+                <span>Track LQ Boosts, Unrun Courses &amp; H2H</span>
               </div>
               <p
                 className={cn(
@@ -162,8 +170,8 @@ export const HomePinPromptCard = React.memo(
                   isDark ? "text-zinc-300" : "text-zinc-600",
                 )}
               >
-                Pin any athlete to unlock personalized LQ boost targets, unrun map
-                filters, and instant 1-tap head-to-head matchups.
+                Pin your profile — or follow any pro athlete — to unlock personalized
+                LQ boost targets, unrun map filters, and 1-tap H2H matchups.
               </p>
             </div>
             <button
@@ -195,7 +203,13 @@ export const HomePinPromptCard = React.memo(
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Type your name to pin your profile..."
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && matches[0]) {
+                    e.preventDefault();
+                    handlePin(matches[0]);
+                  }
+                }}
+                placeholder="Search your name or any pro athlete..."
                 aria-label="Search athlete to pin"
                 autoComplete="off"
                 autoCorrect="off"
@@ -233,19 +247,23 @@ export const HomePinPromptCard = React.memo(
                   const flag = getCombinedFlags(p).trim();
                   const normKey = normalizeName(p.pKey || p.name);
                   return (
-                    <div
+                    <button
                       key={p.pKey || p.name}
+                      type="button"
+                      onClick={() => handlePin(p)}
                       onMouseEnter={() => prefetchPlayerDetail(normKey)}
                       onMouseLeave={() => cancelPrefetchPlayerDetail(normKey)}
+                      onFocus={() => prefetchPlayerDetail(normKey)}
+                      aria-label={`Pin ${p.name}`}
                       className={cn(
-                        "flex items-center justify-between gap-2 px-3 py-1.5",
-                        isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.02]",
+                        "group w-full text-left flex items-center justify-between gap-2 px-3 py-2 min-h-[52px] transition-colors active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
+                        isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
                       )}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {flag && <span className="text-xs shrink-0">{flag}</span>}
-                          <span className="text-xs font-black uppercase tracking-tight truncate">
+                          <span className="text-xs font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors">
                             {p.name}
                           </span>
                         </div>
@@ -253,17 +271,62 @@ export const HomePinPromptCard = React.memo(
                           {(p.rating || 0).toFixed(2)} LQ · {p.courses || 0} Courses
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handlePin(p)}
-                        className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                      <span
+                        aria-hidden="true"
+                        className="min-h-[36px] sm:min-h-[34px] px-3 rounded-xl bg-orange-600 group-hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 transition-colors"
                       >
                         <Pin size={12} />
                         <span>Pin</span>
-                      </button>
-                    </div>
+                      </span>
+                    </button>
                   );
                 })}
+              </div>
+            )}
+
+            {showZeroMatchGuidance && (
+              <div
+                className={cn(
+                  "mt-2 rounded-xl border p-3 space-y-2.5",
+                  isDark
+                    ? "bg-zinc-900/60 border-white/[0.08]"
+                    : "bg-zinc-50 border-black/[0.08]",
+                )}
+              >
+                <p
+                  className={cn(
+                    "text-xs leading-snug",
+                    isDark ? "text-zinc-300" : "text-zinc-700",
+                  )}
+                >
+                  No verified profile for &ldquo;{query.trim()}&rdquo; yet. Profiles
+                  are created automatically after your first verified run.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSubmitModalOpen(true)}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
+                  >
+                    <UploadCloud size={13} strokeWidth={2.5} />
+                    <span>Submit First Run →</span>
+                  </button>
+                  {topAthlete && (
+                    <button
+                      type="button"
+                      onClick={() => handlePin(topAthlete)}
+                      className={cn(
+                        "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                        isDark
+                          ? "bg-zinc-950 border-white/[0.1] text-zinc-200 hover:bg-zinc-800"
+                          : "bg-white border-black/[0.1] text-zinc-800 hover:bg-zinc-100",
+                      )}
+                    >
+                      <Pin size={12} className="text-orange-500" />
+                      <span>Pin #{1} {topAthlete.name}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

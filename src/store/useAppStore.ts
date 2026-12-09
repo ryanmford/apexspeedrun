@@ -47,6 +47,9 @@ export interface AppState {
   openSubmitModal: (context?: SubmitContext | null) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (val: boolean) => void;
+  searchScope: "all" | "groups";
+  setSearchScope: (scope: "all" | "groups") => void;
+  openSearch: (scope?: "all" | "groups") => void;
   activeCourseId: string | null;
   setActiveCourseId: (id: string | null) => void;
   pendingMapFocus: PendingMapFocus | null;
@@ -57,8 +60,8 @@ export interface AppState {
   setIsNavCompact: (val: boolean) => void;
   isKeyboardOpen: boolean;
   setIsKeyboardOpen: (val: boolean) => void;
-  isMapInspectorOpen: boolean;
-  setIsMapInspectorOpen: (val: boolean) => void;
+  hoveredCourseId: string | null;
+  setHoveredCourseId: (id: string | null) => void;
   isMapLocating: boolean;
   setIsMapLocating: (val: boolean) => void;
   isMapReady: boolean;
@@ -195,7 +198,18 @@ export const useAppStore = create<AppState>((set) => ({
       submitContext: context,
     }),
   isSearchOpen: false,
-  setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
+  setIsSearchOpen: (isSearchOpen) =>
+    set((prev) => ({
+      isSearchOpen,
+      searchScope: isSearchOpen ? prev.searchScope : "all",
+    })),
+  searchScope: "all",
+  setSearchScope: (searchScope) => set({ searchScope }),
+  openSearch: (scope = "all") =>
+    set({
+      isSearchOpen: true,
+      searchScope: scope,
+    }),
   activeCourseId: null,
   setActiveCourseId: (activeCourseId) => set({ activeCourseId }),
   pendingMapFocus: null,
@@ -205,8 +219,8 @@ export const useAppStore = create<AppState>((set) => ({
   setIsNavCompact: (isNavCompact) => set({ isNavCompact }),
   isKeyboardOpen: false,
   setIsKeyboardOpen: (isKeyboardOpen) => set({ isKeyboardOpen }),
-  isMapInspectorOpen: false,
-  setIsMapInspectorOpen: (isMapInspectorOpen) => set({ isMapInspectorOpen }),
+  hoveredCourseId: null,
+  setHoveredCourseId: (hoveredCourseId) => set({ hoveredCourseId }),
   isMapLocating: false,
   setIsMapLocating: (isMapLocating) => set({ isMapLocating }),
   isMapReady: false,

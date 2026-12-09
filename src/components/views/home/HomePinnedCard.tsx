@@ -175,8 +175,13 @@ export const HomePinnedCard = React.memo(
     };
 
     const handleOpenCompare = () => {
+      const stateObj = location.state as {
+        backgroundLocation?: typeof location;
+      } | null;
+      const rootBg = stateObj?.backgroundLocation || location;
       navigate(`/players/${createSlug(player.name)}?compare=open`, {
-        state: { backgroundLocation: location },
+        state: { backgroundLocation: rootBg },
+        replace: Boolean(stateObj?.backgroundLocation),
       });
     };
 

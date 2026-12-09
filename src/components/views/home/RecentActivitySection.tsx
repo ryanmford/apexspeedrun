@@ -211,13 +211,31 @@ export const RecentActivitySection = React.memo(
                             : "";
 
                           const rankBadge =
-                            rank === 1
-                              ? { icon: "🥇" }
+                            item.isCR || rank === 1
+                              ? {
+                                  icon: "🥇",
+                                  label: "CR",
+                                  cls: "text-amber-500 font-black",
+                                }
                               : rank === 2
-                                ? { icon: "🥈" }
+                                ? {
+                                    icon: "🥈",
+                                    label: "TOP 3",
+                                    cls: "text-orange-500 font-black",
+                                  }
                                 : rank === 3
-                                  ? { icon: "🥉" }
-                                  : null;
+                                  ? {
+                                      icon: "🥉",
+                                      label: "TOP 3",
+                                      cls: "text-orange-500 font-black",
+                                    }
+                                  : rank > 3
+                                    ? {
+                                        icon: "",
+                                        label: `#${rank}`,
+                                        cls: "text-zinc-500 dark:text-zinc-400 font-bold",
+                                      }
+                                    : null;
 
                           const dateObj =
                             item.timeString && item.timeString !== "LATEST"
@@ -240,8 +258,7 @@ export const RecentActivitySection = React.memo(
                             currentMonth = monthStr;
                           }
 
-                          const videoLink =
-                            item.videoUrl || item.course?.demoVideo;
+                          const videoLink = item.videoUrl;
                           const runPlayerKey = normalizeName(
                             item.athlete?.pKey ||
                               item.athlete?.name ||
@@ -366,8 +383,21 @@ export const RecentActivitySection = React.memo(
                                           </span>
                                         )}
                                         {rankBadge && (
-                                          <span className="text-[13px] leading-none">
-                                            {rankBadge.icon}
+                                          <span className="inline-flex items-center gap-1">
+                                            <span
+                                              aria-hidden="true"
+                                              className="text-zinc-400 dark:text-zinc-600"
+                                            >
+                                              ·
+                                            </span>
+                                            <span className={rankBadge.cls}>
+                                              {rankBadge.label}
+                                            </span>
+                                            {rankBadge.icon && (
+                                              <span className="text-[13px] leading-none">
+                                                {rankBadge.icon}
+                                              </span>
+                                            )}
                                           </span>
                                         )}
                                         {fires > 0 && (

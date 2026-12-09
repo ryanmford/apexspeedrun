@@ -12,11 +12,11 @@ interface ASRNavDockProps {
 }
 
 const NAV_ITEMS = [
-  { id: "home", icon: Home, label: "Home" },
-  { id: "courses", icon: MapPin, label: "Courses" },
-  { id: "submit", icon: Plus, label: "Submit" },
-  { id: "rankings", icon: Trophy, label: "Rankings" },
-  { id: "search", icon: Search, label: "Search" },
+  { id: "home", icon: Home, label: "Home", shortLabel: "Home" },
+  { id: "courses", icon: MapPin, label: "Courses", shortLabel: "Map" },
+  { id: "submit", icon: Plus, label: "Submit", shortLabel: "Submit" },
+  { id: "rankings", icon: Trophy, label: "Rankings", shortLabel: "Ranks" },
+  { id: "search", icon: Search, label: "Search", shortLabel: "Search" },
 ] as const;
 
 function resolveNavIndex(view: string, isSearchOpen: boolean): number {
@@ -39,7 +39,6 @@ export const ASRNavDock = React.memo(
     const setIsCompact = useAppStore((s) => s.setIsNavCompact);
     const isKeyboardOpen = useAppStore((s) => s.isKeyboardOpen);
     const setIsKeyboardOpen = useAppStore((s) => s.setIsKeyboardOpen);
-    const isMapInspectorOpen = useAppStore((s) => s.isMapInspectorOpen);
     const isSearchOpen = useAppStore((s) => s.isSearchOpen);
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
@@ -174,7 +173,7 @@ export const ASRNavDock = React.memo(
 
     const effectiveView = optimisticView ?? currentView;
     const activeIndex = resolveNavIndex(effectiveView, isSearchOpen);
-    const isHidden = (isKeyboardOpen && !isSearchOpen) || isMapInspectorOpen;
+    const isHidden = isKeyboardOpen && !isSearchOpen;
 
     return (
       <div
@@ -280,18 +279,20 @@ export const ASRNavDock = React.memo(
                 >
                   <div
                     className={cn(
-                      "flex flex-col items-center justify-center transition-transform duration-200 pointer-events-none",
-                      isActive ? "-translate-y-[1px] text-orange-500" : theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+                      "flex flex-col items-center justify-center gap-0.5 transition-transform duration-200 pointer-events-none",
+                      isActive
+                        ? "-translate-y-[0.5px] text-orange-500"
+                        : item.id === "submit"
+                          ? "text-orange-500"
+                          : theme === "dark"
+                            ? "text-zinc-400"
+                            : "text-zinc-500",
                     )}
                   >
                     <Icon
-                      size={item.id === "submit" ? 24 : 21}
+                      size={item.id === "submit" ? 19 : 18}
                       strokeWidth={
-                        item.id === "submit" && !isActive
-                          ? 2.5
-                          : isActive
-                            ? 2.5
-                            : 2
+                        item.id === "submit" || isActive ? 2.5 : 2
                       }
                       className={cn(
                         "transition-shadow duration-200",
@@ -300,6 +301,9 @@ export const ASRNavDock = React.memo(
                           : "",
                       )}
                     />
+                    <span className="text-[9px] font-black uppercase tracking-wider leading-none whitespace-nowrap">
+                      {item.shortLabel}
+                    </span>
                   </div>
                 </button>
               );

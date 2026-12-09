@@ -54,7 +54,7 @@ export const HomeView = React.memo(() => {
   const setHomeVisibleRuns = useAppStore((s) => s.setHomeVisibleRuns);
   const homeVisibleSets = useAppStore((s) => s.homeVisibleSets);
   const setHomeVisibleSets = useAppStore((s) => s.setHomeVisibleSets);
-  const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const { navigateToEntity } = useAppNavigation();
 
   const courseList_AT = useDataStore((s) => s.courseList_AT);
@@ -209,17 +209,42 @@ export const HomeView = React.memo(() => {
       run: [string, number, string?];
       course: CourseData;
       gender: "M" | "F";
+      rank: number;
+      pts: number;
     }[] = [];
 
     sortedCourses.forEach((c) => {
-      (c.allTimeAthletesM || []).forEach((run) => {
+      const mRuns = [...(c.allTimeAthletesM || [])]
+        .filter((r) => r && Number(r[1]) > 0)
+        .sort((a, b) => Number(a[1]) - Number(b[1]));
+      const crM = Number(c.allTimeMRecord || c.mRecord || mRuns[0]?.[1] || 0);
+      mRuns.forEach((run, idx) => {
         if (run && run[2] && uniquePlayersMap.has(run[0])) {
-          allValidRuns.push({ run, course: c, gender: "M" });
+          const pts = crM > 0 && run[1] > 0 ? Math.min(100, (crM / run[1]) * 100) : 0;
+          allValidRuns.push({
+            run,
+            course: c,
+            gender: "M",
+            rank: idx + 1,
+            pts,
+          });
         }
       });
-      (c.allTimeAthletesF || []).forEach((run) => {
+
+      const fRuns = [...(c.allTimeAthletesF || [])]
+        .filter((r) => r && Number(r[1]) > 0)
+        .sort((a, b) => Number(a[1]) - Number(b[1]));
+      const crF = Number(c.allTimeFRecord || c.fRecord || fRuns[0]?.[1] || 0);
+      fRuns.forEach((run, idx) => {
         if (run && run[2] && uniquePlayersMap.has(run[0])) {
-          allValidRuns.push({ run, course: c, gender: "F" });
+          const pts = crF > 0 && run[1] > 0 ? Math.min(100, (crF / run[1]) * 100) : 0;
+          allValidRuns.push({
+            run,
+            course: c,
+            gender: "F",
+            rank: idx + 1,
+            pts,
+          });
         }
       });
     });
@@ -238,10 +263,17 @@ export const HomeView = React.memo(() => {
               );
             })
           : undefined;
+
+      // Curate Run of the Day to Course Records, podium runs, or >= 92.00 LQ showcase runs
+      const premierPool = allValidRuns.filter(
+        (item) => item.rank <= 3 || item.pts >= 92,
+      );
+      const selectionPool = premierPool.length > 0 ? premierPool : allValidRuns;
+
       const selected =
         forcedRun ||
-        allValidRuns[
-          seededRandomIndex(seedStr + "feature_record", allValidRuns.length)
+        selectionPool[
+          seededRandomIndex(seedStr + "feature_record", selectionPool.length)
         ];
 
       const bestRun = selected.run;
@@ -251,18 +283,13 @@ export const HomeView = React.memo(() => {
       const athleteName = pObj ? pObj.name : bestRun[0];
       const cFlagStr = getCombinedFlags(targetCourse).trim();
 
-      const cr =
-        selected.gender === "F"
-          ? targetCourse.allTimeFRecord || targetCourse.fRecord || null
-          : targetCourse.allTimeMRecord || targetCourse.mRecord || null;
-      const runTime = bestRun[1];
-      const pts = cr && runTime > 0 ? Math.min(100, (cr / runTime) * 100) : 0;
-
       rOfDay = {
         athleteName: pFlagStr ? `${pFlagStr} ${athleteName}` : athleteName,
         athlete: pObj,
         time: bestRun[1].toFixed(2),
-        pts: pts.toFixed(2),
+        pts: selected.pts.toFixed(2),
+        rank: selected.rank,
+        isCR: selected.rank === 1,
         videoUrl: bestRun[2] || "",
         courseName: cFlagStr ? `${cFlagStr} ${targetCourse.name}` : targetCourse.name,
         course: targetCourse,
@@ -360,7 +387,7 @@ export const HomeView = React.memo(() => {
     [setShowOnboarding],
   );
   const handleNavigatePlayers = useCallback(
-    () => navigate("/players"),
+    () => navigate("/rankings"),
     [navigate],
   );
   const handleNavigateCourses = useCallback(
@@ -368,8 +395,8 @@ export const HomeView = React.memo(() => {
     [navigate],
   );
   const handleNavigateTeams = useCallback(() => {
-    setIsSearchOpen(true);
-  }, [setIsSearchOpen]);
+    navigate("/rankings?mode=clubs");
+  }, [navigate]);
   const handleNavigateHof = useCallback(
     () => navigate("/rankings?mode=hof"),
     [navigate],
@@ -401,17 +428,14 @@ export const HomeView = React.memo(() => {
           theme={theme}
           onGetStarted={handleGetStarted}
         />
-        <div className="hidden md:block">
-          <ASRLiveTicker
-            theme={theme}
-            onEntityClick={navigateToEntity}
-          />
-        </div>
+        <ASRLiveTicker
+          theme={theme}
+          onEntityClick={navigateToEntity}
+        />
       </div>
 
       <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 flex flex-col gap-3 sm:gap-5">
-        <HomePinnedCard theme={theme} />
-        <HomePinPromptCard theme={theme} />
+        {pinnedPlayerKey && <HomePinnedCard theme={theme} />}
 
         <OfTheDaySection
           theme={theme}
@@ -439,6 +463,8 @@ export const HomeView = React.memo(() => {
           onNavigateHof={handleNavigateHof}
           onNavigateRegions={handleNavigateRegions}
         />
+
+        {!pinnedPlayerKey && <HomePinPromptCard theme={theme} />}
 
         <RecentActivitySection
           isLoading={isLoading}

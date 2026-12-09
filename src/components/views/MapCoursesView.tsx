@@ -15,6 +15,8 @@ import { useDebounce } from "../../hooks/useDataHooks";
 import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
+  formatLocation,
+  getCombinedFlags,
   normalizeForSearch,
   pruneOrphanedDividers,
   scrollToTopSmooth,
@@ -28,6 +30,8 @@ import {
   cancelPrefetchPlayerDetail,
 } from "../../hooks/useASRData";
 import {
+  ArrowRight,
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   Coins,
@@ -77,8 +81,8 @@ interface MapBounds {
   west: number;
 }
 
-const DEFAULT_MAP_SHEET_SNAP = 0.23;
-const MAP_SHEET_SNAP_POINTS = [0, 0.23, 0.5, 0.85];
+const DEFAULT_MAP_SHEET_SNAP = 0.32;
+const MAP_SHEET_SNAP_POINTS = [0, 0.32, 0.52, 0.86];
 const VALID_MAP_FILTERS = new Set(["all", "boost", "unrun", "cleared"]);
 const VALID_DNA_DIFF = new Set<CourseDifficultyTier>([
   "all",
@@ -124,6 +128,7 @@ export const MapCoursesView = React.memo(
     const lbSeason26 = useDataStore((s) => s.lbSeason26);
     const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
+    const toggleQueueCourse = useSessionQueueStore((s) => s.toggleCourse);
     const { navigateToEntity } = useAppNavigation();
     const { isAllTimeContext, eventType, setEventType } = useURLState();
     const courseList = useCourseList() as MapCourseItem[];
@@ -236,9 +241,12 @@ export const MapCoursesView = React.memo(
     const [snap, setSnap] = React.useState<number>(DEFAULT_MAP_SHEET_SNAP);
     const [snapResetKey, setSnapResetKey] = React.useState<number>(0);
     const containerRef = useRef<HTMLDivElement>(null);
+    const activeCourseId = useAppStore((s) => s.activeCourseId);
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
+    const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
     const setIsNavCompact = useAppStore((s) => s.setIsNavCompact);
     const userLocation = useAppStore((s) => s.userLocation);
+    const isMapLocating = useAppStore((s) => s.isMapLocating);
     const courseSortMode = useAppStore((s) => s.courseSortMode);
     const setCourseSortMode = useAppStore((s) => s.setCourseSortMode);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
@@ -246,6 +254,13 @@ export const MapCoursesView = React.memo(
     const storeMapFilterMode = useAppStore((s) => s.mapFilterMode);
     const setStoreMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const isDesktop = useIsDesktop();
+    const [confirmUnpin, setConfirmUnpin] = React.useState(false);
+
+    React.useEffect(() => {
+      if (!confirmUnpin) return;
+      const timer = window.setTimeout(() => setConfirmUnpin(false), 2600);
+      return () => window.clearTimeout(timer);
+    }, [confirmUnpin]);
 
     React.useEffect(() => {
       ensureMapboxPreconnect();
@@ -804,11 +819,37 @@ export const MapCoursesView = React.memo(
 
     const handlePinClick = React.useCallback(
       (c: CourseData) => {
+        setStackedCourses([]);
         setActiveCourseId(c.name || null);
-        navigateToEntity("course", c);
+        if (!isDesktop) {
+          setSnap((prev) =>
+            prev > DEFAULT_MAP_SHEET_SNAP ? DEFAULT_MAP_SHEET_SNAP : prev,
+          );
+        }
       },
-      [navigateToEntity, setActiveCourseId],
+      [setActiveCourseId, isDesktop],
     );
+
+    const previewCourse = useMemo<MapCourseItem | null>(() => {
+      if (!activeCourseId) return null;
+      const targetUpper = activeCourseId.trim().toUpperCase();
+      if (!targetUpper) return null;
+      const fromWithDist = coursesWithDistance.find(
+        (item) => !item?.isDivider && (item.name || "").toUpperCase() === targetUpper,
+      );
+      if (fromWithDist) return fromWithDist;
+      const fromMaster = (masterCourseList || []).find(
+        (item) => (item.name || "").toUpperCase() === targetUpper,
+      );
+      if (!fromMaster) return null;
+      if (userLocation && fromMaster.parsedCoords) {
+        return {
+          ...fromMaster,
+          distanceKm: computeDistanceKm(userLocation, fromMaster.parsedCoords),
+        };
+      }
+      return fromMaster;
+    }, [activeCourseId, coursesWithDistance, masterCourseList, userLocation]);
 
     const handleStackedClusterClick = React.useCallback(
       (clusterCourses: CourseData[]) => {
@@ -883,6 +924,13 @@ export const MapCoursesView = React.memo(
         (dnaVideo ? 1 : 0) +
         (dnaBounty ? 1 : 0);
 
+      const wantsNearest =
+        rawSort === "nearest" || (!rawSort && courseSortMode === "nearest");
+      const isNearestActive = Boolean(userLocation && sortMode === "nearest");
+      const isNearestPending = Boolean(
+        wantsNearest && !userLocation && isMapLocating,
+      );
+
       return (
         <div className="flex flex-col h-full bg-transparent">
           <div className="px-3 sm:px-4 pb-2 pt-2 shrink-0 pointer-events-auto flex flex-col gap-2">
@@ -893,6 +941,11 @@ export const MapCoursesView = React.memo(
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                   setSearch(e.target.value)
                 }
+                onFocus={() => {
+                  if (!isDesktop && snap < 0.52) {
+                    setSnap(0.52);
+                  }
+                }}
                 theme={theme}
                 placeholder={`Search ${courseCount} courses...`}
                 className="flex-1 min-w-0"
@@ -902,6 +955,7 @@ export const MapCoursesView = React.memo(
                 type="button"
                 onClick={() => {
                   if (!userLocation) {
+                    setSortMode("nearest");
                     mapRef.current?.locateUser?.();
                   } else {
                     setSortMode(
@@ -910,37 +964,55 @@ export const MapCoursesView = React.memo(
                   }
                 }}
                 title={
-                  userLocation && sortMode === "nearest"
+                  isNearestActive
                     ? "Sorted by Nearest (tap to sort by Most Runs)"
-                    : "Sort by Nearest"
+                    : isNearestPending
+                      ? "Locating GPS to sort by Nearest..."
+                      : "Sort by Nearest"
                 }
-                aria-pressed={Boolean(userLocation && sortMode === "nearest")}
+                aria-pressed={isNearestActive || isNearestPending}
                 className={cn(
                   "shrink-0 inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[44px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
-                  userLocation && sortMode === "nearest"
+                  isNearestActive
                     ? "bg-orange-600 border-orange-500 text-white"
-                    : isDark
-                      ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
-                      : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                    : isNearestPending
+                      ? isDark
+                        ? "bg-orange-500/15 border-orange-500/40 text-orange-400"
+                        : "bg-orange-50 border-orange-500/40 text-orange-700"
+                      : isDark
+                        ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                        : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
                 )}
               >
                 <Navigation
                   size={12}
                   strokeWidth={2.5}
                   className={cn(
-                    userLocation && sortMode === "nearest"
-                      ? "fill-current"
-                      : "",
+                    isNearestActive ? "fill-current" : "",
+                    isNearestPending ? "animate-pulse" : "",
                   )}
                 />
-                <span className="hidden sm:inline">Nearest</span>
+                <span className="sm:hidden">
+                  {isNearestPending ? "GPS..." : "Near"}
+                </span>
+                <span className="hidden sm:inline">
+                  {isNearestPending ? "Locating..." : "Nearest"}
+                </span>
               </button>
 
               <button
                 type="button"
                 aria-expanded={isFiltersOpen}
                 aria-label="Toggle course filters"
-                onClick={() => setIsFiltersOpen((prev) => !prev)}
+                onClick={() => {
+                  setIsFiltersOpen((prev) => {
+                    const next = !prev;
+                    if (next && !isDesktop && snap < 0.52) {
+                      setSnap(0.52);
+                    }
+                    return next;
+                  });
+                }}
                 className={cn(
                   "shrink-0 inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[44px] rounded-xl border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                   isFiltersOpen || activeFilterCount > 0
@@ -1047,6 +1119,7 @@ export const MapCoursesView = React.memo(
                   <button
                     type="button"
                     aria-pressed={dnaVideo}
+                    aria-label="Filter courses with walkthrough video"
                     onClick={() => updateDnaFilter({ hasVideo: !dnaVideo })}
                     className={cn(
                       "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
@@ -1058,7 +1131,7 @@ export const MapCoursesView = React.memo(
                     )}
                   >
                     <Play size={9} strokeWidth={2.5} />
-                    <span>RULES</span>
+                    <span>VIDEO</span>
                   </button>
                   {(
                     [
@@ -1247,23 +1320,49 @@ export const MapCoursesView = React.memo(
                               )}
                             </>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPinnedPlayerKey(null);
-                              setMapFilterMode("all");
-                            }}
-                            aria-label={`Unpin ${pinnedDisplayName}`}
-                            title={`Unpin ${pinnedDisplayName}`}
-                            className={cn(
-                              "min-w-[40px] min-h-[40px] sm:min-w-[28px] sm:min-h-[28px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                              isDark
-                                ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
-                            )}
-                          >
-                            <X size={14} />
-                          </button>
+                          {mapFilterMode !== "all" ? (
+                            <button
+                              type="button"
+                              onClick={() => setMapFilterMode("all")}
+                              aria-label="Show all courses while keeping athlete pinned"
+                              className={cn(
+                                "px-2 min-h-[40px] sm:min-h-[28px] rounded-xl text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                                isDark
+                                  ? "text-orange-400 hover:bg-white/10"
+                                  : "text-orange-600 hover:bg-black/5",
+                              )}
+                            >
+                              All
+                            </button>
+                          ) : confirmUnpin ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmUnpin(false);
+                                setPinnedPlayerKey(null);
+                                setMapFilterMode("all");
+                              }}
+                              aria-label={`Confirm unpin ${pinnedDisplayName}`}
+                              className="px-2.5 min-h-[40px] sm:min-h-[28px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                            >
+                              Unpin?
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmUnpin(true)}
+                              aria-label={`Unpin ${pinnedDisplayName}`}
+                              title={`Unpin ${pinnedDisplayName}`}
+                              className={cn(
+                                "min-w-[40px] min-h-[40px] sm:min-w-[28px] sm:min-h-[28px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                                isDark
+                                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+                              )}
+                            >
+                              <X size={14} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1306,7 +1405,7 @@ export const MapCoursesView = React.memo(
               theme={theme}
               clearedSet={clearedSet}
               hasPinnedPlayer={Boolean(pinnedPlayerKey)}
-              onSelectCourse={handlePinClick}
+              onSelectCourse={handleItemClick}
             />
             <ErrorBoundary fallbackMessage="Failed to render the data list.">
               {!isLoading &&
@@ -1519,6 +1618,138 @@ export const MapCoursesView = React.memo(
             </ASRBottomSheet>
           </div>
         )}
+
+        {/* Floating Map Pin Preview Card — lets users inspect vital stats, queue a route stop, or watch video before opening the full modal */}
+        {previewCourse && stackedCourses.length === 0 && (isDesktop || snap < 0.78) && (() => {
+          const previewUpper = (previewCourse.name || "").toUpperCase();
+          const isPreviewQueued = Boolean(previewUpper && queuedCourses.includes(previewUpper));
+          const previewMeta = cMet?.[previewUpper] || previewCourse;
+          const previewVideo = previewMeta.demoVideo || previewCourse.demoVideo || previewCourse.videoUrl;
+          const previewRuns = Number(
+            (previewCourse as Record<string, unknown>)[runKey] ??
+              previewCourse.totalAllTimeRuns ??
+              previewCourse.totalRuns ??
+              0,
+          );
+          const previewCrM = Number(previewMeta.allTimeMRecord || previewMeta.mRecord || 0);
+          const previewCrF = Number(previewMeta.allTimeFRecord || previewMeta.fRecord || 0);
+          const previewLoc = formatLocation(previewMeta);
+          const previewFlag = getCombinedFlags(previewMeta).trim();
+
+          return (
+            <div
+              role="region"
+              aria-label={`Course preview: ${previewCourse.name}`}
+              className={cn(
+                "pointer-events-auto absolute z-30 rounded-2xl border shadow-2xl p-3 flex flex-col gap-2.5 asr-fade-in",
+                isDesktop
+                  ? "bottom-5 right-5 w-[348px]"
+                  : "top-3 left-3 right-16",
+                theme === "dark"
+                  ? "bg-zinc-950/95 border-white/15 text-zinc-100"
+                  : "bg-white/95 border-black/10 text-zinc-900",
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {previewFlag && (
+                      <span className="text-sm leading-none shrink-0">{previewFlag}</span>
+                    )}
+                    <span className="font-display text-sm font-black uppercase tracking-tight truncate">
+                      {previewCourse.name}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                    {previewLoc && <span className="font-sans font-bold uppercase tracking-wider truncate max-w-[160px]">{previewLoc}</span>}
+                    {typeof previewCourse.distanceKm === "number" && (
+                      <>
+                        {previewLoc && <span aria-hidden="true">·</span>}
+                        <span className="text-orange-500 font-bold">{previewCourse.distanceKm.toFixed(2)} km</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span>{previewRuns} Runs</span>
+                    {previewCrM > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>M {previewCrM.toFixed(2)}s</span>
+                      </>
+                    )}
+                    {previewCrF > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>W {previewCrF.toFixed(2)}s</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveCourseId(null)}
+                  aria-label="Close course preview"
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                    theme === "dark"
+                      ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                      : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+                  )}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={isPreviewQueued}
+                  onClick={() => toggleQueueCourse(previewCourse.name)}
+                  className={cn(
+                    "min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
+                    isPreviewQueued
+                      ? "bg-orange-500/15 border-orange-500/40 text-orange-500"
+                      : theme === "dark"
+                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+                  )}
+                >
+                  <Bookmark size={13} className={cn(isPreviewQueued && "fill-current")} />
+                  <span>{isPreviewQueued ? "Queued" : "+ Route"}</span>
+                </button>
+
+                {previewVideo && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPlayingVideoUrl(
+                        previewVideo,
+                        `${previewCourse.name} · Course Walkthrough`,
+                      )
+                    }
+                    className={cn(
+                      "min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
+                      theme === "dark"
+                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+                    )}
+                  >
+                    <Play size={12} strokeWidth={2.5} />
+                    <span>Video</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleItemClick(previewCourse)}
+                  className="flex-1 min-h-[44px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
+                >
+                  <span>Open</span>
+                  <ArrowRight size={13} strokeWidth={2.5} />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         <StackedSpotPicker
           courses={stackedCourses}

@@ -210,9 +210,12 @@ export const ASRVideoModal = () => {
     return () => window.clearTimeout(timer);
   }, [isOpen, embedSpec, isLoading, replayNonce]);
 
+  const pushedHistoryRef = useRef(false);
+
   useEffect(() => {
     if (!isOpen) {
       closingExplicitlyRef.current = false;
+      pushedHistoryRef.current = false;
     }
   }, [isOpen]);
 
@@ -223,8 +226,10 @@ export const ASRVideoModal = () => {
 
     if (isOpen && !isVideoModalInHistory && !closingExplicitlyRef.current) {
       if (lastState.current) {
+        pushedHistoryRef.current = false;
         closeVideo();
       } else {
+        pushedHistoryRef.current = true;
         navigate(location.pathname + location.search, {
           state: {
             ...((location.state as Record<string, unknown>) || {}),
@@ -251,12 +256,17 @@ export const ASRVideoModal = () => {
 
     const stateObj = (location.state as Record<string, unknown>) || {};
     if (stateObj.videoModal) {
-      const restState = { ...stateObj };
-      delete restState.videoModal;
-      navigate(location.pathname + location.search, {
-        state: restState,
-        replace: true,
-      });
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        navigate(-1);
+      } else {
+        const restState = { ...stateObj };
+        delete restState.videoModal;
+        navigate(location.pathname + location.search, {
+          state: restState,
+          replace: true,
+        });
+      }
     }
   }, [location.pathname, location.search, location.state, navigate, closeVideo]);
 

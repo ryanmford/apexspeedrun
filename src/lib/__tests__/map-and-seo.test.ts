@@ -17,7 +17,9 @@ import {
   INBOUND_UTM_STORAGE_KEY,
   captureInboundUtms,
   forwardStoredUtms,
+  buildAuditPostTemplate,
 } from "../asr-utils";
+import { calculateWofStats } from "../asr-data";
 import { getInspectorDataForPath } from "../../hooks/useDerivedData";
 import {
   escapeHtml,
@@ -946,7 +948,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     }
   });
 
-  it("unifies 5-slot nav with thumb Search, merges HOF into Rankings HOF tab with ALL 15 default, and keeps /admin/annotator internal [SPEED-041/044]", () => {
+  it("unifies 5-slot nav with thumb Search, merges Clubs & HOF into Rankings tabs with TOP default and Top 10 rows per board, and keeps /admin/annotator internal [SPEED-041/044/047]", () => {
     expect(resolveInitialRouteKeys("/hof")).toEqual(["rankings", "hof"]);
 
     const root = process.cwd();
@@ -966,9 +968,8 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "views", "RankingsView.tsx"),
       "utf-8",
     );
+    expect(rankingsSrc).toContain('{ label: "CLUBS", value: "clubs" }');
     expect(rankingsSrc).toContain('{ label: "HOF", value: "hof" }');
-    expect(rankingsSrc).not.toContain('{ label: "GYMS"');
-    expect(rankingsSrc).not.toContain('{ label: "TEAMS"');
     expect(rankingsSrc).not.toContain("All Countries");
     expect(rankingsSrc).toContain("headerControl: sortControl");
 
@@ -979,7 +980,10 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(hofSrc).toMatch(
       /RECORD_CATEGORY_OPTIONS[\s\S]*?\{\s*value:\s*"all",\s*label:\s*"ALL 15"\s*\}/,
     );
-    expect(hofSrc).toContain(': "all";');
+    expect(hofSrc).toContain(': "highlights";');
+    // Explicit preservation of Top 10 rows per HOF board (never truncated to Top 3)
+    expect(hofSrc).toContain("visibleCounts[sec.k] || 10");
+    expect(hofSrc).not.toContain("visibleCounts[sec.k] || 3");
 
     const footerSrc = fs.readFileSync(
       path.join(root, "src", "components", "common", "ASRFooter.tsx"),
@@ -992,6 +996,183 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       "utf-8",
     );
     expect(courseDetailsSrc).not.toContain("/admin/annotator");
+  });
+
+  it("disambiguates city/country RegionDetails routes, filters HOF boards by division, and prefills audit templates with division & video URL [SPEED-047]", () => {
+    const masterCourseList = [
+      {
+        name: "TIVOLI SPRINT",
+        city: "Boulder",
+        stateProv: "Colorado",
+        country: "USA",
+        flag: "🇺🇸",
+      },
+    ] as unknown as Parameters<typeof getInspectorDataForPath>[2];
+
+    const atMet = {
+      joey: {
+        pKey: "joey",
+        name: "Joey Adrian",
+        gender: "M",
+        courses: 12,
+        wins: 5,
+        runs: 20,
+        rating: 98.5,
+        pts: 1182,
+        fires: 3,
+        city: "Boulder",
+        stateProv: "Colorado",
+        country: "USA",
+        region: "🇺🇸",
+      },
+      taylor: {
+        pKey: "taylor",
+        name: "Taylor Greene",
+        gender: "F",
+        courses: 5,
+        wins: 4,
+        runs: 11,
+        rating: 99.1,
+        pts: 495.5,
+        fires: 2,
+        city: "Denver",
+        stateProv: "Colorado",
+        country: "USA",
+        region: "🇺🇸",
+      },
+    } as unknown as Parameters<typeof getInspectorDataForPath>[1];
+
+    const cMet = {
+      "TIVOLI SPRINT": {
+        name: "TIVOLI SPRINT",
+        city: "Boulder",
+        stateProv: "Colorado",
+        country: "USA",
+        flag: "🇺🇸",
+        length: 42,
+      },
+    } as unknown as NonNullable<Parameters<typeof getInspectorDataForPath>[6]>;
+
+    // Disambiguated city+state+country slug resolves structured city & country metadata
+    const fullCityHit = getInspectorDataForPath(
+      "/regions/boulder-colorado-usa",
+      atMet,
+      masterCourseList,
+      [],
+      {},
+      undefined,
+      cMet,
+    );
+    expect(fullCityHit?.type).toBe("region");
+    expect(fullCityHit?.data).toMatchObject({
+      name: "BOULDER, COLORADO, USA",
+      city: "Boulder",
+      stateProv: "Colorado",
+      country: "USA",
+      type: "city",
+    });
+
+    // Legacy bare city slug also resolves structured city & country without treating Boulder as a country
+    const bareCityHit = getInspectorDataForPath(
+      "/regions/boulder",
+      atMet,
+      masterCourseList,
+      [],
+      {},
+      undefined,
+      cMet,
+    );
+    expect(bareCityHit?.type).toBe("region");
+    expect(bareCityHit?.data).toMatchObject({
+      city: "Boulder",
+      country: "USA",
+      type: "city",
+    });
+
+    // Country slug resolves as type: "country" without false city assignment
+    const countryHit = getInspectorDataForPath(
+      "/regions/usa",
+      atMet,
+      masterCourseList,
+      [],
+      {},
+      undefined,
+      cMet,
+    );
+    expect(countryHit?.type).toBe("region");
+    expect(countryHit?.data).toMatchObject({
+      country: "USA",
+      type: "country",
+    });
+    expect((countryHit?.data as Record<string, unknown>).city).toBeUndefined();
+
+    // HOF division filtering: Women's filter uses 4+ course threshold and isolates female records
+    const playersList = Object.values(atMet);
+    const atPerfs = {
+      joey: [
+        { course: "TIVOLI SPRINT", time: 14.2, points: 100, rank: 1, fireCount: 1 },
+      ],
+      taylor: [
+        { course: "TIVOLI SPRINT", time: 16.5, points: 100, rank: 1, fireCount: 1 },
+      ],
+    } as unknown as Parameters<typeof calculateWofStats>[1];
+    const emptyLb = { M: {}, F: {} } as unknown as Parameters<typeof calculateWofStats>[2];
+
+    const hofAll = calculateWofStats(
+      playersList,
+      atPerfs,
+      emptyLb,
+      atMet,
+      null,
+      [],
+      cMet,
+      undefined,
+      "ALL",
+    );
+    const hofMen = calculateWofStats(
+      playersList,
+      atPerfs,
+      emptyLb,
+      atMet,
+      null,
+      [],
+      cMet,
+      undefined,
+      "M",
+    );
+    const hofWomen = calculateWofStats(
+      playersList,
+      atPerfs,
+      emptyLb,
+      atMet,
+      null,
+      [],
+      cMet,
+      undefined,
+      "F",
+    );
+
+    // In ALL (minCourses=10), Joey (12 courses) qualifies; in F (minCourses=4), Taylor (5 courses) qualifies!
+    expect(hofAll?.topStats.rating.map((p) => p.name)).toEqual(["Joey Adrian"]);
+    expect(hofMen?.topStats.rating.map((p) => p.name)).toEqual(["Joey Adrian"]);
+    expect(hofWomen?.topStats.rating.map((p) => p.name)).toEqual(["Taylor Greene"]);
+    expect(hofWomen?.topStats.wins.map((p) => p.name)).toEqual(["Taylor Greene"]);
+
+    // Submit modal audit template supports division and videoUrl while staying backward-compatible
+    const fullAuditPost = buildAuditPostTemplate({
+      athleteName: "Taylor Greene",
+      courseName: "TIVOLI SPRINT",
+      location: "Boulder, USA",
+      runTimeSec: 16.5,
+      division: "F",
+      videoUrl: "https://drive.google.com/file/d/example123/view",
+    });
+    expect(fullAuditPost).toContain("Athlete: Taylor Greene");
+    expect(fullAuditPost).toContain("Division: Women's");
+    expect(fullAuditPost).toContain("Time: 16.50s");
+    expect(fullAuditPost).toContain(
+      "Video Link: https://drive.google.com/file/d/example123/view",
+    );
   });
 });
 
