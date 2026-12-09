@@ -6,7 +6,7 @@ import {
   Play,
   Check,
   Copy,
-  UploadCloud,
+  Plus,
   Pin,
   TrendingUp,
   ArrowUpRight,
@@ -1206,7 +1206,7 @@ export const CourseDetails = React.memo(
             onClick={handleOpenSubmit}
             className="min-h-[44px] px-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1 whitespace-nowrap"
           >
-            <UploadCloud size={14} strokeWidth={2.5} className="shrink-0" />
+            <Plus size={14} strokeWidth={2.75} className="shrink-0" />
             <span className="truncate">Submit</span>
           </button>
 
@@ -1586,7 +1586,7 @@ export const CourseDetails = React.memo(
                       onClick={handleOpenSubmit}
                       className="min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                     >
-                      <UploadCloud size={14} strokeWidth={2.5} />
+                      <Plus size={14} strokeWidth={2.75} />
                       <span>
                         {contentMode === "2026"
                           ? "Submit First 2026 Run"

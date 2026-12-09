@@ -136,6 +136,14 @@ function LegacyStatsRedirect() {
   );
 }
 
+function SubmitRouteRedirect() {
+  const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+  useEffect(() => {
+    setIsSubmitModalOpen(true);
+  }, [setIsSubmitModalOpen]);
+  return <Navigate to="/" replace />;
+}
+
 function EntityRouteBackground({
   theme,
   canonicalMode,
@@ -589,6 +597,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 <Route path="/courses/:id?" element={null} />
                 <Route path="/stats" element={<LegacyStatsRedirect />} />
                 <Route path="/hof" element={<LegacyHofRedirect />} />
+                <Route path="/submit" element={<SubmitRouteRedirect />} />
                 <Route path="/admin/annotator" element={
                   <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
                     <ASRVideoAnnotator theme={theme} />

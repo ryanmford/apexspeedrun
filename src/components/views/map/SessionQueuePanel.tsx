@@ -6,7 +6,7 @@ import {
   Route,
   X,
   Navigation,
-  UploadCloud,
+  Plus,
   Trash2,
   CheckCircle2,
 } from "lucide-react";
@@ -326,7 +326,7 @@ export const SessionQueuePanel = React.memo(
                           : "text-orange-600 hover:bg-orange-500/10",
                       )}
                     >
-                      <UploadCloud size={14} />
+                      <Plus size={15} strokeWidth={2.5} />
                     </button>
                     <button
                       type="button"

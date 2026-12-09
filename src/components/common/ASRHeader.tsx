@@ -520,6 +520,23 @@ export const ASRHeader = React.memo(
             <button
               type="button"
               onClick={() => setIsSubmitModalOpen(true)}
+              aria-label="Submit run or course"
+              title="Submit run or course"
+              className={cn(
+                "md:hidden w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                isOverDarkHero
+                  ? "bg-black/40 border-white/20 text-orange-400 hover:bg-black/60 hover:text-orange-300"
+                  : theme === "dark"
+                    ? "bg-zinc-900/80 border-white/[0.08] text-orange-400 hover:text-orange-300 hover:bg-zinc-800"
+                    : "bg-white border-black/[0.08] text-orange-600 hover:text-orange-500 hover:bg-zinc-50",
+              )}
+            >
+              <Plus size={18} strokeWidth={2.4} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsSubmitModalOpen(true)}
               className="hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border border-orange-400/20 items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 bg-orange-600/90 hover:bg-orange-500 text-white whitespace-nowrap shrink-0"
             >
               <Plus size={14} strokeWidth={2.75} />

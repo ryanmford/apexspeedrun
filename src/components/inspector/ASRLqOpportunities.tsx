@@ -5,7 +5,7 @@ import {
   MapPin,
   TrendingUp,
   Target,
-  UploadCloud,
+  Plus,
 } from "lucide-react";
 import { cn, formatLocation } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
@@ -266,7 +266,7 @@ export const ASRLqOpportunities = React.memo(
                                 : "border-black/[0.06] text-orange-600 hover:bg-orange-50",
                             )}
                           >
-                            <UploadCloud size={15} />
+                            <Plus size={16} strokeWidth={2.5} />
                           </button>
                         )}
                       </div>

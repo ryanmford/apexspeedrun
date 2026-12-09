@@ -65,6 +65,7 @@ export const HomePinnedCard = React.memo(
 
       const perfs = atPerfs?.[player.pKey] || [];
       const uniqueCourses = Math.max(player.courses || 0, perfs.length);
+      const totalRuns = Math.max(player.runs || 0, uniqueCourses);
       const wins =
         typeof player.wins === "number"
           ? player.wins
@@ -118,6 +119,7 @@ export const HomePinnedCard = React.memo(
       return {
         player,
         uniqueCourses,
+        totalRuns,
         wins,
         winPct,
         remainingToQualify,
@@ -158,7 +160,7 @@ export const HomePinnedCard = React.memo(
     const {
       player,
       uniqueCourses,
-      wins,
+      totalRuns,
       winPct,
       remainingToQualify,
       radar,
@@ -298,7 +300,7 @@ export const HomePinnedCard = React.memo(
                 accentClass: "text-orange-500",
               },
               { label: "Courses", value: uniqueCourses },
-              { label: "CRs", value: wins },
+              { label: "Runs", value: totalRuns },
             ]}
           />
 
@@ -338,7 +340,7 @@ export const HomePinnedCard = React.memo(
                     </strong>{" "}
                     across{" "}
                     <strong className="font-mono tabular-nums">
-                      {player.runs || uniqueCourses}
+                      {totalRuns}
                     </strong>{" "}
                     verified runs.
                   </>

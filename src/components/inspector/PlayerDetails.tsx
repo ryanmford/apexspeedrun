@@ -822,16 +822,15 @@ export const PlayerDetails = React.memo(
               : "Head-to-head comparison (H2H)"
           }
           className={cn(
-            "px-2.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl text-[10px] font-black uppercase tracking-wider active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
             isCompareOpen
-              ? "text-white bg-orange-600"
+              ? "text-orange-500 bg-orange-500/12"
               : isDark
                 ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-                : "text-zinc-600 hover:text-black hover:bg-zinc-100",
+                : "text-zinc-500 hover:text-black hover:bg-zinc-100",
           )}
         >
-          <ArrowLeftRight size={15} strokeWidth={2.4} className="shrink-0" />
-          <span>H2H</span>
+          <ArrowLeftRight size={18} strokeWidth={2.4} />
         </button>
       </div>
     );

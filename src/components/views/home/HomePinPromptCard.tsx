@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pin, Search, UploadCloud, X } from "lucide-react";
+import { Pin, Plus, Search, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import {
@@ -312,7 +312,7 @@ export const HomePinPromptCard = React.memo(
                     onClick={() => setIsSubmitModalOpen(true)}
                     className="min-h-[44px] px-3.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
                   >
-                    <UploadCloud size={13} strokeWidth={2.5} />
+                    <Plus size={14} strokeWidth={2.75} />
                     <span>Submit First Run →</span>
                   </button>
                   {topAthlete && (

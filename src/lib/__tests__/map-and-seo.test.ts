@@ -1270,6 +1270,67 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       "compact && (isLoading || dismissed || allPlayers.length === 0)",
     );
 
+    const homePinnedCardSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "home",
+        "HomePinnedCard.tsx",
+      ),
+      "utf-8",
+    );
+    expect(homePinnedCardSrc).not.toContain('label: "CRs"');
+    const rankKpiIdx = homePinnedCardSrc.indexOf('label: "Rank"');
+    const lqKpiIdx = homePinnedCardSrc.indexOf('label: "LQ"');
+    const coursesKpiIdx = homePinnedCardSrc.indexOf('label: "Courses"');
+    const runsKpiIdx = homePinnedCardSrc.indexOf('label: "Runs"');
+    expect(rankKpiIdx).toBeGreaterThan(-1);
+    expect(lqKpiIdx).toBeGreaterThan(rankKpiIdx);
+    expect(coursesKpiIdx).toBeGreaterThan(lqKpiIdx);
+    expect(runsKpiIdx).toBeGreaterThan(coursesKpiIdx);
+
+    const playerDetailsSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src",
+        "components",
+        "inspector",
+        "PlayerDetails.tsx",
+      ),
+      "utf-8",
+    );
+    const headerUtilitySlice = playerDetailsSrc.slice(
+      playerDetailsSrc.indexOf("const headerUtilityActions"),
+      playerDetailsSrc.indexOf("createPortal(headerUtilityActions"),
+    );
+    expect(headerUtilitySlice).toContain("<ArrowLeftRight");
+    expect(headerUtilitySlice).not.toContain("<span>H2H</span>");
+    expect(headerSrc).toContain('aria-label="Submit run or course"');
+    expect(headerSrc).toContain(
+      "md:hidden w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border",
+    );
+
+    const appSrc = fs.readFileSync(
+      path.join(root, "src", "App.tsx"),
+      "utf-8",
+    );
+    expect(appSrc).toContain('<Route path="/submit"');
+
+    for (const relPath of [
+      ["src", "components", "inspector", "ASRLqOpportunities.tsx"],
+      ["src", "components", "inspector", "ASRRivalryDrawer.tsx"],
+      ["src", "components", "inspector", "CourseDetails.tsx"],
+      ["src", "components", "views", "map", "SessionQueuePanel.tsx"],
+      ["src", "components", "views", "home", "HomePinPromptCard.tsx"],
+      ["src", "components", "common", "ASRPrimitives.tsx"],
+      ["src", "components", "common", "ASRSubmitModal.tsx"],
+    ]) {
+      const fileSrc = fs.readFileSync(path.join(root, ...relPath), "utf-8");
+      expect(fileSrc).not.toContain("UploadCloud");
+    }
+
     const homeSrc = fs.readFileSync(
       path.join(root, "src", "components", "views", "HomeView.tsx"),
       "utf-8",

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  UploadCloud,
+  Plus,
   Eye,
   Network,
   ExternalLink,
@@ -586,7 +586,7 @@ export function ASRSubmitModal() {
                   : "bg-amber-500/10 text-amber-600",
               )}
             >
-              <UploadCloud size={13} />
+              <Plus size={14} strokeWidth={2.5} />
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-[11px] font-black uppercase tracking-wide">
@@ -633,7 +633,7 @@ export function ASRSubmitModal() {
                 : "bg-zinc-100 border-black/[0.08] text-zinc-900 hover:bg-zinc-200",
             )}
           >
-            <UploadCloud size={13} className="shrink-0" />
+            <Plus size={14} strokeWidth={2.5} className="shrink-0" />
             <span>1. Upload Drive</span>
           </a>
           <a

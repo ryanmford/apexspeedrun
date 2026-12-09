@@ -10,7 +10,7 @@ import {
   ChevronRight,
   Map as MapIcon,
   Pin,
-  UploadCloud,
+  Plus,
   Share2,
   Loader2,
 } from "lucide-react";
@@ -1029,7 +1029,7 @@ export const ASRCompareDrawer = React.memo(
                                   : "border-black/[0.06] text-orange-600 hover:bg-orange-50",
                               )}
                             >
-                              <UploadCloud size={14} />
+                              <Plus size={15} strokeWidth={2.5} />
                             </button>
                           )}
                           {row.hasCoords && (
@@ -1121,7 +1121,7 @@ export const ASRCompareDrawer = React.memo(
                                     : "border-black/[0.06] text-orange-600 hover:bg-orange-50",
                                 )}
                               >
-                                <UploadCloud size={14} />
+                                <Plus size={15} strokeWidth={2.5} />
                               </button>
                             )}
                             {row.hasCoords && (
