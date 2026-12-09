@@ -1607,6 +1607,7 @@ export const CourseDetails = React.memo(
                   dataContext={dataContext}
                   cName={cName}
                   activeDivision={division}
+                  contentMode={contentMode}
                 />
               )}
             </InspectorTabContainer>

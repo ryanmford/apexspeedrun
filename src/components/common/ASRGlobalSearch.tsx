@@ -496,7 +496,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-rankings",
             section: "Quick jumps",
-            label: "Rankings",
+            label: "Stats",
             meta: "Players, setters, teams & Hall of Fame",
             icon: <Trophy size={15} className="opacity-65" />,
             onSelect: () => {
@@ -789,8 +789,8 @@ export const ASRGlobalSearch = React.memo(
         out.push({
           id: `player-overflow-${q}`,
           section: "Athletes",
-          label: `View all ${matchedPlayers.length} matching athletes in rankings`,
-          meta: `Filter rankings by "${trimmed}"`,
+          label: `View all ${matchedPlayers.length} matching athletes in stats`,
+          meta: `Filter stats by "${trimmed}"`,
           icon: <Users size={15} className="text-orange-400" />,
           onSelect: () => {
             handleClose();

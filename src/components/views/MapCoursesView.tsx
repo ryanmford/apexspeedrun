@@ -764,13 +764,17 @@ export const MapCoursesView = React.memo(
         const activeCourses = searchedData.filter((c) => c && !c.isDivider);
         if (activeCourses.length === 1) {
           lastAutoOpenedQueryRef.current = debouncedSearch;
-          setSnap(0.5);
+          if (!isDesktop) {
+            setSnap((prev) =>
+              prev > DEFAULT_MAP_SHEET_SNAP ? DEFAULT_MAP_SHEET_SNAP : prev,
+            );
+          }
           setActiveCourseId(activeCourses[0].name || null);
         }
       } else if (!debouncedSearch) {
         lastAutoOpenedQueryRef.current = "";
       }
-    }, [isActive, debouncedSearch, searchedData, setActiveCourseId, setSnap]);
+    }, [isActive, isDesktop, debouncedSearch, searchedData, setActiveCourseId]);
 
     const visibleData = useMemo(() => {
       const filtered = !visibleBounds
@@ -815,14 +819,24 @@ export const MapCoursesView = React.memo(
         setSearch("");
       }
       setActiveCourseId(nearestOverallCourse.name || null);
-      setSnap(0.5);
+      if (!isDesktop) {
+        setSnap((prev) =>
+          prev > DEFAULT_MAP_SHEET_SNAP ? DEFAULT_MAP_SHEET_SNAP : prev,
+        );
+      }
       if (
         nearestOverallCourse.parsedCoords &&
         mapRef.current?.frameCourseAndUser
       ) {
         mapRef.current.frameCourseAndUser(nearestOverallCourse.parsedCoords);
       }
-    }, [nearestOverallCourse, debouncedSearch, setSearch, setActiveCourseId]);
+    }, [
+      nearestOverallCourse,
+      debouncedSearch,
+      setSearch,
+      setActiveCourseId,
+      isDesktop,
+    ]);
 
     const handleItemClick = React.useCallback(
       (c: CourseData) => {
@@ -1738,12 +1752,12 @@ export const MapCoursesView = React.memo(
               style={
                 !isDesktop
                   ? {
-                      bottom: `calc(${Math.round(Math.min(snap, 0.45) * 100)}dvh + 0.625rem)`,
+                      bottom: `max(82px, calc(env(safe-area-inset-bottom, 0px) + 60px), calc(${Math.round(Math.min(snap, 0.56) * 100)}dvh + 10px))`,
                     }
                   : undefined
               }
               className={cn(
-                "pointer-events-auto absolute z-30 rounded-2xl border shadow-2xl p-3 flex flex-col gap-2.5 asr-fade-in",
+                "pointer-events-auto absolute z-30 rounded-2xl border shadow-2xl p-3 flex flex-col gap-2.5 asr-fade-in transition-[bottom] duration-200 ease-out motion-reduce:transition-none",
                 isDesktop
                   ? "bottom-5 right-5 w-[348px]"
                   : "left-3 right-3",

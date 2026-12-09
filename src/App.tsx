@@ -137,11 +137,34 @@ function LegacyStatsRedirect() {
 }
 
 function SubmitRouteRedirect() {
-  const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+  const location = useLocation();
+  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+  const rawSearch = location.search;
+
   useEffect(() => {
-    setIsSubmitModalOpen(true);
-  }, [setIsSubmitModalOpen]);
-  return <Navigate to="/" replace />;
+    const params = new URLSearchParams(rawSearch);
+    const courseName = (
+      params.get("course") ||
+      params.get("courseName") ||
+      ""
+    ).trim();
+    const loc = (params.get("location") || "").trim();
+    openSubmitModal(
+      courseName || loc
+        ? {
+            courseName: courseName || undefined,
+            location: loc || undefined,
+          }
+        : null,
+    );
+  }, [openSubmitModal, rawSearch]);
+
+  const forwardParams = new URLSearchParams(rawSearch);
+  forwardParams.delete("course");
+  forwardParams.delete("courseName");
+  forwardParams.delete("location");
+  const qs = forwardParams.toString();
+  return <Navigate to={`/${qs ? `?${qs}` : ""}${location.hash || ""}`} replace />;
 }
 
 function EntityRouteBackground({

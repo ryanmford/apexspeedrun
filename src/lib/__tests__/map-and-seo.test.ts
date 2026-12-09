@@ -520,9 +520,15 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
 
     const courseMeta = resolvePageMeta(state, "/courses/tivoli", new URLSearchParams());
     expect(courseMeta.ogStats).toEqual([
-      { value: "14.23", label: "MEN'S WR" },
-      { value: "16.50", label: "WOMEN'S WR" },
+      { value: "14.23", label: "MEN'S CR" },
+      { value: "16.50", label: "WOMEN'S CR" },
     ]);
+
+    for (const validRoute of ["/stats", "/submit", "/map", "/map/tivoli"]) {
+      const routeMeta = resolvePageMeta(state, validRoute, new URLSearchParams());
+      expect(routeMeta.notFound).toBeFalsy();
+      expect(routeMeta.noIndex).toBeFalsy();
+    }
 
     const canonicalRegion = resolvePageMeta(state, "/regions/united-states", new URLSearchParams());
     expect(canonicalRegion.notFound).toBe(false);
@@ -1414,7 +1420,26 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(rankingsSrc).not.toContain("courses to rank (else UR)");
     expect(rankingsSrc).toContain('{ label: "TEAMS", value: "teams" }');
     expect(rankingsSrc).not.toContain('{ label: "CLUBS", value: "clubs" }');
-    expect(rankingsSrc).toContain('"search players, teams, cities, etc..."');
+    expect(rankingsSrc).toContain(
+      "`search ${totalPlayerCount.toLocaleString()} players...`",
+    );
+
+    const recentSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "home",
+        "RecentActivitySection.tsx",
+      ),
+      "utf-8",
+    );
+    expect(recentSrc).toContain('"🥇"');
+    expect(recentSrc).toContain('"🥈"');
+    expect(recentSrc).toContain('"🥉"');
+    expect(recentSrc).not.toContain('label: "TOP 3"');
+    expect(recentSrc).not.toContain('label: "CR"');
 
     const searchSrc = fs.readFileSync(
       path.join(root, "src", "components", "common", "ASRGlobalSearch.tsx"),
@@ -1437,7 +1462,56 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(mapSrc).toContain("placeholder={`search ${courseCount} courses...`}");
     expect(mapSrc).toContain("NO MATCHING COURSES");
     expect(mapSrc).toContain("0 IN VIEW · FIT");
+    expect(mapSrc).toContain(
+      "max(82px, calc(env(safe-area-inset-bottom, 0px) + 60px),",
+    );
+    expect(mapSrc).not.toContain("setSnap(0.5)");
+  });
+
+  it("enforces SPEED-055 audit fixes across SSR routes, 2026 simulator math, story cards, manifest, and map palette", () => {
+    const root = process.cwd();
+
+    const storySrc = fs.readFileSync(
+      path.join(root, "src", "lib", "asr-story-card.ts"),
+      "utf-8",
+    );
+    expect(storySrc).toContain("CR RATE");
+    expect(storySrc).toContain('"COURSE RECORDS"');
+    expect(storySrc).toContain('"#1 CR"');
+    expect(storySrc).toContain('"CR %"');
+    expect(storySrc).not.toContain("WORLD RECORDS");
+    expect(storySrc).not.toContain("WR RATE");
+    expect(storySrc).not.toContain('"#1 WR"');
+
+    const simSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "ASRTimeSimulator.tsx"),
+      "utf-8",
+    );
+    const sliderSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "ASRWhatIfSlider.tsx"),
+      "utf-8",
+    );
+    expect(simSrc).toContain("playerList_M_2026");
+    expect(simSrc).toContain("contentMode={contentMode}");
+    expect(sliderSrc).toContain("lbSeason26_Courses");
+
+    const mapGlSrc = fs.readFileSync(
+      path.join(root, "src", "components", "ASRMap.tsx"),
+      "utf-8",
+    );
+    expect(mapGlSrc).not.toContain("#f97316");
+    expect(mapGlSrc).not.toContain("#ea580c");
+
+    const manifestRaw = fs.readFileSync(
+      path.join(root, "public", "manifest.json"),
+      "utf-8",
+    );
+    expect(manifestRaw).toContain('"/rankings?mode=hof"');
+    expect(manifestRaw).toContain('"short_name": "Stats"');
+    expect(manifestRaw).not.toContain('"/rankings?mode=records"');
+    expect(manifestRaw).not.toContain("World records");
   });
 });
+
 
 

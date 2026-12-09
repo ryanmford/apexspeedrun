@@ -208,20 +208,20 @@ export const RecentActivitySection = React.memo(
                             item.isCR || rank === 1
                               ? {
                                   icon: "🥇",
-                                  label: "CR",
-                                  cls: "text-amber-500 font-black",
+                                  label: "",
+                                  cls: "",
                                 }
                               : rank === 2
                                 ? {
                                     icon: "🥈",
-                                    label: "TOP 3",
-                                    cls: "text-orange-500 font-black",
+                                    label: "",
+                                    cls: "",
                                   }
                                 : rank === 3
                                   ? {
                                       icon: "🥉",
-                                      label: "TOP 3",
-                                      cls: "text-orange-500 font-black",
+                                      label: "",
+                                      cls: "",
                                     }
                                   : rank > 3
                                     ? {
@@ -384,9 +384,11 @@ export const RecentActivitySection = React.memo(
                                             >
                                               ·
                                             </span>
-                                            <span className={rankBadge.cls}>
-                                              {rankBadge.label}
-                                            </span>
+                                            {rankBadge.label && (
+                                              <span className={rankBadge.cls}>
+                                                {rankBadge.label}
+                                              </span>
+                                            )}
                                             {rankBadge.icon && (
                                               <span className="text-[13px] leading-none">
                                                 {rankBadge.icon}

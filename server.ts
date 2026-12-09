@@ -395,11 +395,28 @@ async function startServer() {
     });
   });
 
-  // Canonicalize legacy /home URL with a real HTTP 301 preserving query params
+  // Canonicalize legacy /home, /stats, and /map URLs with real HTTP 301 redirects preserving query params
   app.get("/home", (req, res) => {
     const queryIdx = req.originalUrl.indexOf("?");
     const search = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : "";
     return res.redirect(301, `/${search}`);
+  });
+
+  app.get("/stats", (req, res) => {
+    const queryIdx = req.originalUrl.indexOf("?");
+    const search = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : "";
+    return res.redirect(301, `/rankings${search}`);
+  });
+
+  app.get(["/map", "/map/:id"], (req, res) => {
+    const queryIdx = req.originalUrl.indexOf("?");
+    const search = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : "";
+    const rawId = typeof req.params.id === "string" ? req.params.id.trim() : "";
+    if (rawId && !SAFE_SLUG_PATTERN.test(rawId)) {
+      return res.redirect(301, `/courses${search}`);
+    }
+    const target = rawId ? `/courses/${encodeURIComponent(rawId)}` : "/courses";
+    return res.redirect(301, `${target}${search}`);
   });
 
   // Dynamic robots.txt and sitemap.xml

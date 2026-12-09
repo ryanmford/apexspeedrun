@@ -496,7 +496,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             "line-join": "round",
           },
           paint: {
-            "line-color": "#f97316",
+            "line-color": "#f4792f",
             "line-opacity": 0.92,
             "line-width": 2.6,
             "line-dasharray": [2, 1.6],
@@ -815,7 +815,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           source: SOURCE_SESSION_ROUTE_STOPS,
           paint: {
             "circle-radius": 8.5,
-            "circle-color": "#ea580c",
+            "circle-color": "#d65317",
             "circle-stroke-width": 1.8,
             "circle-stroke-color": strokeColor,
             "circle-translate": [11, -11],

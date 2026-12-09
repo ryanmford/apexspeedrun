@@ -64,7 +64,10 @@ const KNOWN_STATIC_ROUTES = new Set([
   "",
   "home",
   "rankings",
+  "stats",
   "courses",
+  "map",
+  "submit",
   "hof",
   "annotator",
   "players",
@@ -386,15 +389,18 @@ export function resolvePageMeta(
     }
 
     if (parts.length === 1) {
-      if (section === "rankings") {
-        title = "RANKINGS — APEX SPEED RUN";
+      if (section === "rankings" || section === "stats") {
+        title = "STATS & RANKINGS — APEX SPEED RUN";
         description = "GLOBAL SPEED PARKOUR LEADERBOARDS, LQ RATINGS, SETTERS, TEAMS & REGIONS.";
       } else if (section === "setters") {
         title = "COURSE SETTERS — APEX SPEED RUN";
         description = "VERIFIED SPEED PARKOUR COURSE SETTERS RANKED BY COMMUNITY IMPACT & TOTAL SETS.";
-      } else if (section === "courses") {
+      } else if (section === "courses" || section === "map") {
         title = "COURSES & MAP — APEX SPEED RUN";
         description = "EXPLORE VERIFIED URBAN SPEED PARKOUR COURSES WORLDWIDE.";
+      } else if (section === "submit") {
+        title = "SUBMIT A RUN — APEX SPEED RUN";
+        description = "LOG A VERIFIED SPEED PARKOUR RUN OR SUBMIT A NEW OUTDOOR COURSE.";
       } else if (section === "hof") {
         title = "HALL OF FAME — APEX SPEED RUN";
         description = "ALL-TIME SPEED PARKOUR RECORDS, STREAKS & MILESTONES.";
@@ -464,7 +470,7 @@ export function resolvePageMeta(
         : player.season26FireCount || 0;
 
       let newDesc = `COURSES: ${coursesCount} | RUNS: ${runsCount}`;
-      if (winsCount > 0) newDesc += ` | WR: ${winsCount}`;
+      if (winsCount > 0) newDesc += ` | CR: ${winsCount}`;
       if (firesCount > 0) newDesc += ` | 🔥 ${firesCount}`;
 
       if (isAllTime) {
@@ -523,7 +529,7 @@ export function resolvePageMeta(
         igHandle: player.igHandle,
         description,
       });
-    } else if (section === "courses") {
+    } else if (section === "courses" || section === "map") {
       const masterCourse = (state.masterCourseList || []).find(
         (c) =>
           normalizeName(c.name || "") === slug ||
@@ -576,8 +582,8 @@ export function resolvePageMeta(
       const locStr = formatOgLocation(courseInfo);
       description = `📍 ${locStr}`;
       ogType = "course";
-      const mLabel = isAllTime ? "MEN'S WR" : "2026 (M)";
-      const fLabel = isAllTime ? "WOMEN'S WR" : "2026 (W)";
+      const mLabel = isAllTime ? "MEN'S CR" : "2026 (M)";
+      const fLabel = isAllTime ? "WOMEN'S CR" : "2026 (W)";
       ogStats = [
         { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: mLabel },
         { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: fLabel },

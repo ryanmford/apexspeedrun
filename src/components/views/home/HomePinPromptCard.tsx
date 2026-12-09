@@ -40,6 +40,7 @@ export const HomePinPromptCard = React.memo(
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
     const isLoading = useDataStore((s) => s.isLoading);
+    const kpiStats = useDataStore((s) => s.kpiStats);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const [dismissed, setDismissed] = useState<boolean>(getInitialDismissed);
@@ -60,6 +61,8 @@ export const HomePinPromptCard = React.memo(
       }
       return out;
     }, [playerList_M_AT, playerList_F_AT]);
+
+    const totalPlayerCount = Number(kpiStats?.players || allPlayers.length || 0);
 
     const topAthlete = useMemo(() => {
       if (allPlayers.length === 0) return null;
@@ -145,7 +148,10 @@ export const HomePinPromptCard = React.memo(
       );
     }
 
-    const showZeroMatchGuidance = query.trim().length >= 2 && matches.length === 0;
+    const isDirectoryHydrating = isLoading && allPlayers.length === 0;
+    const trimmedQuery = query.trim();
+    const showZeroMatchGuidance =
+      !isDirectoryHydrating && trimmedQuery.length >= 2 && matches.length === 0;
 
     return (
       <section
@@ -213,7 +219,11 @@ export const HomePinPromptCard = React.memo(
                     handlePin(matches[0]);
                   }
                 }}
-                placeholder="search players..."
+                placeholder={
+                  totalPlayerCount > 0
+                    ? `search ${totalPlayerCount.toLocaleString()} players...`
+                    : "search players..."
+                }
                 aria-label="Search athlete to pin"
                 autoComplete="off"
                 autoCorrect="off"
@@ -285,6 +295,19 @@ export const HomePinPromptCard = React.memo(
                     </button>
                   );
                 })}
+              </div>
+            )}
+
+            {isDirectoryHydrating && trimmedQuery.length >= 2 && (
+              <div
+                className={cn(
+                  "mt-2 rounded-xl border px-3.5 py-3 text-xs font-medium animate-pulse",
+                  isDark
+                    ? "bg-zinc-900/60 border-white/[0.08] text-zinc-400"
+                    : "bg-zinc-50 border-black/[0.08] text-zinc-600",
+                )}
+              >
+                Syncing verified athlete directory…
               </div>
             )}
 

@@ -135,6 +135,8 @@ export const RankingsView = React.memo(
     const isLoading = useDataStore((s) => s.isLoading);
     const atMet = useDataStore((s) => s.atMet);
     const settersList = useDataStore((s) => s.settersList);
+    const kpiStats = useDataStore((s) => s.kpiStats);
+    const totalPlayerCount = Number(kpiStats?.players || 0);
     const gen = useAppStore((s) => s.gen);
     const setGen = useAppStore((s) => s.setGen);
     const teamCategory = useAppStore((s) => s.teamCategory);
@@ -998,7 +1000,9 @@ export const RankingsView = React.memo(
                 ? uiClubType === "teams"
                   ? "search teams, crews, athletes..."
                   : "search gyms, cities, athletes..."
-                : "search players, teams, cities, etc..."
+                : totalPlayerCount > 0
+                  ? `search ${totalPlayerCount.toLocaleString()} players...`
+                  : "search players..."
         }
         searchSubtext={searchSubtext}
         isLoading={isLoading}

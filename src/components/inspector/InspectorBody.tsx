@@ -47,6 +47,7 @@ const PlayerInspectorContainer = React.memo(
     const atMet = useDataStore((s) => s.atMet);
     const cMet = useDataStore((s) => s.cMet);
     const lbAT = useDataStore((s) => s.lbAT);
+    const lbSeason26_Courses = useDataStore((s) => s.lbSeason26);
     const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
     const { setterMet } = useSettersDerived();
     const { pRaw, playerLB_AT, playerLB_2026 } = useLeaderboards();
@@ -57,10 +58,12 @@ const PlayerInspectorContainer = React.memo(
         cMet,
         lbAT: playerLB_AT,
         lbSeason26: playerLB_2026,
+        playerLB_AT,
         playerLB_2026,
         pRaw,
         setterMet,
         lbAT_Courses: lbAT,
+        lbSeason26_Courses,
         courseRunsHistory,
       }),
       [
@@ -71,6 +74,7 @@ const PlayerInspectorContainer = React.memo(
         pRaw,
         setterMet,
         lbAT,
+        lbSeason26_Courses,
         courseRunsHistory,
       ],
     );
@@ -103,6 +107,7 @@ const CourseInspectorContainer = React.memo(
     const atPerfs = useDataStore((s) => s.atPerfs);
     const season26Perfs = useDataStore((s) => s.season26Perfs);
     const lbAT = useDataStore((s) => s.lbAT);
+    const lbSeason26_Courses = useDataStore((s) => s.lbSeason26);
     const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
     const courseRecords_M_AT = useDataStore((s) => s.courseRecords_M_AT);
     const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
@@ -119,6 +124,7 @@ const CourseInspectorContainer = React.memo(
         atPerfs,
         season26Perfs,
         lbAT_Courses: lbAT,
+        lbSeason26_Courses,
         lbSeason26: playerLB_2026,
         playerLB_2026,
         setterMet,
@@ -135,6 +141,7 @@ const CourseInspectorContainer = React.memo(
         atPerfs,
         season26Perfs,
         lbAT,
+        lbSeason26_Courses,
         playerLB_2026,
         setterMet,
         courseRecords_M_AT,

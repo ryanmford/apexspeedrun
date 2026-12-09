@@ -229,7 +229,7 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
     expect(courseMeta.ogType).toBe("course");
     expect(courseMeta.description).toBe("📍 Boulder, CO, USA");
     expect(courseMeta.ogMapCoords).toEqual([40.015, -105.2705]);
-    expect(courseMeta.ogStats?.[0]).toEqual({ value: "10.00", label: "MEN'S WR" });
+    expect(courseMeta.ogStats?.[0]).toEqual({ value: "10.00", label: "MEN'S CR" });
   });
 
   it("formats OG course locations cleanly with and without state/province", () => {

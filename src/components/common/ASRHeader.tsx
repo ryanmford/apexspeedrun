@@ -202,7 +202,7 @@ export const ASRHeader = React.memo(
       <header
         ref={headerRef}
         className={cn(
-          "relative z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 pt-[max(0.625rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-200 select-none",
+          "relative z-[60] w-full px-2.5 min-[360px]:px-3 sm:px-5 pb-2.5 sm:pb-3 pt-[max(0.625rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-200 select-none",
           isOverDarkHero
             ? "bg-gradient-to-b from-black/70 via-black/35 to-transparent bg-no-repeat bg-clip-padding border-b-0 shadow-none"
             : cn(
@@ -234,8 +234,8 @@ export const ASRHeader = React.memo(
                 useDarkSurface ? "text-white" : "text-zinc-950",
               )}
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shadow-[0_0_8px_rgba(244,121,47,0.55)] shrink-0" />
-              <span className="font-display text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
+              <span className="max-[359px]:hidden w-2.5 h-2.5 rounded-full bg-orange-500 shadow-[0_0_8px_rgba(244,121,47,0.55)] shrink-0" />
+              <span className="font-display text-[12px] min-[360px]:text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
                 APEX SPEED RUN
               </span>
             </button>
@@ -256,7 +256,7 @@ export const ASRHeader = React.memo(
               aria-haspopup="menu"
               aria-label="Switch Apex app"
               className={cn(
-                "min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:scale-[0.98]",
+                "min-h-[44px] min-w-[38px] min-[360px]:min-w-[44px] rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:scale-[0.98]",
                 isNetworkOpen
                   ? useDarkSurface
                     ? "bg-white/10 text-white"

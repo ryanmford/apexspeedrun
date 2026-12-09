@@ -78,6 +78,13 @@ interface FeaturedCardSpec {
     onClick: () => void;
     ariaLabel: string;
   };
+  videoCredit?: {
+    courseLabel: string;
+    detailLabel: string;
+    onClick?: () => void;
+    ariaLabel?: string;
+    prefetchCourseName?: string;
+  };
   metrics: FeaturedMetric[];
 }
 
@@ -103,14 +110,16 @@ export const OfTheDaySection = React.memo(
         name: dailyRecord.course.name,
         ...dailyRecord.course,
       } as unknown as Record<string, unknown>;
+      const athleteEntity = dailyRecord.athlete
+        ? (dailyRecord.athlete as unknown as Record<string, unknown>)
+        : null;
       cards.push({
         id: "run",
         shortLabel: "RUN",
-        type: "video",
-        fallbackType: "course",
-        videoUrl: dailyRecord.videoUrl,
-        videoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} · ${dailyRecord.course.name} (${dailyRecord.time}s)`,
-        entityData: courseEntity,
+        type: athleteEntity ? "player" : "course",
+        previewVideoUrl: dailyRecord.videoUrl,
+        previewVideoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} · ${dailyRecord.course.name} (${dailyRecord.time}s)`,
+        entityData: athleteEntity || courseEntity,
         displayName: dailyRecord.athleteName,
         label: dailyRecord.isCR
           ? "Run of the Day · Course Record"
@@ -125,16 +134,7 @@ export const OfTheDaySection = React.memo(
         prefetchPlayerKey: dailyRecord.athlete
           ? normalizeName(dailyRecord.athlete.pKey || dailyRecord.athlete.name)
           : undefined,
-        titleAction: dailyRecord.athlete
-          ? {
-              onClick: () =>
-                onNavigateEntity(
-                  "player",
-                  dailyRecord.athlete as unknown as Record<string, unknown>,
-                ),
-              ariaLabel: `View athlete profile for ${dailyRecord.athlete.name}`,
-            }
-          : undefined,
+        prefetchCourseName: !athleteEntity ? dailyRecord.course.name : undefined,
         metrics: [
           {
             label: "Course",
@@ -153,6 +153,18 @@ export const OfTheDaySection = React.memo(
       const pFlags = getCombinedFlags(topPlayer).trim();
       const rawCourseLabel =
         topPlayer.bestVideoRawCourseName || topPlayer.bestVideoCourseName;
+      const bestCourseEntity = topPlayer.bestVideoCourse
+        ? ({
+            name: topPlayer.bestVideoCourse.name,
+            ...topPlayer.bestVideoCourse,
+          } as unknown as Record<string, unknown>)
+        : null;
+      const rankTag =
+        topPlayer.bestVideoRank === 1
+          ? "CR"
+          : topPlayer.bestVideoRank > 1
+            ? `#${topPlayer.bestVideoRank}`
+            : null;
       cards.push({
         id: "player",
         shortLabel: "PLAYER",
@@ -168,6 +180,17 @@ export const OfTheDaySection = React.memo(
         hoverText:
           "group-hover:text-orange-600 dark:group-hover:text-orange-400",
         prefetchPlayerKey: normalizeName(topPlayer.pKey || topPlayer.name),
+        videoCredit: {
+          courseLabel: topPlayer.bestVideoCourseName,
+          detailLabel: `${topPlayer.bestVideoTime}s${rankTag ? ` · ${rankTag}` : ""}`,
+          onClick: bestCourseEntity
+            ? () => onNavigateEntity("course", bestCourseEntity)
+            : undefined,
+          ariaLabel: rawCourseLabel
+            ? `Inspect course ${rawCourseLabel}`
+            : undefined,
+          prefetchCourseName: rawCourseLabel || undefined,
+        },
         metrics: [
           {
             label: "Rank",
@@ -443,6 +466,52 @@ export const OfTheDaySection = React.memo(
                   )}
                 >
                   {feat.displayName}
+                </div>
+              )}
+
+              {feat.videoCredit && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                  <span className="uppercase tracking-wider text-[10px] font-bold opacity-75">
+                    Tape:
+                  </span>
+                  {feat.videoCredit.onClick ? (
+                    <button
+                      type="button"
+                      onClick={feat.videoCredit.onClick}
+                      onMouseEnter={() => {
+                        if (feat.videoCredit?.prefetchCourseName) {
+                          prefetchCourseDetail(
+                            feat.videoCredit.prefetchCourseName,
+                          );
+                        }
+                      }}
+                      onMouseLeave={() => {
+                        if (feat.videoCredit?.prefetchCourseName) {
+                          cancelPrefetchCourseDetail(
+                            feat.videoCredit.prefetchCourseName,
+                          );
+                        }
+                      }}
+                      onFocus={() => {
+                        if (feat.videoCredit?.prefetchCourseName) {
+                          prefetchCourseDetail(
+                            feat.videoCredit.prefetchCourseName,
+                          );
+                        }
+                      }}
+                      aria-label={feat.videoCredit.ariaLabel}
+                      className="relative z-20 pointer-events-auto font-bold text-zinc-800 dark:text-zinc-200 hover:text-orange-600 dark:hover:text-orange-400 underline decoration-current/30 hover:decoration-orange-500 underline-offset-4 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500 after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1"
+                    >
+                      {feat.videoCredit.courseLabel}
+                    </button>
+                  ) : (
+                    <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                      {feat.videoCredit.courseLabel}
+                    </span>
+                  )}
+                  <span className="tabular-nums">
+                    · {feat.videoCredit.detailLabel}
+                  </span>
                 </div>
               )}
             </div>

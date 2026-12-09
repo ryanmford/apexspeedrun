@@ -9,6 +9,7 @@ import { Trophy, ArrowRight, X } from "lucide-react";
 import { cn, normalizeForSearch } from "../../lib/asr-utils";
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { getDataWorker } from "../../hooks/useASRData";
+import { useDataStore } from "../../store/useDataStore";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import {
   buildSimulatorContext,
@@ -46,6 +47,7 @@ interface ASRWhatIfSliderProps {
   athletePool: PlayerProfile[];
   RollingNumber: React.FC<{ value: number; decimals?: number }>;
   pinnedPlayerKey?: string | null;
+  contentMode?: "all-time" | "2026";
 }
 
 export const ASRWhatIfSlider = ({
@@ -58,7 +60,9 @@ export const ASRWhatIfSlider = ({
   athletePool,
   RollingNumber,
   pinnedPlayerKey,
+  contentMode = "all-time",
 }: ASRWhatIfSliderProps) => {
+  const storeLbSeason26 = useDataStore((s) => s.lbSeason26);
   const [rawTargetTime, setRawTargetTime] = useState<number>(() => {
     if (records.length > 0) {
       const times = records.map((r) => r.time).filter((t) => t > 0);
@@ -124,6 +128,59 @@ export const ASRWhatIfSlider = ({
     prevGenderRef.current = gender;
   }, [records, courseRecord, gender]);
 
+  const activeModeLeaderboards = useMemo(
+    () =>
+      (contentMode === "2026"
+        ? dataContext?.lbSeason26_Courses?.[gender] ||
+          storeLbSeason26?.[gender] ||
+          {}
+        : dataContext?.lbAT_Courses?.[gender] || {}) as Record<
+        string,
+        Record<string, number>
+      >,
+    [
+      contentMode,
+      dataContext?.lbSeason26_Courses,
+      dataContext?.lbAT_Courses,
+      storeLbSeason26,
+      gender,
+    ],
+  );
+
+  // Keep selectedAthlete profile stats synchronized when switching All-Time <-> 2026
+  const prevContentModeRef = useRef(contentMode);
+  useEffect(() => {
+    if (prevContentModeRef.current === contentMode) return;
+    prevContentModeRef.current = contentMode;
+    if (!selectedAthlete) return;
+    const updated = athletePool.find((p) => p.pKey === selectedAthlete.pKey);
+    if (updated) {
+      setSelectedAthlete(updated);
+      const lbExisting = (activeModeLeaderboards[cName || ""] || {})[
+        updated.pKey
+      ] as number | undefined;
+      const recExisting = records.find((r) => r.pKey === updated.pKey)?.time;
+      const existingT =
+        typeof lbExisting === "number" && lbExisting > 0
+          ? lbExisting
+          : typeof recExisting === "number" && recExisting > 0
+            ? recExisting
+            : undefined;
+      if (typeof existingT === "number" && existingT > 0) {
+        setRawTargetTime(Number(existingT.toFixed(2)));
+      }
+    } else {
+      setSelectedAthlete(null);
+    }
+  }, [
+    contentMode,
+    selectedAthlete,
+    athletePool,
+    activeModeLeaderboards,
+    cName,
+    records,
+  ]);
+
   // Auto-hydrate pinned athlete when opening simulator in their division
   useEffect(() => {
     if (!pinnedPlayerKey || selectedAthlete || userDismissedPinnedRef.current) {
@@ -132,7 +189,7 @@ export const ASRWhatIfSlider = ({
     const pinnedMatch = athletePool.find((p) => p.pKey === pinnedPlayerKey);
     if (!pinnedMatch) return;
     setSelectedAthlete(pinnedMatch);
-    const lbExisting = (dataContext?.lbAT_Courses?.[gender]?.[cName || ""] || {})[
+    const lbExisting = (activeModeLeaderboards[cName || ""] || {})[
       pinnedMatch.pKey
     ] as number | undefined;
     const recExisting = records.find((r) => r.pKey === pinnedMatch.pKey)?.time;
@@ -145,7 +202,14 @@ export const ASRWhatIfSlider = ({
     if (typeof existingT === "number" && existingT > 0) {
       setRawTargetTime(Number(existingT.toFixed(2)));
     }
-  }, [pinnedPlayerKey, selectedAthlete, athletePool, dataContext, gender, cName, records]);
+  }, [
+    pinnedPlayerKey,
+    selectedAthlete,
+    athletePool,
+    activeModeLeaderboards,
+    cName,
+    records,
+  ]);
 
   const { minTime, maxTime } = useMemo(() => {
     if (!courseRecord) return { minTime: 0, maxTime: 0 };
@@ -202,14 +266,7 @@ export const ASRWhatIfSlider = ({
     return computeOriginalRanks(athletePool);
   }, [athletePool]);
 
-  const fullLeaderboards = useMemo(
-    () =>
-      (dataContext?.lbAT_Courses?.[gender] || {}) as Record<
-        string,
-        Record<string, number>
-      >,
-    [dataContext?.lbAT_Courses, gender],
-  );
+  const fullLeaderboards = activeModeLeaderboards;
   const hasFullLeaderboards = useMemo(
     () => Object.keys(fullLeaderboards).length > 0,
     [fullLeaderboards],
@@ -510,11 +567,9 @@ export const ASRWhatIfSlider = ({
                           setSelectedAthlete(athlete);
                           setIsSearching(false);
                           setSearchQuery("");
-                          const lbExisting = (dataContext.lbAT_Courses?.[
-                            gender
-                          ]?.[cName || ""] || {})[athlete.pKey] as
-                            | number
-                            | undefined;
+                          const lbExisting = (activeModeLeaderboards[
+                            cName || ""
+                          ] || {})[athlete.pKey] as number | undefined;
                           const recExisting = records.find(
                             (r) => r.pKey === athlete.pKey,
                           )?.time;

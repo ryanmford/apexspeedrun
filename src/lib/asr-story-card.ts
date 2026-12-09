@@ -330,20 +330,20 @@ export async function renderAthleteStoryCardBlob(
   ctx.fillStyle = rankStr === "UR" ? "#71717a" : "#f4792f";
   ctx.fillText(rankStr, width - 140, 560);
 
-  const wrRate =
+  const crRate =
     input.courses > 0
       ? ((input.wins / input.courses) * 100).toFixed(2)
       : "0.00";
   ctx.font = `700 23px ${MONO_FONT}`;
   ctx.fillStyle = "#a1a1aa";
-  ctx.fillText(`${wrRate}% WR RATE`, width - 140, 648);
+  ctx.fillText(`${crRate}% CR RATE`, width - 140, 648);
   ctx.textAlign = "left";
 
   ctx.font = `600 23px ${SANS_FONT}`;
   ctx.fillStyle = "#71717a";
   ctx.fillText("100.00 LQ = ALL-TIME COURSE RECORD PACE", 140, 648);
 
-  // 3-Column KPI Strip (Courses, Verified Runs, World Records)
+  // 3-Column KPI Strip (Courses, Verified Runs, Course Records)
   const kpiY = 738;
   const kpiH = 176;
   const gap = 24;
@@ -356,7 +356,7 @@ export async function renderAthleteStoryCardBlob(
       accent: "#ffffff",
     },
     {
-      label: "WORLD RECORDS",
+      label: "COURSE RECORDS",
       value: String(input.wins || 0),
       accent: "#f4792f",
     },
@@ -413,7 +413,7 @@ export async function renderAthleteStoryCardBlob(
       const rankBadge =
         run.rank !== undefined && run.rank !== null && run.rank !== ""
           ? Number(run.rank) === 1
-            ? "#1 WR"
+            ? "#1 CR"
             : `#${run.rank}`
           : `#${idx + 1}`;
 
@@ -1153,14 +1153,14 @@ export async function renderRivalryStoryCardBlob(
       fmtB: Number(input.lqB || 0).toFixed(2),
     },
     {
-      label: "WORLD RECORDS",
+      label: "COURSE RECORDS",
       a: Number(input.wrsA || 0),
       b: Number(input.wrsB || 0),
       fmtA: String(Math.round(Number(input.wrsA || 0))),
       fmtB: String(Math.round(Number(input.wrsB || 0))),
     },
     {
-      label: "WIN RATE",
+      label: "CR %",
       a: Number(input.wrPctA || 0),
       b: Number(input.wrPctB || 0),
       fmtA: `${Number(input.wrPctA || 0).toFixed(2)}%`,

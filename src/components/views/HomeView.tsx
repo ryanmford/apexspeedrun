@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
-import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { ThemeContext } from "../../theme-context";
 import {
   getCombinedFlags,
@@ -67,10 +66,7 @@ export const HomeView = React.memo(() => {
   const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
   const weeklyRunActivity = useDataStore((s) => s.weeklyRunActivity);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
-  const hasError = useDataStore((s) => s.hasError);
-  const isOnline = useOnlineStatus();
-  const isHydratingDetails =
-    snapshotKind === "directory" && isOnline && !hasError;
+  const isHydratingDetails = snapshotKind === "directory";
 
   const allRunsWithDates = useMemo(() => {
     if (Array.isArray(weeklyRunActivity) && weeklyRunActivity.length > 0) {

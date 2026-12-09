@@ -355,7 +355,7 @@ async function run() {
     const firesCount = player.allTimeFireCount || 0;
 
     let desc = `Courses: ${coursesCount} | Runs: ${runsCount}`;
-    if (winsCount > 0) desc += ` | Wins: ${winsCount}`;
+    if (winsCount > 0) desc += ` | CR: ${winsCount}`;
     if (firesCount > 0) desc += ` | 🔥 ${firesCount}`;
 
     const ogFileName = `player-${slug}.png`;
@@ -464,8 +464,8 @@ async function run() {
     const ogFileName = `course-${slug}.png`;
     const ogFilePath = path.join(ogDir, ogFileName);
     const stats = [
-      { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: "MEN'S WR" },
-      { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: "WOMEN'S WR" },
+      { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: "MEN'S CR" },
+      { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: "WOMEN'S CR" },
     ];
 
     const mapImageDataUri = await getMapBackground(courseInfo.parsedCoords || null, {

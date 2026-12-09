@@ -74,6 +74,7 @@ interface ASRTimeSimulatorProps {
   cName?: string;
   openSignal?: number;
   activeDivision?: "M" | "F";
+  contentMode?: "all-time" | "2026";
 }
 
 const EMPTY_PLAYERS: PlayerProfile[] = [];
@@ -88,6 +89,7 @@ export const ASRTimeSimulator = ({
   cName,
   openSignal = 0,
   activeDivision,
+  contentMode = "all-time",
 }: ASRTimeSimulatorProps) => {
   const [isOpen, setIsOpen] = useState(openSignal > 0);
   useEffect(() => {
@@ -97,8 +99,12 @@ export const ASRTimeSimulator = ({
   const [targetPts, setTargetPts] = useState<number>(90);
   const rawPlayerListM = useDataStore((s) => s.playerList_M_AT);
   const rawPlayerListF = useDataStore((s) => s.playerList_F_AT);
+  const rawPlayerListM26 = useDataStore((s) => s.playerList_M_2026);
+  const rawPlayerListF26 = useDataStore((s) => s.playerList_F_2026);
   const playerList_M_AT = rawPlayerListM ?? EMPTY_PLAYERS;
   const playerList_F_AT = rawPlayerListF ?? EMPTY_PLAYERS;
+  const playerList_M_2026 = rawPlayerListM26 ?? EMPTY_PLAYERS;
+  const playerList_F_2026 = rawPlayerListF26 ?? EMPTY_PLAYERS;
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
 
   const [simGender, setSimGender] = useState<"M" | "F">(() => {
@@ -142,10 +148,42 @@ export const ASRTimeSimulator = ({
   const records = gender === "M" ? recordsM : recordsF;
 
   const athletePool = React.useMemo(() => {
-    return gender === "M"
-      ? playerList_M_AT.filter((p) => !p.isDivider)
-      : playerList_F_AT.filter((p) => !p.isDivider);
-  }, [gender, playerList_M_AT, playerList_F_AT]);
+    const atList = (
+      gender === "M" ? playerList_M_AT : playerList_F_AT
+    ).filter((p) => !p.isDivider);
+    if (contentMode !== "2026") {
+      return atList;
+    }
+    const s26List = (
+      gender === "M" ? playerList_M_2026 : playerList_F_2026
+    ).filter((p) => !p.isDivider);
+    const seen = new Set(s26List.map((p) => p.pKey));
+    const unrunSeasonStubs: PlayerProfile[] = [];
+    for (const p of atList) {
+      if (p.pKey && !seen.has(p.pKey)) {
+        seen.add(p.pKey);
+        unrunSeasonStubs.push({
+          ...p,
+          rating: 0,
+          pts: 0,
+          courses: 0,
+          runs: 0,
+          wins: 0,
+          rank: "UR",
+          currentRank: "UR",
+          isQualified: false,
+        });
+      }
+    }
+    return [...s26List, ...unrunSeasonStubs];
+  }, [
+    gender,
+    contentMode,
+    playerList_M_AT,
+    playerList_F_AT,
+    playerList_M_2026,
+    playerList_F_2026,
+  ]);
 
   const pinnedAvgLq = React.useMemo(() => {
     if (!pinnedPlayerKey) return null;
@@ -238,7 +276,7 @@ export const ASRTimeSimulator = ({
             ) : (
               <span
                 className={cn(
-                  "shrink-0 px-3 min-h-[38px] rounded-xl border inline-flex items-center justify-center text-[10px] font-mono font-black uppercase tracking-widest",
+                  "shrink-0 px-3 min-h-[44px] sm:min-h-[38px] rounded-xl border inline-flex items-center justify-center text-[10px] font-mono font-black uppercase tracking-widest",
                   theme === "dark"
                     ? "bg-white/[0.04] border-white/[0.08] text-zinc-400"
                     : "bg-white border-black/[0.08] text-zinc-600",
@@ -260,6 +298,7 @@ export const ASRTimeSimulator = ({
               athletePool={athletePool}
               RollingNumber={RollingNumber}
               pinnedPlayerKey={pinnedPlayerKey}
+              contentMode={contentMode}
             />
           )}
 

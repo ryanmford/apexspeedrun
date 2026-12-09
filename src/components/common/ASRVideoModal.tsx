@@ -666,7 +666,7 @@ export const ASRVideoModal = () => {
                     type="button"
                     onClick={() => setIsAuditOpen(true)}
                     aria-expanded={isAuditOpen}
-                    className="min-h-[38px] px-3 rounded-xl border border-white/12 bg-white/[0.06] hover:bg-white/12 text-zinc-200 hover:text-white text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0"
+                    className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-white/12 bg-white/[0.06] hover:bg-white/12 text-zinc-200 hover:text-white text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0"
                   >
                     <Timer size={12} className="text-orange-400 shrink-0" />
                     <span>Audit Tools</span>
@@ -681,7 +681,7 @@ export const ASRVideoModal = () => {
                         onClick={() => stepFrame(-1)}
                         title="Previous frame (,)"
                         aria-label="Step back 1 frame"
-                        className="min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
                       >
                         <ChevronLeft size={14} />
                         <span>1F</span>
@@ -691,7 +691,7 @@ export const ASRVideoModal = () => {
                         onClick={() => stepFrame(1)}
                         title="Next frame (.)"
                         aria-label="Step forward 1 frame"
-                        className="min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
                       >
                         <span>1F</span>
                         <ChevronRight size={14} />
@@ -705,7 +705,7 @@ export const ASRVideoModal = () => {
                               type="button"
                               onClick={() => handleSelectRate(rate)}
                               className={cn(
-                                "min-h-[38px] px-2 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
+                                "min-h-[44px] sm:min-h-[38px] px-2 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
                                 active
                                   ? "bg-orange-600 text-white border-orange-500"
                                   : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
@@ -731,7 +731,7 @@ export const ASRVideoModal = () => {
                   <div className="flex items-center gap-1.5 ml-auto">
                     <div
                       className={cn(
-                        "min-h-[38px] px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
+                        "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
                         isSplitLocked
                           ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
                           : isSplitRunning
@@ -757,7 +757,7 @@ export const ASRVideoModal = () => {
                             ? "Mark start frame on video timeline (S or [)"
                             : "Start real-time manual stopwatch (S or [)"
                         }
-                        className="min-h-[38px] px-2.5 rounded-lg border border-white/15 bg-white/8 hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/15 bg-white/8 hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
                       >
                         {isSplitLocked
                           ? "RE-START"
@@ -774,7 +774,7 @@ export const ASRVideoModal = () => {
                             ? "Mark stop frame on video timeline (E or ])"
                             : "Stop real-time manual stopwatch (E or ])"
                         }
-                        className="min-h-[38px] px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
                       >
                         {useTimelineSplit ? "MARK STOP" : "STOP TIMER"}
                       </button>
@@ -786,7 +786,7 @@ export const ASRVideoModal = () => {
                         onClick={handleResetSplit}
                         title="Reset split timer"
                         aria-label="Reset split timer"
-                        className="min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
                       >
                         RESET
                       </button>
@@ -797,7 +797,7 @@ export const ASRVideoModal = () => {
                       onClick={() => setIsAuditOpen(false)}
                       aria-label="Hide audit tools"
                       title="Hide audit tools"
-                      className="sm:hidden min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      className="sm:hidden min-h-[44px] sm:min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
                     >
                       HIDE
                     </button>

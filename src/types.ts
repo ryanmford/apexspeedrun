@@ -352,6 +352,7 @@ export interface ASRDataContext {
   courseRunsHistory?: Record<string, CourseRunEntry[]>;
   setterMet?: Record<string, SetterProfile>;
   lbAT_Courses?: GenderedCourseBoards;
+  lbSeason26_Courses?: GenderedCourseBoards;
   masterCourseList?: CourseData[];
   courseRecords_M_AT?: Record<string, CourseRecordEntry[]>;
   courseRecords_F_AT?: Record<string, CourseRecordEntry[]>;
