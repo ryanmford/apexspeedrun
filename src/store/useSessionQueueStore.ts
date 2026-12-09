@@ -45,6 +45,7 @@ function persistQueue(courses: string[]): void {
 
 export interface SessionQueueState {
   queuedCourses: string[];
+  lastCapRejectedAt: number;
   toggleCourse: (courseName: string) => boolean;
   removeCourse: (courseName: string) => void;
   moveCourse: (index: number, direction: -1 | 1) => void;
@@ -54,6 +55,7 @@ export interface SessionQueueState {
 
 export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
   queuedCourses: loadInitialQueue(),
+  lastCapRejectedAt: 0,
 
   toggleCourse: (courseName: string) => {
     const norm = normalizeQueueName(courseName);
@@ -62,15 +64,16 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     if (current.includes(norm)) {
       const next = current.filter((c) => c !== norm);
       persistQueue(next);
-      set({ queuedCourses: next });
+      set({ queuedCourses: next, lastCapRejectedAt: 0 });
       return false;
     }
-    const next =
-      current.length >= MAX_SESSION_QUEUE_COURSES
-        ? [...current.slice(1), norm]
-        : [...current, norm];
+    if (current.length >= MAX_SESSION_QUEUE_COURSES) {
+      set({ lastCapRejectedAt: Date.now() });
+      return false;
+    }
+    const next = [...current, norm];
     persistQueue(next);
-    set({ queuedCourses: next });
+    set({ queuedCourses: next, lastCapRejectedAt: 0 });
     return true;
   },
 
@@ -79,7 +82,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     if (!norm) return;
     const next = get().queuedCourses.filter((c) => c !== norm);
     persistQueue(next);
-    set({ queuedCourses: next });
+    set({ queuedCourses: next, lastCapRejectedAt: 0 });
   },
 
   moveCourse: (index: number, direction: -1 | 1) => {
@@ -126,7 +129,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
 
   clearQueue: () => {
     persistQueue([]);
-    set({ queuedCourses: [] });
+    set({ queuedCourses: [], lastCapRejectedAt: 0 });
   },
 }));
 

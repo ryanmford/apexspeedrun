@@ -1,6 +1,12 @@
 import React, { useState, useRef, useCallback } from "react";
 import { ChevronRight, Play, Sparkles } from "lucide-react";
-import { cn, getCombinedFlags, normalizeName } from "../../../lib/asr-utils";
+import {
+  cn,
+  extractYouTubeId,
+  getCombinedFlags,
+  isSafeHttpUrl,
+  normalizeName,
+} from "../../../lib/asr-utils";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import {
   prefetchPlayerDetail,
@@ -24,6 +30,13 @@ export interface DailyRecordFeature {
 
 export interface FeaturedPlayerOfDay extends PlayerProfile {
   _gRank: number;
+  bestVideoUrl: string;
+  bestVideoCourseName: string;
+  bestVideoRawCourseName: string;
+  bestVideoCourse?: CourseData;
+  bestVideoTime: string;
+  bestVideoLq: string;
+  bestVideoRank: number;
 }
 
 interface OfTheDaySectionProps {
@@ -50,6 +63,8 @@ interface FeaturedCardSpec {
   fallbackType?: string;
   videoUrl?: string;
   videoTitle?: string;
+  previewVideoUrl?: string;
+  previewVideoTitle?: string;
   entityData: Record<string, unknown>;
   displayName: string;
   label: string;
@@ -76,6 +91,9 @@ export const OfTheDaySection = React.memo(
     onNavigateEntity,
   }: OfTheDaySectionProps) => {
     const [activeIdx, setActiveIdx] = useState(0);
+    const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>(
+      {},
+    );
     const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
     const cards: FeaturedCardSpec[] = [];
@@ -131,12 +149,16 @@ export const OfTheDaySection = React.memo(
       });
     }
 
-    if (topPlayer) {
+    if (topPlayer && isSafeHttpUrl(topPlayer.bestVideoUrl)) {
       const pFlags = getCombinedFlags(topPlayer).trim();
+      const rawCourseLabel =
+        topPlayer.bestVideoRawCourseName || topPlayer.bestVideoCourseName;
       cards.push({
         id: "player",
         shortLabel: "PLAYER",
         type: "player",
+        previewVideoUrl: topPlayer.bestVideoUrl,
+        previewVideoTitle: `${topPlayer.name} · ${rawCourseLabel} (${topPlayer.bestVideoTime}s)`,
         entityData: topPlayer as unknown as Record<string, unknown>,
         displayName: pFlags ? `${pFlags} ${topPlayer.name}` : topPlayer.name,
         label: "Player of the Day",
@@ -153,7 +175,7 @@ export const OfTheDaySection = React.memo(
           },
           { label: "LQ", value: Number(topPlayer.rating || 0).toFixed(2) },
           {
-            label: "POINTS",
+            label: "Points",
             value: Number(
               topPlayer.pts ||
                 (topPlayer.rating || 0) * (topPlayer.courses || 0),
@@ -165,10 +187,37 @@ export const OfTheDaySection = React.memo(
 
     if (topCourse) {
       const cFlags = getCombinedFlags(topCourse).trim();
+      const rawWalkthrough = (
+        topCourse.demoVideo ||
+        topCourse.videoUrl ||
+        ""
+      ).trim();
+      const hasWalkthrough = isSafeHttpUrl(rawWalkthrough);
+      const fallbackCrRun = !hasWalkthrough
+        ? [...(topCourse.allTimeAthletesM || []), ...(topCourse.allTimeAthletesF || [])]
+            .filter(
+              (r) =>
+                r &&
+                Number(r[1]) > 0 &&
+                typeof r[2] === "string" &&
+                isSafeHttpUrl(r[2].trim()),
+            )
+            .sort((a, b) => Number(a[1]) - Number(b[1]))[0]
+        : undefined;
+      const resolvedCourseVideo = hasWalkthrough
+        ? rawWalkthrough
+        : fallbackCrRun?.[2]?.trim();
+
       cards.push({
         id: "course",
         shortLabel: "COURSE",
         type: "course",
+        previewVideoUrl: resolvedCourseVideo || undefined,
+        previewVideoTitle: resolvedCourseVideo
+          ? hasWalkthrough
+            ? `${topCourse.name} · Course Walkthrough`
+            : `${topCourse.name} · Verified Run (${Number(fallbackCrRun?.[1] || 0).toFixed(2)}s)`
+          : undefined,
         entityData: topCourse as unknown as Record<string, unknown>,
         displayName: cFlags ? `${cFlags} ${topCourse.name}` : topCourse.name,
         label: "Course of the Day",
@@ -214,6 +263,12 @@ export const OfTheDaySection = React.memo(
 
     const feat = cards[safeIdx];
     const hasVideo = feat.type === "video" && !!feat.videoUrl;
+    const activePreviewUrl = feat.videoUrl || feat.previewVideoUrl;
+    const activePreviewTitle =
+      feat.videoTitle || feat.previewVideoTitle || feat.displayName;
+    const previewYtId = activePreviewUrl
+      ? extractYouTubeId(activePreviewUrl)
+      : null;
 
     const handleActivate = () => {
       if (hasVideo && feat.videoUrl) {
@@ -314,6 +369,49 @@ export const OfTheDaySection = React.memo(
               }
               className="absolute inset-0 z-10 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
             />
+
+            {activePreviewUrl && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPlayVideo(activePreviewUrl, activePreviewTitle);
+                }}
+                aria-label={`Play video: ${activePreviewTitle}`}
+                className="relative z-20 pointer-events-auto w-full h-40 sm:h-52 mb-3.5 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-zinc-950 group/media cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              >
+                {previewYtId && !failedThumbs[previewYtId] ? (
+                  <img
+                    src={`https://i.ytimg.com/vi/${previewYtId}/hqdefault.jpg`}
+                    alt={`${feat.displayName} video preview`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedThumbs((prev) => ({
+                        ...prev,
+                        [previewYtId]: true,
+                      }))
+                    }
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover/media:scale-[1.02]"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-zinc-900 via-zinc-950 to-black" />
+                )}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-black/20 group-hover/media:bg-black/30 transition-colors flex items-center justify-center"
+                >
+                  <span
+                    className={cn(
+                      "w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg ring-1 ring-white/25 transition-transform duration-150 group-hover/media:scale-105",
+                      feat.id === "course" ? "bg-emerald-600/95" : "bg-orange-600/95",
+                    )}
+                  >
+                    <Play className="w-5 h-5 fill-current ml-0.5" />
+                  </span>
+                </div>
+              </button>
+            )}
 
             <div className="w-full relative flex flex-col gap-1.5 pointer-events-none">
               <div

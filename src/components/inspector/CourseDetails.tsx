@@ -30,7 +30,10 @@ import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import { computeDistanceKm } from "../../lib/geo-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
-import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import {
+  MAX_SESSION_QUEUE_COURSES,
+  useSessionQueueStore,
+} from "../../store/useSessionQueueStore";
 import {
   ProfileHeader,
   ASRPatronPill,
@@ -85,7 +88,7 @@ export const CourseDetails = React.memo(
     const storeLbSeason26 = useDataStore((s) => s.lbSeason26);
     const [copiedGps, setCopiedGps] = useState(false);
     const [queueFeedback, setQueueFeedback] = useState<
-      "queued" | "removed" | null
+      "queued" | "removed" | "full" | null
     >(null);
     const [storyStatus, setStoryStatus] = useState<
       "idle" | "busy" | "shared" | "saved"
@@ -228,12 +231,16 @@ export const CourseDetails = React.memo(
               params.delete("tab");
             }
 
-            if (effMode === "2026") {
-              params.set("mode", "2026");
-            } else if (params.get("eventType") === "2026") {
-              params.set("mode", "all-time");
-            } else {
+            if (
+              params.get("mode") === "2026" ||
+              params.get("mode") === "all-time"
+            ) {
               params.delete("mode");
+            }
+            if (effMode === "2026") {
+              params.set("eventType", "2026");
+            } else {
+              params.delete("eventType");
             }
             return params;
           },
@@ -326,7 +333,7 @@ export const CourseDetails = React.memo(
         runList.push({
           ...r,
           athlete: "INTERIM TOP TIME",
-          date: "2026-03-01",
+          date: r.date || undefined,
           gender: "M",
           num: r.time,
           isInterim: true,
@@ -337,7 +344,7 @@ export const CourseDetails = React.memo(
         runList.push({
           ...r,
           athlete: "INTERIM TOP TIME",
-          date: "2026-03-01",
+          date: r.date || undefined,
           gender: "F",
           num: r.time,
           isInterim: true,
@@ -827,16 +834,21 @@ export const CourseDetails = React.memo(
     };
 
     const handleToggleSessionQueue = () => {
-      const nextState = isQueued ? "removed" : "queued";
-      toggleQueueCourse(meta.name || course.name || cName);
-      setQueueFeedback(nextState);
+      const targetCourseName = meta.name || course.name || cName;
+      if (isQueued) {
+        toggleQueueCourse(targetCourseName);
+        setQueueFeedback("removed");
+      } else {
+        const added = toggleQueueCourse(targetCourseName);
+        setQueueFeedback(added ? "queued" : "full");
+      }
       if (queueTimerRef.current !== null) {
         window.clearTimeout(queueTimerRef.current);
       }
       queueTimerRef.current = window.setTimeout(() => {
         setQueueFeedback(null);
         queueTimerRef.current = null;
-      }, 1800);
+      }, 2200);
     };
 
     const handleExportCourseStory = async () => {
@@ -960,7 +972,9 @@ export const CourseDetails = React.memo(
         ? "Added to Queue"
         : queueFeedback === "removed"
           ? "Removed from Queue"
-          : null;
+          : queueFeedback === "full"
+            ? `Queue Full (${MAX_SESSION_QUEUE_COURSES}/${MAX_SESSION_QUEUE_COURSES})`
+            : null;
 
     const headerUtilityActions = (
       <div className="flex items-center gap-0.5 shrink-0 relative">

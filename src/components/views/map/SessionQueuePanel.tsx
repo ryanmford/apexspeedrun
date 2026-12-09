@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ListChecks,
   ChevronDown,
@@ -10,7 +10,10 @@ import {
   Trash2,
   CheckCircle2,
 } from "lucide-react";
-import { useSessionQueueStore } from "../../../store/useSessionQueueStore";
+import {
+  MAX_SESSION_QUEUE_COURSES,
+  useSessionQueueStore,
+} from "../../../store/useSessionQueueStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import {
@@ -48,6 +51,7 @@ export const SessionQueuePanel = React.memo(
     onSelectCourse,
   }: SessionQueuePanelProps) => {
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
+    const lastCapRejectedAt = useSessionQueueStore((s) => s.lastCapRejectedAt);
     const removeCourse = useSessionQueueStore((s) => s.removeCourse);
     const reorderQueue = useSessionQueueStore((s) => s.reorderQueue);
     const clearQueue = useSessionQueueStore((s) => s.clearQueue);
@@ -56,7 +60,18 @@ export const SessionQueuePanel = React.memo(
     const userLocation = useAppStore((s) => s.userLocation);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const [expanded, setExpanded] = useState(false);
+    const [showCapNotice, setShowCapNotice] = useState(false);
     const isDark = theme === "dark";
+
+    useEffect(() => {
+      if (!lastCapRejectedAt) {
+        setShowCapNotice(false);
+        return;
+      }
+      setShowCapNotice(true);
+      const timer = window.setTimeout(() => setShowCapNotice(false), 3800);
+      return () => window.clearTimeout(timer);
+    }, [lastCapRejectedAt]);
 
     const resolvedItems = useMemo(() => {
       if (queuedCourses.length === 0) return [];
@@ -174,17 +189,27 @@ export const SessionQueuePanel = React.memo(
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
-                  <span>Session Queue · {resolvedItems.length}</span>
+                  <span>
+                    Session Queue · {resolvedItems.length}/{MAX_SESSION_QUEUE_COURSES}
+                  </span>
                   {hasPinnedPlayer && (
                     <span className="opacity-75 font-mono tabular-nums">
                       ({summary.clearedCount}/{resolvedItems.length} RUN)
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] font-mono tabular-nums opacity-70 truncate">
-                  {subtitleParts.length > 0
-                    ? subtitleParts.join(" · ")
-                    : "Tap to plan your course route"}
+                <div
+                  className={cn(
+                    "text-[11px] font-mono tabular-nums truncate",
+                    showCapNotice ? "text-amber-500 font-bold opacity-100" : "opacity-70",
+                  )}
+                  role={showCapNotice ? "status" : undefined}
+                >
+                  {showCapNotice
+                    ? `Queue full (${MAX_SESSION_QUEUE_COURSES}/${MAX_SESSION_QUEUE_COURSES} max) — remove a stop first`
+                    : subtitleParts.length > 0
+                      ? subtitleParts.join(" · ")
+                      : "Tap to plan your course route"}
                 </div>
               </div>
             </div>

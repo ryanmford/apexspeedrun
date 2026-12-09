@@ -253,7 +253,7 @@ export const ASRWhatIfSlider = ({
     for (let i = 0; i < records.length; i++) {
       const raw = Math.min(
         100,
-        Math.max(0, ((records[i].time - minTime) / range) * 100),
+        Math.max(0, ((maxTime - records[i].time) / range) * 100),
       );
       const bucket = Math.round(raw * 2) / 2;
       if (!seen.has(bucket)) {
@@ -414,25 +414,32 @@ export const ASRWhatIfSlider = ({
   const isDark = theme === "dark";
   const isWR = targetTime <= courseRecord;
   const isPR = Boolean(existingTime && targetTime < existingTime);
+  const timeSpan = Math.max(0.0001, maxTime - minTime);
   const progressPct = Math.min(
     100,
-    Math.max(0, ((targetTime - minTime) / Math.max(0.0001, maxTime - minTime)) * 100),
+    Math.max(0, ((maxTime - targetTime) / timeSpan) * 100),
   );
   const crPct = Math.min(
     100,
-    Math.max(0, ((courseRecord - minTime) / Math.max(0.0001, maxTime - minTime)) * 100),
+    Math.max(0, ((maxTime - courseRecord) / timeSpan) * 100),
   );
   const prPct = existingTime
     ? Math.min(
         100,
-        Math.max(0, ((existingTime - minTime) / Math.max(0.0001, maxTime - minTime)) * 100),
+        Math.max(0, ((maxTime - existingTime) / timeSpan) * 100),
       )
     : null;
+  const sliderInputValue = Number(
+    Math.min(maxTime, Math.max(minTime, maxTime + minTime - rawTargetTime)).toFixed(2),
+  );
 
   return (
     <div className="flex flex-col gap-4">
       {dataContext && (
-        <div className="flex flex-col gap-2 relative z-50">
+        <div className="flex flex-col gap-1.5 relative z-50">
+          <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500 px-0.5">
+            Simulate Career LQ Impact For
+          </span>
           {selectedAthlete ? (
             <div
               className={cn(
@@ -482,7 +489,7 @@ export const ASRWhatIfSlider = ({
                 }
                 onFocus={() => setIsSearching(true)}
                 theme={theme}
-                placeholder="Search players..."
+                placeholder="search players..."
               />
 
               {isSearching && (
@@ -687,10 +694,19 @@ export const ASRWhatIfSlider = ({
             min={minTime}
             max={maxTime}
             step={0.01}
-            value={rawTargetTime}
-            aria-label="Simulate course time"
+            value={sliderInputValue}
+            aria-label="Simulate course time (drag right for faster time)"
             aria-valuetext={`${targetTime.toFixed(2)} seconds`}
-            onChange={(e) => setRawTargetTime(parseFloat(e.target.value))}
+            onChange={(e) => {
+              const val = parseFloat(e.target.value);
+              if (Number.isFinite(val)) {
+                setRawTargetTime(
+                  Number(
+                    Math.min(maxTime, Math.max(minTime, maxTime + minTime - val)).toFixed(2),
+                  ),
+                );
+              }
+            }}
             className="absolute top-1/2 -translate-y-1/2 w-full h-[56px] opacity-0 cursor-ew-resize z-30 touch-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-full"
             style={{ WebkitAppearance: "none" }}
           />
@@ -723,8 +739,8 @@ export const ASRWhatIfSlider = ({
             prPct !== null ? "mt-4" : "mt-1.5",
           )}
         >
-          <span>{minTime.toFixed(2)}s</span>
-          <span>{maxTime.toFixed(2)}s</span>
+          <span>{maxTime.toFixed(2)}s · Slower</span>
+          <span>Faster · {minTime.toFixed(2)}s</span>
         </div>
       </div>
 

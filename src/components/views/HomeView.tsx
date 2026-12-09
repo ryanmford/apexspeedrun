@@ -8,6 +8,7 @@ import { ThemeContext } from "../../theme-context";
 import {
   getCombinedFlags,
   isPlaceholderPlayer,
+  isSafeHttpUrl,
   parseCalendarDate,
 } from "../../lib/asr-utils";
 import type { CourseData, PlayerProfile } from "../../types";
@@ -139,21 +140,127 @@ export const HomeView = React.memo(() => {
     });
     const uniquePlayers = Array.from(uniquePlayersMap.values());
 
+    const sortedCourses = [...(courseList_AT || [])].sort(
+      (a, b) =>
+        (b.totalAllTimeRuns || b.totalRuns || 0) -
+        (a.totalAllTimeRuns || a.totalRuns || 0),
+    );
+
+    interface IndexedVideoRun {
+      run: [string, number, string];
+      course: CourseData;
+      gender: "M" | "F";
+      rank: number;
+      pts: number;
+    }
+
+    const allValidRuns: IndexedVideoRun[] = [];
+    const bestVideoRunByPlayerKey = new Map<string, IndexedVideoRun>();
+
+    const recordCandidateVideoRun = (entry: IndexedVideoRun) => {
+      allValidRuns.push(entry);
+      const pKey = entry.run[0];
+      const prev = bestVideoRunByPlayerKey.get(pKey);
+      if (!prev) {
+        bestVideoRunByPlayerKey.set(pKey, entry);
+        return;
+      }
+      const ptsDiff = entry.pts - prev.pts;
+      if (ptsDiff > 1e-6) {
+        bestVideoRunByPlayerKey.set(pKey, entry);
+        return;
+      }
+      if (Math.abs(ptsDiff) <= 1e-6) {
+        if (entry.rank < prev.rank) {
+          bestVideoRunByPlayerKey.set(pKey, entry);
+          return;
+        }
+        if (entry.rank === prev.rank) {
+          const entryVol =
+            entry.course.totalAllTimeRuns || entry.course.totalRuns || 0;
+          const prevVol =
+            prev.course.totalAllTimeRuns || prev.course.totalRuns || 0;
+          if (
+            entryVol > prevVol ||
+            (entryVol === prevVol && entry.run[1] < prev.run[1])
+          ) {
+            bestVideoRunByPlayerKey.set(pKey, entry);
+          }
+        }
+      }
+    };
+
+    sortedCourses.forEach((c) => {
+      const mRuns = [...(c.allTimeAthletesM || [])]
+        .filter((r) => r && Number(r[1]) > 0)
+        .sort((a, b) => Number(a[1]) - Number(b[1]));
+      const crM = Number(c.allTimeMRecord || c.mRecord || mRuns[0]?.[1] || 0);
+      mRuns.forEach((run, idx) => {
+        const videoUrl = typeof run?.[2] === "string" ? run[2].trim() : "";
+        if (run && isSafeHttpUrl(videoUrl) && uniquePlayersMap.has(run[0])) {
+          const timeSec = Number(run[1]);
+          const pts =
+            crM > 0 && timeSec > 0 ? Math.min(100, (crM / timeSec) * 100) : 0;
+          recordCandidateVideoRun({
+            run: [run[0], timeSec, videoUrl],
+            course: c,
+            gender: "M",
+            rank: idx + 1,
+            pts,
+          });
+        }
+      });
+
+      const fRuns = [...(c.allTimeAthletesF || [])]
+        .filter((r) => r && Number(r[1]) > 0)
+        .sort((a, b) => Number(a[1]) - Number(b[1]));
+      const crF = Number(c.allTimeFRecord || c.fRecord || fRuns[0]?.[1] || 0);
+      fRuns.forEach((run, idx) => {
+        const videoUrl = typeof run?.[2] === "string" ? run[2].trim() : "";
+        if (run && isSafeHttpUrl(videoUrl) && uniquePlayersMap.has(run[0])) {
+          const timeSec = Number(run[1]);
+          const pts =
+            crF > 0 && timeSec > 0 ? Math.min(100, (crF / timeSec) * 100) : 0;
+          recordCandidateVideoRun({
+            run: [run[0], timeSec, videoUrl],
+            course: c,
+            gender: "F",
+            rank: idx + 1,
+            pts,
+          });
+        }
+      });
+    });
+
+    // Exclude any athlete without at least one verified video run from Player of the Day
+    const playersWithVideo = uniquePlayers.filter((p) =>
+      Boolean(p.pKey && bestVideoRunByPlayerKey.has(p.pKey)),
+    );
+
     let pOfDay: FeaturedPlayerOfDay | null = null;
-    if (uniquePlayers.length > 0) {
+    if (playersWithVideo.length > 0) {
       const forcedPlayer = override?.playerNameIncludes
-        ? uniquePlayers.find((p) =>
+        ? playersWithVideo.find((p) =>
             p.name?.toLowerCase().includes(override.playerNameIncludes!),
           )
         : undefined;
       const chosenPlayer =
         forcedPlayer ||
-        uniquePlayers[seededRandomIndex(seedStr + "feature_player", uniquePlayers.length)];
+        playersWithVideo[
+          seededRandomIndex(seedStr + "feature_player", playersWithVideo.length)
+        ];
+      const bestPlayerRun = bestVideoRunByPlayerKey.get(chosenPlayer.pKey!)!;
 
-      const atList = chosenPlayer.gender === "F" ? playerList_F_AT : playerList_M_AT;
-      const s26List = chosenPlayer.gender === "F" ? playerList_F_2026 : playerList_M_2026;
-      const atPlayer = atList?.find((p) => !p.isDivider && p.pKey === chosenPlayer.pKey);
-      const s26Player = s26List?.find((p) => !p.isDivider && p.pKey === chosenPlayer.pKey);
+      const atList =
+        chosenPlayer.gender === "F" ? playerList_F_AT : playerList_M_AT;
+      const s26List =
+        chosenPlayer.gender === "F" ? playerList_F_2026 : playerList_M_2026;
+      const atPlayer = atList?.find(
+        (p) => !p.isDivider && p.pKey === chosenPlayer.pKey,
+      );
+      const s26Player = s26List?.find(
+        (p) => !p.isDivider && p.pKey === chosenPlayer.pKey,
+      );
       const resolvedRank =
         typeof atPlayer?.currentRank === "number"
           ? atPlayer.currentRank
@@ -162,16 +269,23 @@ export const HomeView = React.memo(() => {
             : typeof chosenPlayer.currentRank === "number"
               ? chosenPlayer.currentRank
               : 1;
-      pOfDay = { ...chosenPlayer, _gRank: resolvedRank };
+      const bestCourseFlags = getCombinedFlags(bestPlayerRun.course).trim();
+      pOfDay = {
+        ...chosenPlayer,
+        _gRank: resolvedRank,
+        bestVideoUrl: bestPlayerRun.run[2],
+        bestVideoCourseName: bestCourseFlags
+          ? `${bestCourseFlags} ${bestPlayerRun.course.name}`
+          : bestPlayerRun.course.name,
+        bestVideoRawCourseName: bestPlayerRun.course.name,
+        bestVideoCourse: bestPlayerRun.course,
+        bestVideoTime: bestPlayerRun.run[1].toFixed(2),
+        bestVideoLq: bestPlayerRun.pts.toFixed(2),
+        bestVideoRank: bestPlayerRun.rank,
+      };
     }
 
     let cOfDay: CourseData | null = null;
-    const sortedCourses = [...(courseList_AT || [])].sort(
-      (a, b) =>
-        (b.totalAllTimeRuns || b.totalRuns || 0) -
-        (a.totalAllTimeRuns || a.totalRuns || 0),
-    );
-
     const validCoursesForDay = sortedCourses.filter((c) => {
       const atM = c.allTimeAthletesM || [];
       const atF = c.allTimeAthletesF || [];
@@ -205,50 +319,6 @@ export const HomeView = React.memo(() => {
     }
 
     let rOfDay: DailyRecordFeature | null = null;
-    const allValidRuns: {
-      run: [string, number, string?];
-      course: CourseData;
-      gender: "M" | "F";
-      rank: number;
-      pts: number;
-    }[] = [];
-
-    sortedCourses.forEach((c) => {
-      const mRuns = [...(c.allTimeAthletesM || [])]
-        .filter((r) => r && Number(r[1]) > 0)
-        .sort((a, b) => Number(a[1]) - Number(b[1]));
-      const crM = Number(c.allTimeMRecord || c.mRecord || mRuns[0]?.[1] || 0);
-      mRuns.forEach((run, idx) => {
-        if (run && run[2] && uniquePlayersMap.has(run[0])) {
-          const pts = crM > 0 && run[1] > 0 ? Math.min(100, (crM / run[1]) * 100) : 0;
-          allValidRuns.push({
-            run,
-            course: c,
-            gender: "M",
-            rank: idx + 1,
-            pts,
-          });
-        }
-      });
-
-      const fRuns = [...(c.allTimeAthletesF || [])]
-        .filter((r) => r && Number(r[1]) > 0)
-        .sort((a, b) => Number(a[1]) - Number(b[1]));
-      const crF = Number(c.allTimeFRecord || c.fRecord || fRuns[0]?.[1] || 0);
-      fRuns.forEach((run, idx) => {
-        if (run && run[2] && uniquePlayersMap.has(run[0])) {
-          const pts = crF > 0 && run[1] > 0 ? Math.min(100, (crF / run[1]) * 100) : 0;
-          allValidRuns.push({
-            run,
-            course: c,
-            gender: "F",
-            rank: idx + 1,
-            pts,
-          });
-        }
-      });
-    });
-
     if (allValidRuns.length > 0) {
       const forcedRun =
         override?.runCourseIncludes && override?.runPlayerIncludes
@@ -290,8 +360,10 @@ export const HomeView = React.memo(() => {
         pts: selected.pts.toFixed(2),
         rank: selected.rank,
         isCR: selected.rank === 1,
-        videoUrl: bestRun[2] || "",
-        courseName: cFlagStr ? `${cFlagStr} ${targetCourse.name}` : targetCourse.name,
+        videoUrl: bestRun[2],
+        courseName: cFlagStr
+          ? `${cFlagStr} ${targetCourse.name}`
+          : targetCourse.name,
         course: targetCourse,
       };
     }
@@ -395,7 +467,7 @@ export const HomeView = React.memo(() => {
     [navigate],
   );
   const handleNavigateTeams = useCallback(() => {
-    navigate("/rankings?mode=clubs");
+    navigate("/rankings?mode=teams");
   }, [navigate]);
   const handleNavigateHof = useCallback(
     () => navigate("/rankings?mode=hof"),
@@ -435,7 +507,11 @@ export const HomeView = React.memo(() => {
       </div>
 
       <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 flex flex-col gap-3 sm:gap-5">
-        {pinnedPlayerKey && <HomePinnedCard theme={theme} />}
+        {pinnedPlayerKey ? (
+          <HomePinnedCard theme={theme} />
+        ) : (
+          <HomePinPromptCard theme={theme} />
+        )}
 
         <OfTheDaySection
           theme={theme}
@@ -463,8 +539,6 @@ export const HomeView = React.memo(() => {
           onNavigateHof={handleNavigateHof}
           onNavigateRegions={handleNavigateRegions}
         />
-
-        {!pinnedPlayerKey && <HomePinPromptCard theme={theme} />}
 
         <RecentActivitySection
           isLoading={isLoading}

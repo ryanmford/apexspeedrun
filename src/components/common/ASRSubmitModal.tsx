@@ -379,7 +379,7 @@ export function ASRSubmitModal() {
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                   setCourseQuery(e.target.value)
                 }
-                placeholder="Pick a course to prefill template..."
+                placeholder="search courses to prefill template..."
                 ariaLabel="Pick a course to prefill audit template"
                 theme={theme}
               />

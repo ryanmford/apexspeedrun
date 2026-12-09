@@ -668,7 +668,7 @@ export const ASRHOF = React.memo(
     }> = [
       {
         l: "TOP LQ",
-        subtitle: "LOCOMOTIVE QUOTIENT = POINTS / COURSES",
+        subtitle: "AVERAGE COURSE LQ (100.00 = COURSE RECORD PACE)",
         k: "rating",
       },
       {
@@ -684,15 +684,15 @@ export const ASRHOF = React.memo(
         subtitle: "TOTAL COUNTRIES RUN IN",
         k: "countries",
       },
-      { l: "MOST WR", subtitle: "TOTAL WORLD RECORDS", k: "wins" },
+      { l: "MOST CR", subtitle: "TOTAL COURSE RECORDS", k: "wins" },
       {
-        l: "HIGHEST WR %",
-        subtitle: "TOTAL WORLD RECORDS / TOTAL COURSES COMPLETED",
+        l: "HIGHEST CR %",
+        subtitle: "TOTAL COURSE RECORDS / TOTAL COURSES COMPLETED",
         k: "winPercentage",
       },
       {
         l: "MOST 🪙",
-        subtitle: "COINS EARNED FROM COURSES, WORLD RECORDS, & SETS",
+        subtitle: "CONTRIBUTION COINS FROM COURSES, COURSE RECORDS, & SETS",
         k: "contributionScore",
       },
       {
@@ -736,8 +736,8 @@ export const ASRHOF = React.memo(
       totalFireCount: "FIRES 🔥",
       impact: "IMPACT",
       sets: "SETS",
-      winPercentage: "WR %",
-      wins: "WORLD RECORDS",
+      winPercentage: "CR %",
+      wins: "COURSE RECORDS",
     };
 
     const visibleTocItems = [

@@ -87,7 +87,10 @@ export const HomePinPromptCard = React.memo(
         .slice(0, 5);
     }, [allPlayers, query]);
 
-    if (pinnedPlayerKey || isLoading || dismissed || allPlayers.length === 0) {
+    if (
+      pinnedPlayerKey ||
+      (compact && (isLoading || dismissed || allPlayers.length === 0))
+    ) {
       return null;
     }
 
@@ -162,7 +165,7 @@ export const HomePinPromptCard = React.memo(
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
                 <Pin size={12} className="shrink-0" />
-                <span>Track LQ Boosts, Unrun Courses &amp; H2H</span>
+                <span>Track LQ boosts, unrun courses, &amp; more</span>
               </div>
               <p
                 className={cn(
@@ -170,23 +173,24 @@ export const HomePinPromptCard = React.memo(
                   isDark ? "text-zinc-300" : "text-zinc-600",
                 )}
               >
-                Pin your profile — or follow any pro athlete — to unlock personalized
-                LQ boost targets, unrun map filters, and 1-tap H2H matchups.
+                Pin your profile to unlock personalized training tools, tips, & head-to-head matchups.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Dismiss pin athlete prompt"
-              className={cn(
-                "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                isDark
-                  ? "text-zinc-500 hover:text-white hover:bg-white/10"
-                  : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
-              )}
-            >
-              <X size={15} />
-            </button>
+            {compact && (
+              <button
+                type="button"
+                onClick={handleDismiss}
+                aria-label="Dismiss pin athlete prompt"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  isDark
+                    ? "text-zinc-500 hover:text-white hover:bg-white/10"
+                    : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
+                )}
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
 
           <div className="mt-3 relative">
@@ -209,7 +213,7 @@ export const HomePinPromptCard = React.memo(
                     handlePin(matches[0]);
                   }
                 }}
-                placeholder="Search your name or any pro athlete..."
+                placeholder="search players..."
                 aria-label="Search athlete to pin"
                 autoComplete="off"
                 autoCorrect="off"
@@ -268,7 +272,7 @@ export const HomePinPromptCard = React.memo(
                           </span>
                         </div>
                         <div className="text-[11px] font-mono tabular-nums opacity-65">
-                          {(p.rating || 0).toFixed(2)} LQ · {p.courses || 0} Courses
+                          {(p.rating || 0).toFixed(2)} LQ · {p.courses || 0} courses
                         </div>
                       </div>
                       <span

@@ -28,6 +28,7 @@ import {
 import { computePinnedAthleteCourseRadar } from "../../../lib/asr-data-compute";
 import { computeDistanceKm } from "../../../lib/geo-utils";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
+import { HomePinPromptCard } from "./HomePinPromptCard";
 import type { CourseData, PlayerProfile } from "../../../types";
 
 export const HomePinnedCard = React.memo(
@@ -36,6 +37,7 @@ export const HomePinnedCard = React.memo(
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const userLocation = useAppStore((s) => s.userLocation);
+    const isLoading = useDataStore((s) => s.isLoading);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const masterCourseList = useDataStore((s) => s.masterCourseList);
@@ -133,7 +135,25 @@ export const HomePinnedCard = React.memo(
       masterCourseList,
     ]);
 
-    if (!pinnedData) return null;
+    if (!pinnedData) {
+      const hasLoadedPlayers =
+        (playerList_M_AT?.length || 0) + (playerList_F_AT?.length || 0) > 0;
+      if (isLoading && !hasLoadedPlayers) {
+        return (
+          <section aria-label="Loading pinned athlete" className="w-full">
+            <div
+              className={cn(
+                "rounded-2xl border p-5 sm:p-6 h-[168px] animate-pulse",
+                theme === "dark"
+                  ? "bg-zinc-950/85 border-orange-500/20"
+                  : "bg-white border-orange-500/20",
+              )}
+            />
+          </section>
+        );
+      }
+      return <HomePinPromptCard theme={theme} />;
+    }
 
     const {
       player,
@@ -177,11 +197,13 @@ export const HomePinnedCard = React.memo(
     const handleOpenCompare = () => {
       const stateObj = location.state as {
         backgroundLocation?: typeof location;
+        customIdx?: number;
       } | null;
-      const rootBg = stateObj?.backgroundLocation || location;
+      const isAlreadyInModal = Boolean(stateObj?.backgroundLocation);
+      const prevIdx = stateObj?.customIdx || 0;
       navigate(`/players/${createSlug(player.name)}?compare=open`, {
-        state: { backgroundLocation: rootBg },
-        replace: Boolean(stateObj?.backgroundLocation),
+        state: { backgroundLocation: location, customIdx: prevIdx + 1 },
+        replace: isAlreadyInModal,
       });
     };
 
@@ -276,7 +298,7 @@ export const HomePinnedCard = React.memo(
                 accentClass: "text-orange-500",
               },
               { label: "Courses", value: uniqueCourses },
-              { label: "WRs", value: wins },
+              { label: "CRs", value: wins },
             ]}
           />
 
@@ -310,7 +332,7 @@ export const HomePinnedCard = React.memo(
                   </>
                 ) : (
                   <>
-                    WR rate:{" "}
+                    CR rate:{" "}
                     <strong className="font-mono tabular-nums text-orange-500">
                       {winPct.toFixed(2)}%
                     </strong>{" "}

@@ -208,6 +208,16 @@ export const ASRCompareDrawer = React.memo(
       return found;
     }, [allPlayers, baseRecord.pKey, pinnedPlayerKey]);
 
+    const isBasePinned = useMemo(
+      () =>
+        Boolean(
+          pinnedPlayerKey &&
+            normalizeName(pinnedPlayerKey) ===
+              normalizeName(baseRecord.pKey || baseRecord.name || ""),
+        ),
+      [pinnedPlayerKey, baseRecord.pKey, baseRecord.name],
+    );
+
     const handleSubmitCourseRun = (courseName: string) => {
       const meta = cMet?.[courseName.toUpperCase()];
       openSubmitModal({
@@ -534,7 +544,7 @@ export const ASRCompareDrawer = React.memo(
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={`H2H ${baseRecord.name} against...`}
+                placeholder={`search rival for ${baseRecord.name}...`}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -872,28 +882,65 @@ export const ASRCompareDrawer = React.memo(
 
               {/* Shared vs. Exclusive Course Matrix */}
               <div className="pt-2 space-y-2.5">
-                <InspectorSegmentedControl<MatrixTab>
-                  ariaLabel="Course comparison buckets"
-                  roleVariant="tablist"
-                  theme={theme}
-                  fullWidth
-                  value={matrixTab}
-                  onChange={setMatrixTab}
-                  options={[
-                    {
-                      value: "shared" as MatrixTab,
-                      label: `SHARED (${comparison.shared.length})`,
-                    },
-                    {
-                      value: "onlyBase" as MatrixTab,
-                      label: `ONLY A (${comparison.onlyBase.length})`,
-                    },
-                    {
-                      value: "onlyOpp" as MatrixTab,
-                      label: `ONLY B (${comparison.onlyOpp.length})`,
-                    },
-                  ]}
-                />
+                {(() => {
+                  const formatShortName = (
+                    fullName: string,
+                    otherName: string,
+                    fallback: string,
+                  ) => {
+                    const parts = String(fullName || "")
+                      .trim()
+                      .toUpperCase()
+                      .split(/\s+/)
+                      .filter(Boolean);
+                    const otherParts = String(otherName || "")
+                      .trim()
+                      .toUpperCase()
+                      .split(/\s+/)
+                      .filter(Boolean);
+                    const raw =
+                      parts[0] &&
+                      parts[0] === otherParts[0] &&
+                      parts[1]
+                        ? `${parts[0]} ${parts[1][0]}.`
+                        : parts[0] || fallback;
+                    return raw.length > 9 ? `${raw.slice(0, 8)}…` : raw;
+                  };
+                  const shortA = formatShortName(
+                    baseRecord.name,
+                    opponent.name,
+                    "A",
+                  );
+                  const shortB = formatShortName(
+                    opponent.name,
+                    baseRecord.name,
+                    "B",
+                  );
+                  return (
+                    <InspectorSegmentedControl<MatrixTab>
+                      ariaLabel="Course comparison buckets"
+                      roleVariant="tablist"
+                      theme={theme}
+                      fullWidth
+                      value={matrixTab}
+                      onChange={setMatrixTab}
+                      options={[
+                        {
+                          value: "shared" as MatrixTab,
+                          label: `SHARED (${comparison.shared.length})`,
+                        },
+                        {
+                          value: "onlyBase" as MatrixTab,
+                          label: `ONLY ${shortA} (${comparison.onlyBase.length})`,
+                        },
+                        {
+                          value: "onlyOpp" as MatrixTab,
+                          label: `ONLY ${shortB} (${comparison.onlyOpp.length})`,
+                        },
+                      ]}
+                    />
+                  );
+                })()}
 
                 {matrixTab === "shared" ? (
                   comparison.shared.length > 0 ? (
@@ -969,7 +1016,7 @@ export const ASRCompareDrawer = React.memo(
                               <ChevronRight size={13} className="opacity-35 hidden sm:inline" />
                             </div>
                           </button>
-                          {row.winner === "B" && (
+                          {isBasePinned && row.winner === "B" && (
                             <button
                               type="button"
                               onClick={() => handleSubmitCourseRun(row.name)}
@@ -1061,7 +1108,7 @@ export const ASRCompareDrawer = React.memo(
                                 <ChevronRight size={13} className="opacity-35" />
                               </div>
                             </button>
-                            {matrixTab === "onlyOpp" && (
+                            {isBasePinned && matrixTab === "onlyOpp" && (
                               <button
                                 type="button"
                                 onClick={() => handleSubmitCourseRun(row.name)}

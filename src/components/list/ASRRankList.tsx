@@ -396,6 +396,8 @@ export const ASRRankList = ({
                   "🔥",
                   "FIRE",
                   "WR",
+                  "CR",
+                  "CRS",
                   "RECORDS",
                   "SETS",
                   "RANK",
@@ -504,6 +506,10 @@ export const ASRRankList = ({
                     subtitle={
                       isUnclaimedItem ? (
                         "--"
+                      ) : !isArray &&
+                        typeof item.customSubtitle === "string" &&
+                        item.customSubtitle ? (
+                        <span>{item.customSubtitle}</span>
                       ) : hideSubtitle ? null : showDateSubtitle ? (
                         (() => {
                           const parsedDate = parseCalendarDate(item.date);

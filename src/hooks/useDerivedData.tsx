@@ -22,7 +22,9 @@ export const useURLState = () => {
   const rawEventType = searchParams.get("eventType");
   const rawMode = searchParams.get("mode");
   const eventType: "all-time" | "2026" =
-    rawEventType === "2026" || rawMode === "2026" ? "2026" : "all-time";
+    rawEventType === "2026" || (!rawEventType && rawMode === "2026")
+      ? "2026"
+      : "all-time";
   const isAllTimeContext = eventType === "all-time";
 
   const setEventType = useCallback(
@@ -270,18 +272,47 @@ export const useAppNavigation = () => {
       }
 
       let rootPath = current.pathname;
+      let rootSearch = current.search;
       const segments = rootPath.split("/").filter(Boolean);
       if (
         segments.length > 1 &&
         ["players", "courses", "setters", "teams", "gyms", "regions"].includes(segments[0])
       ) {
-        rootPath = ["regions", "teams", "gyms"].includes(segments[0])
-          ? "/rankings"
-          : `/${segments[0]}`;
+        const entityPrefix = segments[0];
+        const incomingParams = new URLSearchParams(current.search);
+        const cleanParams = new URLSearchParams();
+        const incomingEventType =
+          incomingParams.get("eventType") ||
+          (incomingParams.get("mode") === "2026" ? "2026" : null);
+        if (incomingEventType === "2026") {
+          cleanParams.set("eventType", "2026");
+        }
+
+        if (entityPrefix === "teams") {
+          rootPath = "/rankings";
+          cleanParams.set("mode", "teams");
+          cleanParams.set("teamType", "teams");
+        } else if (entityPrefix === "gyms") {
+          rootPath = "/rankings";
+          cleanParams.set("mode", "teams");
+          cleanParams.set("teamType", "gyms");
+        } else if (entityPrefix === "setters") {
+          rootPath = "/rankings";
+          cleanParams.set("mode", "setters");
+        } else if (entityPrefix === "players") {
+          rootPath = "/rankings";
+        } else if (entityPrefix === "regions") {
+          rootPath = "/rankings";
+          cleanParams.set("mode", "hof");
+        } else {
+          rootPath = `/${entityPrefix}`;
+        }
+        const qs = cleanParams.toString();
+        rootSearch = qs ? `?${qs}` : "";
       }
 
       // Replace the modal URL entry with the underlying root view so closing a modal never leaves ghost entries in browser history
-      navigate(`${rootPath}${current.search}`, { replace: true, state: {} });
+      navigate(`${rootPath}${rootSearch}`, { replace: true, state: {} });
     } catch (e) {
       console.error(e);
     }
@@ -309,14 +340,52 @@ export const useAppNavigation = () => {
     }
   }, [navigate, location, closeModals]);
 
+  const jumpBackSteps = useCallback(
+    (steps: number) => {
+      try {
+        if (steps <= 0) return;
+        let targetLoc = location as {
+          pathname: string;
+          search: string;
+          state?: { backgroundLocation?: unknown } & Record<string, unknown>;
+        };
+        const skipped: ForwardStackEntry[] = [];
+        for (let i = 0; i < steps; i++) {
+          const nextBg = targetLoc.state?.backgroundLocation as
+            | typeof targetLoc
+            | undefined;
+          if (!nextBg) break;
+          skipped.push({
+            pathname: targetLoc.pathname,
+            search: targetLoc.search,
+            state: targetLoc.state,
+          });
+          targetLoc = nextBg;
+        }
+        if (skipped.length === 0) return;
+        for (const entry of skipped) {
+          pushForwardEntry(entry);
+        }
+        navigate(`${targetLoc.pathname}${targetLoc.search}`, {
+          state: targetLoc.state,
+          replace: true,
+        });
+      } catch (e) {
+        console.error(e);
+      }
+    },
+    [navigate, location],
+  );
+
   return useMemo(() => ({
     navigateToEntity,
     closeModals,
     goBackOne,
+    jumpBackSteps,
     canGoForward,
     goForwardOne,
     prefetchEntity,
-  }), [navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne, prefetchEntity]);
+  }), [navigateToEntity, closeModals, goBackOne, jumpBackSteps, canGoForward, goForwardOne, prefetchEntity]);
 };
 
 export const useSettersDerived = () => {

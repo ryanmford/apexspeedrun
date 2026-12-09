@@ -163,12 +163,13 @@ export const PlayerDetails = React.memo(
               params.delete("tab");
             }
 
-            if (effMode === "2026") {
-              params.set("mode", "2026");
-            } else if (params.get("eventType") === "2026") {
-              params.set("mode", "all-time");
-            } else {
+            if (params.get("mode") === "2026" || params.get("mode") === "all-time") {
               params.delete("mode");
+            }
+            if (effMode === "2026") {
+              params.set("eventType", "2026");
+            } else {
+              params.delete("eventType");
             }
             return params;
           },
@@ -1054,6 +1055,10 @@ export const PlayerDetails = React.memo(
                       {
                         label: "Rank",
                         value: stats.rank,
+                        hint:
+                          String(stats.rank) === "UR"
+                            ? "Unranked (UR) — run 8+ courses All-Time (4+ Women) or 5+ in 2026 (3+ Women) to unlock official rank"
+                            : undefined,
                       },
                       {
                         label: "LQ",
@@ -1076,21 +1081,20 @@ export const PlayerDetails = React.memo(
                     ]}
                   />
 
-                  {/* LQ Opportunities gated strictly to the user's pinned profile */}
-                  {isPinned && (
-                    <ASRLqOpportunities
-                      player={meta || player}
-                      performances={runs}
-                      mode={contentMode}
-                      coursesCount={stats.courses}
-                      isHydrating={isPlayerHydrating}
-                      dataContext={dataContext}
-                      theme={theme}
-                      onEntityClick={onEntityClick}
-                      onFindUnrunCourses={handleFindUnrunCourses}
-                      onFindBoostCourses={handleFindBoostCourses}
-                    />
-                  )}
+                  {/* Qualification progress & top LQ boost targets (row uploads gated on isPinned) */}
+                  <ASRLqOpportunities
+                    player={meta || player}
+                    performances={runs}
+                    mode={contentMode}
+                    coursesCount={stats.courses}
+                    isHydrating={isPlayerHydrating}
+                    isPinned={isPinned}
+                    dataContext={dataContext}
+                    theme={theme}
+                    onEntityClick={onEntityClick}
+                    onFindUnrunCourses={handleFindUnrunCourses}
+                    onFindBoostCourses={handleFindBoostCourses}
+                  />
 
                   {/* Collapsible 1-line Location Filter (auto-hides if <= 1 city) */}
                   {rankListRuns.length > 0 && (
@@ -1277,7 +1281,7 @@ export const PlayerDetails = React.memo(
                       {
                         label: "Coins",
                         value: (meta.contributionScore || 0).toFixed(2),
-                        hint: "Contribution coins earned from sets, courses, and world records",
+                        hint: "Contribution coins earned from sets, courses, and course records",
                       },
                     ]}
                   />

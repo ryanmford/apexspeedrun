@@ -63,10 +63,20 @@ function computeCourseChampions(
         ...r,
         timeVal,
         dateMs: validDate ? validDate.getTime() : 0,
-        dateStr: validDate ? formatYYYYMMDD(validDate) : "Unknown Date",
+        dateStr: validDate
+          ? formatYYYYMMDD(validDate)
+          : r.isInterim
+            ? "Interim Benchmark"
+            : "Date Unlisted",
       };
     })
-    .sort((a, b) => a.dateMs - b.dateMs);
+    .sort((a, b) => {
+      if (a.dateMs !== b.dateMs) return a.dateMs - b.dateMs;
+      if (Boolean(a.isInterim) !== Boolean(b.isInterim)) {
+        return a.isInterim ? -1 : 1;
+      }
+      return b.timeVal - a.timeVal;
+    });
 
   if (valid.length === 0) return [];
 
@@ -77,7 +87,7 @@ function computeCourseChampions(
     if (run.timeVal < currentWR) {
       currentWR = run.timeVal;
       const dateStr = run.dateStr;
-      if (wrs.length > 0 && wrs[wrs.length - 1].date === dateStr) {
+      if (wrs.length > 0 && run.dateMs > 0 && wrs[wrs.length - 1].date === dateStr) {
         wrs[wrs.length - 1] = {
           time: run.timeVal,
           date: dateStr,
@@ -335,7 +345,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                       <span className="opacity-75 font-medium">
                         · Set today
                       </span>
-                    ) : i > 0 ? (
+                    ) : i > 0 && champ.dateMs > 0 ? (
                       <span className="opacity-75 font-medium">
                         · Held {"< 1"} day
                       </span>

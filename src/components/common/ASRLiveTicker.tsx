@@ -58,9 +58,13 @@ function mapFeedItemToEntry(item: RecentFeedItem, idx: number): TickerEntry {
   const cityName =
     rawCity === "UNKNOWN" || rawCity === "UNDEFINED" ? "" : rawCity;
   const courseName = cityName ? `${courseNameRaw}, ${cityName}` : courseNameRaw;
-  const resultVal =
+  const rawResultVal =
     item.result ||
     (typeof item.time === "number" ? item.time.toFixed(2) : "--");
+  const resultVal =
+    /^\d+(\.\d+)?$/.test(String(rawResultVal).trim())
+      ? `${String(rawResultVal).trim()}s`
+      : String(rawResultVal);
 
   return {
     key: `${item.id}-${idx}`,
@@ -85,10 +89,31 @@ export const ASRLiveTicker = React.memo(
     const [isPageHidden, setIsPageHidden] = useState<boolean>(
       () => typeof document !== "undefined" && document.visibilityState !== "visible",
     );
+    const [isTouchPaused, setIsTouchPaused] = useState<boolean>(false);
+    const touchResumeTimerRef = useRef<number | null>(null);
     const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
       if (typeof window === "undefined" || !window.matchMedia) return false;
       return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     });
+
+    const triggerTouchPause = React.useCallback(() => {
+      setIsTouchPaused(true);
+      if (touchResumeTimerRef.current !== null) {
+        window.clearTimeout(touchResumeTimerRef.current);
+      }
+      touchResumeTimerRef.current = window.setTimeout(() => {
+        touchResumeTimerRef.current = null;
+        setIsTouchPaused(false);
+      }, 4500);
+    }, []);
+
+    useEffect(() => {
+      return () => {
+        if (touchResumeTimerRef.current !== null) {
+          window.clearTimeout(touchResumeTimerRef.current);
+        }
+      };
+    }, []);
 
     const { entries, singleEntries } = useMemo<{
       entries: TickerEntry[];
@@ -237,7 +262,7 @@ export const ASRLiveTicker = React.memo(
               );
             }}
             className={cn(
-              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-orange-500 rounded-[2px] active:scale-95",
+              "h-full px-2 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-orange-500 rounded-[4px] active:scale-95",
               useDarkSurface
                 ? "text-white hover:text-orange-400"
                 : "text-zinc-900 hover:text-orange-600",
@@ -250,7 +275,15 @@ export const ASRLiveTicker = React.memo(
             )}
             <span className="shrink-0 font-bold">{entry.courseName}</span>
           </button>
-          <span className="whitespace-pre"> </span>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "px-0.5 select-none",
+              useDarkSurface ? "text-white/30" : "text-zinc-400",
+            )}
+          >
+            ·
+          </span>
           <button
             type="button"
             tabIndex={isDuplicate ? -1 : undefined}
@@ -286,7 +319,7 @@ export const ASRLiveTicker = React.memo(
               );
             }}
             className={cn(
-              "h-full px-0.5 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-orange-500 rounded-[2px] active:scale-95",
+              "h-full px-2 transition-all cursor-pointer inline-flex items-center outline-none focus-visible:ring-1 focus-visible:ring-orange-500 rounded-[4px] active:scale-95",
               useDarkSurface
                 ? "text-white hover:text-orange-400"
                 : "text-zinc-900 hover:text-orange-600",
@@ -310,7 +343,10 @@ export const ASRLiveTicker = React.memo(
             </span>
           </button>
           {entry.fires > 0 && (
-            <div className="flex items-center shrink-0 opacity-80 group-hover:opacity-100 transition-opacity h-4">
+            <div
+              title="Fast sprint badge: Sub-9s / 8s / 7s Men · Sub-11s / 10s / 9s Women"
+              className="flex items-center shrink-0 opacity-80 group-hover:opacity-100 transition-opacity h-4"
+            >
               {Array.from({ length: entry.fires }).map((_, i) => (
                 <span key={i} className="whitespace-pre">
                   {" "}
@@ -327,7 +363,11 @@ export const ASRLiveTicker = React.memo(
       <div
         role="region"
         aria-label="Recent verified speed runs"
-        data-paused={isPageHidden ? "true" : "false"}
+        data-paused={isPageHidden || isTouchPaused ? "true" : "false"}
+        onTouchStart={triggerTouchPause}
+        onPointerDown={(e) => {
+          if (e.pointerType === "touch") triggerTouchPause();
+        }}
         className={cn(
           "asr-marquee-region relative z-20 w-full h-11 flex items-center select-none border-y transition-colors duration-300",
           theme === "dark"

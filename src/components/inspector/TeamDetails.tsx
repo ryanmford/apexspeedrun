@@ -160,15 +160,18 @@ export const TeamDetails = React.memo(
               params.delete("tab");
             }
 
-            if (effMode === "2026") {
-              params.set("mode", "2026");
-            } else if (
-              params.get("eventType") === "2026" ||
-              initialMode === "2026"
+            if (
+              params.get("mode") === "2026" ||
+              params.get("mode") === "all-time"
             ) {
-              params.set("mode", "all-time");
-            } else {
               params.delete("mode");
+            }
+            if (effMode === "2026") {
+              params.set("eventType", "2026");
+            } else if (initialMode === "2026") {
+              params.set("eventType", "all-time");
+            } else {
+              params.delete("eventType");
             }
 
             if (effTab === "players") {

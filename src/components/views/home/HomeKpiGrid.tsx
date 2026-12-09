@@ -292,7 +292,7 @@ export const HomeKpiGrid = React.memo(
                 </div>
               </button>
 
-              {/* Card 3: GYMS & TEAMS */}
+              {/* Card 3: TEAMS */}
               <button
                 type="button"
                 className={DIRECTORY_CARD_BASE}
@@ -305,7 +305,7 @@ export const HomeKpiGrid = React.memo(
                       aria-hidden="true"
                     />
                     <h2 className="text-lg sm:text-xl font-black tracking-tight text-zinc-900 dark:text-white uppercase leading-none">
-                      Gyms &amp; Teams
+                      Teams
                     </h2>
                   </div>
                   <ArrowRight className="w-4 h-4 text-indigo-500 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0" />
@@ -314,15 +314,15 @@ export const HomeKpiGrid = React.memo(
                 <div className="mt-3 w-full grid grid-cols-3 gap-2 font-mono text-[10px] sm:text-xs text-zinc-500 dark:text-zinc-400">
                   <div className="flex flex-col">
                     <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base font-black">
-                      <CountUp end={totalGyms || 0} />
-                    </strong>
-                    <span>GYMS</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base font-black">
                       <CountUp end={totalTeams || 0} />
                     </strong>
                     <span>TEAMS</span>
+                  </div>
+                  <div className="flex flex-col">
+                    <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base font-black">
+                      <CountUp end={totalGyms || 0} />
+                    </strong>
+                    <span>GYMS</span>
                   </div>
                   <div className="flex flex-col">
                     <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base font-black">
@@ -353,7 +353,10 @@ export const HomeKpiGrid = React.memo(
                 </div>
 
                 <div className="mt-3 w-full grid grid-cols-3 gap-2 font-mono text-[10px] sm:text-xs text-zinc-500 dark:text-zinc-400">
-                  <div className="flex flex-col">
+                  <div
+                    className="flex flex-col"
+                    title="Top-3 course podium medals earned across all countries"
+                  >
                     <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base font-black">
                       {isHydratingDetails && totalMedals === 0 ? (
                         "—"
@@ -363,7 +366,10 @@ export const HomeKpiGrid = React.memo(
                     </strong>
                     <span>MEDALS</span>
                   </div>
-                  <div className="flex flex-col">
+                  <div
+                    className="flex flex-col"
+                    title="Fast sprint badges: Sub-9s/8s/7s Men · Sub-11s/10s/9s Women"
+                  >
                     <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base font-black">
                       {isHydratingDetails && totalFires === 0 ? (
                         "—"
@@ -373,7 +379,10 @@ export const HomeKpiGrid = React.memo(
                     </strong>
                     <span>FIRES</span>
                   </div>
-                  <div className="flex flex-col">
+                  <div
+                    className="flex flex-col"
+                    title="Contribution coins earned from courses run, course records, and courses set"
+                  >
                     <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base font-black">
                       <CountUp
                         end={Number((totalCoins || 0).toFixed(2))}

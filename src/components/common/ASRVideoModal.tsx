@@ -58,6 +58,9 @@ export const ASRVideoModal = () => {
   const [hasYtTelemetry, setHasYtTelemetry] = useState(false);
   const [splitAudit, setSplitAudit] = useState<SplitAuditState>({ kind: "idle" });
   const [wallNowMs, setWallNowMs] = useState<number>(0);
+  const [isAuditOpen, setIsAuditOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 640 : true,
+  );
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -127,6 +130,9 @@ export const ASRVideoModal = () => {
       setPlayheadSec(0);
       setHasYtTelemetry(false);
       setSplitAudit({ kind: "idle" });
+      setIsAuditOpen(
+        typeof window !== "undefined" ? window.innerWidth >= 640 : true,
+      );
       ytTimeRef.current = 0;
       ytDurationRef.current = Infinity;
     }
@@ -647,111 +653,157 @@ export const ASRVideoModal = () => {
               )}
             </div>
 
-            {/* Audit Bay Footer: Frame Step + Slow-Mo (Direct & YouTube) + Universal Split Stopwatch */}
-            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-t border-white/10 bg-zinc-950/95">
-              {supportsFrameControls && (
-                <div className="flex items-center gap-1.5">
+            {/* Audit Bay Footer: Collapsible on mobile for clean viewing, honest Timeline vs Manual Stopwatch labels */}
+            <div className="shrink-0 flex flex-col border-t border-white/10 bg-zinc-950/95">
+              {!isAuditOpen ? (
+                <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
+                    {useTimelineSplit
+                      ? "Frame-step & timeline split available"
+                      : "Manual live stopwatch available"}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => stepFrame(-1)}
-                    title="Previous frame (,)"
-                    aria-label="Step back 1 frame"
-                    className="min-h-[36px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    onClick={() => setIsAuditOpen(true)}
+                    aria-expanded={isAuditOpen}
+                    className="min-h-[38px] px-3 rounded-xl border border-white/12 bg-white/[0.06] hover:bg-white/12 text-zinc-200 hover:text-white text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0"
                   >
-                    <ChevronLeft size={14} />
-                    <span>1F</span>
+                    <Timer size={12} className="text-orange-400 shrink-0" />
+                    <span>Audit Tools</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => stepFrame(1)}
-                    title="Next frame (.)"
-                    aria-label="Step forward 1 frame"
-                    className="min-h-[36px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <span>1F</span>
-                    <ChevronRight size={14} />
-                  </button>
-                  <div className="flex items-center gap-1 ml-1">
-                    {PLAYBACK_RATES.map((rate) => {
-                      const active = playbackRate === rate;
-                      return (
-                        <button
-                          key={rate}
-                          type="button"
-                          onClick={() => handleSelectRate(rate)}
-                          className={cn(
-                            "min-h-[36px] px-2 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
-                            active
-                              ? "bg-orange-600 text-white border-orange-500"
-                              : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
-                          )}
-                        >
-                          {rate}x
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {(embedSpec.kind === "video" || hasYtTelemetry) && (
-                    <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
-                      {playheadSec.toFixed(2)}s
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2">
+                  {supportsFrameControls ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => stepFrame(-1)}
+                        title="Previous frame (,)"
+                        aria-label="Step back 1 frame"
+                        className="min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft size={14} />
+                        <span>1F</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepFrame(1)}
+                        title="Next frame (.)"
+                        aria-label="Step forward 1 frame"
+                        className="min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <span>1F</span>
+                        <ChevronRight size={14} />
+                      </button>
+                      <div className="flex items-center gap-1 ml-1">
+                        {PLAYBACK_RATES.map((rate) => {
+                          const active = playbackRate === rate;
+                          return (
+                            <button
+                              key={rate}
+                              type="button"
+                              onClick={() => handleSelectRate(rate)}
+                              className={cn(
+                                "min-h-[38px] px-2 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
+                                active
+                                  ? "bg-orange-600 text-white border-orange-500"
+                                  : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
+                              )}
+                            >
+                              {rate}x
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(embedSpec.kind === "video" || hasYtTelemetry) && (
+                        <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
+                          {playheadSec.toFixed(2)}s
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                      Manual real-time stopwatch ({providerLabel || "Embed"} hides frame clock)
                     </span>
                   )}
+
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    <div
+                      className={cn(
+                        "min-h-[38px] px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
+                        isSplitLocked
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          : isSplitRunning
+                            ? "bg-orange-500/15 border-orange-500/40 text-orange-300"
+                            : "bg-white/[0.03] border-white/10 text-zinc-400",
+                      )}
+                      title={
+                        useTimelineSplit
+                          ? "Frame-accurate video timeline split"
+                          : "Manual real-time stopwatch — tap Start and Stop in real time while video plays"
+                      }
+                    >
+                      <Timer size={12} className="shrink-0" />
+                      <span>{splitElapsedSec.toFixed(2)}s</span>
+                    </div>
+
+                    {!isSplitRunning ? (
+                      <button
+                        type="button"
+                        onClick={handleMarkStart}
+                        title={
+                          useTimelineSplit
+                            ? "Mark start frame on video timeline (S or [)"
+                            : "Start real-time manual stopwatch (S or [)"
+                        }
+                        className="min-h-[38px] px-2.5 rounded-lg border border-white/15 bg-white/8 hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        {isSplitLocked
+                          ? "RE-START"
+                          : useTimelineSplit
+                            ? "MARK START"
+                            : "START TIMER"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleMarkStop}
+                        title={
+                          useTimelineSplit
+                            ? "Mark stop frame on video timeline (E or ])"
+                            : "Stop real-time manual stopwatch (E or ])"
+                        }
+                        className="min-h-[38px] px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        {useTimelineSplit ? "MARK STOP" : "STOP TIMER"}
+                      </button>
+                    )}
+
+                    {splitAudit.kind !== "idle" && (
+                      <button
+                        type="button"
+                        onClick={handleResetSplit}
+                        title="Reset split timer"
+                        aria-label="Reset split timer"
+                        className="min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        RESET
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setIsAuditOpen(false)}
+                      aria-label="Hide audit tools"
+                      title="Hide audit tools"
+                      className="sm:hidden min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                    >
+                      HIDE
+                    </button>
+                  </div>
                 </div>
               )}
-
-              {/* Universal Split Stopwatch Audit Strip (works across YouTube, Direct MP4, Google Drive, IG, etc.) */}
-              <div className="flex items-center gap-1.5 ml-auto">
-                <div
-                  className={cn(
-                    "min-h-[36px] px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
-                    isSplitLocked
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                      : isSplitRunning
-                        ? "bg-orange-500/15 border-orange-500/40 text-orange-300"
-                        : "bg-white/[0.03] border-white/10 text-zinc-400",
-                  )}
-                  title={
-                    useTimelineSplit
-                      ? "Frame-accurate video timeline split"
-                      : "Live audit stopwatch split"
-                  }
-                >
-                  <Timer size={12} className="shrink-0" />
-                  <span>{splitElapsedSec.toFixed(2)}s</span>
-                </div>
-
-                {!isSplitRunning ? (
-                  <button
-                    type="button"
-                    onClick={handleMarkStart}
-                    title="Mark start touch (S or [)"
-                    className="min-h-[36px] px-2.5 rounded-lg border border-white/15 bg-white/8 hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
-                  >
-                    {isSplitLocked ? "RE-START" : "MARK START"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleMarkStop}
-                    title="Mark stop touch (E or ])"
-                    className="min-h-[36px] px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
-                  >
-                    MARK STOP
-                  </button>
-                )}
-
-                {splitAudit.kind !== "idle" && (
-                  <button
-                    type="button"
-                    onClick={handleResetSplit}
-                    title="Reset split timer"
-                    aria-label="Reset split timer"
-                    className="min-h-[36px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                  >
-                    RESET
-                  </button>
-                )}
-              </div>
             </div>
           </>
         ) : (

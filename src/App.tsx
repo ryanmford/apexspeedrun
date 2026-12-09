@@ -113,6 +113,9 @@ function LegacyMapRedirect() {
 function LegacyHofRedirect() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
+  if (params.get("mode") === "2026" && !params.get("eventType")) {
+    params.set("eventType", "2026");
+  }
   params.set("mode", "hof");
   const qs = params.toString();
   return (
@@ -126,22 +129,29 @@ function LegacyHofRedirect() {
 function EntityRouteBackground({
   theme,
   canonicalMode,
-  canonicalClubType,
+  canonicalTeamType,
 }: {
   theme: "light" | "dark";
-  canonicalMode?: "players" | "setters" | "clubs";
-  canonicalClubType?: "teams" | "gyms";
+  canonicalMode?: "players" | "setters" | "teams";
+  canonicalTeamType?: "teams" | "gyms";
 }) {
   const { id } = useParams();
   const location = useLocation();
 
   if (!id) {
     const params = new URLSearchParams(location.search);
+    if (params.get("mode") === "2026" && !params.get("eventType")) {
+      params.set("eventType", "2026");
+      params.delete("mode");
+    } else if (params.get("mode") === "all-time") {
+      params.delete("mode");
+    }
     if (canonicalMode && canonicalMode !== "players") {
       params.set("mode", canonicalMode);
     }
-    if (canonicalClubType) {
-      params.set("clubType", canonicalClubType);
+    if (canonicalTeamType) {
+      params.delete("clubType");
+      params.set("teamType", canonicalTeamType);
     }
     const qs = params.toString();
     return (
@@ -213,7 +223,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   }, [snapshotKind, pinnedPlayerKey, hydratedPlayers]);
 
   const { eventType, setEventType } = useURLState();
-  const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } = useAppNavigation();
+  const { navigateToEntity, closeModals, goBackOne, jumpBackSteps, canGoForward, goForwardOne } = useAppNavigation();
 
   useEffect(() => {
     try {
@@ -266,19 +276,27 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     backgroundLocation = (backgroundLocation.state as { backgroundLocation: typeof activeLocation }).backgroundLocation;
   }
 
+  const activeCourseId = useAppStore((s) => s.activeCourseId);
   const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
   const triggerMapReset = useAppStore((s) => s.triggerMapReset);
   const inspectorDataObj = useInspectorData() || { current: null, history: [], historyIndex: -1 };
   const inspectorData = inspectorDataObj.current;
 
   const isCourseInspectorOpen = inspectorData?.type === "course";
+  const inspectedCourseName =
+    isCourseInspectorOpen && inspectorData?.data?.name && !(inspectorData as { isNotFound?: boolean })?.isNotFound
+      ? String(inspectorData.data.name)
+      : null;
   const prevCourseInspectorOpenRef = useRef(false);
   useEffect(() => {
-    if (prevCourseInspectorOpenRef.current && !isCourseInspectorOpen) {
+    const bgView = backgroundLocation.pathname.split("/")[1] || "home";
+    if (inspectedCourseName && bgView === "courses" && activeCourseId !== inspectedCourseName) {
+      setActiveCourseId(inspectedCourseName);
+    } else if (prevCourseInspectorOpenRef.current && !isCourseInspectorOpen) {
       setActiveCourseId(null);
     }
     prevCourseInspectorOpenRef.current = isCourseInspectorOpen;
-  }, [isCourseInspectorOpen, setActiveCourseId]);
+  }, [isCourseInspectorOpen, inspectedCourseName, backgroundLocation.pathname, activeCourseId, setActiveCourseId]);
 
   const activeEntityType = inspectorData?.type || null;
   const activeEntityName = inspectorData?.data?.name
@@ -445,7 +463,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
             view === "hof" ||
             view === "setters" ||
             (view === "rankings" &&
-              ["setters", "clubs", "hof", "records"].includes(
+              ["setters", "teams", "clubs", "hof", "records"].includes(
                 new URLSearchParams(backgroundLocation.search).get("mode") ||
                   "",
               )) ||
@@ -527,8 +545,8 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                   element={
                     <EntityRouteBackground
                       theme={theme}
-                      canonicalMode="clubs"
-                      canonicalClubType="teams"
+                      canonicalMode="teams"
+                      canonicalTeamType="teams"
                     />
                   }
                 />
@@ -537,8 +555,8 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                   element={
                     <EntityRouteBackground
                       theme={theme}
-                      canonicalMode="clubs"
-                      canonicalClubType="gyms"
+                      canonicalMode="teams"
+                      canonicalTeamType="gyms"
                     />
                   }
                 />
@@ -601,19 +619,10 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         history={inspectorDataObj.history}
         historyIndex={inspectorDataObj.historyIndex}
         onJump={(idx) => {
-            const spacesToGoBack = inspectorDataObj.historyIndex - idx;
-            if (spacesToGoBack > 0) {
-                let targetLoc = activeLocation;
-                for (let i = 0; i < spacesToGoBack; i++) {
-                    if (targetLoc.state?.backgroundLocation) {
-                        targetLoc = targetLoc.state.backgroundLocation;
-                    }
-                }
-                navigate(`${targetLoc.pathname}${targetLoc.search}`, {
-                    state: targetLoc.state,
-                    replace: true
-                });
-            }
+          const spacesToGoBack = inspectorDataObj.historyIndex - idx;
+          if (spacesToGoBack > 0) {
+            jumpBackSteps(spacesToGoBack);
+          }
         }}
         title={
           inspectorData?.data?.name ||

@@ -47,9 +47,7 @@ export interface AppState {
   openSubmitModal: (context?: SubmitContext | null) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (val: boolean) => void;
-  searchScope: "all" | "groups";
-  setSearchScope: (scope: "all" | "groups") => void;
-  openSearch: (scope?: "all" | "groups") => void;
+  openSearch: () => void;
   activeCourseId: string | null;
   setActiveCourseId: (id: string | null) => void;
   pendingMapFocus: PendingMapFocus | null;
@@ -119,9 +117,9 @@ const getInitialTeamCategory = (): "gyms" | "teams" => {
   try {
     const val = JSON.parse(localStorage.getItem("teamCategory") || "null");
     if (val === "countries") return "teams";
-    return val || "gyms";
+    return val || "teams";
   } catch {
-    return "gyms";
+    return "teams";
   }
 };
 
@@ -198,18 +196,8 @@ export const useAppStore = create<AppState>((set) => ({
       submitContext: context,
     }),
   isSearchOpen: false,
-  setIsSearchOpen: (isSearchOpen) =>
-    set((prev) => ({
-      isSearchOpen,
-      searchScope: isSearchOpen ? prev.searchScope : "all",
-    })),
-  searchScope: "all",
-  setSearchScope: (searchScope) => set({ searchScope }),
-  openSearch: (scope = "all") =>
-    set({
-      isSearchOpen: true,
-      searchScope: scope,
-    }),
+  setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
+  openSearch: () => set({ isSearchOpen: true }),
   activeCourseId: null,
   setActiveCourseId: (activeCourseId) => set({ activeCourseId }),
   pendingMapFocus: null,

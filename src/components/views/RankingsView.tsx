@@ -21,6 +21,7 @@ import {
 } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
+import { getRequiredCoursesForDivision } from "../../lib/asr-data-compute";
 import { HOFSkeleton } from "../common/Skeletons";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import {
@@ -34,7 +35,7 @@ const LazyASRHOF = React.lazy(() =>
   import("./ASRHOF").then((m) => ({ default: m.ASRHOF })),
 );
 
-type RankingMode = "players" | "setters" | "clubs" | "hof";
+type RankingMode = "players" | "setters" | "teams" | "hof";
 type PlayerSortKey = "rating" | "pts" | "courses" | "runs" | "wins";
 type SetterSortKey = "impact" | "sets";
 type ClubSortKey = "pts" | "runs" | "players";
@@ -62,7 +63,7 @@ const PLAYER_SORT_OPTIONS: ReadonlyArray<InspectorSortOption<PlayerSortKey>> = [
   },
   {
     value: "wins",
-    label: "WRs",
+    label: "CRs",
     desc: "Course records held",
   },
 ];
@@ -106,6 +107,27 @@ function isValidPlayerSort(val: string | null): val is PlayerSortKey {
     val === "runs" ||
     val === "wins"
   );
+}
+
+function buildCompetitionRanks<T>(
+  items: T[],
+  getKey: (item: T, idx: number) => string,
+  getMetric: (item: T) => number,
+): Map<string, number> {
+  const indexed = items.map((item, idx) => ({
+    key: getKey(item, idx),
+    metric: getMetric(item),
+  }));
+  indexed.sort((a, b) => b.metric - a.metric);
+  const rankMap = new Map<string, number>();
+  let sharedRank = 1;
+  for (let i = 0; i < indexed.length; i++) {
+    if (i > 0 && Math.abs(indexed[i - 1].metric - indexed[i].metric) > 0.000001) {
+      sharedRank = i + 1;
+    }
+    rankMap.set(indexed[i].key, sharedRank);
+  }
+  return rankMap;
 }
 
 export const RankingsView = React.memo(
@@ -154,7 +176,8 @@ export const RankingsView = React.memo(
 
     const queryMode = searchParams.get("mode");
     const queryGen = searchParams.get("gen");
-    const queryClubType = searchParams.get("clubType");
+    const queryClubType =
+      searchParams.get("teamType") || searchParams.get("clubType");
     const rawSort = searchParams.get("sort");
     const playerSort: PlayerSortKey = isValidPlayerSort(rawSort)
       ? rawSort
@@ -176,18 +199,18 @@ export const RankingsView = React.memo(
     const pathMode: RankingMode | null = location.pathname.includes("/setters")
       ? "setters"
       : pathClubType
-        ? "clubs"
+        ? "teams"
         : location.pathname.includes("/players")
           ? "players"
           : null;
     const normalizedQueryMode: RankingMode | null =
       queryMode === "hof" || queryMode === "records"
         ? "hof"
-        : queryMode === "setters" ||
-            queryMode === "clubs" ||
-            queryMode === "players"
-          ? queryMode
-          : null;
+        : queryMode === "teams" || queryMode === "clubs"
+          ? "teams"
+          : queryMode === "setters" || queryMode === "players"
+            ? queryMode
+            : null;
     const initialMode: RankingMode =
       normalizedQueryMode || pathMode || "players";
 
@@ -212,7 +235,7 @@ export const RankingsView = React.memo(
       }
     }, [queryGen, gen, setGen]);
 
-    // Sync initial/shared ?clubType= or /teams | /gyms path into store
+    // Sync initial/shared ?teamType= (or legacy ?clubType=) or /teams | /gyms path into store
     useEffect(() => {
       const targetClub =
         queryClubType === "teams" || queryClubType === "gyms"
@@ -272,6 +295,23 @@ export const RankingsView = React.memo(
       const athletesOnly = enrichedPlayerList.filter(
         (item) => !(item as { isDivider?: boolean }).isDivider,
       );
+
+      // Reversing LQ order (rating + asc): keep qualified athletes ranked and preserve UR badges after them
+      if (playerSort === "rating") {
+        const qualified = athletesOnly.filter(
+          (p) => p.currentRank && p.currentRank !== "UR",
+        );
+        const unranked = athletesOnly.filter(
+          (p) => !p.currentRank || p.currentRank === "UR",
+        );
+        const cmpAsc = (a: PlayerProfile, b: PlayerProfile) => {
+          const diff = (a.rating || 0) - (b.rating || 0);
+          if (Math.abs(diff) > 0.000001) return diff;
+          return (a.runs || 0) - (b.runs || 0);
+        };
+        return [...qualified.sort(cmpAsc), ...unranked.sort(cmpAsc)];
+      }
+
       const getMetric = (p: PlayerProfile): number => {
         switch (playerSort) {
           case "pts":
@@ -281,26 +321,32 @@ export const RankingsView = React.memo(
           case "runs":
             return p.runs || 0;
           case "wins":
-            return p.wins || 0;
-          case "rating":
           default:
-            return p.rating || 0;
+            return p.wins || 0;
         }
       };
 
-      const sorted = [...athletesOnly].sort((a, b) => {
-        const diff = getMetric(b) - getMetric(a);
+      const playerKey = (p: PlayerProfile, idx: number) =>
+        String(p.pKey || p.name || idx);
+      const rankByKey = buildCompetitionRanks(athletesOnly, playerKey, getMetric);
+
+      const keyed = athletesOnly.map((p, idx) => ({
+        p,
+        k: playerKey(p, idx),
+      }));
+
+      keyed.sort((a, b) => {
+        const diff = getMetric(b.p) - getMetric(a.p);
         if (Math.abs(diff) > 0.000001) {
           return sortDir === "asc" ? -diff : diff;
         }
-        const ratingDiff = (b.rating || 0) - (a.rating || 0);
+        const ratingDiff = (b.p.rating || 0) - (a.p.rating || 0);
         if (Math.abs(ratingDiff) > 0.000001) return ratingDiff;
-        return (b.runs || 0) - (a.runs || 0);
+        return (b.p.runs || 0) - (a.p.runs || 0);
       });
 
-      return sorted.map((p, idx) => {
-        const positionalRank =
-          sortDir === "desc" ? idx + 1 : sorted.length - idx;
+      return keyed.map(({ p, k }, idx) => {
+        const tiedRank = rankByKey.get(k) ?? idx + 1;
         const lqLabel =
           p.currentRank && p.currentRank !== "UR"
             ? `LQ #${p.currentRank}`
@@ -310,7 +356,7 @@ export const RankingsView = React.memo(
           : lqLabel;
         return {
           ...p,
-          currentRank: positionalRank,
+          currentRank: tiedRank,
           subtitle: nextSubtitle,
         };
       });
@@ -350,17 +396,22 @@ export const RankingsView = React.memo(
         return base;
       }
 
-      const sorted = [...base].sort((a, b) => {
-        const valA = setterSort === "sets" ? a.sets || 0 : a.impact || 0;
-        const valB = setterSort === "sets" ? b.sets || 0 : b.impact || 0;
-        const diff = valB - valA;
+      const getSetterMetric = (s: SetterProfile) =>
+        setterSort === "sets" ? s.sets || 0 : s.impact || 0;
+      const setterKey = (s: SetterProfile, idx: number) =>
+        String(s.pKey || s.name || idx);
+      const rankByKey = buildCompetitionRanks(base, setterKey, getSetterMetric);
+
+      const keyed = base.map((s, idx) => ({ s, k: setterKey(s, idx) }));
+      keyed.sort((a, b) => {
+        const diff = getSetterMetric(b.s) - getSetterMetric(a.s);
         if (diff !== 0) return sortDir === "asc" ? -diff : diff;
-        return (b.impact || 0) - (a.impact || 0);
+        return (b.s.impact || 0) - (a.s.impact || 0);
       });
 
-      return sorted.map((s, idx) => ({
+      return keyed.map(({ s, k }, idx) => ({
         ...s,
-        currentRank: sortDir === "desc" ? idx + 1 : sorted.length - idx,
+        currentRank: rankByKey.get(k) ?? idx + 1,
       }));
     }, [settersList, setterSort, sortDir, atMet]);
 
@@ -399,23 +450,28 @@ export const RankingsView = React.memo(
         return base;
       }
 
-      const sorted = [...base].sort((a, b) => {
-        const getVal = (item: TeamProfile) =>
-          clubSort === "runs"
-            ? item.runsCount || 0
-            : clubSort === "players"
-              ? item.playersCount || item.players?.length || 0
-              : item.pts || 0;
-        const diff = getVal(b) - getVal(a);
+      const getClubMetric = (item: TeamProfile) =>
+        clubSort === "runs"
+          ? item.runsCount || 0
+          : clubSort === "players"
+            ? item.playersCount || item.players?.length || 0
+            : item.pts || 0;
+      const clubKey = (item: TeamProfile, idx: number) =>
+        String(item.name || idx);
+      const rankByKey = buildCompetitionRanks(base, clubKey, getClubMetric);
+
+      const keyed = base.map((c, idx) => ({ c, k: clubKey(c, idx) }));
+      keyed.sort((a, b) => {
+        const diff = getClubMetric(b.c) - getClubMetric(a.c);
         if (Math.abs(diff) > 0.000001) {
           return sortDir === "asc" ? -diff : diff;
         }
-        return (b.pts || 0) - (a.pts || 0);
+        return (b.c.pts || 0) - (a.c.pts || 0);
       });
 
-      return sorted.map((c, idx) => ({
+      return keyed.map(({ c, k }, idx) => ({
         ...c,
-        currentRank: sortDir === "desc" ? idx + 1 : sorted.length - idx,
+        currentRank: rankByKey.get(k) ?? idx + 1,
       }));
     }, [rawTeamList, teamCategory, clubSort, sortDir]);
 
@@ -561,7 +617,7 @@ export const RankingsView = React.memo(
       if (playerSort === "wins") {
         return [
           {
-            label: "WRs",
+            label: "CRs",
             key: "wins",
             headerControl: sortControl,
             getValue: (p: PlayerProfile) => String(p.wins || 0),
@@ -622,7 +678,7 @@ export const RankingsView = React.memo(
           onSelect={handleClubSortSelect}
           onToggleDirection={handleToggleSortDir}
           theme={theme}
-          ariaLabel="Sort clubs by"
+          ariaLabel="Sort teams by"
         />
       );
 
@@ -687,8 +743,9 @@ export const RankingsView = React.memo(
           setSearchParams(
             (prev) => {
               const next = new URLSearchParams(prev);
-              if (nextClubType === "teams") next.set("clubType", "teams");
-              else next.delete("clubType");
+              next.delete("clubType");
+              if (nextClubType === "gyms") next.set("teamType", "gyms");
+              else next.delete("teamType");
               return next;
             },
             { replace: true, preventScrollReset: true },
@@ -712,8 +769,9 @@ export const RankingsView = React.memo(
               next.delete("sort");
               next.delete("dir");
               next.delete("country");
-              if (newMode !== "clubs") {
-                next.delete("clubType");
+              next.delete("clubType");
+              if (newMode !== "teams") {
+                next.delete("teamType");
               }
               if (newMode === "hof") {
                 next.delete("q");
@@ -744,7 +802,7 @@ export const RankingsView = React.memo(
       (PlayerProfile | SetterProfile | TeamProfile)[]
     >(() => {
       if (contentMode === "setters") return formattedSetters;
-      if (contentMode === "clubs") return formattedClubs;
+      if (contentMode === "teams") return formattedClubs;
       return playerList;
     }, [contentMode, formattedSetters, formattedClubs, playerList]);
 
@@ -802,7 +860,7 @@ export const RankingsView = React.memo(
     const listColumns =
       contentMode === "setters"
         ? setterColumns
-        : contentMode === "clubs"
+        : contentMode === "teams"
           ? clubColumns
           : playerColumns;
 
@@ -810,7 +868,7 @@ export const RankingsView = React.memo(
       (item: PlayerProfile | SetterProfile | TeamProfile) => {
         if (contentMode === "setters") {
           handleSetterClick(item as SetterProfile);
-        } else if (contentMode === "clubs") {
+        } else if (contentMode === "teams") {
           handleClubClick(item as TeamProfile);
         } else {
           handlePlayerClick(item as PlayerProfile);
@@ -822,7 +880,7 @@ export const RankingsView = React.memo(
     const middleLabel =
       uiMode === "setters"
         ? "SETTER"
-        : uiMode === "clubs"
+        : uiMode === "teams"
           ? uiClubType === "teams"
             ? "TEAM / CREW"
             : "GYM / HUB"
@@ -860,31 +918,33 @@ export const RankingsView = React.memo(
       if (uiMode === "hof") {
         return (
           <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase pt-0.5">
-            Career milestones, streaks &amp; country medals · 10+ courses min.
-            for Men&apos;s Top LQ &amp; CR % (4+ Women&apos;s)
+            Career milestones, streaks &amp; country medals · 10+ courses for
+            Men&apos;s Top LQ &amp; CR % (4+ Women&apos;s)
           </p>
         );
       }
+
+      const reqCoursesToRank = getRequiredCoursesForDivision(
+        uiGen,
+        eventType === "2026" ? "2026" : "all-time",
+      );
 
       return (
         <div className="flex flex-col gap-2 pt-0.5 w-full">
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             {uiMode === "players" ? (
               <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
-                LQ = (Course Record ÷ Time) × 100 ·{" "}
-                {eventType === "2026"
-                  ? `Run ${uiGen === "F" ? "3+" : "5+"} courses to rank (else UR)`
-                  : `Run ${uiGen === "F" ? "4+" : "8+"} courses to rank (else UR)`}
+                {`Run ${reqCoursesToRank}+ courses to get ranked`}
               </p>
-            ) : uiMode === "clubs" ? (
+            ) : uiMode === "teams" ? (
               <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
                 {uiClubType === "teams"
-                  ? "Teams & crews ranked by cumulative verified roster points"
-                  : "Home gyms & training hubs ranked by cumulative verified roster points"}
+                  ? "Teams ranked by cumulative roster points"
+                  : "Gyms ranked by cumulative roster points"}
               </p>
             ) : (
               <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
-                Impact = total verified runs logged on courses you set
+                Ranked by total runs logged across courses set
               </p>
             )}
 
@@ -933,12 +993,12 @@ export const RankingsView = React.memo(
           uiMode === "hof"
             ? undefined
             : uiMode === "setters"
-              ? "Search setters, cities, countries..."
-              : uiMode === "clubs"
+              ? "search setters, cities, countries..."
+              : uiMode === "teams"
                 ? uiClubType === "teams"
-                  ? "Search teams, crews, athletes..."
-                  : "Search gyms, cities, athletes..."
-                : "Search athletes, cities, clubs..."
+                  ? "search teams, crews, athletes..."
+                  : "search gyms, cities, athletes..."
+                : "search athletes, cities, teams..."
         }
         searchSubtext={searchSubtext}
         isLoading={isLoading}
@@ -954,13 +1014,13 @@ export const RankingsView = React.memo(
             headerControl?: React.ReactNode;
           }>
         }
-        categoryName={uiMode === "clubs" ? "Teams" : "Players"}
+        categoryName={uiMode === "teams" ? "Teams" : "Players"}
         topControls={
           <InspectorSegmentedControl
             options={[
               { label: "PLAYERS", value: "players" },
               { label: "SETTERS", value: "setters" },
-              { label: "CLUBS", value: "clubs" },
+              { label: "TEAMS", value: "teams" },
               { label: "HOF", value: "hof" },
             ]}
             value={uiMode}
@@ -1000,29 +1060,29 @@ export const RankingsView = React.memo(
                 className="shrink-0"
               />
             </div>
-          ) : uiMode === "clubs" ? (
+          ) : uiMode === "teams" ? (
             <div className="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto shrink-0">
               <InspectorSegmentedControl
                 options={[
-                  { label: "ALL-TIME", value: "all-time", ariaLabel: "All-Time club rankings" },
-                  { label: "2026", value: "2026", ariaLabel: "2026 season club rankings" },
+                  { label: "ALL-TIME", value: "all-time", ariaLabel: "All-Time team rankings" },
+                  { label: "2026", value: "2026", ariaLabel: "2026 season team rankings" },
                 ]}
                 value={eventType}
                 onChange={setEventType}
                 theme={theme}
-                ariaLabel="Club season filter"
+                ariaLabel="Team season filter"
                 roleVariant="tablist"
                 className="shrink-0"
               />
               <InspectorSegmentedControl
                 options={[
-                  { label: "GYMS", value: "gyms", ariaLabel: "Gyms leaderboard" },
                   { label: "TEAMS", value: "teams", ariaLabel: "Teams leaderboard" },
+                  { label: "GYMS", value: "gyms", ariaLabel: "Gyms leaderboard" },
                 ]}
                 value={uiClubType}
                 onChange={handleClubTypeChange}
                 theme={theme}
-                ariaLabel="Club type"
+                ariaLabel="Team type"
                 roleVariant="tablist"
                 className="shrink-0"
               />

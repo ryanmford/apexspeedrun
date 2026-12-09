@@ -419,24 +419,49 @@ export const RegionDetails = React.memo(
     }, [regionalPlayers]);
 
     const regionalPlayerRows = useMemo(() => {
-      // Establish canonical regional rank for qualified athletes; keep grassroots newcomers as "UR"
-      let nextRankedIdx = 1;
-      const filteredWithRank = regionalPlayers
-        .filter((p) => {
-          if (playerDiv === "M") return p.gender !== "F";
-          if (playerDiv === "F") return p.gender === "F";
-          return true;
-        })
-        .map((p) => {
-          const pKey = p.pKey || normalizeName(p.name);
-          const isRanked = allTimeRankedPKeys.has(pKey);
-          const canonicalRank: number | "UR" = isRanked ? nextRankedIdx++ : "UR";
-          return {
-            p,
-            isRanked,
-            canonicalRank,
-          };
-        });
+      // Establish canonical division-specific regional rank for qualified athletes; keep newcomers as "UR"
+      let countM = 0;
+      let rankM = 0;
+      let lastRatingM: number | null = null;
+      let countF = 0;
+      let rankF = 0;
+      let lastRatingF: number | null = null;
+
+      const withDivisionRanks = regionalPlayers.map((p) => {
+        const pKey = p.pKey || normalizeName(p.name);
+        const isRanked = allTimeRankedPKeys.has(pKey);
+        const rating = Number(p.rating || 0);
+        let canonicalRank: number | "UR" = "UR";
+        if (isRanked) {
+          if (p.gender === "F") {
+            countF += 1;
+            if (lastRatingF === null || Math.abs(rating - lastRatingF) > 1e-6) {
+              rankF = countF;
+              lastRatingF = rating;
+            }
+            canonicalRank = rankF;
+          } else {
+            countM += 1;
+            if (lastRatingM === null || Math.abs(rating - lastRatingM) > 1e-6) {
+              rankM = countM;
+              lastRatingM = rating;
+            }
+            canonicalRank = rankM;
+          }
+        }
+        return {
+          p,
+          isRanked,
+          canonicalRank,
+        };
+      });
+
+      const filteredWithRank = withDivisionRanks.filter(({ p }) => {
+        if (playerDiv === "M") return p.gender !== "F";
+        if (playerDiv === "F") return p.gender === "F";
+        return true;
+      });
+
       const dir = playerSortDir === "asc" ? 1 : -1;
       const sorted = [...filteredWithRank].sort((a, b) => {
         if (playerSort === "runs") {
@@ -451,13 +476,27 @@ export const RegionDetails = React.memo(
         }
         return ((a.p.rating || 0) - (b.p.rating || 0)) * dir;
       });
+
+      const showDivSubtitle = playerDiv === "ALL" && hasBothGenders;
       return sorted.map(({ p, canonicalRank }) => ({
         pKey: p.pKey || normalizeName(p.name),
         name: p.name,
         rank: canonicalRank,
         value: playerSort === "runs" ? p.runs || 0 : p.rating || 0,
+        customSubtitle: showDivSubtitle
+          ? p.gender === "F"
+            ? "Women's Division"
+            : "Men's Division"
+          : undefined,
       }));
-    }, [regionalPlayers, allTimeRankedPKeys, playerDiv, playerSort, playerSortDir]);
+    }, [
+      regionalPlayers,
+      allTimeRankedPKeys,
+      playerDiv,
+      playerSort,
+      playerSortDir,
+      hasBothGenders,
+    ]);
 
     return (
       <div

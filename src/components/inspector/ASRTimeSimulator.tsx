@@ -187,11 +187,11 @@ export const ASRTimeSimulator = ({
             <Calculator size={16} />
           </div>
           <div className="flex flex-col text-left justify-center min-w-0">
-            <span className="font-black tracking-tight text-xs uppercase leading-none theme-text-base">
-              Stat Simulator
+            <span className="font-black tracking-tight text-xs uppercase leading-none theme-text-base truncate">
+              Test a Time · Stat Simulator
             </span>
             <span className="text-[11px] font-medium opacity-60 leading-none mt-1 truncate">
-              Predict LQ &amp; target times
+              See where a stopwatch time ranks &amp; shifts career LQ
             </span>
           </div>
         </div>

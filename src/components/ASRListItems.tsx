@@ -42,6 +42,11 @@ export const ASRRankBadge = React.memo(
     const current = isUnranked ? styles.unranked : styles.default;
     return (
       <span
+        title={
+          isUnranked
+            ? "Unranked (UR) — complete 8+ courses All-Time (4+ Women) or 5+ in 2026 (3+ Women) to unlock official rank"
+            : undefined
+        }
         style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
         className={cn(
           "inline-flex items-center justify-center rounded-full font-black tabular-nums tracking-tighter transition-colors shrink-0 ios-clip-fix",

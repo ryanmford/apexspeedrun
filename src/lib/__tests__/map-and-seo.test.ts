@@ -769,18 +769,22 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(useSessionQueueStore.getState().toggleCourse("tivoli")).toBe(false);
     expect(useSessionQueueStore.getState().queuedCourses).toEqual(["IRON WORKS"]);
 
-    // Enforce 12-course cap via FIFO eviction
+    // Enforce non-destructive 12-course cap (never silently evict Stop #1)
     useSessionQueueStore.getState().clearQueue();
-    for (let i = 1; i <= MAX_SESSION_QUEUE_COURSES + 2; i++) {
-      useSessionQueueStore.getState().toggleCourse(`Course ${i}`);
+    for (let i = 1; i <= MAX_SESSION_QUEUE_COURSES; i++) {
+      expect(useSessionQueueStore.getState().toggleCourse(`Course ${i}`)).toBe(true);
     }
+    expect(useSessionQueueStore.getState().toggleCourse("Course 13")).toBe(false);
+    expect(useSessionQueueStore.getState().lastCapRejectedAt).toBeGreaterThan(0);
     const capped = useSessionQueueStore.getState().queuedCourses;
     expect(capped).toHaveLength(MAX_SESSION_QUEUE_COURSES);
-    expect(capped[0]).toBe("COURSE 3");
-    expect(capped[MAX_SESSION_QUEUE_COURSES - 1]).toBe(`COURSE ${MAX_SESSION_QUEUE_COURSES + 2}`);
+    expect(capped[0]).toBe("COURSE 1");
+    expect(capped[MAX_SESSION_QUEUE_COURSES - 1]).toBe(`COURSE ${MAX_SESSION_QUEUE_COURSES}`);
 
-    useSessionQueueStore.getState().removeCourse("course 3");
-    expect(useSessionQueueStore.getState().queuedCourses).not.toContain("COURSE 3");
+    useSessionQueueStore.getState().removeCourse("course 1");
+    expect(useSessionQueueStore.getState().queuedCourses).not.toContain("COURSE 1");
+    expect(useSessionQueueStore.getState().toggleCourse("Course 13")).toBe(true);
+    expect(useSessionQueueStore.getState().queuedCourses).toContain("COURSE 13");
     useSessionQueueStore.getState().clearQueue();
   });
 
@@ -968,7 +972,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "views", "RankingsView.tsx"),
       "utf-8",
     );
-    expect(rankingsSrc).toContain('{ label: "CLUBS", value: "clubs" }');
+    expect(rankingsSrc).toContain('{ label: "TEAMS", value: "teams" }');
     expect(rankingsSrc).toContain('{ label: "HOF", value: "hof" }');
     expect(rankingsSrc).not.toContain("All Countries");
     expect(rankingsSrc).toContain("headerControl: sortControl");
@@ -1174,5 +1178,146 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       "Video Link: https://drive.google.com/file/d/example123/view",
     );
   });
+
+  it("enforces SPEED-048 navigation stack, tie-ranking, CR terminology, faster-right What-If slider, and non-fabricated interim dates", () => {
+    const root = process.cwd();
+    const derivedSrc = fs.readFileSync(
+      path.join(root, "src", "hooks", "useDerivedData.tsx"),
+      "utf-8",
+    );
+    expect(derivedSrc).toContain("jumpBackSteps");
+    expect(derivedSrc).toContain("!rawEventType && rawMode === \"2026\"");
+
+    const rankingsSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "RankingsView.tsx"),
+      "utf-8",
+    );
+    expect(rankingsSrc).toContain("buildCompetitionRanks");
+    expect(rankingsSrc).toContain('label: "CRs"');
+    expect(rankingsSrc).not.toContain('label: "WRs"');
+
+    const courseDetailsSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
+      "utf-8",
+    );
+    expect(courseDetailsSrc).not.toContain('"2026-03-01"');
+    expect(courseDetailsSrc).toContain(
+      "Queue Full (${MAX_SESSION_QUEUE_COURSES}/${MAX_SESSION_QUEUE_COURSES})",
+    );
+
+    const headerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRHeader.tsx"),
+      "utf-8",
+    );
+    expect(headerSrc).toContain("APEX APPS");
+    expect(headerSrc).not.toContain("APEX ECOSYSTEM");
+    expect(headerSrc).not.toContain("ChevronDown");
+
+    const sliderSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "ASRWhatIfSlider.tsx"),
+      "utf-8",
+    );
+    expect(sliderSrc).toContain("s · Slower");
+    expect(sliderSrc).toContain("Faster · ");
+  });
+
+  it("enforces SPEED-049 APEX APPS rename, HomeHero simplification, video-gated Player of the Day preview, Rankings qualification copy, single-scope Global Search, and Map VIDEO filter removal", () => {
+    const root = process.cwd();
+
+    const headerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRHeader.tsx"),
+      "utf-8",
+    );
+    expect(headerSrc).toContain("APEX APPS");
+    expect(headerSrc).not.toContain("APEX ECOSYSTEM");
+
+    const heroSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "home", "HomeHero.tsx"),
+      "utf-8",
+    );
+    expect(heroSrc).not.toContain("Touch start");
+    expect(heroSrc).toContain("whitespace-nowrap");
+
+    const homePinPromptSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "home",
+        "HomePinPromptCard.tsx",
+      ),
+      "utf-8",
+    );
+    expect(homePinPromptSrc).toContain(
+      "compact && (isLoading || dismissed || allPlayers.length === 0)",
+    );
+
+    const homeSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "HomeView.tsx"),
+      "utf-8",
+    );
+    expect(homeSrc).toContain("bestVideoRunByPlayerKey");
+    expect(homeSrc).toContain("playersWithVideo");
+    const tickerIdx = homeSrc.indexOf("<ASRLiveTicker");
+    const pinnedIdx = homeSrc.indexOf("<HomePinnedCard");
+    const pinPromptIdx = homeSrc.indexOf("<HomePinPromptCard");
+    const spotlightIdx = homeSrc.indexOf("<OfTheDaySection");
+    expect(tickerIdx).toBeGreaterThan(-1);
+    expect(pinnedIdx).toBeGreaterThan(tickerIdx);
+    expect(pinPromptIdx).toBeGreaterThan(tickerIdx);
+    expect(pinnedIdx).toBeLessThan(spotlightIdx);
+    expect(pinPromptIdx).toBeLessThan(spotlightIdx);
+
+    const ofTheDaySrc = fs.readFileSync(
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "home",
+        "OfTheDaySection.tsx",
+      ),
+      "utf-8",
+    );
+    expect(ofTheDaySrc).toContain("previewVideoUrl: topPlayer.bestVideoUrl");
+    expect(ofTheDaySrc).not.toContain("Watch Best Run");
+    expect(ofTheDaySrc).not.toContain("Watch Walkthrough");
+    expect(ofTheDaySrc).not.toContain("Watch Verified Run");
+    expect(ofTheDaySrc).not.toContain("Verified Video Proof");
+
+    const rankingsSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "RankingsView.tsx"),
+      "utf-8",
+    );
+    expect(rankingsSrc).toContain("courses to get ranked");
+    expect(rankingsSrc).not.toContain("courses to rank (else UR)");
+    expect(rankingsSrc).toContain('{ label: "TEAMS", value: "teams" }');
+    expect(rankingsSrc).not.toContain('{ label: "CLUBS", value: "clubs" }');
+    expect(rankingsSrc).toContain('"search athletes, cities, teams..."');
+
+    const searchSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRGlobalSearch.tsx"),
+      "utf-8",
+    );
+    expect(searchSrc).not.toContain('aria-label="Search scope"');
+    expect(searchSrc).not.toContain("All Search");
+    expect(searchSrc).toContain('placeholder="search Apex Speed Run..."');
+    expect(searchSrc).toContain('label: "Course map"');
+    expect(searchSrc).toContain('label: "Course setters"');
+    expect(searchSrc).toContain('label: "Hall of Fame (HOF)"');
+    expect(searchSrc).toContain('label: "Submit a run or course"');
+    expect(searchSrc).toContain("if (isSingleChar) return matchesSingleCharPrefix(t.name);");
+
+    const mapSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "MapCoursesView.tsx"),
+      "utf-8",
+    );
+    expect(mapSrc).not.toContain("Filter courses with walkthrough video");
+    expect(mapSrc).toContain("placeholder={`search ${courseCount} courses...`}");
+    expect(mapSrc).toContain("NO MATCHING COURSES");
+    expect(mapSrc).toContain("0 IN VIEW · FIT");
+  });
 });
+
 

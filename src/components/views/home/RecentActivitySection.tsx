@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
   cn,
+  extractYouTubeId,
   fixCountryEntity,
   getCombinedFlags,
   normalizeName,
@@ -106,6 +107,9 @@ export const RecentActivitySection = React.memo(
     onNavigateEntity,
   }: RecentActivitySectionProps) => {
     const [activeTab, setActiveTab] = useState<"runs" | "sets">("runs");
+    const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>(
+      {},
+    );
 
     const isRunsTab = activeTab === "runs";
     const isEmpty = isRunsTab
@@ -147,17 +151,7 @@ export const RecentActivitySection = React.memo(
             />
           </div>
 
-          {/* Default-Visible 52-Week Activity Heatmap */}
-          <div className="p-4 sm:p-6 border-b border-black/[0.06] dark:border-white/[0.06]">
-            <ASRWeeklyActivityChart
-              runs={isRunsTab ? allRunsWithDates : allSetsWithDates}
-              type={isRunsTab ? "run" : "set"}
-              themeColor={isRunsTab ? "orange" : "emerald"}
-              isLoading={isLoading}
-            />
-          </div>
-
-          {/* Feed Body */}
+          {/* Feed Body (Real Athlete Runs & Course Sets First) */}
           {!isLoading && isEmpty ? (
             <div className="p-6">
               <ASREmptyState
@@ -410,26 +404,61 @@ export const RecentActivitySection = React.memo(
                                   </div>
                                 </div>
 
-                                {videoLink && (
-                                  <div className="relative z-20 flex items-center justify-center shrink-0">
-                                    <button
-                                      type="button"
-                                      aria-label={`Watch run video by ${playerName} on ${courseName}`}
-                                      className="min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-orange-500 hover:bg-orange-500/10 active:scale-95 flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                                      onClick={() =>
-                                        onPlayVideo(
-                                          videoLink,
-                                          `${playerName} · ${courseName} (${resultVal})`,
-                                        )
-                                      }
-                                    >
-                                      <Play
-                                        className="w-[18px] h-[18px]"
-                                        strokeWidth={2.75}
-                                      />
-                                    </button>
-                                  </div>
-                                )}
+                                {videoLink && (() => {
+                                  const ytId = extractYouTubeId(videoLink);
+                                  const showThumb = Boolean(ytId && !failedThumbs[ytId]);
+                                  return (
+                                    <div className="relative z-20 flex items-center justify-center shrink-0">
+                                      <button
+                                        type="button"
+                                        aria-label={`Watch run video by ${playerName} on ${courseName}`}
+                                        className={cn(
+                                          "group/vid relative w-16 sm:w-[72px] h-11 rounded-xl overflow-hidden border flex items-center justify-center transition-all active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                                          showThumb
+                                            ? "border-black/15 dark:border-white/15 bg-zinc-950"
+                                            : "border-orange-500/25 bg-orange-500/10 text-orange-500 hover:bg-orange-500/20",
+                                        )}
+                                        onClick={() =>
+                                          onPlayVideo(
+                                            videoLink,
+                                            `${playerName} · ${courseName} (${resultVal})`,
+                                          )
+                                        }
+                                      >
+                                        {showThumb && ytId ? (
+                                          <>
+                                            <img
+                                              src={`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`}
+                                              alt={`${playerName} run preview`}
+                                              loading="lazy"
+                                              referrerPolicy="no-referrer"
+                                              onError={() =>
+                                                setFailedThumbs((prev) => ({
+                                                  ...prev,
+                                                  [ytId]: true,
+                                                }))
+                                              }
+                                              className="w-full h-full object-cover transition-transform duration-200 group-hover/vid:scale-105"
+                                            />
+                                            <span
+                                              aria-hidden="true"
+                                              className="absolute inset-0 bg-black/35 group-hover/vid:bg-black/20 transition-colors flex items-center justify-center"
+                                            >
+                                              <span className="w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center">
+                                                <Play className="w-3 h-3 fill-current ml-0.5" />
+                                              </span>
+                                            </span>
+                                          </>
+                                        ) : (
+                                          <Play
+                                            className="w-4 h-4 fill-current"
+                                            strokeWidth={2.5}
+                                          />
+                                        )}
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             </React.Fragment>
                           );
@@ -580,26 +609,61 @@ export const RecentActivitySection = React.memo(
                                   </div>
                                 </div>
 
-                                {videoLink && (
-                                  <div className="relative z-20 flex items-center justify-center shrink-0">
-                                    <button
-                                      type="button"
-                                      aria-label={`Watch rules video for ${item.name}`}
-                                      className="min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                                      onClick={() =>
-                                        onPlayVideo(
-                                          videoLink,
-                                          `${item.name} · Course Rules`,
-                                        )
-                                      }
-                                    >
-                                      <Play
-                                        className="w-[18px] h-[18px]"
-                                        strokeWidth={2.75}
-                                      />
-                                    </button>
-                                  </div>
-                                )}
+                                {videoLink && (() => {
+                                  const ytId = extractYouTubeId(videoLink);
+                                  const showThumb = Boolean(ytId && !failedThumbs[ytId]);
+                                  return (
+                                    <div className="relative z-20 flex items-center justify-center shrink-0">
+                                      <button
+                                        type="button"
+                                        aria-label={`Watch rules video for ${item.name}`}
+                                        className={cn(
+                                          "group/vid relative w-16 sm:w-[72px] h-11 rounded-xl overflow-hidden border flex items-center justify-center transition-all active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+                                          showThumb
+                                            ? "border-black/15 dark:border-white/15 bg-zinc-950"
+                                            : "border-emerald-500/25 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20",
+                                        )}
+                                        onClick={() =>
+                                          onPlayVideo(
+                                            videoLink,
+                                            `${item.name} · Course Rules`,
+                                          )
+                                        }
+                                      >
+                                        {showThumb && ytId ? (
+                                          <>
+                                            <img
+                                              src={`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`}
+                                              alt={`${item.name} course video preview`}
+                                              loading="lazy"
+                                              referrerPolicy="no-referrer"
+                                              onError={() =>
+                                                setFailedThumbs((prev) => ({
+                                                  ...prev,
+                                                  [ytId]: true,
+                                                }))
+                                              }
+                                              className="w-full h-full object-cover transition-transform duration-200 group-hover/vid:scale-105"
+                                            />
+                                            <span
+                                              aria-hidden="true"
+                                              className="absolute inset-0 bg-black/35 group-hover/vid:bg-black/20 transition-colors flex items-center justify-center"
+                                            >
+                                              <span className="w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center">
+                                                <Play className="w-3 h-3 fill-current ml-0.5" />
+                                              </span>
+                                            </span>
+                                          </>
+                                        ) : (
+                                          <Play
+                                            className="w-4 h-4 fill-current"
+                                            strokeWidth={2.5}
+                                          />
+                                        )}
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             </React.Fragment>
                           );
@@ -625,6 +689,16 @@ export const RecentActivitySection = React.memo(
               )}
             </div>
           )}
+
+          {/* 52-Week Activity Trend Below Live Feed */}
+          <div className="p-4 sm:p-6 border-t border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/40 dark:bg-white/[0.01]">
+            <ASRWeeklyActivityChart
+              runs={isRunsTab ? allRunsWithDates : allSetsWithDates}
+              type={isRunsTab ? "run" : "set"}
+              themeColor={isRunsTab ? "orange" : "emerald"}
+              isLoading={isLoading}
+            />
+          </div>
         </div>
       </div>
     );

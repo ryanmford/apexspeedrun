@@ -10,6 +10,7 @@ import {
 import { cn, formatLocation } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
 import { useAppStore } from "../../store/useAppStore";
+import { useDataStore } from "../../store/useDataStore";
 import {
   prefetchCourseDetail,
   cancelPrefetchCourseDetail,
@@ -27,6 +28,7 @@ interface ASRLqOpportunitiesProps {
   onFindBoostCourses?: () => void;
   coursesCount?: number;
   isHydrating?: boolean;
+  isPinned?: boolean;
 }
 
 export const ASRLqOpportunities = React.memo(
@@ -41,13 +43,18 @@ export const ASRLqOpportunities = React.memo(
     onFindBoostCourses,
     coursesCount,
     isHydrating = false,
+    isPinned = false,
   }: ASRLqOpportunitiesProps) => {
     const [isOpen, setIsOpen] = useState(false);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const lbSeason26 = useDataStore((s) => s.lbSeason26);
     const gender: "M" | "F" = player.gender === "F" ? "F" : "M";
 
     const radar = useMemo(() => {
-      const boards = dataContext.lbAT_Courses?.[gender];
+      const boards =
+        mode === "2026"
+          ? lbSeason26?.[gender] || dataContext.lbAT_Courses?.[gender]
+          : dataContext.lbAT_Courses?.[gender];
       return computePinnedAthleteCourseRadar({
         player,
         performances,
@@ -55,7 +62,15 @@ export const ASRLqOpportunities = React.memo(
         mode,
         coursesCountFallback: coursesCount,
       });
-    }, [player, performances, mode, dataContext.lbAT_Courses, gender, coursesCount]);
+    }, [
+      player,
+      performances,
+      mode,
+      lbSeason26,
+      dataContext.lbAT_Courses,
+      gender,
+      coursesCount,
+    ]);
 
     // Avoid flashing false "0/N to qualify" before directory-mode player detail hydration finishes
     if (isHydrating && performances.length === 0) {
@@ -160,10 +175,12 @@ export const ASRLqOpportunities = React.memo(
                   <button
                     type="button"
                     onClick={onFindUnrunCourses}
-                    className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] rounded-xl bg-amber-500 text-black text-[10px] font-black uppercase tracking-widest hover:bg-amber-400 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
                   >
                     <MapPin size={12} />
-                    <span>FIND UNRUN COURSES</span>
+                    <span>
+                      {isPinned ? "FIND UNRUN COURSES" : "PIN & FIND UNRUN COURSES"}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -231,25 +248,27 @@ export const ASRLqOpportunities = React.memo(
                             </span>
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openSubmitModal({
-                              courseName: target.courseName,
-                              location: courseLocation,
-                            })
-                          }
-                          aria-label={`Submit improved run for ${target.courseName}`}
-                          title="Submit Run"
-                          className={cn(
-                            "min-w-[44px] min-h-[52px] border-l flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
-                            isDark
-                              ? "border-white/[0.06] text-orange-400 hover:bg-orange-500/15"
-                              : "border-black/[0.06] text-orange-600 hover:bg-orange-50",
-                          )}
-                        >
-                          <UploadCloud size={15} />
-                        </button>
+                        {isPinned && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSubmitModal({
+                                courseName: target.courseName,
+                                location: courseLocation,
+                              })
+                            }
+                            aria-label={`Submit improved run for ${target.courseName}`}
+                            title="Submit Run"
+                            className={cn(
+                              "min-w-[44px] min-h-[52px] border-l flex items-center justify-center shrink-0 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
+                              isDark
+                                ? "border-white/[0.06] text-orange-400 hover:bg-orange-500/15"
+                                : "border-black/[0.06] text-orange-600 hover:bg-orange-50",
+                            )}
+                          >
+                            <UploadCloud size={15} />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -259,14 +278,18 @@ export const ASRLqOpportunities = React.memo(
                     type="button"
                     onClick={onFindBoostCourses}
                     className={cn(
-                      "mt-1 w-full min-h-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+                      "mt-1 w-full min-h-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-colors active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer whitespace-nowrap",
                       isDark
                         ? "bg-orange-500/12 border-orange-500/30 text-orange-400 hover:bg-orange-500/20"
                         : "bg-orange-50 border-orange-500/25 text-orange-600 hover:bg-orange-100/80",
                     )}
                   >
                     <MapPin size={13} />
-                    <span>VIEW BOOST COURSES ON MAP</span>
+                    <span>
+                      {isPinned
+                        ? "VIEW BOOST COURSES ON MAP"
+                        : "PIN & VIEW BOOST COURSES ON MAP"}
+                    </span>
                   </button>
                 )}
               </div>
