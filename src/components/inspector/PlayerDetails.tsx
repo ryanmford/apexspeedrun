@@ -33,6 +33,7 @@ import {
   parseCalendarDate,
   normalizeCountryKey,
   normalizeSocialUrl,
+  resolveCountryEntities,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { BioRow } from "./BioComponents";
@@ -92,10 +93,12 @@ export const PlayerDetails = React.memo(
       country: string | null;
       city: string | null;
     }>({ country: null, city: null });
+    const [showRunLocFilter, setShowRunLocFilter] = useState(false);
     const [setLocFilter, setSetLocFilter] = useState<{
       country: string | null;
       city: string | null;
     }>({ country: null, city: null });
+    const [showSetLocFilter, setShowSetLocFilter] = useState(false);
 
     const urlTab = searchParams.get("tab");
 
@@ -231,13 +234,16 @@ export const PlayerDetails = React.memo(
 
     useEffect(() => {
       setRunLocFilter({ country: null, city: null });
+      setShowRunLocFilter(false);
       setSetLocFilter({ country: null, city: null });
+      setShowSetLocFilter(false);
       setSetSort("impact");
       setSetSortDir("desc");
     }, [player.pKey, player.name]);
 
     useEffect(() => {
       setRunLocFilter({ country: null, city: null });
+      setShowRunLocFilter(false);
     }, [contentMode]);
 
     const handleOpenFilteredMap = useCallback(
@@ -518,6 +524,60 @@ export const PlayerDetails = React.memo(
           : "/courses?filter=boost",
       );
     }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, setMapFilterMode, navigate, contentMode]);
+
+    const hasMultiRunLocations = useMemo(() => {
+      const cMet = dataContext?.cMet || {};
+      const countries = new Set<string>();
+      const cities = new Set<string>();
+      for (const item of rankListRuns) {
+        const itemRec = item as Record<string, unknown>;
+        const lookupKey = String(
+          item.course || item.label || item.name || "",
+        ).toUpperCase();
+        const courseMeta = (lookupKey && cMet[lookupKey]) || item.courseMeta;
+        const rawCountry = String(
+          courseMeta?.country || item.country || "",
+        ).trim();
+        const rawFlag = String(courseMeta?.flag || itemRec.flag || "").trim();
+        const country = resolveCountryEntities(rawCountry, rawFlag)[0]?.key || "";
+        const rawCity = String(courseMeta?.city || item.city || "").trim();
+        const city =
+          rawCity && rawCity.toUpperCase() !== "UNKNOWN"
+            ? rawCity.toUpperCase()
+            : "";
+        if (country) countries.add(country);
+        if (city) cities.add(`${city}||${country}`);
+        if (countries.size > 1 || cities.size > 1) return true;
+      }
+      return false;
+    }, [rankListRuns, dataContext?.cMet]);
+
+    const hasMultiSetLocations = useMemo(() => {
+      const cMet = dataContext?.cMet || {};
+      const countries = new Set<string>();
+      const cities = new Set<string>();
+      for (const item of rankListSets) {
+        const itemRec = item as Record<string, unknown>;
+        const lookupKey = String(
+          itemRec.course || itemRec.label || item.name || "",
+        ).toUpperCase();
+        const courseMeta = (lookupKey && cMet[lookupKey]) || undefined;
+        const rawCountry = String(
+          courseMeta?.country || itemRec.country || "",
+        ).trim();
+        const rawFlag = String(courseMeta?.flag || itemRec.flag || "").trim();
+        const country = resolveCountryEntities(rawCountry, rawFlag)[0]?.key || "";
+        const rawCity = String(courseMeta?.city || itemRec.city || "").trim();
+        const city =
+          rawCity && rawCity.toUpperCase() !== "UNKNOWN"
+            ? rawCity.toUpperCase()
+            : "";
+        if (country) countries.add(country);
+        if (city) cities.add(`${city}||${country}`);
+        if (countries.size > 1 || cities.size > 1) return true;
+      }
+      return false;
+    }, [rankListSets, dataContext?.cMet]);
 
     const sortedRankListRuns = useMemo(() => {
       const cMet = dataContext?.cMet || {};
@@ -853,7 +913,7 @@ export const PlayerDetails = React.memo(
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{getCombinedFlags(meta || player)}</span>
-              <span className="truncate">{meta?.name || player.name}</span>
+              <span>{meta?.name || player.name}</span>
             </span>
           }
           subtitle={
@@ -1001,7 +1061,7 @@ export const PlayerDetails = React.memo(
             >
               {effectiveContentTab === "runs" && (
                 <InspectorTabContainer tight>
-                  {/* Inline Season + Sort Bar */}
+                  {/* Inline Season + Location Filter + Sort Bar */}
                   <div className="flex items-center justify-between gap-2 w-full">
                     <InspectorSegmentedControl
                       ariaLabel="Season"
@@ -1022,30 +1082,82 @@ export const PlayerDetails = React.memo(
                       ]}
                     />
 
-                    <InspectorSortMenu
-                      ariaLabel="Sort player runs"
-                      theme={theme}
-                      value={sortCategory}
-                      direction={sortDirection}
-                      options={[
-                        { value: "points", label: "LQ", desc: "Locomotive Quotient" },
-                        { value: "date", label: "Date", desc: "Most recent verified" },
-                        { value: "time", label: "Time", desc: "Fastest clock time" },
-                        { value: "name", label: "Course", desc: "Alphabetical" },
-                      ]}
-                      onSelect={(next) => {
-                        const nextDir =
-                          next === "time" || next === "name" ? "asc" : "desc";
-                        setSortState(next, nextDir);
-                      }}
-                      onToggleDirection={() =>
-                        setSortState(
-                          sortCategory,
-                          sortDirection === "desc" ? "asc" : "desc",
-                        )
-                      }
-                    />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hasMultiRunLocations && (
+                        <button
+                          type="button"
+                          aria-pressed={
+                            showRunLocFilter ||
+                            Boolean(runLocFilter.country || runLocFilter.city)
+                          }
+                          aria-label="Filter runs by location"
+                          title="Filter runs by country or city"
+                          onClick={() => setShowRunLocFilter((v) => !v)}
+                          className={cn(
+                            "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                            runLocFilter.country || runLocFilter.city
+                              ? "bg-orange-600 border-orange-500 text-white"
+                              : showRunLocFilter
+                                ? isDark
+                                  ? "bg-white/10 border-white/20 text-white"
+                                  : "bg-zinc-900 border-zinc-900 text-white"
+                                : isDark
+                                  ? "bg-zinc-900/90 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
+                                  : "bg-zinc-100 border-black/[0.08] text-zinc-700 hover:text-black hover:bg-zinc-200",
+                          )}
+                        >
+                          <Globe size={13} className="shrink-0" />
+                          {(runLocFilter.city || runLocFilter.country) && (
+                            <span className="truncate max-w-[96px]">
+                              {runLocFilter.city || runLocFilter.country}
+                            </span>
+                          )}
+                        </button>
+                      )}
+
+                      <InspectorSortMenu
+                        ariaLabel="Sort player runs"
+                        theme={theme}
+                        value={sortCategory}
+                        direction={sortDirection}
+                        options={[
+                          { value: "points", label: "LQ", desc: "Locomotive Quotient" },
+                          { value: "date", label: "Date", desc: "Most recent verified" },
+                          { value: "time", label: "Time", desc: "Fastest clock time" },
+                          { value: "name", label: "Course", desc: "Alphabetical" },
+                        ]}
+                        onSelect={(next) => {
+                          const nextDir =
+                            next === "time" || next === "name" ? "asc" : "desc";
+                          setSortState(next, nextDir);
+                        }}
+                        onToggleDirection={() =>
+                          setSortState(
+                            sortCategory,
+                            sortDirection === "desc" ? "asc" : "desc",
+                          )
+                        }
+                      />
+                    </div>
                   </div>
+
+                  {(showRunLocFilter ||
+                    Boolean(runLocFilter.country || runLocFilter.city)) &&
+                    rankListRuns.length > 0 && (
+                      <ASRLocationsCard
+                        items={rankListRuns}
+                        cMet={dataContext?.cMet}
+                        mode="runs"
+                        selectedCountry={runLocFilter.country}
+                        selectedCity={runLocFilter.city}
+                        onSelectFilter={(country, city) =>
+                          setRunLocFilter({ country, city })
+                        }
+                        onOpenMap={handleOpenFilteredMap}
+                        theme={theme}
+                        collapsible={false}
+                      />
+                    )}
 
                   {/* 4-KPI Hairline Strip */}
                   <CompactKpiStrip
@@ -1080,35 +1192,20 @@ export const PlayerDetails = React.memo(
                     ]}
                   />
 
-                  {/* Qualification progress & top LQ boost targets (row uploads gated on isPinned) */}
-                  <ASRLqOpportunities
-                    player={meta || player}
-                    performances={runs}
-                    mode={contentMode}
-                    coursesCount={stats.courses}
-                    isHydrating={isPlayerHydrating}
-                    isPinned={isPinned}
-                    dataContext={dataContext}
-                    theme={theme}
-                    onEntityClick={onEntityClick}
-                    onFindUnrunCourses={handleFindUnrunCourses}
-                    onFindBoostCourses={handleFindBoostCourses}
-                  />
-
-                  {/* Collapsible 1-line Location Filter (auto-hides if <= 1 city) */}
-                  {rankListRuns.length > 0 && (
-                    <ASRLocationsCard
-                      items={rankListRuns}
-                      cMet={dataContext?.cMet}
-                      mode="runs"
-                      selectedCountry={runLocFilter.country}
-                      selectedCity={runLocFilter.city}
-                      onSelectFilter={(country, city) =>
-                        setRunLocFilter({ country, city })
-                      }
-                      onOpenMap={handleOpenFilteredMap}
+                  {/* Qualification progress (UR) & personal LQ boost targets (pinned athlete only) */}
+                  {(isPinned || String(stats.rank) === "UR") && (
+                    <ASRLqOpportunities
+                      player={meta || player}
+                      performances={runs}
+                      mode={contentMode}
+                      coursesCount={stats.courses}
+                      isHydrating={isPlayerHydrating}
+                      isPinned={isPinned}
+                      dataContext={dataContext}
                       theme={theme}
-                      collapsible
+                      onEntityClick={onEntityClick}
+                      onFindUnrunCourses={handleFindUnrunCourses}
+                      onFindBoostCourses={handleFindBoostCourses}
                     />
                   )}
 
@@ -1230,28 +1327,86 @@ export const PlayerDetails = React.memo(
                           <span>Map ({filteredRankListSets.length})</span>
                         </button>
                       )}
-                      {rankListSets.length > 1 && (
-                        <InspectorSortMenu
-                          theme={theme}
-                          ariaLabel="Sort verified sets"
-                          value={setSort}
-                          direction={setSortDir}
-                          options={[
-                            { value: "impact", label: "Impact", desc: "Most verified runs" },
-                            { value: "date", label: "Date", desc: "Date course was set" },
-                            { value: "name", label: "Name", desc: "Alphabetical" },
-                          ]}
-                          onSelect={(next) => {
-                            setSetSort(next);
-                            setSetSortDir(next === "name" ? "asc" : "desc");
-                          }}
-                          onToggleDirection={() =>
-                            setSetSortDir((d) => (d === "desc" ? "asc" : "desc"))
-                          }
-                        />
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {hasMultiSetLocations && (
+                          <button
+                            type="button"
+                            aria-pressed={
+                              showSetLocFilter ||
+                              Boolean(setLocFilter.country || setLocFilter.city)
+                            }
+                            aria-label="Filter sets by location"
+                            title="Filter sets by country or city"
+                            onClick={() => setShowSetLocFilter((v) => !v)}
+                            className={cn(
+                              "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                              setLocFilter.country || setLocFilter.city
+                                ? "bg-orange-600 border-orange-500 text-white"
+                                : showSetLocFilter
+                                  ? isDark
+                                    ? "bg-white/10 border-white/20 text-white"
+                                    : "bg-zinc-900 border-zinc-900 text-white"
+                                  : isDark
+                                    ? "bg-zinc-900/90 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
+                                    : "bg-zinc-100 border-black/[0.08] text-zinc-700 hover:text-black hover:bg-zinc-200",
+                            )}
+                          >
+                            <Globe size={13} className="shrink-0" />
+                            {(setLocFilter.city || setLocFilter.country) && (
+                              <span className="truncate max-w-[96px]">
+                                {setLocFilter.city || setLocFilter.country}
+                              </span>
+                            )}
+                          </button>
+                        )}
+
+                        {rankListSets.length > 1 && (
+                          <InspectorSortMenu
+                            theme={theme}
+                            ariaLabel="Sort verified sets"
+                            value={setSort}
+                            direction={setSortDir}
+                            options={[
+                              { value: "impact", label: "Impact", desc: "Most verified runs" },
+                              { value: "date", label: "Date", desc: "Date course was set" },
+                              { value: "name", label: "Name", desc: "Alphabetical" },
+                            ]}
+                            onSelect={(next) => {
+                              setSetSort(next);
+                              setSetSortDir(next === "name" ? "asc" : "desc");
+                            }}
+                            onToggleDirection={() =>
+                              setSetSortDir((d) => (d === "desc" ? "asc" : "desc"))
+                            }
+                          />
+                        )}
+                      </div>
                     </div>
                   )}
+
+                  {(showSetLocFilter ||
+                    Boolean(setLocFilter.country || setLocFilter.city)) &&
+                    rankListSets.length > 0 && (
+                      <ASRLocationsCard
+                        items={rankListSets}
+                        cMet={dataContext?.cMet}
+                        mode="sets"
+                        selectedCountry={setLocFilter.country}
+                        selectedCity={setLocFilter.city}
+                        onSelectFilter={(country, city) =>
+                          setSetLocFilter({ country, city })
+                        }
+                        onOpenMap={(country, city) =>
+                          handleOpenFilteredMap(
+                            country,
+                            city,
+                            meta?.name || player.name,
+                          )
+                        }
+                        theme={theme}
+                        collapsible={false}
+                      />
+                    )}
 
                   <CompactKpiStrip
                     theme={theme}
@@ -1284,28 +1439,6 @@ export const PlayerDetails = React.memo(
                       },
                     ]}
                   />
-
-                  {rankListSets.length > 0 && (
-                    <ASRLocationsCard
-                      items={rankListSets}
-                      cMet={dataContext?.cMet}
-                      mode="sets"
-                      selectedCountry={setLocFilter.country}
-                      selectedCity={setLocFilter.city}
-                      onSelectFilter={(country, city) =>
-                        setSetLocFilter({ country, city })
-                      }
-                      onOpenMap={(country, city) =>
-                        handleOpenFilteredMap(
-                          country,
-                          city,
-                          meta?.name || player.name,
-                        )
-                      }
-                      theme={theme}
-                      collapsible
-                    />
-                  )}
 
                   {filteredRankListSets.length > 0 ? (
                     <ASRRankList

@@ -1431,6 +1431,46 @@ export const parseCourseDifficulty = (diff: string): string => {
   return diff;
 };
 
+const DIFFICULTY_TIER_LABELS: Record<
+  string,
+  { emoji: string; label: string }
+> = {
+  "1": { emoji: "🟢", label: "Green- (1/9)" },
+  "2": { emoji: "🟢", label: "Green (2/9)" },
+  "3": { emoji: "🟢", label: "Green+ (3/9)" },
+  "4": { emoji: "🔵", label: "Blue- (4/9)" },
+  "5": { emoji: "🔵", label: "Blue (5/9)" },
+  "6": { emoji: "🔵", label: "Blue+ (6/9)" },
+  "7": { emoji: "⚫", label: "Black- (7/9)" },
+  "8": { emoji: "⚫", label: "Black (8/9)" },
+  "9": { emoji: "⚫", label: "Black+ (9/9)" },
+};
+
+export const formatCourseDifficulty = (
+  raw: string | null | undefined,
+  opts?: { withEmoji?: boolean },
+): string | null => {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (
+    !trimmed ||
+    trimmed === "-" ||
+    trimmed === "—" ||
+    trimmed.toUpperCase() === "NONE" ||
+    trimmed.toUpperCase() === "UNKNOWN"
+  ) {
+    return null;
+  }
+  const normalized = parseCourseDifficulty(trimmed);
+  if (!normalized || normalized === "-") return null;
+  const mapped = DIFFICULTY_TIER_LABELS[normalized];
+  const withEmoji = opts?.withEmoji ?? true;
+  if (mapped) {
+    return withEmoji ? `${mapped.emoji} ${mapped.label}` : mapped.label;
+  }
+  return trimmed;
+};
+
 export const parseSafeHttpUrl = (raw: string | null | undefined): URL | null => {
   if (!raw) return null;
   const trimmed = String(raw).trim();

@@ -218,7 +218,8 @@ export const ASRListItem = React.memo(
             {subtitle && (
               <div
                 className={cn(
-                  "text-[11px] font-bold uppercase truncate mt-0.5 w-fit max-w-full",
+                  "text-[11px] font-bold uppercase mt-0.5 w-fit max-w-full min-w-0",
+                  typeof subtitle === "string" && "truncate",
                   isUnclaimed
                     ? theme === "dark"
                       ? "text-zinc-600"

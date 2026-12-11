@@ -1,5 +1,6 @@
 import {
   createSlug,
+  formatCourseDifficulty,
   formatLocation,
   getCombinedFlags,
   isCoarsePointerDevice,
@@ -685,11 +686,14 @@ export async function renderCourseStoryCardBlob(
     throw new Error("Canvas 2D context unavailable");
   }
 
+  const formattedDifficulty = formatCourseDifficulty(input.course.difficulty, {
+    withEmoji: false,
+  });
   const modeBadge =
     input.mode === "2026"
       ? "2026 COURSE BOARD"
-      : input.course.difficulty
-        ? String(input.course.difficulty).toUpperCase()
+      : formattedDifficulty
+        ? `OFFICIAL · ${formattedDifficulty.toUpperCase()}`
         : "OFFICIAL COURSE";
   drawObsidianStoryBase(ctx, width, height, modeBadge);
 
@@ -772,11 +776,20 @@ export async function renderCourseStoryCardBlob(
   });
 
   // 4-Column Course DNA Strip
+  const formatCompactMeters = (val: number | null, prefix = ""): string => {
+    if (val === null || !Number.isFinite(val)) return "—";
+    const numStr = Number.isInteger(val)
+      ? val.toLocaleString("en-US")
+      : val.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return `${prefix}${numStr}m`;
+  };
   const parsedLen = parseCourseMetric(input.course.length);
   const parsedElev = parseCourseMetric(input.course.elevation);
   const elevRaw = String(input.course.elevation ?? "").trim();
+  const isSignedDeltaElev = elevRaw.startsWith("+") || elevRaw.startsWith("-");
   const elevPrefix =
     parsedElev !== null && parsedElev > 0 && elevRaw.startsWith("+") ? "+" : "";
+  const checkpointsStr = String(input.course.checkpoints ?? "").trim();
 
   const dnaY = 704;
   const dnaH = 166;
@@ -785,21 +798,29 @@ export async function renderCourseStoryCardBlob(
   const dnaItems = [
     {
       label: "LENGTH",
-      value: parsedLen && parsedLen > 0 ? `${parsedLen.toFixed(2)}m` : "—",
-    },
-    {
-      label: "ELEVATION",
       value:
-        parsedElev !== null ? `${elevPrefix}${parsedElev.toFixed(2)}m` : "—",
+        parsedLen !== null && parsedLen > 0
+          ? formatCompactMeters(parsedLen)
+          : "—",
     },
     {
-      label: "CHECKPOINTS",
-      value: input.course.checkpoints
-        ? String(input.course.checkpoints)
-        : "—",
+      label: isSignedDeltaElev ? "ELEVATION" : "ALTITUDE",
+      value:
+        parsedElev !== null
+          ? formatCompactMeters(parsedElev, elevPrefix)
+          : "—",
     },
+    checkpointsStr
+      ? {
+          label: "CHECKPOINTS",
+          value: checkpointsStr,
+        }
+      : {
+          label: "RUNS",
+          value: String(Math.round(Number(input.totalRuns || 0))),
+        },
     {
-      label: "ATHLETES",
+      label: "PLAYERS",
       value: String(Math.round(Number(input.totalPlayers || 0))),
     },
   ];

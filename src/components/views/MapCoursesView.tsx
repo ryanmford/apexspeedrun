@@ -1250,7 +1250,11 @@ export const MapCoursesView = React.memo(
                   })}
                 </div>
               </div>
-            ) : !hasPinnedFilter ? (
+            ) : !hasPinnedFilter &&
+              ((visibleRealCoursesCount === 0 &&
+                searchedRealCoursesCount > 0) ||
+                activeFilterCount > 0 ||
+                eventType === "2026") ? (
               <div className="flex items-center justify-between gap-2 px-1">
                 {visibleRealCoursesCount === 0 &&
                 searchedRealCoursesCount > 0 ? (

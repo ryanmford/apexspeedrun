@@ -339,7 +339,7 @@ export const TeamDetails = React.memo(
               {teamFlag && (
                 <span className="shrink-0 leading-none">{teamFlag}</span>
               )}
-              <span className="truncate">{tMeta?.name || team.name}</span>
+              <span>{tMeta?.name || team.name}</span>
             </span>
           }
           subtitle={

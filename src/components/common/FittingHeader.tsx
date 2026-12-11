@@ -21,6 +21,7 @@ export const FittingHeader = React.memo(
     const containerRef = useRef<HTMLHeadingElement>(null);
     const textRef = useRef<HTMLDivElement>(null);
     const [scale, setScale] = useState(1);
+    const [scaledHeight, setScaledHeight] = useState<number | null>(null);
     const [hasMeasured, setHasMeasured] = useState(false);
 
     useLayoutEffect(() => {
@@ -28,13 +29,21 @@ export const FittingHeader = React.memo(
         if (containerRef.current && textRef.current) {
           const containerWidth = containerRef.current.clientWidth;
           const textWidth = textRef.current.scrollWidth;
+          const rawHeight = textRef.current.offsetHeight;
 
           if (textWidth > 0 && containerWidth > 0) {
-            const ratio = (containerWidth * 0.95) / textWidth;
+            const ratio = (containerWidth * 0.96) / textWidth;
             const nextScale = Math.min(1.0, ratio);
             setScale((prev) =>
               Math.abs(prev - nextScale) < 0.001 ? prev : nextScale,
             );
+            if (rawHeight > 0) {
+              const nextHeight =
+                nextScale < 0.995 ? Math.ceil(rawHeight * nextScale) : null;
+              setScaledHeight((prev) =>
+                prev === nextHeight ? prev : nextHeight,
+              );
+            }
           }
         }
       };
@@ -65,8 +74,9 @@ export const FittingHeader = React.memo(
     return (
       <h1
         ref={containerRef}
+        style={scaledHeight ? { height: `${scaledHeight}px` } : undefined}
         className={cn(
-          "w-full flex items-center relative overflow-hidden",
+          "w-full flex items-center relative overflow-x-clip overflow-y-visible",
           alignmentClasses[align],
           className,
           "theme-text-base",
@@ -83,7 +93,7 @@ export const FittingHeader = React.memo(
               : "none",
             transformOrigin: transformOriginMap[align],
             width: "max-content",
-            padding: "0.15em 0",
+            padding: "0.1em 0",
             backfaceVisibility: "hidden",
             WebkitFontSmoothing: "antialiased",
           }}

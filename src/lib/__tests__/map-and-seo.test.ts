@@ -18,6 +18,7 @@ import {
   captureInboundUtms,
   forwardStoredUtms,
   buildAuditPostTemplate,
+  formatCourseDifficulty,
 } from "../asr-utils";
 import { calculateWofStats } from "../asr-data";
 import { getInspectorDataForPath } from "../../hooks/useDerivedData";
@@ -1218,6 +1219,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       "utf-8",
     );
     expect(courseDetailsSrc).not.toContain('"2026-03-01"');
+    expect(courseDetailsSrc).not.toContain("courseDnaSummary");
     expect(courseDetailsSrc).toContain(
       "Queue Full (${MAX_SESSION_QUEUE_COURSES}/${MAX_SESSION_QUEUE_COURSES})",
     );
@@ -1416,7 +1418,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "views", "RankingsView.tsx"),
       "utf-8",
     );
-    expect(rankingsSrc).toContain("courses to get ranked");
+    expect(rankingsSrc).not.toContain("HomePinPromptCard");
     expect(rankingsSrc).not.toContain("courses to rank (else UR)");
     expect(rankingsSrc).toContain('{ label: "TEAMS", value: "teams" }');
     expect(rankingsSrc).not.toContain('{ label: "CLUBS", value: "clubs" }');
@@ -1510,6 +1512,60 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(manifestRaw).toContain('"short_name": "Stats"');
     expect(manifestRaw).not.toContain('"/rankings?mode=records"');
     expect(manifestRaw).not.toContain("World records");
+  });
+
+  it("enforces SPEED-058 text-clipping fixes, difficulty/altitude formatting, and cross-view decluttering", () => {
+    const root = process.cwd();
+
+    expect(formatCourseDifficulty("")).toBeNull();
+    expect(formatCourseDifficulty("-")).toBeNull();
+    expect(formatCourseDifficulty("NONE")).toBeNull();
+    expect(formatCourseDifficulty("5")).toBe("🔵 Blue (5/9)");
+    expect(formatCourseDifficulty("5", { withEmoji: false })).toBe("Blue (5/9)");
+    expect(formatCourseDifficulty("Blue+", { withEmoji: false })).toBe("Blue+ (6/9)");
+    expect(formatCourseDifficulty("9")).toBe("⚫ Black+ (9/9)");
+
+    const cssSrc = fs.readFileSync(
+      path.join(root, "src", "index.css"),
+      "utf-8",
+    );
+    expect(cssSrc).toContain("font-synthesis-weight: none;");
+    expect(cssSrc).toContain('"Apple Color Emoji"');
+
+    const fittingSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "FittingHeader.tsx"),
+      "utf-8",
+    );
+    expect(fittingSrc).toContain("overflow-x-clip overflow-y-visible");
+    expect(fittingSrc).toContain("scaledHeight");
+
+    const kpiSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "home", "HomeKpiGrid.tsx"),
+      "utf-8",
+    );
+    expect(kpiSrc).not.toContain("ALL STATS");
+
+    const recentSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "home",
+        "RecentActivitySection.tsx",
+      ),
+      "utf-8",
+    );
+    expect(recentSrc).not.toContain("ASRWeeklyActivityChart");
+
+    const courseSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
+      "utf-8",
+    );
+    expect(courseSrc).toContain("formatCourseDifficulty");
+    expect(courseSrc).toContain('"Altitude"');
+    expect(courseSrc).not.toContain('label: "Men\'s Record"');
+    expect(courseSrc).not.toContain('label: "Women\'s Record"');
   });
 });
 

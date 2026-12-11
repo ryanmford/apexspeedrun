@@ -21,7 +21,6 @@ import {
   prefetchCourseDetail,
   cancelPrefetchCourseDetail,
 } from "../../../hooks/useASRData";
-import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
 import { ASREmptyState } from "../../common/ASREmptyState";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import type { CourseData, RecentFeedItem } from "../../../types";
@@ -33,8 +32,6 @@ export interface RecentSetItem extends CourseData {
 interface RecentActivitySectionProps {
   isLoading: boolean;
   theme?: "light" | "dark";
-  allSetsWithDates: { date: string; count?: number }[];
-  allRunsWithDates: { date: string; count?: number }[];
   recentSets: RecentSetItem[];
   recentFeed: RecentFeedItem[];
   homeVisibleSets: number;
@@ -95,8 +92,6 @@ export const RecentActivitySection = React.memo(
   ({
     isLoading,
     theme = "dark",
-    allSetsWithDates,
-    allRunsWithDates,
     recentSets,
     recentFeed,
     homeVisibleSets,
@@ -692,15 +687,6 @@ export const RecentActivitySection = React.memo(
             </div>
           )}
 
-          {/* 52-Week Activity Trend Below Live Feed */}
-          <div className="p-4 sm:p-6 border-t border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/40 dark:bg-white/[0.01]">
-            <ASRWeeklyActivityChart
-              runs={isRunsTab ? allRunsWithDates : allSetsWithDates}
-              type={isRunsTab ? "run" : "set"}
-              themeColor={isRunsTab ? "orange" : "emerald"}
-              isLoading={isLoading}
-            />
-          </div>
         </div>
       </div>
     );

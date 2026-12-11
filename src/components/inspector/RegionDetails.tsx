@@ -511,7 +511,7 @@ export const RegionDetails = React.memo(
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{finalFlag}</span>
-              <span className="truncate">{region.name}</span>
+              <span>{region.name}</span>
             </span>
           }
           subtitle={

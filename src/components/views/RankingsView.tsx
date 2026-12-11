@@ -8,7 +8,6 @@ import {
   type InspectorSortOption,
 } from "../common/ASRPrimitives";
 import { AnimatedListView } from "../common/AnimatedListView";
-import { HomePinPromptCard } from "./home/HomePinPromptCard";
 import type { ASRDataTableRef } from "../list/ASRDataTable";
 import { PlayerProfile, SetterProfile, TeamProfile } from "../../types";
 import {
@@ -21,7 +20,6 @@ import {
 } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
-import { getRequiredCoursesForDivision } from "../../lib/asr-data-compute";
 import { HOFSkeleton } from "../common/Skeletons";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import {
@@ -893,17 +891,19 @@ export const RankingsView = React.memo(
     }: {
       searchedData: (PlayerProfile | SetterProfile | TeamProfile)[];
     }) => {
-      const filteredIdx =
-        uiMode === "players" && pinnedEntry?.inCurrentDiv && pinnedPlayerKey
-          ? searchedData.findIndex(
-              (item) =>
-                !(item as { isDivider?: boolean }).isDivider &&
-                (item as PlayerProfile).pKey === pinnedPlayerKey,
-            )
-          : -1;
+      if (uiMode !== "players" || !pinnedEntry || !pinnedPlayerKey) {
+        return null;
+      }
+
+      const filteredIdx = pinnedEntry.inCurrentDiv
+        ? searchedData.findIndex(
+            (item) =>
+              !(item as { isDivider?: boolean }).isDivider &&
+              (item as PlayerProfile).pKey === pinnedPlayerKey,
+          )
+        : -1;
 
       const handleJumpToPinned = () => {
-        if (!pinnedEntry || !pinnedPlayerKey) return;
         if (!pinnedEntry.inCurrentDiv) {
           pendingJumpKeyRef.current = pinnedPlayerKey;
           handleGenChange(pinnedEntry.targetGen);
@@ -917,67 +917,28 @@ export const RankingsView = React.memo(
         }
       };
 
-      if (uiMode === "hof") {
-        return (
-          <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase pt-0.5">
-            Career milestones, streaks &amp; country medals · 10+ courses for
-            Men&apos;s Top LQ &amp; CR % (4+ Women&apos;s)
-          </p>
-        );
-      }
-
-      const reqCoursesToRank = getRequiredCoursesForDivision(
-        uiGen,
-        eventType === "2026" ? "2026" : "all-time",
-      );
-
       return (
-        <div className="flex flex-col gap-2 pt-0.5 w-full">
-          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-            {uiMode === "players" ? (
-              <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
-                {`Run ${reqCoursesToRank}+ courses to get ranked`}
-              </p>
-            ) : uiMode === "teams" ? (
-              <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
-                {uiClubType === "teams"
-                  ? "Teams ranked by cumulative roster points"
-                  : "Gyms ranked by cumulative roster points"}
-              </p>
-            ) : (
-              <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500 tracking-wider uppercase">
-                Ranked by total runs logged across courses set
-              </p>
+        <div className="flex items-center justify-end pt-0.5 w-full">
+          <button
+            type="button"
+            onClick={handleJumpToPinned}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              isDark
+                ? "bg-orange-500/10 border-orange-500/25 text-orange-400 hover:bg-orange-500/20"
+                : "bg-orange-50 border-orange-500/25 text-orange-600 hover:bg-orange-100/80",
             )}
-
-            {uiMode === "players" && pinnedEntry && (
-              <div className="flex items-center gap-1.5 ml-auto">
-                <button
-                  type="button"
-                  onClick={handleJumpToPinned}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    isDark
-                      ? "bg-orange-500/10 border-orange-500/25 text-orange-400 hover:bg-orange-500/20"
-                      : "bg-orange-50 border-orange-500/25 text-orange-600 hover:bg-orange-100/80",
-                  )}
-                >
-                  <Crosshair size={12} />
-                  <span className="truncate max-w-[160px]">
-                    {pinnedEntry.name}
-                    {pinnedEntry.rank && pinnedEntry.rank !== "UR"
-                      ? ` (#${pinnedEntry.rank})`
-                      : !pinnedEntry.inCurrentDiv
-                        ? ` (${pinnedEntry.targetGen === "F" ? "W" : "M"})`
-                        : ""}
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
-          {uiMode === "players" && !pinnedPlayerKey && (
-            <HomePinPromptCard theme={theme} compact />
-          )}
+          >
+            <Crosshair size={12} />
+            <span className="truncate max-w-[180px]">
+              {pinnedEntry.name}
+              {pinnedEntry.rank && pinnedEntry.rank !== "UR"
+                ? ` (#${pinnedEntry.rank})`
+                : !pinnedEntry.inCurrentDiv
+                  ? ` (${pinnedEntry.targetGen === "F" ? "W" : "M"})`
+                  : ""}
+            </span>
+          </button>
         </div>
       );
     };

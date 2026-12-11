@@ -58,40 +58,7 @@ export const HomeView = React.memo(() => {
   const { navigateToEntity } = useAppNavigation();
 
   const courseList_AT = useDataStore((s) => s.courseList_AT);
-  const teamList_gyms_AT = useDataStore((s) => s.teamList_gyms_AT);
-  const teamList_teams_AT = useDataStore((s) => s.teamList_teams_AT);
-  const atPerfs = useDataStore((s) => s.atPerfs);
-  const atMet = useDataStore((s) => s.atMet);
   const dnMap = useDataStore((s) => s.dnMap);
-  const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
-  const weeklyRunActivity = useDataStore((s) => s.weeklyRunActivity);
-  const snapshotKind = useDataStore((s) => s.snapshotKind);
-  const isHydratingDetails = snapshotKind === "directory";
-
-  const allRunsWithDates = useMemo(() => {
-    if (Array.isArray(weeklyRunActivity) && weeklyRunActivity.length > 0) {
-      return weeklyRunActivity;
-    }
-    if (
-      snapshotKind === "full" &&
-      courseRunsHistory &&
-      Object.keys(courseRunsHistory).length > 0
-    ) {
-      return Object.values(courseRunsHistory).flatMap((runs) =>
-        runs
-          .filter((r): r is typeof r & { date: string } => Boolean(r.date))
-          .map((r) => ({ date: r.date })),
-      );
-    }
-    return [];
-  }, [weeklyRunActivity, snapshotKind, courseRunsHistory]);
-
-  const allSetsWithDates = useMemo(() => {
-    if (!masterCourseList) return [];
-    return masterCourseList
-      .filter((c): c is CourseData & { dateSet: string } => Boolean(c.dateSet))
-      .map((c) => ({ date: c.dateSet }));
-  }, [masterCourseList]);
 
   const recentSets = useMemo<RecentSetItem[]>(() => {
     if (!masterCourseList || !masterCourseList.length) return [];
@@ -374,82 +341,6 @@ export const HomeView = React.memo(() => {
     dnMap,
   ]);
 
-  const {
-    totalGyms,
-    totalTeams,
-    totalMedals,
-    playerCountries,
-    teamCountries,
-    totalFires,
-    totalCoins,
-  } = useMemo(() => {
-    const tGyms = teamList_gyms_AT?.length || 0;
-    const tTeams = teamList_teams_AT?.length || 0;
-    let tMedals = 0;
-    if (atPerfs && snapshotKind !== "directory") {
-      Object.values(atPerfs).forEach((runs) => {
-        if (Array.isArray(runs)) {
-          runs.forEach((r) => {
-            if (r.rank >= 1 && r.rank <= 3) tMedals++;
-          });
-        }
-      });
-    }
-
-    const flagRegex = /[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/g;
-
-    const pFlags = new Set<string>();
-    [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p) => {
-      if (p.isDivider || !p.region) return;
-      const matches = String(p.region).match(flagRegex);
-      if (matches) matches.forEach((m) => pFlags.add(m));
-    });
-
-    const tFlags = new Set<string>();
-    [...(teamList_teams_AT || []), ...(teamList_gyms_AT || [])].forEach((t) => {
-      if (t.flag) {
-        const matches = String(t.flag).match(flagRegex);
-        if (matches) matches.forEach((m) => tFlags.add(m));
-      }
-    });
-
-    let tFires = 0;
-    if (atPerfs && snapshotKind !== "directory") {
-      Object.values(atPerfs).forEach((runs) => {
-        if (Array.isArray(runs)) {
-          runs.forEach((r) => {
-            tFires += r.fireCount || 0;
-          });
-        }
-      });
-    }
-
-    let tCoins = 0;
-    if (atMet) {
-      Object.values(atMet).forEach((p) => {
-        tCoins += p.contributionScore || 0;
-      });
-    }
-
-    return {
-      totalGyms: tGyms,
-      totalTeams: tTeams,
-      totalMedals: tMedals,
-      playerCountries: pFlags.size,
-      teamCountries: tFlags.size,
-      totalFires: tFires,
-      totalCoins: tCoins,
-    };
-  }, [
-    teamList_gyms_AT,
-    teamList_teams_AT,
-    playerList_M_AT,
-    playerList_F_AT,
-    atPerfs,
-    atMet,
-    snapshotKind,
-  ]);
-
   const handleGetStarted = useCallback(
     () => setShowOnboarding(true),
     [setShowOnboarding],
@@ -462,9 +353,6 @@ export const HomeView = React.memo(() => {
     () => navigate("/courses"),
     [navigate],
   );
-  const handleNavigateTeams = useCallback(() => {
-    navigate("/rankings?mode=teams");
-  }, [navigate]);
   const handleNavigateHof = useCallback(
     () => navigate("/rankings?mode=hof"),
     [navigate],
@@ -520,18 +408,9 @@ export const HomeView = React.memo(() => {
 
         <HomeKpiGrid
           isLoading={isLoading}
-          isHydratingDetails={isHydratingDetails}
           kpi={kpiStats}
-          totalGyms={totalGyms}
-          totalTeams={totalTeams}
-          totalMedals={totalMedals}
-          playerCountries={playerCountries}
-          teamCountries={teamCountries}
-          totalFires={totalFires}
-          totalCoins={totalCoins}
           onNavigatePlayers={handleNavigatePlayers}
           onNavigateCourses={handleNavigateCourses}
-          onNavigateTeams={handleNavigateTeams}
           onNavigateHof={handleNavigateHof}
           onNavigateRegions={handleNavigateRegions}
         />
@@ -539,8 +418,6 @@ export const HomeView = React.memo(() => {
         <RecentActivitySection
           isLoading={isLoading}
           theme={theme}
-          allSetsWithDates={allSetsWithDates}
-          allRunsWithDates={allRunsWithDates}
           recentSets={recentSets}
           recentFeed={recentFeed}
           homeVisibleSets={homeVisibleSets}

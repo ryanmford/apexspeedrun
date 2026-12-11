@@ -18,6 +18,7 @@ import {
   cn,
   createSlug,
   extractYouTubeId,
+  formatCourseDifficulty,
   formatLocation,
   getCombinedFlags,
   isSafeHttpUrl,
@@ -612,54 +613,33 @@ export const CourseDetails = React.memo(
         );
       };
       const items: InspectorSpecItem[] = [];
-      if (crTimeM > 0) {
+      const formattedDiff = formatCourseDifficulty(meta.difficulty);
+      if (formattedDiff) {
         items.push({
-          label: "Men's Record",
-          value: <span className="normal-case">{crTimeM.toFixed(2)}s</span>,
+          label: "Difficulty",
+          value: <span className="normal-case">{formattedDiff}</span>,
         });
       }
-      if (crTimeF > 0) {
-        items.push({
-          label: "Women's Record",
-          value: <span className="normal-case">{crTimeF.toFixed(2)}s</span>,
-        });
-      }
-      const allTimeAthletesCount =
-        nonInterimRecordsM.length + nonInterimRecordsF.length ||
-        Number(meta.totalAllTimeAthletes || 0);
-      if (allTimeAthletesCount > 0) {
-        items.push({
-          label: "Players",
-          value: allTimeAthletesCount.toLocaleString(),
-        });
-      }
-      const allTimeRunsCount = Number(
-        meta.totalAllTimeRuns || meta.totalRuns || allTimeAthletesCount || 0,
-      );
-      if (allTimeRunsCount > 0) {
-        items.push({
-          label: "Total Runs",
-          value: allTimeRunsCount.toLocaleString(),
-        });
-      }
-      if (meta.difficulty) items.push({ label: "Difficulty", value: String(meta.difficulty) });
       const parsedLength = parseMetricNum(meta.length);
       if (parsedLength !== null && parsedLength > 0) {
         items.push({ label: "Length", value: formatMeters(parsedLength) });
       }
       const parsedElevation = parseMetricNum(meta.elevation);
       if (parsedElevation !== null) {
-        const hasExplicitPlus = String(meta.elevation ?? "").trim().startsWith("+");
+        const elevRawStr = String(meta.elevation ?? "").trim();
+        const isSignedDelta =
+          elevRawStr.startsWith("+") || elevRawStr.startsWith("-");
+        const hasExplicitPlus = elevRawStr.startsWith("+");
         items.push({
-          label: "Elevation",
+          label: isSignedDelta ? "Elevation" : "Altitude",
           value: formatMeters(parsedElevation, hasExplicitPlus),
         });
       }
       if (meta.checkpoints) items.push({ label: "Checkpoints", value: String(meta.checkpoints) });
       if (meta.type) items.push({ label: "Type", value: String(meta.type) });
-      if (meta.dateSet) items.push({ label: "Date Set", value: String(meta.dateSet) });
       if (meta.startType) items.push({ label: "Start", value: String(meta.startType) });
       if (meta.shape) items.push({ label: "Shape", value: String(meta.shape) });
+      if (meta.dateSet) items.push({ label: "Date Set", value: String(meta.dateSet) });
       if (meta.textures) items.push({ label: "Textures", value: String(meta.textures), fullWidth: true });
       if (meta.interfaces) items.push({ label: "Interfaces", value: String(meta.interfaces), fullWidth: true });
       if (destinationParam) {
@@ -696,17 +676,7 @@ export const CourseDetails = React.memo(
         });
       }
       return items;
-    }, [
-      crTimeM,
-      crTimeF,
-      nonInterimRecordsM.length,
-      nonInterimRecordsF.length,
-      meta,
-      destinationParam,
-      handleCopyGps,
-      copiedGps,
-      isDark,
-    ]);
+    }, [meta, destinationParam, handleCopyGps, copiedGps, isDark]);
 
     const directionsUrl = destinationParam
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
@@ -1071,41 +1041,6 @@ export const CourseDetails = React.memo(
       </div>
     );
 
-    const courseDnaSummary = useMemo(() => {
-      const parseNum = (raw: unknown): number | null => {
-        if (raw === null || raw === undefined) return null;
-        const cleaned = String(raw).trim().replace(/[^0-9.+-]/g, "");
-        if (!cleaned) return null;
-        const n = Number(cleaned);
-        return Number.isFinite(n) ? n : null;
-      };
-      const fmtMeters = (val: number, preservePlus = false) => {
-        const prefix = preservePlus && val > 0 ? "+" : "";
-        const num = Number.isInteger(val)
-          ? val.toLocaleString()
-          : val.toLocaleString(undefined, { maximumFractionDigits: 2 });
-        return `${prefix}${num}m`;
-      };
-
-      const parts: string[] = [];
-      const len = parseNum(meta.length);
-      if (len !== null && len > 0) {
-        parts.push(fmtMeters(len));
-      }
-      const elev = parseNum(meta.elevation);
-      if (elev !== null) {
-        const hasPlus = String(meta.elevation ?? "").trim().startsWith("+");
-        parts.push(`${fmtMeters(elev, hasPlus || elev > 0)} elev`);
-      }
-      if (meta.checkpoints) {
-        parts.push(`${meta.checkpoints} CPs`);
-      }
-      if (meta.difficulty) {
-        parts.push(String(meta.difficulty));
-      }
-      return parts.join(" · ");
-    }, [meta.length, meta.elevation, meta.checkpoints, meta.difficulty]);
-
     const showStandaloneRulesBtn = Boolean(rulesUrl && !activeShowcaseVideo);
     const actionCount =
       1 + (showStandaloneRulesBtn ? 1 : 0) + (directionsUrl ? 1 : 0);
@@ -1127,7 +1062,7 @@ export const CourseDetails = React.memo(
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{getCombinedFlags(meta)}</span>
-              <span className="truncate">{cName}</span>
+              <span>{cName}</span>
             </span>
           }
           subtitle={
@@ -1139,7 +1074,7 @@ export const CourseDetails = React.memo(
                   aria-label={`View ${cName} on Course Map`}
                   title="View course on Map"
                   className={cn(
-                    "group inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-left text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-md min-w-0",
+                    "group relative inline-flex items-center gap-1.5 py-0.5 text-left text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-md min-w-0 after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1",
                     isDark
                       ? "text-zinc-400 hover:text-white"
                       : "text-zinc-500 hover:text-zinc-950",
@@ -1178,17 +1113,6 @@ export const CourseDetails = React.memo(
             </div>
           }
         />
-
-        {courseDnaSummary && (
-          <div
-            className={cn(
-              "px-4 pb-2.5 -mt-1.5 font-mono text-[11px] font-bold tracking-wide tabular-nums truncate",
-              isDark ? "text-zinc-400" : "text-zinc-600",
-            )}
-          >
-            {courseDnaSummary}
-          </div>
-        )}
 
         {/* Single-Row Dynamic Action Bar — hides unavailable or already-staged links */}
         <div

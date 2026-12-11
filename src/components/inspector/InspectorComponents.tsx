@@ -34,7 +34,7 @@ export const ProfileHeader = React.memo(
   ({ avatar, title, subtitle, extra, theme, noBorder }: ProfileHeaderProps) => (
     <div
       className={cn(
-        "px-4 pt-4 pb-3.5 flex flex-col gap-3 relative overflow-hidden transition-colors",
+        "px-4 pt-4 pb-3.5 flex flex-col gap-3 relative transition-colors",
         !noBorder &&
           (theme === "dark"
             ? "border-b border-white/[0.06]"

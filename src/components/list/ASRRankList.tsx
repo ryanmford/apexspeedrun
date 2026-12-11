@@ -563,7 +563,7 @@ export const ASRRankList = ({
                                     flag: getCombinedFlags(item, meta),
                                   });
                                 }}
-                                className="pointer-events-auto hover:underline active:opacity-50 transition-all text-left truncate cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded px-1 -mx-1 py-1 -my-1"
+                                className="relative pointer-events-auto inline-block max-w-full truncate hover:underline active:opacity-50 transition-all text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1.5"
                               >
                                 {locText}
                               </button>
