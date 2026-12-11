@@ -52,14 +52,27 @@
           for (var i = 0; i < utmKeys.length; i++) {
             var k = utmKeys[i];
             var v = url.searchParams.get(k);
-            if (v && v.length <= 128) {
-              if (!capturedUtm) capturedUtm = {};
-              capturedUtm[k] = v;
+            if (v) {
+              var trimmed = v.trim();
+              if (trimmed && trimmed.length <= 128) {
+                if (!capturedUtm) capturedUtm = {};
+                capturedUtm[k] = trimmed;
+              }
             }
           }
           if (capturedUtm) {
             try {
-              sessionStorage.setItem(UTM_KEY, JSON.stringify(capturedUtm));
+              var mergedUtm = capturedUtm;
+              if (!capturedUtm.utm_source) {
+                var prevRaw = sessionStorage.getItem(UTM_KEY);
+                if (prevRaw) {
+                  var prevParsed = JSON.parse(prevRaw);
+                  if (prevParsed && typeof prevParsed === "object") {
+                    mergedUtm = Object.assign({}, prevParsed, capturedUtm);
+                  }
+                }
+              }
+              sessionStorage.setItem(UTM_KEY, JSON.stringify(mergedUtm));
             } catch (e) {}
           }
           var handoff = url.searchParams.get("theme");

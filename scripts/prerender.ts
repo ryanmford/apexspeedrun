@@ -270,6 +270,80 @@ async function run() {
     }),
   );
 
+  // Static alias & index stub pages so GitHub Pages static deploys return HTTP 200 with canonical meta + top-of-head CSP
+  const staticAliasRoutes = [
+    {
+      segments: ["home"],
+      title: "APEX SPEED RUN",
+      description: `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`,
+      canonicalUrl: `${BASE_URL}/`,
+      ogFile: "home.png",
+    },
+    {
+      segments: ["stats"],
+      title: "GLOBAL RANKINGS — APEX SPEED RUN",
+      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+      ogFile: "rankings.png",
+    },
+    {
+      segments: ["map"],
+      title: "COURSES & MAP — APEX SPEED RUN",
+      description: `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and course records.`,
+      canonicalUrl: `${BASE_URL}/courses`,
+      ogFile: "courses.png",
+    },
+    {
+      segments: ["submit"],
+      title: "SUBMIT RUN OR COURSE — APEX SPEED RUN",
+      description: `Submit verified speed parkour run footage or new outdoor course landmarks across ${totalCountries} countries.`,
+      canonicalUrl: `${BASE_URL}/`,
+      ogFile: "home.png",
+    },
+    {
+      segments: ["teams"],
+      title: "TEAMS & GYMS — APEX SPEED RUN",
+      description: `Official speed parkour team and gym standings across ${totalPlayers} athletes and ${totalCourses} verified courses.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+      ogFile: "rankings.png",
+    },
+    {
+      segments: ["gyms"],
+      title: "GYMS — APEX SPEED RUN",
+      description: `Official speed parkour gym standings across ${totalPlayers} athletes and ${totalCourses} verified courses.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+      ogFile: "rankings.png",
+    },
+    {
+      segments: ["players"],
+      title: "GLOBAL RANKINGS — APEX SPEED RUN",
+      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+      ogFile: "rankings.png",
+    },
+    {
+      segments: ["regions"],
+      title: "REGIONS — APEX SPEED RUN",
+      description: `Verified speed parkour courses and athletes across ${totalCountries} countries.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+      ogFile: "rankings.png",
+    },
+  ];
+  await Promise.all(
+    staticAliasRoutes.map(async (alias) => {
+      const aliasHtml = injectMetaTags(baseHtml, {
+        title: alias.title,
+        description: alias.description,
+        canonicalUrl: alias.canonicalUrl,
+        ogImageUrl: `${BASE_URL}/og/${alias.ogFile}`,
+        ogImageWidth: MAPBOX_OG_WIDTH,
+        ogImageHeight: MAPBOX_OG_HEIGHT,
+        jsonLd: webAppJsonLd,
+      });
+      await writeStaticPage(alias.segments, aliasHtml);
+    }),
+  );
+
   // GitHub Pages SPA 404 fallback: keep noindex for crawlers, but emit neutral live-count brand OG tags
   // so newly added players/courses shared before the next hourly rebuild never cache "Page Not Found".
   const homeRoute = topLevelRoutes[0];

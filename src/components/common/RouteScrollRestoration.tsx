@@ -6,26 +6,33 @@ export function RouteScrollRestoration() {
   const navType = useNavigationType();
   const prevActiveLocStr = useRef<string | null>(null);
 
+  let rootLoc = location;
+  while (rootLoc.state?.backgroundLocation) {
+    rootLoc = rootLoc.state.backgroundLocation;
+  }
+  const activeLocPathname = rootLoc.pathname;
+  const activeLocKey = rootLoc.key;
+
   useLayoutEffect(() => {
-    // Only look at the root location pathname to determine page changes
-    let activeLoc = location;
-    while (activeLoc.state?.backgroundLocation) {
-      activeLoc = activeLoc.state.backgroundLocation;
+    // Query-only or modal-overlay POP/REPLACE transitions on the exact same root pathname
+    // must never yank or reset the underlying page scroll position.
+    if (prevActiveLocStr.current === activeLocPathname) {
+      return;
     }
 
-    // Ignore updates to the active loc that are just search param changes
-    const locStr = activeLoc.pathname;
     let rafId: number | null = null;
     let timerId: number | null = null;
 
     if (navType === "POP") {
       let savedScroll: string | null;
       try {
-        savedScroll = sessionStorage.getItem(`scroll-${activeLoc.key}`);
+        savedScroll =
+          sessionStorage.getItem(`scroll-${activeLocKey}`) ??
+          sessionStorage.getItem(`scroll-path-${activeLocPathname}`);
       } catch {
         savedScroll = null;
       }
-      if (savedScroll) {
+      if (savedScroll !== null) {
         const targetY = parseInt(savedScroll, 10);
         if (Number.isFinite(targetY)) {
           const attemptScroll = () => {
@@ -40,36 +47,33 @@ export function RouteScrollRestoration() {
           });
         }
       }
-    } else if (locStr !== prevActiveLocStr.current) {
-      // New page, scroll to top
+    } else if (prevActiveLocStr.current !== null) {
+      // New page pathname, scroll to top
       window.scrollTo({ top: 0, behavior: "instant" });
       rafId = requestAnimationFrame(() => {
         window.scrollTo({ top: 0, behavior: "instant" });
       });
     }
 
-    prevActiveLocStr.current = locStr;
+    prevActiveLocStr.current = activeLocPathname;
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [location.key, navType, location]);
+  }, [activeLocKey, activeLocPathname, navType]);
 
   useEffect(() => {
-    let activeLoc = location;
-    while (activeLoc.state?.backgroundLocation) {
-      activeLoc = activeLoc.state.backgroundLocation;
-    }
-    const key = activeLoc.key;
     let isThrottled = false;
     let pendingTrailing = false;
     let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     let throttleTimer: number | null = null;
 
     const persistScroll = (y: number) => {
+      const val = String(Math.round(y));
       try {
-        sessionStorage.setItem(`scroll-${key}`, String(Math.round(y)));
+        sessionStorage.setItem(`scroll-${activeLocKey}`, val);
+        sessionStorage.setItem(`scroll-path-${activeLocPathname}`, val);
       } catch {
         // Ignore storage quota or private-mode access errors
       }
@@ -105,7 +109,7 @@ export function RouteScrollRestoration() {
         persistScroll(lastScrollY);
       }
     };
-  }, [location]);
+  }, [activeLocKey, activeLocPathname]);
 
   return null;
 }

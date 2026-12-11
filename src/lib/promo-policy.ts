@@ -34,7 +34,7 @@ export type PromoIconName =
   | "shopping-bag"
   | "compass";
 
-export type PromoAccent = "orange" | "purple" | "emerald" | "amber" | "zinc";
+export type PromoAccent = "orange" | "blue" | "emerald" | "amber" | "zinc";
 
 export type PromoId =
   | "submit-run"
@@ -273,7 +273,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       subtitle: "Test precision on 100-level skill challenges",
       href: skillRunHref,
       icon: "zap",
-      accent: "purple",
+      accent: "blue",
       weight: 1,
       analyticsType: "promo_skill_run",
     },

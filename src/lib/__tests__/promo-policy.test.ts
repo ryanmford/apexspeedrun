@@ -139,6 +139,9 @@ describe("promo-policy", () => {
     expect(mentorship?.href).toContain("https://apexmovement.co/coach");
     expect(mentorship?.href).toContain("utm_campaign=coach-mentorship");
 
+    const skillRun = eligible.find((p) => p.id === "skill-run");
+    expect(skillRun?.accent).toBe("blue");
+
     const apw = eligible.find((p) => p.id === "apw");
     expect(apw?.href).toContain("q=C4C");
     expect(apw?.href).toContain("theme=light");

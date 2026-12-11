@@ -293,7 +293,7 @@ export const ASRBaseModal = React.memo(
           <div
             data-swipe-handle="true"
             className={cn(
-              "sticky top-0 z-50 px-3 sm:px-4 pb-2.5 flex flex-col border-b sm:backdrop-blur-sm pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 transition-shadow duration-200",
+              "sticky top-0 z-50 px-3 sm:px-4 pb-2.5 flex flex-col border-b sm:backdrop-blur-sm pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 transition-shadow duration-200 max-sm:touch-none",
               isDark
                 ? "bg-[#030303]/95 sm:bg-zinc-950/90 border-white/[0.08]"
                 : "bg-white/95 sm:bg-white/90 border-black/[0.08]",

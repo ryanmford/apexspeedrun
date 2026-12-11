@@ -12,6 +12,8 @@ export {
   InspectorSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
+  InstagramIcon,
+  YoutubeIcon,
 } from "../common/ASRPrimitives";
 export type {
   KpiStripItem,

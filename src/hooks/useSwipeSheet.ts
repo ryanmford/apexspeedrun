@@ -98,12 +98,14 @@ export function useSwipeSheet({
         dismissTimerRef.current = null;
       }
       clearSnapTimer();
+      dragRef.current = null;
+      clearInlineStyles();
     };
   }, [clearInlineStyles, clearSnapTimer, enabled]);
 
   const onPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLElement>) => {
-      if (!enabled || dismissTimerRef.current !== null) return;
+      if (!enabled || e.button > 0 || dismissTimerRef.current !== null) return;
       if (typeof window === "undefined" || window.innerWidth >= maxWidthPx) return;
       // Only track primary touch/pen pointers on mobile sheets (never hijack desktop mouse selection)
       if (e.pointerType === "mouse" || !e.isPrimary) return;

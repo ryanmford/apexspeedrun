@@ -1776,6 +1776,32 @@ const UTM_FORWARD_HOSTS = new Set([
   "ryanmford.github.io",
 ]);
 
+const SISTER_WEB_APP_ROOTS = [
+  CONFIG.LINKS.HQ,
+  CONFIG.LINKS.APW,
+  "https://apexspeedrun.com",
+  CONFIG.LINKS.SKILL_RUN,
+] as const;
+
+export const isSisterWebAppUrl = (rawUrl: string): boolean => {
+  if (!rawUrl) return false;
+  try {
+    const target = new URL(rawUrl);
+    const targetHost = target.hostname.toLowerCase().replace(/^www\./, "");
+    const targetPath = target.pathname.replace(/\/+$/, "");
+    return SISTER_WEB_APP_ROOTS.some((root) => {
+      const base = new URL(root);
+      const baseHost = base.hostname.toLowerCase().replace(/^www\./, "");
+      const basePath = base.pathname.replace(/\/+$/, "");
+      if (targetHost !== baseHost) return false;
+      if (!basePath) return true;
+      return targetPath === basePath || targetPath.startsWith(`${basePath}/`);
+    });
+  } catch {
+    return false;
+  }
+};
+
 export const captureInboundUtms = (
   rawSearch?: string,
 ): Record<string, string> | null => {
@@ -1796,14 +1822,18 @@ export const captureInboundUtms = (
       }
     }
     if (Object.keys(captured).length === 0) return null;
+    const stored = getStoredInboundUtms();
+    const merged: Record<string, string> = captured.utm_source
+      ? { ...captured }
+      : { ...stored, ...captured };
     if (typeof sessionStorage !== "undefined") {
       try {
-        sessionStorage.setItem(INBOUND_UTM_STORAGE_KEY, JSON.stringify(captured));
+        sessionStorage.setItem(INBOUND_UTM_STORAGE_KEY, JSON.stringify(merged));
       } catch {
         // Ignore restricted sessionStorage frames
       }
     }
-    return captured;
+    return merged;
   } catch {
     return null;
   }
@@ -1831,7 +1861,7 @@ export const getStoredInboundUtms = (): Record<string, string> => {
 export const forwardStoredUtms = (rawUrl: string): string => {
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
   const stored = getStoredInboundUtms();
-  if (Object.keys(stored).length === 0) return rawUrl;
+  if (!stored.utm_source) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
     if (!UTM_FORWARD_HOSTS.has(parsed.hostname.toLowerCase())) {
@@ -1852,19 +1882,30 @@ export const buildSisterAppUrl = (
   baseUrl: string,
   options?: { path?: string; theme?: "light" | "dark"; forwardUtms?: boolean },
 ): string => {
-  const trimmedBase = baseUrl.replace(/\/+$/, "");
-  const cleanPath = options?.path ? `/${options.path.replace(/^\/+/, "")}` : "";
-  const full = `${trimmedBase}${cleanPath}`;
-  const finalize = (url: string) =>
-    options?.forwardUtms === false ? url : forwardStoredUtms(url);
+  const baseHashIdx = baseUrl.indexOf("#");
+  const rawBase = baseHashIdx >= 0 ? baseUrl.slice(0, baseHashIdx) : baseUrl;
+  let hashFragment = baseHashIdx >= 0 ? baseUrl.slice(baseHashIdx) : "";
+  const trimmedBase = rawBase.replace(/\/+$/, "");
 
-  if (!options?.theme) return finalize(full);
+  let cleanPath = "";
+  if (options?.path) {
+    const pathHashIdx = options.path.indexOf("#");
+    const rawPath =
+      pathHashIdx >= 0 ? options.path.slice(0, pathHashIdx) : options.path;
+    if (pathHashIdx >= 0) {
+      hashFragment = options.path.slice(pathHashIdx);
+    }
+    const stripped = rawPath.replace(/^\/+/, "");
+    cleanPath = stripped ? `/${stripped}` : "";
+  }
 
-  const hashIdx = full.indexOf("#");
-  const withoutHash = hashIdx >= 0 ? full.slice(0, hashIdx) : full;
-  const hash = hashIdx >= 0 ? full.slice(hashIdx) : "";
-  const sep = withoutHash.includes("?") ? "&" : "?";
-  return finalize(`${withoutHash}${sep}theme=${options.theme}${hash}`);
+  let url = `${trimmedBase}${cleanPath}`;
+  if (options?.theme) {
+    const sep = url.includes("?") ? "&" : "?";
+    url = `${url}${sep}theme=${options.theme}`;
+  }
+  const full = `${url}${hashFragment}`;
+  return options?.forwardUtms === false ? full : forwardStoredUtms(full);
 };
 
 export const getSearchShortcutLabel = (): string => {
@@ -1900,6 +1941,33 @@ export const copyTextWithFallback = async (text: string): Promise<boolean> => {
   } catch {
     return false;
   }
+};
+
+interface NetworkInformationLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+export const isSaveDataEnabled = (): boolean => {
+  if (typeof navigator === "undefined") return false;
+  const conn = (
+    navigator as Navigator & { connection?: NetworkInformationLike }
+  ).connection;
+  return Boolean(conn?.saveData);
+};
+
+export const isSlowConnection = (): boolean => {
+  if (typeof navigator === "undefined") return false;
+  const conn = (
+    navigator as Navigator & { connection?: NetworkInformationLike }
+  ).connection;
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  return (
+    conn.effectiveType === "slow-2g" ||
+    conn.effectiveType === "2g" ||
+    conn.effectiveType === "3g"
+  );
 };
 
 export const prefersReducedMotion = (): boolean => {

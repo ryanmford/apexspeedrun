@@ -102,7 +102,7 @@ export const ASRModalShell = ({
           <div
             data-swipe-handle="true"
             className={cn(
-              "flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 border-b shrink-0",
+              "flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 border-b shrink-0 max-sm:touch-none",
               theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
             )}
           >

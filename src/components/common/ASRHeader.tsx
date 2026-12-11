@@ -346,7 +346,7 @@ export const ASRHeader = React.memo(
                   <span className="flex flex-col min-w-0">
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="w-1 h-4 rounded-full bg-purple-500 shrink-0"
+                        className="w-1 h-4 rounded-full bg-[#3b82f6] shrink-0"
                         aria-hidden="true"
                       />
                       <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
@@ -523,7 +523,7 @@ export const ASRHeader = React.memo(
               aria-label="Submit run or course"
               title="Submit run or course"
               className={cn(
-                "md:hidden w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
@@ -554,7 +554,7 @@ export const ASRHeader = React.memo(
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                "w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"

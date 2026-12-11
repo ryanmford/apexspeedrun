@@ -1,3 +1,5 @@
+import { isSlowConnection } from "./asr-utils";
+
 let mapboxPreconnected = false;
 const preloadedChunks = new Set<string>();
 
@@ -60,8 +62,12 @@ export function resolveInitialRouteKey(
  * Shared route-chunk preloader so hovering or focusing any navigation link
  * (header, mobile nav dock, hero CTAs) or initial boot warms the destination view chunk once.
  */
-export function preloadRouteChunk(itemId: string): void {
+export function preloadRouteChunk(
+  itemId: string,
+  options?: { force?: boolean },
+): void {
   if (!itemId) return;
+  if (!options?.force && isSlowConnection()) return;
   if (itemId === "home") {
     if (preloadedChunks.has("home")) return;
     preloadedChunks.add("home");

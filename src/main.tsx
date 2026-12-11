@@ -18,7 +18,7 @@ if (typeof window !== "undefined") {
     window.location.pathname,
     import.meta.env.BASE_URL,
   )) {
-    preloadRouteChunk(key);
+    preloadRouteChunk(key, { force: true });
   }
   primeInitialSnapshotFetch();
 

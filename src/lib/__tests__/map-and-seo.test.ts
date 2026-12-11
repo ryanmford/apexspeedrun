@@ -10,6 +10,7 @@ import {
   buildApwEntityPath,
   buildSkillRunEntityPath,
   buildSisterAppUrl,
+  isSisterWebAppUrl,
   foldSpecialLatin,
   rankSearchMatch,
   trackPageview,
@@ -1317,7 +1318,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(headerUtilitySlice).not.toContain("<span>H2H</span>");
     expect(headerSrc).toContain('aria-label="Submit run or course"');
     expect(headerSrc).toContain(
-      "md:hidden w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border",
+      "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border",
     );
     expect(headerSrc).not.toContain("hover:text-orange-300");
 
@@ -1566,6 +1567,89 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(courseSrc).toContain('"Altitude"');
     expect(courseSrc).not.toContain('label: "Men\'s Record"');
     expect(courseSrc).not.toContain('label: "Women\'s Record"');
+  });
+
+  it("enforces SPEED-059 / HQ-012..HQ-015 cross-app sync: Electric Blue Skill Run accents, >= 44px header controls, non-clobbering UTMs, POP scroll guard, and inline social SVGs", () => {
+    const root = process.cwd();
+
+    expect(isSisterWebAppUrl("https://apexmovement.co/coach")).toBe(true);
+    expect(isSisterWebAppUrl("https://www.apexskillrun.com/players/olof-wood")).toBe(true);
+    expect(isSisterWebAppUrl("https://ryanmford.github.io/apexparkourworld/players")).toBe(true);
+    expect(isSisterWebAppUrl("https://www.skool.com/apexmovement")).toBe(false);
+
+    // Partial UTM query without utm_source must merge rather than clobber existing utm_source
+    const store = new Map<string, string>();
+    const prevSession = (globalThis as { sessionStorage?: unknown }).sessionStorage;
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+    try {
+      captureInboundUtms("?utm_source=instagram&utm_campaign=spring26");
+      const merged = captureInboundUtms("?utm_content=hero_cta");
+      expect(merged).toEqual({
+        utm_source: "instagram",
+        utm_campaign: "spring26",
+        utm_content: "hero_cta",
+      });
+    } finally {
+      if (prevSession === undefined) {
+        delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+      } else {
+        (globalThis as { sessionStorage?: unknown }).sessionStorage = prevSession;
+      }
+    }
+
+    const headerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRHeader.tsx"),
+      "utf-8",
+    );
+    expect(headerSrc).toContain("bg-[#3b82f6]");
+    expect(headerSrc).not.toContain("bg-purple-500");
+    expect(headerSrc).not.toContain("sm:w-10 sm:h-10");
+
+    const pwaBtnSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "PWAInstallButton.tsx"),
+      "utf-8",
+    );
+    expect(pwaBtnSrc).not.toContain("sm:w-10 sm:h-10");
+
+    const playerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "PlayerDetails.tsx"),
+      "utf-8",
+    );
+    expect(playerSrc).toContain("text-[#1d4ed8] dark:text-[#60a5fa]");
+    expect(playerSrc).not.toContain("text-purple-500");
+
+    const primitivesSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRPrimitives.tsx"),
+      "utf-8",
+    );
+    expect(primitivesSrc).toContain("bg-[#3b82f6]/12 text-[#1d4ed8] dark:text-[#60a5fa]");
+    expect(primitivesSrc).not.toContain("text-purple-500");
+
+    const scrollSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "RouteScrollRestoration.tsx"),
+      "utf-8",
+    );
+    expect(scrollSrc).toContain("if (prevActiveLocStr.current === activeLocPathname)");
+    expect(scrollSrc).toContain("scroll-path-${activeLocPathname}");
+
+    for (const rel of [
+      ["src", "components", "common", "ASRFooter.tsx"],
+      ["src", "components", "inspector", "PlayerDetails.tsx"],
+      ["src", "components", "inspector", "TeamDetails.tsx"],
+    ]) {
+      const src = fs.readFileSync(path.join(root, ...rel), "utf-8");
+      expect(src).toContain("InstagramIcon");
+      expect(src).not.toMatch(/\bInstagram\b\s*[,}]/);
+      expect(src).not.toMatch(/\bYoutube\b\s*[,}]/);
+    }
   });
 });
 

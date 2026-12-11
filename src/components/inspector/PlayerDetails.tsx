@@ -5,7 +5,6 @@ import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRLocationsCard } from "./ASRLocationsCard";
 import { ASRLqOpportunities } from "./ASRLqOpportunities";
 import {
-  Instagram,
   ShieldAlert,
   Building2,
   Users,
@@ -43,6 +42,7 @@ import {
   CompactKpiStrip,
   CompactPromoFooter,
   SectionTitle,
+  InstagramIcon,
   InspectorTabContainer,
   InspectorSegmentedControl,
   InspectorSpecGrid,
@@ -1499,7 +1499,7 @@ export const PlayerDetails = React.memo(
                         return igUrl ? (
                           <BioRow
                             theme={theme}
-                            icon={<Instagram size={16} />}
+                            icon={<InstagramIcon size={16} />}
                             label="Instagram"
                             value={`@${igDisplay || meta.igHandle}`}
                             href={igUrl}
@@ -1559,7 +1559,12 @@ export const PlayerDetails = React.memo(
                       />
                       <BioRow
                         theme={theme}
-                        icon={<Zap size={16} className="text-purple-500" />}
+                        icon={
+                          <Zap
+                            size={16}
+                            className="text-[#1d4ed8] dark:text-[#60a5fa]"
+                          />
+                        }
                         label="Apex Skill Run"
                         value="View Skill Profile"
                         href={skillRunProfileUrl}

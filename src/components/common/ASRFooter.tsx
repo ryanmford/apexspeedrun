@@ -1,7 +1,5 @@
 import React, { useContext, useState } from "react";
 import {
-  Instagram,
-  Youtube,
   Link,
   ArrowUpRight,
 } from "lucide-react";
@@ -9,6 +7,7 @@ import { CONFIG, buildSisterAppUrl, cn } from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { useDataStore } from "../../store/useDataStore";
 import { ASRModalShell } from "./ASRModalShell";
+import { InstagramIcon, YoutubeIcon } from "./ASRPrimitives";
 
 export const ASRFooter = React.memo(() => {
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
@@ -148,7 +147,7 @@ export const ASRFooter = React.memo(() => {
               aria-label="Apex Speed Run Instagram"
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
-              <Instagram className="w-5 h-5" />
+              <InstagramIcon size={20} className="w-5 h-5" />
             </a>
             <a
               href={CONFIG.LINKS.YOUTUBE}
@@ -157,7 +156,7 @@ export const ASRFooter = React.memo(() => {
               aria-label="Apex Movement YouTube"
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
-              <Youtube className="w-5 h-5" />
+              <YoutubeIcon size={20} className="w-5 h-5" />
             </a>
             <a
               href={CONFIG.LINKS.BEACONS}

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { Globe, Instagram, Youtube } from "lucide-react";
+import { Globe } from "lucide-react";
 import {
   cn,
   formatLocation,
@@ -21,6 +21,8 @@ import {
   InspectorSortMenu,
   InspectorSpecGrid,
   SectionTitle,
+  InstagramIcon,
+  YoutubeIcon,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -637,7 +639,7 @@ export const TeamDetails = React.memo(
                     {safeInstagramUrl && (
                       <BioRow
                         theme={theme}
-                        icon={<Instagram size={16} />}
+                        icon={<InstagramIcon size={16} />}
                         label="Instagram"
                         value={`@${igDisplay || rawInstagram}`}
                         href={safeInstagramUrl}
@@ -646,7 +648,7 @@ export const TeamDetails = React.memo(
                     {safeYoutubeUrl && (
                       <BioRow
                         theme={theme}
-                        icon={<Youtube size={16} />}
+                        icon={<YoutubeIcon size={16} />}
                         label="YouTube"
                         value={ytDisplay || String(rawYoutube)}
                         href={safeYoutubeUrl}
