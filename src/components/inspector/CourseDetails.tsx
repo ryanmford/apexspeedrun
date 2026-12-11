@@ -17,12 +17,12 @@ import {
 import {
   cn,
   createSlug,
-  extractYouTubeId,
   formatCourseDifficulty,
   formatLocation,
   getCombinedFlags,
   isSafeHttpUrl,
   parseCalendarDate,
+  resolveVideoThumbnailUrl,
   sanitizeExternalUrl,
   scrollToTopSmooth,
   copyTextWithFallback,
@@ -782,9 +782,18 @@ export const CourseDetails = React.memo(
     const [failedVideoThumbs, setFailedVideoThumbs] = useState<Record<string, boolean>>({});
     const activeShowcaseVideo =
       availableVideos.find((v) => v.id === selectedVideoId) || availableVideos[0] || null;
-    const activeShowcaseYtId = activeShowcaseVideo
-      ? extractYouTubeId(activeShowcaseVideo.url)
+    const rawVideoThumbUrl = activeShowcaseVideo
+      ? resolveVideoThumbnailUrl(activeShowcaseVideo.url, "lg")
       : null;
+    const safeCoverUrl = isSafeHttpUrl(meta.coverImage)
+      ? String(meta.coverImage).trim()
+      : null;
+    const activeShowcaseThumbUrl =
+      rawVideoThumbUrl && !failedVideoThumbs[rawVideoThumbUrl]
+        ? rawVideoThumbUrl
+        : safeCoverUrl && !failedVideoThumbs[safeCoverUrl]
+          ? safeCoverUrl
+          : null;
 
     const pinnedCourseStatus = useMemo(() => {
       if (!pinnedPlayerKey || isCourseHydrating) return null;
@@ -1315,16 +1324,16 @@ export const CourseDetails = React.memo(
                   aria-hidden="true"
                   className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,rgba(244,121,47,0.16),transparent_60%)]"
                 />
-                {activeShowcaseYtId && !failedVideoThumbs[activeShowcaseYtId] && (
+                {activeShowcaseThumbUrl && (
                   <img
-                    src={`https://i.ytimg.com/vi/${activeShowcaseYtId}/hqdefault.jpg`}
+                    src={activeShowcaseThumbUrl}
                     alt={`${cName} — ${activeShowcaseVideo.title}`}
                     referrerPolicy="no-referrer"
                     loading="lazy"
                     onError={() =>
                       setFailedVideoThumbs((prev) => ({
                         ...prev,
-                        [activeShowcaseYtId]: true,
+                        [activeShowcaseThumbUrl]: true,
                       }))
                     }
                     className="absolute inset-0 w-full h-full object-cover opacity-85 transition-transform duration-300 group-hover:scale-[1.02]"

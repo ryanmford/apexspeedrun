@@ -20,6 +20,7 @@ import {
   buildCourseSetAuditTemplate,
   formatLocation,
   forwardStoredUtms,
+  isInstagramUrl,
   normalizeForSearch,
   rankSearchMatch,
 } from "../../lib/asr-utils";
@@ -482,11 +483,24 @@ export function ASRSubmitModal() {
                 type="url"
                 value={videoLinkInput}
                 onChange={(e) => setVideoLinkInput(e.target.value)}
-                placeholder="Drive / video URL (optional)"
+                placeholder="Drive / YouTube URL (optional)"
                 aria-label="Google Drive or raw video URL"
                 className={cn(inputCls, submitDraft && "sm:col-span-2")}
               />
             </div>
+            {isInstagramUrl(videoLinkInput) && (
+              <p
+                role="status"
+                className={cn(
+                  "text-[11px] leading-snug rounded-lg border px-2.5 py-1.5",
+                  isDark
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                    : "bg-amber-50 border-amber-200 text-amber-900",
+                )}
+              >
+                Instagram blocks inline playback and frame-step auditing. Upload raw video to Google Drive or YouTube when possible.
+              </p>
+            )}
           </div>
         )}
 

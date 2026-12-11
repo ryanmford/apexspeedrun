@@ -9,11 +9,11 @@ import {
 } from "lucide-react";
 import {
   cn,
-  extractYouTubeId,
   fixCountryEntity,
   getCombinedFlags,
   normalizeName,
   parseCalendarDate,
+  resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import {
   prefetchPlayerDetail,
@@ -402,8 +402,8 @@ export const RecentActivitySection = React.memo(
                                 </div>
 
                                 {videoLink && (() => {
-                                  const ytId = extractYouTubeId(videoLink);
-                                  const showThumb = Boolean(ytId && !failedThumbs[ytId]);
+                                  const thumbUrl = resolveVideoThumbnailUrl(videoLink, "sm");
+                                  const showThumb = Boolean(thumbUrl && !failedThumbs[thumbUrl]);
                                   return (
                                     <div className="relative z-20 flex items-center justify-center shrink-0">
                                       <button
@@ -422,17 +422,17 @@ export const RecentActivitySection = React.memo(
                                           )
                                         }
                                       >
-                                        {showThumb && ytId ? (
+                                        {showThumb && thumbUrl ? (
                                           <>
                                             <img
-                                              src={`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`}
+                                              src={thumbUrl}
                                               alt={`${playerName} run preview`}
                                               loading="lazy"
                                               referrerPolicy="no-referrer"
                                               onError={() =>
                                                 setFailedThumbs((prev) => ({
                                                   ...prev,
-                                                  [ytId]: true,
+                                                  [thumbUrl]: true,
                                                 }))
                                               }
                                               className="w-full h-full object-cover transition-transform duration-200 group-hover/vid:scale-105"
@@ -607,8 +607,8 @@ export const RecentActivitySection = React.memo(
                                 </div>
 
                                 {videoLink && (() => {
-                                  const ytId = extractYouTubeId(videoLink);
-                                  const showThumb = Boolean(ytId && !failedThumbs[ytId]);
+                                  const thumbUrl = resolveVideoThumbnailUrl(videoLink, "sm");
+                                  const showThumb = Boolean(thumbUrl && !failedThumbs[thumbUrl]);
                                   return (
                                     <div className="relative z-20 flex items-center justify-center shrink-0">
                                       <button
@@ -627,17 +627,17 @@ export const RecentActivitySection = React.memo(
                                           )
                                         }
                                       >
-                                        {showThumb && ytId ? (
+                                        {showThumb && thumbUrl ? (
                                           <>
                                             <img
-                                              src={`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`}
+                                              src={thumbUrl}
                                               alt={`${item.name} course video preview`}
                                               loading="lazy"
                                               referrerPolicy="no-referrer"
                                               onError={() =>
                                                 setFailedThumbs((prev) => ({
                                                   ...prev,
-                                                  [ytId]: true,
+                                                  [thumbUrl]: true,
                                                 }))
                                               }
                                               className="w-full h-full object-cover transition-transform duration-200 group-hover/vid:scale-105"

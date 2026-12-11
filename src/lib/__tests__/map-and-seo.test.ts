@@ -4,7 +4,13 @@ import { describe, it, expect, vi } from "vitest";
 import {
   parseSafeHttpUrl,
   isSafeHttpUrl,
+  extractYouTubeId,
+  extractGoogleDriveFileId,
+  extractInstagramShortcode,
+  isInstagramUrl,
+  resolveVideoThumbnailUrl,
   resolveVideoEmbed,
+  shouldBypassVideoIframe,
   parseMediaTimestampSeconds,
   formatMediaTimestamp,
   buildApwEntityPath,
@@ -149,6 +155,81 @@ describe("URL safety & 7-provider video proof resolver", () => {
     expect(vimeoTimed?.startSeconds).toBe(80);
     expect(vimeoTimed?.src).toContain("playsinline=1");
     expect(vimeoTimed?.src).toContain("#t=80s");
+  });
+
+  it("resolves YouTube, Google Drive, and normalized Instagram thumbnails and enforces iframe bypass rules [SPEED-060]", () => {
+    expect(
+      extractYouTubeId("https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg"),
+    ).toBe("abcDEF12345");
+
+    expect(
+      extractGoogleDriveFileId(
+        "https://drive.google.com/file/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG/view?usp=drivesdk",
+      ),
+    ).toBe("1DE94QTXyhSfJ5H11_64WHj8MxARv85pG");
+    expect(
+      extractGoogleDriveFileId(
+        "https://drive.google.com/open?id=1DE94QTXyhSfJ5H11_64WHj8MxARv85pG",
+      ),
+    ).toBe("1DE94QTXyhSfJ5H11_64WHj8MxARv85pG");
+    expect(
+      extractGoogleDriveFileId(
+        "https://drive.google.com/drive/folders/1FolderIdXYZ",
+      ),
+    ).toBeNull();
+
+    const openDriveEmbed = resolveVideoEmbed(
+      "https://drive.google.com/open?id=1DE94QTXyhSfJ5H11_64WHj8MxARv85pG",
+    );
+    expect(openDriveEmbed?.provider).toBe("gdrive-file");
+    expect(openDriveEmbed?.src).toBe(
+      "https://drive.google.com/file/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG/preview",
+    );
+
+    expect(
+      extractInstagramShortcode("https://www.instagram.com/athlete/reel/DMV4Sr0vgri/"),
+    ).toBe("DMV4Sr0vgri");
+    expect(isInstagramUrl("https://www.instagram.com/p/DMV4Sr0vgri/")).toBe(true);
+    expect(isInstagramUrl("https://drive.google.com/file/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG/view")).toBe(false);
+
+    // Thumbnails: YouTube, Google Drive lh3 CDN, and Instagram normalized to /p/<code>/media/
+    expect(
+      resolveVideoThumbnailUrl("https://youtu.be/abcDEF12345", "lg"),
+    ).toBe("https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg");
+    expect(
+      resolveVideoThumbnailUrl("https://youtu.be/abcDEF12345", "sm"),
+    ).toBe("https://i.ytimg.com/vi/abcDEF12345/mqdefault.jpg");
+    expect(
+      resolveVideoThumbnailUrl(
+        "https://drive.google.com/file/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG/view?usp=drivesdk",
+        "lg",
+      ),
+    ).toBe("https://lh3.googleusercontent.com/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG=w800");
+    expect(
+      resolveVideoThumbnailUrl(
+        "https://drive.google.com/file/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG/view?usp=drivesdk",
+        "sm",
+      ),
+    ).toBe("https://lh3.googleusercontent.com/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG=w400");
+    expect(
+      resolveVideoThumbnailUrl("https://www.instagram.com/reel/DMV4Sr0vgri/", "lg"),
+    ).toBe("https://www.instagram.com/p/DMV4Sr0vgri/media/?size=l");
+    expect(
+      resolveVideoThumbnailUrl("https://www.instagram.com/p/DMV4Sr0vgri/", "sm"),
+    ).toBe("https://www.instagram.com/p/DMV4Sr0vgri/media/?size=m");
+
+    // Iframe bypass rules: Instagram always bypassed (X-Frame-Options: DENY); Drive bypassed only when cross-origin framed
+    const igSpec = resolveVideoEmbed("https://www.instagram.com/reel/DMV4Sr0vgri/");
+    const driveSpec = resolveVideoEmbed(
+      "https://drive.google.com/file/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG/view",
+    );
+    const ytSpec = resolveVideoEmbed("https://youtu.be/abcDEF12345");
+
+    expect(shouldBypassVideoIframe(igSpec, false)).toBe(true);
+    expect(shouldBypassVideoIframe(igSpec, true)).toBe(true);
+    expect(shouldBypassVideoIframe(driveSpec, false)).toBe(false);
+    expect(shouldBypassVideoIframe(driveSpec, true)).toBe(true);
+    expect(shouldBypassVideoIframe(ytSpec, true)).toBe(false);
   });
 });
 

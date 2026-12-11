@@ -1499,6 +1499,20 @@ const YOUTUBE_HOSTS = new Set([
   "www.youtube-nocookie.com",
 ]);
 
+const YOUTUBE_THUMB_HOSTS = new Set([
+  "i.ytimg.com",
+  "img.youtube.com",
+  "i1.ytimg.com",
+  "i2.ytimg.com",
+  "i3.ytimg.com",
+  "i4.ytimg.com",
+]);
+
+const GDRIVE_HOSTS = new Set([
+  "drive.google.com",
+  "docs.google.com",
+]);
+
 const INSTAGRAM_HOSTS = new Set([
   "instagram.com",
   "www.instagram.com",
@@ -1522,6 +1536,12 @@ export const extractYouTubeId = (url: string | null | undefined): string | null 
   const parsed = parseSafeHttpUrl(url);
   if (!parsed) return null;
   const host = parsed.hostname.toLowerCase();
+
+  if (YOUTUBE_THUMB_HOSTS.has(host)) {
+    const thumbMatch = parsed.pathname.match(/^\/vi(?:_webp)?\/([A-Za-z0-9_-]{11})(?:\/|$)/i);
+    return thumbMatch && /^[A-Za-z0-9_-]{11}$/.test(thumbMatch[1]) ? thumbMatch[1] : null;
+  }
+
   if (!YOUTUBE_HOSTS.has(host)) return null;
 
   let candidate: string | null;
@@ -1538,6 +1558,75 @@ export const extractYouTubeId = (url: string | null | undefined): string | null 
   }
 
   return candidate && /^[A-Za-z0-9_-]{11}$/.test(candidate) ? candidate : null;
+};
+
+export const extractGoogleDriveFileId = (url: string | null | undefined): string | null => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!GDRIVE_HOSTS.has(host)) return null;
+
+  const pathname = parsed.pathname;
+  if (/^\/drive\/(?:u\/\d+\/)?folders\//i.test(pathname)) return null;
+  if (/^\/embeddedfolderview(?:\/|$)/i.test(pathname)) return null;
+
+  const filePathMatch = pathname.match(/^\/file\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{10,})(?:\/|$)/i);
+  if (filePathMatch?.[1]) return filePathMatch[1];
+
+  if (/^\/(?:open|uc|thumbnail)(?:\/|$)/i.test(pathname)) {
+    const idParam = parsed.searchParams.get("id")?.trim();
+    if (idParam && /^[A-Za-z0-9_-]{10,}$/.test(idParam)) {
+      return idParam;
+    }
+  }
+
+  return null;
+};
+
+export const extractInstagramShortcode = (url: string | null | undefined): string | null => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!INSTAGRAM_HOSTS.has(host)) return null;
+
+  const igMatch = parsed.pathname.match(
+    /^\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/i,
+  );
+  return igMatch?.[1] || null;
+};
+
+export const isInstagramUrl = (url: string | null | undefined): boolean => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return false;
+  return INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase());
+};
+
+/**
+ * Resolves a static image preview URL for YouTube, public Google Drive files,
+ * and Instagram Posts/Reels without requiring a backend proxy.
+ * Note: Instagram's `/media/` endpoint 404s on `/reel/<code>/media/`, so all
+ * shortcodes are intentionally normalized to `/p/<code>/media/`.
+ */
+export const resolveVideoThumbnailUrl = (
+  url: string | null | undefined,
+  size: "sm" | "lg" = "lg",
+): string | null => {
+  const ytId = extractYouTubeId(url);
+  if (ytId) {
+    return `https://i.ytimg.com/vi/${ytId}/${size === "sm" ? "mqdefault" : "hqdefault"}.jpg`;
+  }
+
+  const gdId = extractGoogleDriveFileId(url);
+  if (gdId) {
+    return `https://lh3.googleusercontent.com/d/${gdId}=${size === "sm" ? "w400" : "w800"}`;
+  }
+
+  const igCode = extractInstagramShortcode(url);
+  if (igCode) {
+    return `https://www.instagram.com/p/${igCode}/media/?size=${size === "sm" ? "m" : "l"}`;
+  }
+
+  return null;
 };
 
 export const parseMediaTimestampSeconds = (raw?: string | null): number | null => {
@@ -1686,16 +1775,16 @@ export const resolveVideoEmbed = (url: string | null | undefined): VideoEmbedSpe
   }
 
   // 3. Google Drive file preview & folder grid
+  const gdFileId = extractGoogleDriveFileId(parsed.href);
+  if (gdFileId) {
+    return {
+      kind: "iframe",
+      src: `https://drive.google.com/file/d/${gdFileId}/preview`,
+      provider: "gdrive-file",
+      layout: "landscape",
+    };
+  }
   if (host === "drive.google.com") {
-    const gdFileMatch = pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)(?:\/|$)/i);
-    if (gdFileMatch && gdFileMatch[1]) {
-      return {
-        kind: "iframe",
-        src: `https://drive.google.com/file/d/${gdFileMatch[1]}/preview`,
-        provider: "gdrive-file",
-        layout: "landscape",
-      };
-    }
     const gdFolderMatch = pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:\/|$)/i);
     if (gdFolderMatch && gdFolderMatch[1]) {
       return {
@@ -1751,6 +1840,37 @@ export const resolveVideoEmbed = (url: string | null | undefined): VideoEmbedSpe
   }
 
   return null;
+};
+
+export const isCrossOriginFramed = (): boolean => {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.self === window.top) return false;
+    void window.top?.location?.origin;
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * Returns true when an embed provider blocks inline iframe playback via HTTP headers
+ * (Instagram `/embed/` sends `X-Frame-Options: DENY`) or fails inside nested cross-origin
+ * iframes (Google Drive `/preview` nested player cookie/frame rejection).
+ */
+export const shouldBypassVideoIframe = (
+  spec?: VideoEmbedSpec | null,
+  crossOriginFramed: boolean = isCrossOriginFramed(),
+): boolean => {
+  if (!spec || spec.kind !== "iframe") return false;
+  if (spec.provider === "instagram") return true;
+  if (
+    (spec.provider === "gdrive-file" || spec.provider === "gdrive-folder") &&
+    crossOriginFramed
+  ) {
+    return true;
+  }
+  return false;
 };
 
 export const INBOUND_UTM_STORAGE_KEY = "asr_inbound_utm_v1";

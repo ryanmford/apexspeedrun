@@ -33,6 +33,7 @@ import {
   normalizeCountryKey,
   normalizeSocialUrl,
   resolveCountryEntities,
+  resolveVideoThumbnailUrl,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { BioRow } from "./BioComponents";
@@ -836,8 +837,13 @@ export const PlayerDetails = React.memo(
         rank,
         isCR: rank === 1,
         videoUrl,
+        thumbUrl: resolveVideoThumbnailUrl(videoUrl, "sm"),
       };
     }, [rankListRuns, allRuns]);
+
+    const [failedFeaturedThumbs, setFailedFeaturedThumbs] = useState<
+      Record<string, boolean>
+    >({});
 
     const headerUtilityActions = (
       <div className="flex items-center gap-0.5 shrink-0">
@@ -998,9 +1004,37 @@ export const PlayerDetails = React.memo(
                   )}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 text-white flex items-center justify-center shrink-0 transition-colors">
-                      <Play size={14} strokeWidth={2.6} className="fill-current ml-0.5" />
-                    </div>
+                    {featuredVideoRun.thumbUrl &&
+                    !failedFeaturedThumbs[featuredVideoRun.thumbUrl] ? (
+                      <div className="relative w-12 h-8 rounded-lg overflow-hidden bg-zinc-950 border border-black/15 dark:border-white/15 shrink-0">
+                        <img
+                          src={featuredVideoRun.thumbUrl}
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedFeaturedThumbs((prev) => ({
+                              ...prev,
+                              [featuredVideoRun.thumbUrl!]: true,
+                            }))
+                          }
+                          className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors flex items-center justify-center"
+                        >
+                          <span className="w-5 h-5 rounded-full bg-orange-600/95 text-white flex items-center justify-center">
+                            <Play size={10} strokeWidth={2.8} className="fill-current ml-0.5" />
+                          </span>
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="w-8 h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 text-white flex items-center justify-center shrink-0 transition-colors">
+                        <Play size={14} strokeWidth={2.6} className="fill-current ml-0.5" />
+                      </div>
+                    )}
                     <div className="flex flex-col min-w-0">
                       <span className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-none">
                         {featuredVideoRun.isCR

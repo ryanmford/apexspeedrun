@@ -2,10 +2,10 @@ import React, { useState, useRef, useCallback } from "react";
 import { ChevronRight, Play, Sparkles } from "lucide-react";
 import {
   cn,
-  extractYouTubeId,
   getCombinedFlags,
   isSafeHttpUrl,
   normalizeName,
+  resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import {
@@ -289,8 +289,8 @@ export const OfTheDaySection = React.memo(
     const activePreviewUrl = feat.videoUrl || feat.previewVideoUrl;
     const activePreviewTitle =
       feat.videoTitle || feat.previewVideoTitle || feat.displayName;
-    const previewYtId = activePreviewUrl
-      ? extractYouTubeId(activePreviewUrl)
+    const previewThumbUrl = activePreviewUrl
+      ? resolveVideoThumbnailUrl(activePreviewUrl, "lg")
       : null;
 
     const handleActivate = () => {
@@ -403,16 +403,16 @@ export const OfTheDaySection = React.memo(
                 aria-label={`Play video: ${activePreviewTitle}`}
                 className="relative z-20 pointer-events-auto w-full h-40 sm:h-52 mb-3.5 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-zinc-950 group/media cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
-                {previewYtId && !failedThumbs[previewYtId] ? (
+                {previewThumbUrl && !failedThumbs[previewThumbUrl] ? (
                   <img
-                    src={`https://i.ytimg.com/vi/${previewYtId}/hqdefault.jpg`}
+                    src={previewThumbUrl}
                     alt={`${feat.displayName} video preview`}
                     loading="lazy"
                     referrerPolicy="no-referrer"
                     onError={() =>
                       setFailedThumbs((prev) => ({
                         ...prev,
-                        [previewYtId]: true,
+                        [previewThumbUrl]: true,
                       }))
                     }
                     className="w-full h-full object-cover transition-transform duration-300 group-hover/media:scale-[1.02]"
