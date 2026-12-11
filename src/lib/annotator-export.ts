@@ -297,13 +297,13 @@ function classifyKeyframeCueKind(
   if (!kf) return "cp";
   if (
     kf.shapes.some((s) => s.type === "start-block") ||
-    /^START$/i.test(kf.label.trim())
+    /^(TIME\s+)?START$/i.test(kf.label.trim())
   ) {
     return "start";
   }
   if (
     kf.shapes.some((s) => s.type === "stop-block") ||
-    /^STOP$/i.test(kf.label.trim())
+    /^(TIME\s+)?STOP$/i.test(kf.label.trim())
   ) {
     return "stop";
   }

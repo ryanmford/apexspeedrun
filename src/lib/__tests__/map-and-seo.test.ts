@@ -1273,7 +1273,8 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     });
     expect(fullAuditPost).toContain("Athlete: Taylor Greene");
     expect(fullAuditPost).toContain("Division: Women's");
-    expect(fullAuditPost).toContain("Time: 16.50s");
+    expect(fullAuditPost).toContain("Time: 16.50");
+    expect(fullAuditPost).not.toContain("Time: 16.50s");
     expect(fullAuditPost).toContain(
       "Video Link: https://drive.google.com/file/d/example123/view",
     );
@@ -1322,7 +1323,8 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "inspector", "ASRWhatIfSlider.tsx"),
       "utf-8",
     );
-    expect(sliderSrc).toContain("s · Slower");
+    expect(sliderSrc).toContain(" · Slower");
+    expect(sliderSrc).not.toContain("s · Slower");
     expect(sliderSrc).toContain("Faster · ");
   });
 
@@ -1730,6 +1732,66 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       expect(src).toContain("InstagramIcon");
       expect(src).not.toMatch(/\bInstagram\b\s*[,}]/);
       expect(src).not.toMatch(/\bYoutube\b\s*[,}]/);
+    }
+  });
+
+  it("enforces SPEED-061 unitless 2-decimal time scores app-wide and gold medal Course Record video showcase labels without redundant 100.00 LQ", () => {
+    const root = process.cwd();
+
+    const courseSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
+      "utf-8",
+    );
+    expect(courseSrc).toContain("title: `${holderName} · ${timeStr} ${badge}`");
+    expect(courseSrc).toContain("scoreLabel: `${timeStr} ${badge}`");
+    expect(courseSrc).not.toContain("subtitle: `${badge} Men`");
+    expect(courseSrc).not.toContain("subtitle: `${badge} Women`");
+    expect(courseSrc).not.toContain("Men's Course Record ·");
+    expect(courseSrc).not.toContain("Women's Course Record ·");
+
+    const playerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "PlayerDetails.tsx"),
+      "utf-8",
+    );
+    expect(playerSrc).toContain('"🥇 Record"');
+    expect(playerSrc).not.toContain('"Course Record Proof"');
+
+    const ofTheDaySrc = fs.readFileSync(
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "home",
+        "OfTheDaySection.tsx",
+      ),
+      "utf-8",
+    );
+    expect(ofTheDaySrc).toContain('"Run of the Day · 🥇"');
+    expect(ofTheDaySrc).not.toContain('"Run of the Day · Course Record"');
+    expect(ofTheDaySrc).toContain('label: "🥇 M"');
+    expect(ofTheDaySrc).toContain('label: "🥇 W"');
+
+    // Verify no ".toFixed(2)}s" run time suffix remains across UI views & story cards (excluding CSS marquee duration in ASRLiveTicker)
+    for (const rel of [
+      ["src", "components", "inspector", "CourseDetails.tsx"],
+      ["src", "components", "inspector", "PlayerDetails.tsx"],
+      ["src", "components", "inspector", "CourseChampions.tsx"],
+      ["src", "components", "inspector", "ASRLqOpportunities.tsx"],
+      ["src", "components", "inspector", "ASRRivalryDrawer.tsx"],
+      ["src", "components", "inspector", "ASRWhatIfSlider.tsx"],
+      ["src", "components", "inspector", "ASRGoalCalculator.tsx"],
+      ["src", "components", "views", "home", "OfTheDaySection.tsx"],
+      ["src", "components", "views", "home", "RecentActivitySection.tsx"],
+      ["src", "components", "views", "MapCoursesView.tsx"],
+      ["src", "components", "views", "map", "StackedSpotPicker.tsx"],
+      ["src", "components", "views", "map", "SessionQueuePanel.tsx"],
+      ["src", "components", "common", "ASRSubmitModal.tsx"],
+      ["src", "components", "common", "ASRVideoModal.tsx"],
+      ["src", "lib", "asr-story-card.ts"],
+    ]) {
+      const src = fs.readFileSync(path.join(root, ...rel), "utf-8");
+      expect(src).not.toContain(".toFixed(2)}s");
     }
   });
 });

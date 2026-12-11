@@ -5,10 +5,7 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
-  Palette,
-  Plus,
   RotateCcw,
-  Sparkles,
   Timer,
   Trash2,
   X,
@@ -16,17 +13,19 @@ import {
 import { cn } from "../../../lib/asr-utils";
 import {
   type AnnotatorKeyframe,
-  type AnnotatorShape,
   type AnnotatorToolId,
   type Point2D,
   type RulesQaSummary,
   type ToolPreset,
-  COLOR_SWATCHES,
   QUICK_RULE_CAPTIONS,
   TOOL_ORDER,
   TOOL_PRESETS,
+  canonicalizeRuleToken,
   getKeyframeAccentColor,
+  getRuleTokenAccentColor,
   getShapeDisplayName,
+  hasRuleCaptionToken,
+  toggleRuleCaptionChip,
 } from "../../../lib/annotator-utils";
 import { ASRDecimalInput } from "./ASRDecimalInput";
 import type { AnnotatorDrawingState } from "./AnnotatorStageToolbar";
@@ -53,8 +52,6 @@ export interface AnnotatorSidebarProps {
   setShowHudOverlay: React.Dispatch<React.SetStateAction<boolean>>;
   showLiveTimer: boolean;
   setShowLiveTimer: React.Dispatch<React.SetStateAction<boolean>>;
-  autoCaptions: boolean;
-  setAutoCaptions: React.Dispatch<React.SetStateAction<boolean>>;
   isPortraitVideo: boolean;
   verticalSafeHud: boolean;
   setVerticalSafeHud: React.Dispatch<React.SetStateAction<boolean>>;
@@ -65,24 +62,14 @@ export interface AnnotatorSidebarProps {
   selectedKeyframeId: string | null;
   setSelectedKeyframeId: React.Dispatch<React.SetStateAction<string | null>>;
   selectedShapeId: string | null;
+  setSelectedShapeId: React.Dispatch<React.SetStateAction<string | null>>;
   thumbnails: Record<string, string>;
-  editingShapeColor: { keyframeId: string; shapeId: string } | null;
-  setEditingShapeColor: React.Dispatch<
-    React.SetStateAction<{ keyframeId: string; shapeId: string } | null>
-  >;
-  addingShapeForKfId: string | null;
-  setAddingShapeForKfId: React.Dispatch<React.SetStateAction<string | null>>;
   seekToTime: (time: number, pauseIfPlaying?: boolean) => void;
   pushHistory: () => void;
   updateKeyframe: (
     kfId: string,
     patch: Partial<AnnotatorKeyframe>,
     resort?: boolean,
-  ) => void;
-  updateShape: (
-    kfId: string,
-    shapeId: string,
-    patch: Partial<AnnotatorShape>,
   ) => void;
   deleteKeyframe: (kfId: string) => void;
   deleteShape: (kfId: string, shapeId: string) => void;
@@ -115,8 +102,6 @@ export const AnnotatorSidebar = React.memo(
     setShowHudOverlay,
     showLiveTimer,
     setShowLiveTimer,
-    autoCaptions,
-    setAutoCaptions,
     isPortraitVideo,
     verticalSafeHud,
     setVerticalSafeHud,
@@ -127,15 +112,11 @@ export const AnnotatorSidebar = React.memo(
     selectedKeyframeId,
     setSelectedKeyframeId,
     selectedShapeId,
+    setSelectedShapeId,
     thumbnails,
-    editingShapeColor,
-    setEditingShapeColor,
-    addingShapeForKfId,
-    setAddingShapeForKfId,
     seekToTime,
     pushHistory,
     updateKeyframe,
-    updateShape,
     deleteKeyframe,
     deleteShape,
     clearKeyframeMasks,
@@ -143,6 +124,20 @@ export const AnnotatorSidebar = React.memo(
     handleExportSingleStill,
     qa,
   }: AnnotatorSidebarProps) => {
+    const getActiveChipStyle = (cap: string): string => {
+      const accent = getRuleTokenAccentColor(cap);
+      if (accent === "#facc15") {
+        return "bg-yellow-400 text-zinc-950 border-yellow-300 font-bold";
+      }
+      if (accent === "#22c55e") {
+        return "bg-emerald-500 text-zinc-950 border-emerald-400 font-bold";
+      }
+      if (accent === "#ef4444") {
+        return "bg-red-500 text-white border-red-400 font-bold";
+      }
+      return "bg-white text-zinc-950 border-white font-bold";
+    };
+
     return (
       <div
         className={cn(
@@ -150,7 +145,7 @@ export const AnnotatorSidebar = React.memo(
           panelCls,
         )}
       >
-        {/* Tool Palette */}
+        {/* Tool Palette — 2-Column Spatial Pairing: [TIME START | TIME STOP], [ON YOUR LEFT | ON YOUR RIGHT], [ARROW | NO-GO] */}
         <div
           className={cn(
             "p-4 flex flex-col gap-3 shrink-0 border-b",
@@ -158,17 +153,24 @@ export const AnnotatorSidebar = React.memo(
           )}
         >
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-bold tracking-wide">Draw Checkpoint</h2>
+            <h2 className="text-xs font-bold tracking-wide">
+              {nearbyKeyframe
+                ? `Add to ${nearbyKeyframe.label}`
+                : "New Checkpoint"}
+            </h2>
             <span
-              className={cn("text-xs font-mono tabular-nums", subtleTextCls)}
+              className={cn(
+                "text-xs font-mono tabular-nums",
+                nearbyKeyframe ? "text-emerald-400 font-semibold" : subtleTextCls,
+              )}
             >
               {nearbyKeyframe
-                ? `Adding to ${nearbyKeyframe.label} (${nearbyKeyframe.time.toFixed(2)}s)`
-                : `New frame at ${currentTime.toFixed(2)}s`}
+                ? `Same frame · ${nearbyKeyframe.time.toFixed(2)}s`
+                : `at ${currentTime.toFixed(2)}s`}
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             {TOOL_ORDER.map((toolId) => {
               const preset = TOOL_PRESETS[toolId];
               const isActive =
@@ -181,7 +183,7 @@ export const AnnotatorSidebar = React.memo(
                   onClick={() => startTool(toolId)}
                   title={`${preset.fullLabel} (Key ${preset.hotkey})`}
                   className={cn(
-                    "px-2 min-h-[42px] rounded-lg border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-40 cursor-pointer relative",
+                    "px-2.5 min-h-[42px] rounded-lg border text-xs font-bold tracking-tight transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-40 cursor-pointer relative",
                     isActive
                       ? isDark
                         ? "bg-zinc-800 border-white text-white"
@@ -195,8 +197,8 @@ export const AnnotatorSidebar = React.memo(
                     className="w-2.5 h-2.5 rounded-sm shrink-0 border border-black/30"
                     style={{ backgroundColor: preset.color }}
                   />
-                  <span>{preset.shortLabel}</span>
-                  <span className="hidden xl:inline text-[10px] font-mono opacity-40">
+                  <span className="truncate">{preset.shortLabel}</span>
+                  <span className="text-[10px] font-mono opacity-45 ml-auto shrink-0">
                     {preset.hotkey}
                   </span>
                 </button>
@@ -235,7 +237,7 @@ export const AnnotatorSidebar = React.memo(
               <span>
                 {eraserActive
                   ? "Masking Behind Body (Click Done or Esc)"
-                  : "Mask Behind Body (Brush / Poly)"}
+                  : "Mask Behind Body"}
               </span>
             </span>
             <span className="text-[11px] font-mono opacity-60">E</span>
@@ -273,30 +275,33 @@ export const AnnotatorSidebar = React.memo(
                   </span>
                 </label>
 
-                <select
-                  aria-label="Default freeze duration"
-                  value={defaultFreezeDuration}
-                  onChange={(e) =>
-                    applyDefaultFreezeToAll(parseFloat(e.target.value))
-                  }
-                  className={cn(
-                    "min-h-[34px] px-2 rounded-md border text-base font-mono cursor-pointer",
-                    isDark
-                      ? "bg-zinc-900 border-zinc-800 text-zinc-200"
-                      : "bg-white border-zinc-300 text-zinc-800",
-                  )}
-                  title="Set freeze duration for all checkpoints (default 0.66s)"
-                >
-                  <option value={0.5}>0.50s</option>
-                  <option value={0.66}>0.66s</option>
-                  <option value={0.85}>0.85s</option>
-                  <option value={1.0}>1.00s</option>
-                  <option value={1.25}>1.25s</option>
-                  <option value={1.5}>1.50s</option>
-                </select>
+                <label className="flex items-center gap-1.5 text-xs">
+                  <span className={subtleTextCls}>Freeze</span>
+                  <select
+                    aria-label="Default freeze duration"
+                    value={defaultFreezeDuration}
+                    onChange={(e) =>
+                      applyDefaultFreezeToAll(parseFloat(e.target.value))
+                    }
+                    className={cn(
+                      "min-h-[34px] px-2 rounded-md border text-base font-mono cursor-pointer",
+                      isDark
+                        ? "bg-zinc-900 border-zinc-800 text-zinc-200"
+                        : "bg-white border-zinc-300 text-zinc-800",
+                    )}
+                    title="Set freeze duration for all checkpoints (default 0.66s)"
+                  >
+                    <option value={0.5}>0.50s</option>
+                    <option value={0.66}>0.66s</option>
+                    <option value={0.85}>0.85s</option>
+                    <option value={1.0}>1.00s</option>
+                    <option value={1.25}>1.25s</option>
+                    <option value={1.5}>1.50s</option>
+                  </select>
+                </label>
               </div>
 
-              {/* Compact Studio Overlay & Automation Toggles */}
+              {/* Compact Studio Overlay Toggles */}
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -320,7 +325,7 @@ export const AnnotatorSidebar = React.memo(
                 <button
                   type="button"
                   onClick={() => setShowLiveTimer((v) => !v)}
-                  title="Burn in live running split clock from START to STOP"
+                  title="Burn in live running split clock from TIME START to TIME STOP"
                   className={cn(
                     "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
                     showLiveTimer
@@ -333,26 +338,7 @@ export const AnnotatorSidebar = React.memo(
                   )}
                 >
                   <Timer size={12} />
-                  <span>Clock</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAutoCaptions((v) => !v)}
-                  title="Auto-fill PASS LEFT / PASS RIGHT / INITIAL TOUCH / STOP CLOCK from tool choice"
-                  className={cn(
-                    "inline-flex items-center gap-1 px-2 min-h-[30px] rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap",
-                    autoCaptions
-                      ? isDark
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                        : "border-emerald-600/30 bg-emerald-50 text-emerald-800"
-                      : isDark
-                        ? "border-zinc-800 text-zinc-400"
-                        : "border-zinc-200 text-zinc-500",
-                  )}
-                >
-                  <Sparkles size={12} />
-                  <span>Auto-Caption</span>
+                  <span>Run Clock</span>
                 </button>
 
                 {isPortraitVideo && (
@@ -415,13 +401,30 @@ export const AnnotatorSidebar = React.memo(
 
           <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/40">
             {keyframes.length === 0 ? (
-              <div className={cn("p-6 text-center space-y-2", subtleTextCls)}>
-                <p className="text-xs font-semibold">No freeze frames yet</p>
-                <p className="text-xs leading-relaxed">
-                  Yellow laser = pass on your left. Red laser = pass on your
-                  right. Press 1–6 to draw (drag or 2-click lasers), press I/O
-                  to trim head/tail, and press E to mask behind the athlete.
+              <div className={cn("p-5 space-y-3 text-left", subtleTextCls)}>
+                <p className="text-xs font-bold text-zinc-200">
+                  Quick Workflow
                 </p>
+                <ol className="text-xs space-y-2 leading-relaxed list-decimal list-inside">
+                  <li>
+                    <strong className="text-zinc-200">Scrub &amp; Draw:</strong>{" "}
+                    Pause on a touch or checkpoint and click{" "}
+                    <span className="font-mono">1–6</span> above.
+                  </li>
+                  <li>
+                    <strong className="text-zinc-200">Gate Checkpoints:</strong>{" "}
+                    Draw <span className="text-yellow-300">ON YOUR LEFT</span>{" "}
+                    and <span className="text-red-400">ON YOUR RIGHT</span> on
+                    the same frame to show both labels together.
+                  </li>
+                  <li>
+                    <strong className="text-zinc-200">
+                      Auto-Trim &amp; Export:
+                    </strong>{" "}
+                    Click <span className="font-mono">Auto-Trim ±2s</span> on
+                    the timeline, then export your MP4.
+                  </li>
+                </ol>
               </div>
             ) : (
               keyframes.map((kf) => {
@@ -430,19 +433,19 @@ export const AnnotatorSidebar = React.memo(
                 const isAtPlayhead = Math.abs(currentTime - kf.time) <= 0.05;
                 const isExpanded = isSelected || isAtPlayhead;
                 const thumbUrl = thumbnails[kf.id];
-                const activeColorShape =
-                  editingShapeColor?.keyframeId === kf.id
-                    ? kf.shapes.find(
-                        (s) => s.id === editingShapeColor.shapeId,
-                      )
-                    : undefined;
 
                 if (!isExpanded) {
-                  const summaryText =
+                  const rawSummary =
                     kf.note.trim() ||
                     (kf.shapes.length === 1
                       ? getShapeDisplayName(kf.shapes[0])
                       : `${kf.shapes.length} shapes`);
+                  const summaryText =
+                    canonicalizeRuleToken(rawSummary) ===
+                    canonicalizeRuleToken(kf.label)
+                      ? ""
+                      : rawSummary;
+
                   return (
                     <div
                       key={kf.id}
@@ -546,7 +549,7 @@ export const AnnotatorSidebar = React.memo(
                           updateKeyframe(kf.id, { label: e.target.value })
                         }
                         className={cn(
-                          "w-28 px-2 py-1 rounded border text-base font-bold uppercase tracking-wide outline-none",
+                          "w-32 px-2 py-1 rounded border text-base font-bold uppercase tracking-wide outline-none",
                           isDark
                             ? "bg-zinc-950 border-zinc-800 text-white focus:border-zinc-500"
                             : "bg-white border-zinc-300 text-zinc-900 focus:border-zinc-600",
@@ -590,7 +593,7 @@ export const AnnotatorSidebar = React.memo(
                       </button>
                     </div>
 
-                    {/* Row 2: Rule Caption Input + Quick-Fill Chips */}
+                    {/* Row 2: Rule Caption Input + Multi-Select Chips (supports Gate ON YOUR LEFT + ON YOUR RIGHT simultaneously) */}
                     <div
                       className="flex flex-col gap-1.5"
                       onClick={(e) => e.stopPropagation()}
@@ -599,7 +602,7 @@ export const AnnotatorSidebar = React.memo(
                         type="text"
                         value={kf.note}
                         maxLength={60}
-                        placeholder="Optional caption (e.g. PASS LEFT, OVER)"
+                        placeholder="Rule label (e.g. ON YOUR LEFT · ON YOUR RIGHT)"
                         aria-label="Checkpoint rule caption"
                         onChange={(e) =>
                           updateKeyframe(kf.id, { note: e.target.value })
@@ -612,28 +615,35 @@ export const AnnotatorSidebar = React.memo(
                         )}
                       />
                       <div className="flex flex-wrap gap-1">
-                        {QUICK_RULE_CAPTIONS.map((cap) => (
-                          <button
-                            key={cap}
-                            type="button"
-                            onClick={() => {
-                              pushHistory();
-                              updateKeyframe(kf.id, {
-                                note: kf.note === cap ? "" : cap,
-                              });
-                            }}
-                            className={cn(
-                              "px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer",
-                              kf.note.toUpperCase() === cap
-                                ? "bg-white text-zinc-950 border-white font-bold"
-                                : isDark
-                                  ? "border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600"
-                                  : "border-zinc-300 text-zinc-600 hover:text-zinc-900",
-                            )}
-                          >
-                            {cap}
-                          </button>
-                        ))}
+                        {QUICK_RULE_CAPTIONS.map((cap) => {
+                          const isChipActive = hasRuleCaptionToken(
+                            kf.note,
+                            cap,
+                          );
+                          return (
+                            <button
+                              key={cap}
+                              type="button"
+                              onClick={() => {
+                                pushHistory();
+                                updateKeyframe(kf.id, {
+                                  note: toggleRuleCaptionChip(kf.note, cap),
+                                });
+                              }}
+                              title="Click to toggle label (combine ON YOUR LEFT + ON YOUR RIGHT for gates)"
+                              className={cn(
+                                "px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer",
+                                isChipActive
+                                  ? getActiveChipStyle(cap)
+                                  : isDark
+                                    ? "border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600"
+                                    : "border-zinc-300 text-zinc-600 hover:text-zinc-900",
+                              )}
+                            >
+                              {cap}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -718,242 +728,85 @@ export const AnnotatorSidebar = React.memo(
                       </div>
                     </div>
 
-                    {/* Row 4: Shapes attached to this freeze frame */}
+                    {/* Row 4: Attached Shapes (click pill to select on canvas & edit in bottom stage bar) */}
                     <div
-                      className="flex flex-col gap-2 pt-0.5"
+                      className="flex flex-wrap items-center gap-1.5 pt-0.5"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {kf.shapes.map((sh) => {
-                          const isColorOpen =
-                            editingShapeColor?.keyframeId === kf.id &&
-                            editingShapeColor?.shapeId === sh.id;
-                          const isCanvasSelected = selectedShapeId === sh.id;
-                          return (
-                            <div
-                              key={sh.id}
-                              className={cn(
-                                "inline-flex items-center gap-1.5 px-2 py-1 rounded border text-xs transition-colors",
-                                isColorOpen || isCanvasSelected
-                                  ? isDark
-                                    ? "bg-zinc-800 border-white text-white"
-                                    : "bg-zinc-200 border-zinc-900 text-zinc-900"
-                                  : isDark
-                                    ? "bg-zinc-950 border-zinc-800 text-zinc-300"
-                                    : "bg-white border-zinc-200 text-zinc-700",
-                              )}
-                            >
-                              <button
-                                type="button"
-                                title="Change shape color"
-                                aria-label={`Change color of ${getShapeDisplayName(sh)}`}
-                                onClick={() =>
-                                  setEditingShapeColor(
-                                    isColorOpen
-                                      ? null
-                                      : { keyframeId: kf.id, shapeId: sh.id },
-                                  )
-                                }
-                                className="inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <span
-                                  className="w-3.5 h-3.5 rounded-sm shrink-0 border border-black/40"
-                                  style={{ backgroundColor: sh.color }}
-                                />
-                                <span>{getShapeDisplayName(sh)}</span>
-                                <Palette size={11} className="opacity-50" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${getShapeDisplayName(sh)}`}
-                                onClick={() => deleteShape(kf.id, sh.id)}
-                                className="text-zinc-500 hover:text-red-400 cursor-pointer ml-0.5"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          );
-                        })}
-
-                        {(kf.masks?.length ?? 0) > 0 && (
+                      {kf.shapes.map((sh) => {
+                        const isCanvasSelected = selectedShapeId === sh.id;
+                        const displayName = getShapeDisplayName(sh);
+                        return (
                           <div
+                            key={sh.id}
                             className={cn(
-                              "inline-flex items-center gap-1.5 px-2 py-1 rounded border text-xs",
-                              isDark
-                                ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
-                                : "bg-amber-50 border-amber-300 text-amber-900",
+                              "inline-flex items-center gap-1.5 px-2 py-1 rounded border text-xs transition-colors",
+                              isCanvasSelected
+                                ? isDark
+                                  ? "bg-zinc-800 border-white text-white font-semibold"
+                                  : "bg-zinc-200 border-zinc-900 text-zinc-900 font-semibold"
+                                : isDark
+                                  ? "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-zinc-600"
+                                  : "bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400",
                             )}
                           >
                             <button
                               type="button"
-                              onClick={() => startEraser(kf.id)}
-                              className="inline-flex items-center gap-1 cursor-pointer"
-                              title="Continue masking on this frame"
+                              title="Select on canvas to edit color, stroke, or flip L/R"
+                              aria-label={`Select ${displayName}`}
+                              onClick={() => {
+                                seekToTime(kf.time, true);
+                                setSelectedKeyframeId(kf.id);
+                                setSelectedShapeId(
+                                  isCanvasSelected ? null : sh.id,
+                                );
+                              }}
+                              className="inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                              <Eraser size={11} />
-                              <span>Mask ({kf.masks?.length})</span>
+                              <span
+                                className="w-3 h-3 rounded-sm shrink-0 border border-black/40"
+                                style={{ backgroundColor: sh.color }}
+                              />
+                              <span>{displayName}</span>
                             </button>
                             <button
                               type="button"
-                              aria-label="Clear all occlusion masks on this frame"
-                              onClick={() => clearKeyframeMasks(kf.id)}
-                              className="opacity-70 hover:opacity-100 hover:text-red-400 cursor-pointer"
+                              aria-label={`Remove ${displayName}`}
+                              onClick={() => deleteShape(kf.id, sh.id)}
+                              className="text-zinc-500 hover:text-red-400 cursor-pointer ml-0.5"
                             >
                               <X size={12} />
                             </button>
                           </div>
-                        )}
+                        );
+                      })}
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAddingShapeForKfId(
-                              addingShapeForKfId === kf.id ? null : kf.id,
-                            )
-                          }
+                      {(kf.masks?.length ?? 0) > 0 && (
+                        <div
                           className={cn(
-                            "inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed text-xs transition-colors cursor-pointer",
+                            "inline-flex items-center gap-1.5 px-2 py-1 rounded border text-xs",
                             isDark
-                              ? "border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500"
-                              : "border-zinc-300 text-zinc-600 hover:text-zinc-900 hover:border-zinc-500",
+                              ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                              : "bg-amber-50 border-amber-300 text-amber-900",
                           )}
-                          title="Add another shape to this same freeze frame"
                         >
-                          <Plus size={12} /> Add
-                        </button>
-
-                        {kf.shapes.length > 0 && (
                           <button
                             type="button"
                             onClick={() => startEraser(kf.id)}
-                            className={cn(
-                              "inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed text-xs transition-colors cursor-pointer",
-                              isDark
-                                ? "border-zinc-700 text-zinc-400 hover:text-amber-300 hover:border-amber-500/40"
-                                : "border-zinc-300 text-zinc-600 hover:text-amber-800 hover:border-amber-400",
-                            )}
-                            title="Mask behind athlete with Brush or Polygon cutout (Key E)"
+                            className="inline-flex items-center gap-1 cursor-pointer"
+                            title="Continue masking on this frame"
                           >
-                            <Eraser size={11} /> Mask
+                            <Eraser size={11} />
+                            <span>Mask ({kf.masks?.length})</span>
                           </button>
-                        )}
-                      </div>
-
-                      {/* Inline Recolor + Stroke Bar */}
-                      {activeColorShape && (
-                        <div
-                          className={cn(
-                            "flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border",
-                            isDark
-                              ? "bg-zinc-950 border-zinc-700"
-                              : "bg-white border-zinc-300",
-                          )}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            {COLOR_SWATCHES.map((sw) => (
-                              <button
-                                key={sw.hex}
-                                type="button"
-                                title={sw.label}
-                                aria-label={`Set color to ${sw.label}`}
-                                onClick={() =>
-                                  updateShape(kf.id, activeColorShape.id, {
-                                    color: sw.hex,
-                                  })
-                                }
-                                style={{ backgroundColor: sw.hex }}
-                                className={cn(
-                                  "w-6 h-6 rounded-sm border cursor-pointer transition-transform",
-                                  activeColorShape.color.toLowerCase() ===
-                                    sw.hex
-                                    ? "border-white scale-110 ring-2 ring-orange-500"
-                                    : "border-black/40 opacity-85 hover:opacity-100",
-                                )}
-                              />
-                            ))}
-                            <input
-                              type="color"
-                              aria-label="Pick custom shape color"
-                              value={activeColorShape.color}
-                              onChange={(e) =>
-                                updateShape(kf.id, activeColorShape.id, {
-                                  color: e.target.value,
-                                })
-                              }
-                              className="w-7 h-7 p-0 border-0 bg-transparent cursor-pointer text-base"
-                            />
-                          </div>
-                          <div className="flex items-center gap-1.5 text-xs font-mono">
-                            <span className={subtleTextCls}>W:</span>
-                            <button
-                              type="button"
-                              aria-label="Decrease stroke width"
-                              onClick={() =>
-                                updateShape(kf.id, activeColorShape.id, {
-                                  strokeScale: Math.max(
-                                    1,
-                                    activeColorShape.strokeScale - 1,
-                                  ),
-                                })
-                              }
-                              className="w-6 h-6 rounded border border-current/20 hover:bg-current/10 cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <span className="w-4 text-center tabular-nums">
-                              {activeColorShape.strokeScale}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label="Increase stroke width"
-                              onClick={() =>
-                                updateShape(kf.id, activeColorShape.id, {
-                                  strokeScale: Math.min(
-                                    10,
-                                    activeColorShape.strokeScale + 1,
-                                  ),
-                                })
-                              }
-                              className="w-6 h-6 rounded border border-current/20 hover:bg-current/10 cursor-pointer"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Quick Add-to-Same-Frame Tool Picker */}
-                      {addingShapeForKfId === kf.id && (
-                        <div
-                          className={cn(
-                            "flex flex-wrap gap-1.5 p-2 rounded-lg border",
-                            isDark
-                              ? "bg-zinc-950 border-zinc-700"
-                              : "bg-white border-zinc-300",
-                          )}
-                        >
-                          {TOOL_ORDER.map((tid) => {
-                            const p = TOOL_PRESETS[tid];
-                            return (
-                              <button
-                                key={tid}
-                                type="button"
-                                onClick={() => startTool(tid, kf.id)}
-                                className={cn(
-                                  "inline-flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium cursor-pointer",
-                                  isDark
-                                    ? "border-zinc-800 hover:border-zinc-500 text-zinc-200"
-                                    : "border-zinc-300 hover:border-zinc-600 text-zinc-800",
-                                )}
-                              >
-                                <span
-                                  className="w-2 h-2 rounded-sm"
-                                  style={{ backgroundColor: p.color }}
-                                />
-                                <span>{p.shortLabel}</span>
-                              </button>
-                            );
-                          })}
+                          <button
+                            type="button"
+                            aria-label="Clear all occlusion masks on this frame"
+                            onClick={() => clearKeyframeMasks(kf.id)}
+                            className="opacity-70 hover:opacity-100 hover:text-red-400 cursor-pointer"
+                          >
+                            <X size={12} />
+                          </button>
                         </div>
                       )}
                     </div>
@@ -964,7 +817,7 @@ export const AnnotatorSidebar = React.memo(
           </div>
         </div>
 
-        {/* Pre-Flight QA Strip (with Expected CP Cross-Check & Trim Guard) */}
+        {/* Pre-Flight QA Strip (Unified Naming: Time Start / Time Stop / CP) */}
         <div
           className={cn(
             "px-4 py-3 border-t shrink-0 flex flex-wrap items-center justify-between gap-2 text-xs",
@@ -977,12 +830,12 @@ export const AnnotatorSidebar = React.memo(
             <span
               className={qa.hasStartBlock ? "text-emerald-500" : subtleTextCls}
             >
-              {qa.hasStartBlock ? "✓" : "○"} Start
+              {qa.hasStartBlock ? "✓" : "○"} Time Start
             </span>
             <span
               className={qa.hasStopBlock ? "text-emerald-500" : subtleTextCls}
             >
-              {qa.hasStopBlock ? "✓" : "○"} Stop
+              {qa.hasStopBlock ? "✓" : "○"} Time Stop
             </span>
             <span
               className={cn(

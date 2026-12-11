@@ -2312,7 +2312,7 @@ export const buildAuditPostTemplate = (opts: {
     lines.push(`Location: ${opts.location.trim()}`);
   }
   lines.push(
-    `Time: ${typeof opts.runTimeSec === "number" && Number.isFinite(opts.runTimeSec) ? `${opts.runTimeSec.toFixed(2)}s` : "[0.00s]"}`,
+    `Time: ${typeof opts.runTimeSec === "number" && Number.isFinite(opts.runTimeSec) ? opts.runTimeSec.toFixed(2) : "[0.00]"}`,
   );
   if (opts.filename?.trim()) {
     const metaParts = [

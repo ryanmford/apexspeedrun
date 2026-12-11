@@ -345,10 +345,10 @@ export const StackedSpotPicker = React.memo(
                           {mRec !== null && (
                             <span className="inline-flex items-center gap-1">
                               <Timer size={10} className="text-orange-500" />
-                              <span>M {mRec.toFixed(2)}s</span>
+                              <span>M {mRec.toFixed(2)}</span>
                             </span>
                           )}
-                          {fRec !== null && <span>W {fRec.toFixed(2)}s</span>}
+                          {fRec !== null && <span>W {fRec.toFixed(2)}</span>}
                           {typeof c.distanceKm === "number" && (
                             <span className="text-orange-500 font-bold opacity-100">
                               {c.distanceKm.toFixed(2)} KM

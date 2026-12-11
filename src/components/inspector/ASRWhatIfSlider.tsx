@@ -620,11 +620,11 @@ export const ASRWhatIfSlider = ({
               Time
             </span>
             <div className="text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight leading-tight mt-0.5 truncate">
-              <RollingNumber value={targetTime} decimals={2} />s
+              <RollingNumber value={targetTime} decimals={2} />
             </div>
             {isPR && existingTime ? (
               <span className="text-[10px] font-mono font-black text-emerald-500 uppercase tracking-wider mt-0.5 tabular-nums truncate">
-                -{(existingTime - targetTime).toFixed(2)}s PR
+                -{(existingTime - targetTime).toFixed(2)} PR
               </span>
             ) : null}
           </div>
@@ -687,7 +687,7 @@ export const ASRWhatIfSlider = ({
                   <span className="truncate">{r.name}</span>
                 </div>
                 <span className="font-mono tabular-nums shrink-0 ml-2">
-                  {r.time.toFixed(2)}s
+                  {r.time.toFixed(2)}
                 </span>
               </div>
             ))}
@@ -794,8 +794,8 @@ export const ASRWhatIfSlider = ({
             prPct !== null ? "mt-4" : "mt-1.5",
           )}
         >
-          <span>{maxTime.toFixed(2)}s · Slower</span>
-          <span>Faster · {minTime.toFixed(2)}s</span>
+          <span>{maxTime.toFixed(2)} · Slower</span>
+          <span>Faster · {minTime.toFixed(2)}</span>
         </div>
       </div>
 

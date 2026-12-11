@@ -807,7 +807,7 @@ export const ASRVideoModal = () => {
                       </div>
                       {(embedSpec.kind === "video" || hasYtTelemetry) && (
                         <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
-                          {playheadSec.toFixed(2)}s
+                          {playheadSec.toFixed(2)}
                         </span>
                       )}
                     </div>
@@ -834,7 +834,7 @@ export const ASRVideoModal = () => {
                       }
                     >
                       <Timer size={12} className="shrink-0" />
-                      <span>{splitElapsedSec.toFixed(2)}s</span>
+                      <span>{splitElapsedSec.toFixed(2)}</span>
                     </div>
 
                     {!isSplitRunning ? (

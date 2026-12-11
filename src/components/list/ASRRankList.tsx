@@ -578,7 +578,7 @@ export const ASRRankList = ({
                       }
                       videoTitle={
                         !isArray && points !== undefined && formattedTimeStr !== "--:--"
-                          ? `${titleStr} · ${formattedTimeStr}s`
+                          ? `${titleStr} · ${formattedTimeStr}`
                           : titleStr
                       }
                       mapUrl={

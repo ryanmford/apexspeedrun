@@ -416,7 +416,7 @@ export const AnnotatorStageToolbar = React.memo(
               <button
                 type="button"
                 onClick={handleFlipSelectedLaser}
-                title="Flip Yellow (Left) ↔ Red (Right) & caption (Key X)"
+                title="Flip ON YOUR LEFT (Yellow) ↔ ON YOUR RIGHT (Red) & caption (Key X)"
                 className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeftRight size={12} /> Flip L/R
@@ -497,16 +497,15 @@ export const AnnotatorStageToolbar = React.memo(
                 <strong className="text-zinc-200">
                   {nearbyKeyframe.label}
                 </strong>{" "}
-                · Dbl-click edge to add corner ·{" "}
-                <span className="text-zinc-300 font-mono">X</span> flip L/R ·{" "}
-                <span className="text-zinc-300 font-mono">,/.</span> slip 1F ·{" "}
-                <span className="text-zinc-300 font-mono">P</span> preview
+                · Drag corners to adjust · Pick another tool to stack on this
+                frame · <span className="text-zinc-300 font-mono">X</span> flip
+                L/R · <span className="text-zinc-300 font-mono">P</span> preview
               </span>
             ) : (
               <span>
-                <span className="text-zinc-300 font-mono">1–6</span> draw ·{" "}
+                Pause on a checkpoint and pick a tool (
+                <span className="text-zinc-300 font-mono">1–6</span>) ·{" "}
                 <span className="text-zinc-300 font-mono">I/O</span> trim ·{" "}
-                <span className="text-zinc-300 font-mono">J/K/L</span> scrub ·{" "}
                 <span className="text-zinc-300 font-mono">Shift</span> snap 45°
               </span>
             )}

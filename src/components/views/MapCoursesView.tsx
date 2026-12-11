@@ -716,7 +716,7 @@ export const MapCoursesView = React.memo(
               : "";
           return {
             ...item,
-            subtitle: `PR ${target.currentTime.toFixed(2)}s · CR ${target.crTime.toFixed(2)}s · +${target.lqGainToWr.toFixed(2)} LQ${distSuffix}`,
+            subtitle: `PR ${target.currentTime.toFixed(2)} · 🥇 ${target.crTime.toFixed(2)} · +${target.lqGainToWr.toFixed(2)} LQ${distSuffix}`,
           };
         });
       }
@@ -1793,13 +1793,13 @@ export const MapCoursesView = React.memo(
                     {previewCrM > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>M {previewCrM.toFixed(2)}s</span>
+                        <span>🥇 M {previewCrM.toFixed(2)}</span>
                       </>
                     )}
                     {previewCrF > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>W {previewCrF.toFixed(2)}s</span>
+                        <span>🥇 W {previewCrF.toFixed(2)}</span>
                       </>
                     )}
                   </div>

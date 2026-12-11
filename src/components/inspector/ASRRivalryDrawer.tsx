@@ -796,7 +796,7 @@ export const ASRCompareDrawer = React.memo(
                           </button>{" "}
                           (
                           <span className="font-mono font-black text-orange-500 tabular-nums">
-                            +{comparison.closestLoss.delta.toFixed(2)}s
+                            +{comparison.closestLoss.delta.toFixed(2)}
                           </span>
                           ).
                         </>
@@ -986,7 +986,7 @@ export const ASRCompareDrawer = React.memo(
                                     : "opacity-65",
                                 )}
                               >
-                                {row.timeA.toFixed(2)}s
+                                {row.timeA.toFixed(2)}
                               </span>
                               <span className="opacity-30">/</span>
                               <span
@@ -997,7 +997,7 @@ export const ASRCompareDrawer = React.memo(
                                     : "opacity-65",
                                 )}
                               >
-                                {row.timeB.toFixed(2)}s
+                                {row.timeB.toFixed(2)}
                               </span>
                               <span
                                 className={cn(
@@ -1010,8 +1010,8 @@ export const ASRCompareDrawer = React.memo(
                                 )}
                               >
                                 {row.delta === 0
-                                  ? "0.00s"
-                                  : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)}s`}
+                                  ? "0.00"
+                                  : `${row.delta > 0 ? "+" : ""}${row.delta.toFixed(2)}`}
                               </span>
                               <ChevronRight size={13} className="opacity-35 hidden sm:inline" />
                             </div>
@@ -1100,7 +1100,7 @@ export const ASRCompareDrawer = React.memo(
                               </div>
                               <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
                                 <span className="font-black opacity-80">
-                                  {row.time.toFixed(2)}s
+                                  {row.time.toFixed(2)}
                                 </span>
                                 <span className="text-[10px] opacity-55">
                                   {row.lq.toFixed(2)} LQ

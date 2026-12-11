@@ -44,13 +44,13 @@ interface RecentActivitySectionProps {
 
 function formatRunTimeResult(result?: string, time?: number | null): string {
   if (typeof time === "number" && Number.isFinite(time) && time > 0) {
-    return `${time.toFixed(2)}s`;
+    return time.toFixed(2);
   }
   const raw = String(result || "").trim();
   if (!raw || raw === "--" || raw === "-") return "—";
   const numeric = Number(raw.replace(/s$/i, ""));
   if (Number.isFinite(numeric) && numeric > 0) {
-    return `${numeric.toFixed(2)}s`;
+    return numeric.toFixed(2);
   }
   return raw;
 }

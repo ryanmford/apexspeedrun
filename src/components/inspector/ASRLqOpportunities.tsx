@@ -234,8 +234,8 @@ export const ASRLqOpportunities = React.memo(
                               {target.courseName}
                             </span>
                             <span className="text-[10px] font-mono font-bold opacity-60 tabular-nums mt-0.5">
-                              PR {target.currentTime.toFixed(2)}s · CR{" "}
-                              {target.crTime.toFixed(2)}s ·{" "}
+                              PR {target.currentTime.toFixed(2)} · 🥇{" "}
+                              {target.crTime.toFixed(2)} ·{" "}
                               {target.currentPts.toFixed(2)} LQ
                             </span>
                           </div>
@@ -244,7 +244,7 @@ export const ASRLqOpportunities = React.memo(
                               +{target.lqGainToWr.toFixed(2)} LQ
                             </span>
                             <span className="text-[10px] font-bold opacity-60">
-                              -{target.timeToShaveForWr.toFixed(2)}s to CR
+                              -{target.timeToShaveForWr.toFixed(2)} to 🥇
                             </span>
                           </div>
                         </button>

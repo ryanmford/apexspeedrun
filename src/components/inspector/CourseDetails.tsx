@@ -689,6 +689,8 @@ export const CourseDetails = React.memo(
         id: string;
         tabLabel: string;
         title: string;
+        nameLabel?: string;
+        scoreLabel?: string;
         subtitle: string;
         url: string;
         modalTitle: string;
@@ -714,6 +716,23 @@ export const CourseDetails = React.memo(
         });
       }
 
+      const resolveShowcaseBadge = (
+        runTime: number,
+        pool: typeof nonInterimRecordsM,
+      ): string => {
+        const distinctFasterCount = new Set(
+          pool
+            .map((r) => Number(r.time))
+            .filter((t) => t > 0 && t < runTime - 1e-6)
+            .map((t) => t.toFixed(3)),
+        ).size;
+        const rank = distinctFasterCount + 1;
+        if (rank === 1) return "🥇";
+        if (rank === 2) return "🥈";
+        if (rank === 3) return "🥉";
+        return `#${rank}`;
+      };
+
       const fastestMenWithVid = [...nonInterimRecordsM]
         .filter((r) => Number(r.time) > 0 && isSafeHttpUrl(r.videoUrl))
         .sort((a, b) => Number(a.time) - Number(b.time))[0];
@@ -728,14 +747,18 @@ export const CourseDetails = React.memo(
                 fastestMenWithVid.athlete ||
                 "Men's Record",
             ).trim() || "Men's Record";
-          const timeStr = `${Number(fastestMenWithVid.time).toFixed(2)}s`;
+          const runTime = Number(fastestMenWithVid.time);
+          const timeStr = runTime.toFixed(2);
+          const badge = resolveShowcaseBadge(runTime, nonInterimRecordsM);
           items.push({
             id: "men-cr",
-            tabLabel: `Men's CR (${timeStr})`,
-            title: `${holderName} · ${timeStr}`,
-            subtitle: `Men's Course Record · ${Number(fastestMenWithVid.pts || 100).toFixed(2)} LQ`,
+            tabLabel: `Men · ${timeStr} ${badge}`,
+            title: `${holderName} · ${timeStr} ${badge}`,
+            nameLabel: holderName,
+            scoreLabel: `${timeStr} ${badge}`,
+            subtitle: "",
             url: cleanUrl,
-            modalTitle: `${holderName} · ${cName} (${timeStr})`,
+            modalTitle: `${holderName} · ${cName} (${timeStr} ${badge})`,
           });
         }
       }
@@ -754,14 +777,18 @@ export const CourseDetails = React.memo(
                 fastestWomenWithVid.athlete ||
                 "Women's Record",
             ).trim() || "Women's Record";
-          const timeStr = `${Number(fastestWomenWithVid.time).toFixed(2)}s`;
+          const runTime = Number(fastestWomenWithVid.time);
+          const timeStr = runTime.toFixed(2);
+          const badge = resolveShowcaseBadge(runTime, nonInterimRecordsF);
           items.push({
             id: "women-cr",
-            tabLabel: `Women's CR (${timeStr})`,
-            title: `${holderName} · ${timeStr}`,
-            subtitle: `Women's Course Record · ${Number(fastestWomenWithVid.pts || 100).toFixed(2)} LQ`,
+            tabLabel: `Women · ${timeStr} ${badge}`,
+            title: `${holderName} · ${timeStr} ${badge}`,
+            nameLabel: holderName,
+            scoreLabel: `${timeStr} ${badge}`,
+            subtitle: "",
             url: cleanUrl,
-            modalTitle: `${holderName} · ${cName} (${timeStr})`,
+            modalTitle: `${holderName} · ${cName} (${timeStr} ${badge})`,
           });
         }
       }
@@ -1216,7 +1243,9 @@ export const CourseDetails = React.memo(
                     <span aria-hidden="true" className="opacity-40 shrink-0">·</span>
                     {pinnedCourseStatus.cleared ? (
                       <span className="font-mono tabular-nums text-emerald-500 shrink-0 whitespace-nowrap">
-                        #{pinnedCourseStatus.rank} · {pinnedCourseStatus.time.toFixed(2)}s · {pinnedCourseStatus.pts.toFixed(2)} LQ
+                        {pinnedCourseStatus.rank === 1
+                          ? `🥇 ${pinnedCourseStatus.time.toFixed(2)}`
+                          : `#${pinnedCourseStatus.rank} · ${pinnedCourseStatus.time.toFixed(2)} · ${pinnedCourseStatus.pts.toFixed(2)} LQ`}
                       </span>
                     ) : (
                       <span className="text-orange-500 shrink-0 whitespace-nowrap">Unrun</span>
@@ -1229,7 +1258,7 @@ export const CourseDetails = React.memo(
                   </span>
                 ) : !pinnedCourseStatus.cleared && pinnedCourseStatus.crTime ? (
                   <span className="font-mono text-[10px] font-bold uppercase opacity-60 tabular-nums shrink-0">
-                    CR {pinnedCourseStatus.crTime.toFixed(2)}s
+                    🥇 {pinnedCourseStatus.crTime.toFixed(2)}
                   </span>
                 ) : null}
               </div>
@@ -1344,10 +1373,20 @@ export const CourseDetails = React.memo(
                   className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/20"
                 />
 
-                <div className="relative z-10 min-w-0 pr-3">
-                  <div className="text-xs sm:text-sm font-display font-black uppercase tracking-tight text-white truncate">
-                    {activeShowcaseVideo.title}
-                  </div>
+                <div className="relative z-10 min-w-0 pr-3 min-h-10 flex flex-col justify-center">
+                  {activeShowcaseVideo.nameLabel && activeShowcaseVideo.scoreLabel ? (
+                    <div className="flex items-center gap-1.5 min-w-0 text-xs sm:text-sm font-display font-black uppercase tracking-tight text-white leading-none">
+                      <span className="truncate">{activeShowcaseVideo.nameLabel}</span>
+                      <span aria-hidden="true" className="shrink-0">·</span>
+                      <span className="shrink-0 whitespace-nowrap tabular-nums">
+                        {activeShowcaseVideo.scoreLabel}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-xs sm:text-sm font-display font-black uppercase tracking-tight text-white truncate">
+                      {activeShowcaseVideo.title}
+                    </div>
+                  )}
                   {activeShowcaseVideo.subtitle && (
                     <div className="mt-0.5 text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-300 truncate tabular-nums">
                       {activeShowcaseVideo.subtitle}

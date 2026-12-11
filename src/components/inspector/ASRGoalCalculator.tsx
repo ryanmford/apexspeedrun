@@ -166,7 +166,7 @@ export const ASRGoalCalculator = ({
             isValidTarget ? "text-orange-500" : "opacity-35",
           )}
         >
-          {isValidTarget ? `${requiredTimeForPts.toFixed(2)}s` : "—"}
+          {isValidTarget ? requiredTimeForPts.toFixed(2) : "—"}
         </div>
         <div className="text-xs font-bold mt-2 opacity-75">
           {!isValidTarget

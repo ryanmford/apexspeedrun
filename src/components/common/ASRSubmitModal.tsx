@@ -349,7 +349,7 @@ export function ASRSubmitModal() {
             <div className="flex items-center gap-1.5 shrink-0">
               {typeof submitDraft?.runTimeSec === "number" && (
                 <span className="font-mono text-sm font-black tabular-nums text-emerald-500">
-                  {submitDraft.runTimeSec.toFixed(2)}s
+                  {submitDraft.runTimeSec.toFixed(2)}
                 </span>
               )}
               {!contextCourseName && pickedCourse && (
@@ -474,7 +474,7 @@ export function ASRSubmitModal() {
                   inputMode="decimal"
                   value={runTimeInput}
                   onChange={(e) => setRunTimeInput(e.target.value)}
-                  placeholder="Time in sec (e.g. 14.20)"
+                  placeholder="Time (e.g. 14.20)"
                   aria-label="Run time in seconds"
                   className={inputCls}
                 />
@@ -534,7 +534,7 @@ export function ASRSubmitModal() {
                 typeof submitDraft?.runTimeSec === "number" &&
                 !resolvedCourseName && (
                   <span className="font-mono text-xs font-black tabular-nums text-emerald-500 shrink-0">
-                    {submitDraft.runTimeSec.toFixed(2)}s
+                    {submitDraft.runTimeSec.toFixed(2)}
                   </span>
                 )}
             </div>

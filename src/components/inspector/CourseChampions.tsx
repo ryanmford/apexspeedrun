@@ -233,7 +233,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
             <div className="relative z-10 pointer-events-none flex items-center gap-2 shrink-0">
               <div className="flex flex-col items-end justify-center text-right min-w-[54px]">
                 <span className="font-mono text-sm font-black tabular-nums text-amber-500">
-                  {champ.time.toFixed(2)}s
+                  {champ.time.toFixed(2)}
                 </span>
               </div>
               {hasAnyVideo && (
@@ -249,7 +249,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                         });
                         setPlayingVideoUrl(
                           champ.videoUrl,
-                          `${champ.athlete} · ${champ.time.toFixed(2)}s CR`,
+                          `${champ.athlete} · 🥇 ${champ.time.toFixed(2)}`,
                         );
                       }}
                       className={cn(
@@ -372,18 +372,13 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                           : "text-zinc-800",
                     )}
                   >
-                    {champ.time.toFixed(2)}s
+                    {champ.time.toFixed(2)}
                   </span>
-                  <span
-                    className={cn(
-                      "font-mono text-[10px] font-bold tabular-nums",
-                      i === 0 ? "text-amber-500/80" : "text-zinc-500",
-                    )}
-                  >
-                    {i === 0
-                      ? "100.00"
-                      : ((champs[0].time / champ.time) * 100).toFixed(2)}
-                  </span>
+                  {i > 0 && (
+                    <span className="font-mono text-[10px] font-bold tabular-nums text-zinc-500">
+                      {((champs[0].time / champ.time) * 100).toFixed(2)}
+                    </span>
+                  )}
                 </div>
                 {hasAnyVideo && (
                   <div className="w-11 h-11 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center">
@@ -398,7 +393,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                           });
                           setPlayingVideoUrl(
                             champ.videoUrl,
-                            `${champ.athlete} · ${champ.time.toFixed(2)}s CR`,
+                            `${champ.athlete} · ${i === 0 ? "🥇 " : ""}${champ.time.toFixed(2)}`,
                           );
                         }}
                         className={cn(

@@ -24,6 +24,7 @@ import {
   type AnnotatorToolId,
   type Point2D,
   type VertexHit,
+  DEFAULT_AUTO_TRIM_PAD_SEC,
   DEFAULT_FREEZE_DURATION,
   SHAPE_PRESETS,
   TOOL_ORDER,
@@ -48,8 +49,10 @@ import {
   isNearFirstPoint,
   makeId,
   matchCourseNameFromFilename,
+  mergeRuleCaption,
   parseAnnotatorProject,
   parseExpectedCheckpointCount,
+  removeOrphanedLaserCaption,
   renderDraftPolygonMaskToCanvas,
   renderDraftShapeToCanvas,
   renderEraserCursorToCanvas,
@@ -156,13 +159,6 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const [keyframes, setKeyframes] = useState<AnnotatorKeyframe[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string | null>(
-    null,
-  );
-  const [editingShapeColor, setEditingShapeColor] = useState<{
-    keyframeId: string;
-    shapeId: string;
-  } | null>(null);
-  const [addingShapeForKfId, setAddingShapeForKfId] = useState<string | null>(
     null,
   );
   const [activeFreezeLabel, setActiveFreezeLabel] = useState<string | null>(
@@ -1226,8 +1222,6 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       setDraftMaskPolyPoints([]);
       activeEraserRef.current = null;
       setPanMode(false);
-      setAddingShapeForKfId(null);
-      setEditingShapeColor(null);
       setDrawingState((prev) => ({
         active: true,
         toolId,
@@ -1272,8 +1266,6 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       }));
       setDraftMaskPolyPoints([]);
       setPanMode(false);
-      setAddingShapeForKfId(null);
-      setEditingShapeColor(null);
       setEraserActive(true);
     },
     [keyframes, nearbyKeyframe, seekToTime, clearFreezeTimer, showToast],
@@ -1365,7 +1357,10 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             kf.id === target.id
               ? {
                   ...kf,
-                  note: kf.note.trim() ? kf.note : defaultNote,
+                  note:
+                    autoCaptions && defaultNote
+                      ? mergeRuleCaption(kf.note, defaultNote)
+                      : kf.note,
                   shapes: [...kf.shapes, newShape],
                 }
               : kf,
@@ -1444,18 +1439,26 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       pushHistory();
       setKeyframes((prev) => {
         const updated = prev
-          .map((kf) =>
-            kf.id === kfId
-              ? { ...kf, shapes: kf.shapes.filter((s) => s.id !== shapeId) }
-              : kf,
-          )
-          .filter((kf) => kf.shapes.length > 0 || kf.note.trim().length > 0);
+          .map((kf) => {
+            if (kf.id !== kfId) return kf;
+            const removedShape = kf.shapes.find((s) => s.id === shapeId);
+            const remainingShapes = kf.shapes.filter((s) => s.id !== shapeId);
+            const nextNote =
+              autoCaptions && removedShape
+                ? removeOrphanedLaserCaption(
+                    kf.note,
+                    remainingShapes,
+                    removedShape,
+                  )
+                : kf.note;
+            return { ...kf, note: nextNote, shapes: remainingShapes };
+          })
+          .filter((kf) => kf.shapes.length > 0);
         return renumberCheckpointLabels(updated);
       });
-      setEditingShapeColor((prev) => (prev?.shapeId === shapeId ? null : prev));
       setSelectedShapeId((prev) => (prev === shapeId ? null : prev));
     },
-    [pushHistory],
+    [autoCaptions, pushHistory],
   );
 
   const handleFlipSelectedLaser = useCallback(() => {
@@ -1475,7 +1478,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           : kf,
       ),
     );
-    showToast("Flipped laser side (L ↔ R).");
+    showToast("Flipped laser side (ON YOUR LEFT ↔ ON YOUR RIGHT).");
   }, [nearbyKeyframe, selectedShapeId, pushHistory, showToast]);
 
   // Trim actions
@@ -1507,11 +1510,13 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     const { trimStart: nextIn, trimEnd: nextOut } = computeAutoTrimWindow(
       keyframes,
       duration,
-      1.0,
+      DEFAULT_AUTO_TRIM_PAD_SEC,
     );
     setTrimStart(nextIn);
     setTrimEnd(nextOut);
-    showToast(`Auto-trimmed clip to ${nextIn.toFixed(2)}s – ${nextOut.toFixed(2)}s.`);
+    showToast(
+      `Auto-trimmed (±${DEFAULT_AUTO_TRIM_PAD_SEC.toFixed(2)}s): ${nextIn.toFixed(2)}s – ${nextOut.toFixed(2)}s.`,
+    );
   }, [duration, keyframes, pushHistory, showToast]);
 
   const handleResetTrim = useCallback(() => {
@@ -2713,7 +2718,6 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       renumberCheckpointLabels(prev.filter((k) => k.id !== kfId)),
     );
     if (selectedKeyframeId === kfId) setSelectedKeyframeId(null);
-    if (editingShapeColor?.keyframeId === kfId) setEditingShapeColor(null);
   };
 
   const applyDefaultFreezeToAll = (val: number) => {
@@ -3250,8 +3254,6 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           setShowHudOverlay={setShowHudOverlay}
           showLiveTimer={showLiveTimer}
           setShowLiveTimer={setShowLiveTimer}
-          autoCaptions={autoCaptions}
-          setAutoCaptions={setAutoCaptions}
           isPortraitVideo={isPortraitVideo}
           verticalSafeHud={verticalSafeHud}
           setVerticalSafeHud={setVerticalSafeHud}
@@ -3262,7 +3264,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
             pushHistory();
             setKeyframes([]);
             setSelectedKeyframeId(null);
-            setEditingShapeColor(null);
+            setSelectedShapeId(null);
             setThumbnails({});
             setConfirmClearAll(false);
             handleDismissDraft();
@@ -3271,15 +3273,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
           selectedKeyframeId={selectedKeyframeId}
           setSelectedKeyframeId={setSelectedKeyframeId}
           selectedShapeId={selectedShapeId}
+          setSelectedShapeId={setSelectedShapeId}
           thumbnails={thumbnails}
-          editingShapeColor={editingShapeColor}
-          setEditingShapeColor={setEditingShapeColor}
-          addingShapeForKfId={addingShapeForKfId}
-          setAddingShapeForKfId={setAddingShapeForKfId}
           seekToTime={seekToTime}
           pushHistory={pushHistory}
           updateKeyframe={updateKeyframe}
-          updateShape={updateShape}
           deleteKeyframe={deleteKeyframe}
           deleteShape={deleteShape}
           clearKeyframeMasks={clearKeyframeMasks}

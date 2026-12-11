@@ -61,10 +61,10 @@ function mapFeedItemToEntry(item: RecentFeedItem, idx: number): TickerEntry {
   const rawResultVal =
     item.result ||
     (typeof item.time === "number" ? item.time.toFixed(2) : "--");
-  const resultVal =
-    /^\d+(\.\d+)?$/.test(String(rawResultVal).trim())
-      ? `${String(rawResultVal).trim()}s`
-      : String(rawResultVal);
+  const cleanedResultVal = String(rawResultVal).trim().replace(/s$/i, "");
+  const resultVal = /^\d+(\.\d+)?$/.test(cleanedResultVal)
+    ? Number(cleanedResultVal).toFixed(2)
+    : String(rawResultVal);
 
   return {
     key: `${item.id}-${idx}`,

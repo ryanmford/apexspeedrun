@@ -104,54 +104,54 @@ export interface ToolPreset extends ShapePreset {
 export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
   "start-block": {
     type: "start-block",
-    shortLabel: "Start Block",
-    fullLabel: "Start Block",
+    shortLabel: "TIME START",
+    fullLabel: "TIME START",
     color: "#22c55e",
     minPoints: 3,
     isPolygon: true,
-    defaultBadge: "START",
-    hint: "Trace the start block (3+ pts, or toggle 4-Pt Auto with M). Click start point or Enter to close.",
+    defaultBadge: "TIME START",
+    hint: "Trace the TIME START surface (3+ corners, or press M for 4-Pt Auto). Click first corner or Enter to finish.",
   },
   laser: {
     type: "laser",
-    shortLabel: "Laser Line",
-    fullLabel: "Laser Checkpoint",
+    shortLabel: "LASER",
+    fullLabel: "LASER CHECKPOINT",
     color: "#facc15",
     minPoints: 2,
     isPolygon: false,
     defaultBadge: "CP",
-    hint: "Click-drag or click 2 points (hold Shift to snap 45°/90°).",
+    hint: "Drag or click 2 points (hold Shift to snap straight).",
   },
   arrow: {
     type: "arrow",
-    shortLabel: "Arrow",
-    fullLabel: "Direction Arrow",
+    shortLabel: "ARROW",
+    fullLabel: "DIRECTION ARROW",
     color: "#ffffff",
     minPoints: 2,
     maxPoints: 2,
     isPolygon: false,
-    defaultBadge: "PATH",
-    hint: "Click-drag tail to head (Shift snaps 45°). Drag the midpoint handle afterward to bend around obstacles.",
+    defaultBadge: "ARROW",
+    hint: "Drag tail to head (Shift snaps 45°). Drag the center diamond afterward to curve around obstacles.",
   },
   "no-go": {
     type: "no-go",
-    shortLabel: "No-Go",
-    fullLabel: "Forbidden Zone",
+    shortLabel: "NO-GO",
+    fullLabel: "NO-GO ZONE",
     color: "#ef4444",
     minPoints: 3,
     isPolygon: true,
     defaultBadge: "NO-GO",
-    hint: "Trace an off-limits surface (3+ pts). Renders clean diagonal hazard stripes.",
+    hint: "Trace an off-limits surface (3+ corners). Renders diagonal hazard stripes.",
   },
   "stop-block": {
     type: "stop-block",
-    shortLabel: "Stop Block",
-    fullLabel: "Stop Block",
+    shortLabel: "TIME STOP",
+    fullLabel: "TIME STOP",
     color: "#ef4444",
     minPoints: 3,
     isPolygon: true,
-    defaultBadge: "STOP",
-    hint: "Trace the stop block (3+ pts, or toggle 4-Pt Auto with M). Initial contact stops the clock.",
+    defaultBadge: "TIME STOP",
+    hint: "Trace the TIME STOP surface (3+ corners, or press M for 4-Pt Auto). Initial touch stops the clock.",
   },
 };
 
@@ -161,54 +161,54 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     id: "start-block",
     hotkey: "1",
   },
+  "stop-block": {
+    ...SHAPE_PRESETS["stop-block"],
+    id: "stop-block",
+    hotkey: "2",
+  },
   "laser-yellow": {
     ...SHAPE_PRESETS.laser,
     id: "laser-yellow",
-    shortLabel: "Yellow (L)",
-    fullLabel: "Yellow Laser · Left",
+    shortLabel: "ON YOUR LEFT",
+    fullLabel: "ON YOUR LEFT (Yellow Laser)",
     color: "#facc15",
-    hotkey: "2",
-    hint: "Yellow laser on your LEFT. Click-drag or click 2 pts (Shift snaps straight).",
+    hotkey: "3",
+    hint: "Yellow laser — keep ON YOUR LEFT. Drag or click 2 pts (draw ON YOUR RIGHT on this same frame for a gate).",
   },
   "laser-red": {
     ...SHAPE_PRESETS.laser,
     id: "laser-red",
-    shortLabel: "Red (R)",
-    fullLabel: "Red Laser · Right",
+    shortLabel: "ON YOUR RIGHT",
+    fullLabel: "ON YOUR RIGHT (Red Laser)",
     color: "#ef4444",
-    hotkey: "3",
-    hint: "Red laser on your RIGHT. Click-drag or click 2 pts (Shift snaps straight).",
+    hotkey: "4",
+    hint: "Red laser — keep ON YOUR RIGHT. Drag or click 2 pts (draw ON YOUR LEFT on this same frame for a gate).",
   },
   arrow: {
     ...SHAPE_PRESETS.arrow,
     id: "arrow",
-    hotkey: "4",
+    hotkey: "5",
   },
   "no-go": {
     ...SHAPE_PRESETS["no-go"],
     id: "no-go",
-    hotkey: "5",
-  },
-  "stop-block": {
-    ...SHAPE_PRESETS["stop-block"],
-    id: "stop-block",
     hotkey: "6",
   },
 };
 
 export const TOOL_ORDER: AnnotatorToolId[] = [
   "start-block",
+  "stop-block",
   "laser-yellow",
   "laser-red",
   "arrow",
   "no-go",
-  "stop-block",
 ];
 
 export const COLOR_SWATCHES: Array<{ label: string; hex: string }> = [
-  { label: "Yellow (Left)", hex: "#facc15" },
-  { label: "Red (Right)", hex: "#ef4444" },
-  { label: "Green (Start)", hex: "#22c55e" },
+  { label: "Yellow (ON YOUR LEFT)", hex: "#facc15" },
+  { label: "Red (ON YOUR RIGHT / STOP)", hex: "#ef4444" },
+  { label: "Green (TIME START)", hex: "#22c55e" },
   { label: "Cyan", hex: "#38bdf8" },
   { label: "White", hex: "#ffffff" },
   { label: "Orange", hex: "#f97316" },
@@ -216,13 +216,13 @@ export const COLOR_SWATCHES: Array<{ label: string; hex: string }> = [
 ];
 
 export const QUICK_RULE_CAPTIONS: string[] = [
-  "PASS LEFT",
-  "PASS RIGHT",
+  "ON YOUR LEFT",
+  "ON YOUR RIGHT",
+  "TIME START",
+  "TIME STOP",
+  "NO-GO",
   "OVER",
   "UNDER",
-  "INITIAL TOUCH",
-  "STOP CLOCK",
-  "NO STEP",
 ];
 
 export const ERASER_BRUSH_PRESETS: Array<{ label: string; scale: number }> = [
@@ -233,6 +233,7 @@ export const ERASER_BRUSH_PRESETS: Array<{ label: string; scale: number }> = [
 ];
 
 export const DEFAULT_FREEZE_DURATION = 0.66;
+export const DEFAULT_AUTO_TRIM_PAD_SEC = 2.0;
 export const KEYFRAME_GROUP_TOLERANCE_SEC = 0.05;
 export const FREEZE_INTRO_SEC = 0.14;
 export const FREEZE_OUTRO_SEC = 0.07;
@@ -241,18 +242,180 @@ export function makeId(prefix = "id"): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+export function isYellowLaserColor(color: string): boolean {
+  const c = color.trim().toLowerCase();
+  return c === "#facc15" || c === "#eab308";
+}
+
+export function isRedLaserColor(color: string): boolean {
+  const c = color.trim().toLowerCase();
+  return c === "#ef4444" || c === "#ff3838";
+}
+
+export function canonicalizeRuleToken(token: string): string {
+  const upper = token.trim().toUpperCase();
+  if (upper === "PASS LEFT") return "ON YOUR LEFT";
+  if (upper === "PASS RIGHT") return "ON YOUR RIGHT";
+  if (upper === "INITIAL TOUCH") return "TIME START";
+  if (upper === "STOP CLOCK") return "TIME STOP";
+  if (upper === "NO STEP") return "NO-GO";
+  return upper;
+}
+
+export function splitRuleCaptionTokens(note: string): string[] {
+  if (!note || !note.trim()) return [];
+  const raw = note
+    .split(/\s*(?:·|\||\/|\+|&|,)\s*/)
+    .map((t) => t.trim().toUpperCase())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of raw) {
+    const canon = canonicalizeRuleToken(t);
+    if (!seen.has(canon)) {
+      seen.add(canon);
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+function orderRuleCaptionTokens(tokens: string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const raw of tokens) {
+    const t = raw.trim().toUpperCase();
+    if (!t) continue;
+    const canon = canonicalizeRuleToken(t);
+    if (seen.has(canon)) continue;
+    seen.add(canon);
+    unique.push(t);
+  }
+  // Keep left-to-right spatial order when both gate labels are present
+  const leftIdx = unique.findIndex(
+    (t) => canonicalizeRuleToken(t) === "ON YOUR LEFT",
+  );
+  const rightIdx = unique.findIndex(
+    (t) => canonicalizeRuleToken(t) === "ON YOUR RIGHT",
+  );
+  if (leftIdx > rightIdx && rightIdx !== -1) {
+    const copy = [...unique];
+    const [leftToken] = copy.splice(leftIdx, 1);
+    copy.splice(rightIdx, 0, leftToken);
+    return copy;
+  }
+  return unique;
+}
+
+export function formatRuleCaptionTokens(tokens: string[]): string {
+  return orderRuleCaptionTokens(tokens).join(" · ");
+}
+
+export function hasRuleCaptionToken(note: string, chip: string): boolean {
+  const target = canonicalizeRuleToken(chip);
+  if (!target) return false;
+  return splitRuleCaptionTokens(note).some(
+    (t) => canonicalizeRuleToken(t) === target,
+  );
+}
+
+/**
+ * Multi-select toggle for rule caption chips so gate checkpoints can have
+ * ON YOUR LEFT and ON YOUR RIGHT (plus modifiers like OVER/UNDER) active simultaneously.
+ */
+export function toggleRuleCaptionChip(
+  existingNote: string,
+  chip: string,
+): string {
+  const target = canonicalizeRuleToken(chip);
+  if (!target) return existingNote;
+  const current = splitRuleCaptionTokens(existingNote).map(
+    canonicalizeRuleToken,
+  );
+  const exists = current.includes(target);
+  const next = exists
+    ? current.filter((t) => t !== target)
+    : [...current, target];
+  return formatRuleCaptionTokens(next);
+}
+
+/**
+ * Merges a newly drawn tool's default caption into an existing keyframe note
+ * so drawing ON YOUR LEFT and ON YOUR RIGHT on the same freeze frame automatically
+ * forms "ON YOUR LEFT · ON YOUR RIGHT".
+ */
+export function mergeRuleCaption(
+  existingNote: string,
+  incomingCaption: string,
+): string {
+  const incoming = canonicalizeRuleToken(incomingCaption);
+  if (!incoming) return existingNote;
+  if (!existingNote.trim()) return incoming;
+  const current = splitRuleCaptionTokens(existingNote).map(
+    canonicalizeRuleToken,
+  );
+  if (current.includes(incoming)) {
+    return formatRuleCaptionTokens(current);
+  }
+  return formatRuleCaptionTokens([...current, incoming]);
+}
+
+export function removeOrphanedLaserCaption(
+  note: string,
+  remainingShapes: AnnotatorShape[],
+  removedShape: AnnotatorShape,
+): string {
+  if (removedShape.type !== "laser" || !note.trim()) return note;
+  const wasYellow = isYellowLaserColor(removedShape.color);
+  const wasRed = isRedLaserColor(removedShape.color);
+  if (!wasYellow && !wasRed) return note;
+
+  const stillHasColor = remainingShapes.some(
+    (s) =>
+      s.type === "laser" &&
+      (wasYellow ? isYellowLaserColor(s.color) : isRedLaserColor(s.color)),
+  );
+  if (stillHasColor) return note;
+
+  const targetToken = wasYellow ? "ON YOUR LEFT" : "ON YOUR RIGHT";
+  const tokens = splitRuleCaptionTokens(note);
+  const filtered = tokens.filter(
+    (t) => canonicalizeRuleToken(t) !== targetToken,
+  );
+  return formatRuleCaptionTokens(filtered);
+}
+
+export function isGateKeyframe(kf: AnnotatorKeyframe): boolean {
+  const hasYellow = kf.shapes.some(
+    (s) => s.type === "laser" && isYellowLaserColor(s.color),
+  );
+  const hasRed = kf.shapes.some(
+    (s) => s.type === "laser" && isRedLaserColor(s.color),
+  );
+  return hasYellow && hasRed;
+}
+
+export function getRuleTokenAccentColor(token: string): string | null {
+  const canon = canonicalizeRuleToken(token);
+  if (canon === "ON YOUR LEFT") return "#facc15";
+  if (canon === "ON YOUR RIGHT") return "#ef4444";
+  if (canon === "TIME START") return "#22c55e";
+  if (canon === "TIME STOP" || canon === "NO-GO") return "#ef4444";
+  return null;
+}
+
 export function getDefaultCaptionForTool(toolId: AnnotatorToolId): string {
   switch (toolId) {
     case "start-block":
-      return "INITIAL TOUCH";
+      return "TIME START";
     case "laser-yellow":
-      return "PASS LEFT";
+      return "ON YOUR LEFT";
     case "laser-red":
-      return "PASS RIGHT";
+      return "ON YOUR RIGHT";
     case "no-go":
-      return "NO STEP";
+      return "NO-GO";
     case "stop-block":
-      return "STOP CLOCK";
+      return "TIME STOP";
     case "arrow":
       return "";
   }
@@ -265,25 +428,39 @@ export function flipLaserShapeAndNote(
   const target = kf.shapes.find((s) => s.id === shapeId);
   if (!target || target.type !== "laser") return kf;
 
-  const isYellow =
-    target.color.toLowerCase() === "#facc15" ||
-    target.color.toLowerCase() === "#eab308";
+  const isYellow = isYellowLaserColor(target.color);
   const nextColor = isYellow ? "#ef4444" : "#facc15";
+  const updatedShapes = kf.shapes.map((s) =>
+    s.id === shapeId ? { ...s, color: nextColor } : s,
+  );
 
-  const trimmedNote = kf.note.trim().toUpperCase();
+  const tokens = splitRuleCaptionTokens(kf.note);
+  const hasDirectionalToken = tokens.some((t) => {
+    const c = canonicalizeRuleToken(t);
+    return c === "ON YOUR LEFT" || c === "ON YOUR RIGHT";
+  });
+
   let nextNote = kf.note;
-  if (isYellow && trimmedNote === "PASS LEFT") {
-    nextNote = "PASS RIGHT";
-  } else if (!isYellow && trimmedNote === "PASS RIGHT") {
-    nextNote = "PASS LEFT";
+  if (hasDirectionalToken) {
+    const hasYellowNow = updatedShapes.some(
+      (s) => s.type === "laser" && isYellowLaserColor(s.color),
+    );
+    const hasRedNow = updatedShapes.some(
+      (s) => s.type === "laser" && isRedLaserColor(s.color),
+    );
+    const nonDirectional = tokens
+      .map(canonicalizeRuleToken)
+      .filter((c) => c !== "ON YOUR LEFT" && c !== "ON YOUR RIGHT");
+    const nextDirectional: string[] = [];
+    if (hasYellowNow) nextDirectional.push("ON YOUR LEFT");
+    if (hasRedNow) nextDirectional.push("ON YOUR RIGHT");
+    nextNote = formatRuleCaptionTokens([...nextDirectional, ...nonDirectional]);
   }
 
   return {
     ...kf,
     note: nextNote,
-    shapes: kf.shapes.map((s) =>
-      s.id === shapeId ? { ...s, color: nextColor } : s,
-    ),
+    shapes: updatedShapes,
   };
 }
 
@@ -337,7 +514,7 @@ export function matchCourseNameFromFilename(
 export function computeAutoTrimWindow(
   keyframes: AnnotatorKeyframe[],
   duration: number,
-  padSec = 1.0,
+  padSec = DEFAULT_AUTO_TRIM_PAD_SEC,
 ): { trimStart: number; trimEnd: number } {
   const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
   if (keyframes.length === 0 || safeDur <= 0) {
@@ -453,10 +630,10 @@ export function inferKeyframeLabel(
   newTime: number,
   primaryType: AnnotatorShapeType,
 ): string {
-  if (primaryType === "start-block") return "START";
-  if (primaryType === "stop-block") return "STOP";
+  if (primaryType === "start-block") return "TIME START";
+  if (primaryType === "stop-block") return "TIME STOP";
   if (primaryType === "no-go") return "NO-GO";
-  if (primaryType === "arrow") return "LINE";
+  if (primaryType === "arrow") return "ARROW";
 
   const priorCheckpoints = existingSorted.filter(
     (kf) =>
@@ -483,19 +660,19 @@ export function renumberCheckpointLabels(
 
 export function getShapeDisplayName(shape: AnnotatorShape): string {
   if (shape.type === "laser") {
-    const c = shape.color.toLowerCase();
-    if (c === "#facc15" || c === "#eab308") return "Yellow Laser (L)";
-    if (c === "#ef4444" || c === "#ff3838") return "Red Laser (R)";
-    return "Laser Line";
+    if (isYellowLaserColor(shape.color)) return "ON YOUR LEFT";
+    if (isRedLaserColor(shape.color)) return "ON YOUR RIGHT";
+    return "LASER";
   }
   if (shape.type === "arrow" && shape.points.length === 3) {
-    return "Curved Arrow";
+    return "CURVED ARROW";
   }
   return SHAPE_PRESETS[shape.type].shortLabel;
 }
 
 export function getKeyframeAccentColor(kf: AnnotatorKeyframe): string {
   if (kf.shapes.length === 0) return "#ffffff";
+  if (isGateKeyframe(kf)) return "#ffffff";
   const priority: AnnotatorShapeType[] = [
     "start-block",
     "stop-block",
@@ -638,7 +815,7 @@ export function computeLiveRunClock(
   const sorted = sortKeyframes(keyframes);
   const startKf =
     sorted.find((k) => k.shapes.some((s) => s.type === "start-block")) ||
-    sorted.find((k) => /^START$/i.test(k.label.trim()));
+    sorted.find((k) => /^(TIME\s+)?START$/i.test(k.label.trim()));
   if (!startKf) {
     return { visible: false, elapsedSec: 0, state: "pre" };
   }
@@ -646,7 +823,7 @@ export function computeLiveRunClock(
     [...sorted]
       .reverse()
       .find((k) => k.shapes.some((s) => s.type === "stop-block")) ||
-    [...sorted].reverse().find((k) => /^STOP$/i.test(k.label.trim()));
+    [...sorted].reverse().find((k) => /^(TIME\s+)?STOP$/i.test(k.label.trim()));
 
   if (sourceTimeSec < startKf.time - 0.01) {
     return { visible: true, elapsedSec: 0, state: "pre" };
@@ -1709,7 +1886,13 @@ export function renderHudBannerToCanvas(
 ): void {
   const label = keyframe.label.trim().toUpperCase();
   const note = keyframe.note.trim().toUpperCase();
-  if (!label && !note) return;
+  const rawTokens = splitRuleCaptionTokens(note);
+  const labelCanon = canonicalizeRuleToken(label);
+  const displayTokens = label
+    ? rawTokens.filter((t) => canonicalizeRuleToken(t) !== labelCanon)
+    : rawTokens;
+  const hasNotes = displayTokens.length > 0;
+  if (!label && !hasNotes) return;
 
   const animProgress = Math.max(0, Math.min(1, options?.animProgress ?? 1));
   const opacity = Math.max(0, Math.min(1, options?.opacity ?? 1));
@@ -1718,12 +1901,13 @@ export function renderHudBannerToCanvas(
 
   const unit = Math.max(0.65, Math.min(w, h) / 720);
   const accent = getKeyframeAccentColor(keyframe);
+  const isGate = isGateKeyframe(keyframe) || displayTokens.length >= 2;
   const padX = Math.round(18 * unit);
   const padY = Math.round(11 * unit);
   const margin = Math.round(24 * unit);
   const bottomSafeOffset = verticalSafe && isPortrait ? Math.round(h * 0.145) : margin;
   const badgeFontSize = Math.round(22 * unit);
-  const noteFontSize = Math.round(18 * unit);
+  let noteFontSize = Math.round(18 * unit);
   const courseFontSize = Math.round(13 * unit);
 
   const displayFont = '"Space Grotesk", system-ui, -apple-system, sans-serif';
@@ -1736,8 +1920,34 @@ export function renderHudBannerToCanvas(
   const badgeTextW = label ? ctx.measureText(label).width : 0;
   const badgeBoxW = label ? badgeTextW + padX * 1.45 : 0;
 
-  ctx.font = `700 ${noteFontSize}px ${displayFont}`;
-  const noteTextW = note ? ctx.measureText(note).width : 0;
+  const maxBarW = w - margin * 2;
+  const gap = label && hasNotes ? Math.round(16 * unit) : 0;
+  const indicatorW = Math.max(3, Math.round(4.5 * unit));
+  const indicatorGap = Math.round(7 * unit);
+  const tokenItemGap = Math.round(18 * unit);
+
+  const measureTokensRow = (fontSize: number): number => {
+    if (!hasNotes) return 0;
+    ctx.font = `700 ${fontSize}px ${displayFont}`;
+    let total = 0;
+    displayTokens.forEach((tok, idx) => {
+      if (idx > 0) total += tokenItemGap;
+      const tokAccent = getRuleTokenAccentColor(tok);
+      if (tokAccent && isGate) {
+        total += indicatorW + indicatorGap;
+      }
+      total += ctx.measureText(tok).width;
+    });
+    return total;
+  };
+
+  let noteRowW = measureTokensRow(noteFontSize);
+  const maxNotesAvailW = Math.max(80, maxBarW - badgeBoxW - gap - padX * 1.1);
+  if (noteRowW > maxNotesAvailW && noteRowW > 0) {
+    const scaleDown = Math.max(0.68, maxNotesAvailW / noteRowW);
+    noteFontSize = Math.max(Math.round(12 * unit), Math.floor(noteFontSize * scaleDown));
+    noteRowW = measureTokensRow(noteFontSize);
+  }
 
   const sortedAll = options?.allKeyframes
     ? sortKeyframes(options.allKeyframes).filter(
@@ -1747,14 +1957,12 @@ export function renderHudBannerToCanvas(
   const activeIdx = sortedAll.findIndex((k) => k.id === keyframe.id);
   const showProgressRail = sortedAll.length >= 2 && activeIdx >= 0;
 
-  const gap = label && note ? Math.round(16 * unit) : 0;
   const mainRowH = Math.round(Math.max(badgeFontSize, noteFontSize) + padY * 2.0);
   const railH = showProgressRail ? Math.round(18 * unit) : 0;
   const barH = mainRowH + railH;
 
-  const minRailW = showProgressRail ? Math.min(w - margin * 2, sortedAll.length * 30 * unit + padX * 2) : 0;
-  const contentW = Math.max(minRailW, badgeBoxW + gap + (note ? noteTextW + padX : 0));
-  const maxBarW = w - margin * 2;
+  const minRailW = showProgressRail ? Math.min(maxBarW, sortedAll.length * 30 * unit + padX * 2) : 0;
+  const contentW = Math.max(minRailW, badgeBoxW + gap + (hasNotes ? noteRowW + padX : 0));
   const barW = Math.min(maxBarW, Math.max(badgeBoxW, contentW));
 
   const slideOffset = Math.round((1 - animProgress) * 18 * unit);
@@ -1771,7 +1979,7 @@ export function renderHudBannerToCanvas(
   }
 
   // Main HUD card backdrop
-  ctx.fillStyle = "rgba(9, 9, 11, 0.9)";
+  ctx.fillStyle = "rgba(9, 9, 11, 0.92)";
   roundRectPath(ctx, x, y, barW, barH, radius);
   ctx.fill();
   ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
@@ -1794,15 +2002,40 @@ export function renderHudBannerToCanvas(
     );
   }
 
-  if (note) {
-    const textX = x + badgeBoxW + (label ? gap * 0.85 : padX);
-    const availW = barW - (textX - x) - padX * 0.7;
-    if (availW > 20) {
+  if (hasNotes) {
+    let cursorX = x + badgeBoxW + (label ? gap * 0.85 : padX);
+    const maxRight = x + barW - padX * 0.65;
+    const centerY = y + mainRowH / 2 + unit * 0.5;
+    const pillH = Math.round(noteFontSize * 0.95);
+    ctx.font = `700 ${noteFontSize}px ${displayFont}`;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+
+    for (let i = 0; i < displayTokens.length; i++) {
+      const tok = displayTokens[i];
+      if (i > 0) cursorX += tokenItemGap;
+      if (cursorX >= maxRight - 10) break;
+
+      const tokAccent = getRuleTokenAccentColor(tok);
+      if (tokAccent && isGate) {
+        ctx.fillStyle = tokAccent;
+        roundRectPath(
+          ctx,
+          cursorX,
+          centerY - pillH / 2 - unit * 0.3,
+          indicatorW,
+          pillH,
+          Math.max(1.5, indicatorW / 2),
+        );
+        ctx.fill();
+        cursorX += indicatorW + indicatorGap;
+      }
+
+      const tokW = ctx.measureText(tok).width;
+      const availTokW = Math.max(12, maxRight - cursorX);
       ctx.fillStyle = "#fafafa";
-      ctx.font = `700 ${noteFontSize}px ${displayFont}`;
-      ctx.textBaseline = "middle";
-      ctx.textAlign = "left";
-      ctx.fillText(note, textX, y + mainRowH / 2 + unit * 0.5, availW);
+      ctx.fillText(tok, cursorX, centerY, availTokW);
+      cursorX += Math.min(tokW, availTokW);
     }
   }
 

@@ -442,7 +442,7 @@ export async function renderAthleteStoryCardBlob(
       ctx.font = `700 26px ${MONO_FONT}`;
       ctx.fillStyle = "#a1a1aa";
       ctx.fillText(
-        run.timeSec > 0 ? `${Number(run.timeSec).toFixed(2)}s` : "—",
+        run.timeSec > 0 ? Number(run.timeSec).toFixed(2) : "—",
         width - 132,
         rowY + 110,
       );
@@ -762,7 +762,7 @@ export async function renderCourseStoryCardBlob(
     ctx.fillText(card.label, x + 32, recCardY + 54);
 
     const hasTime = Number(card.timeSec) > 0 && Number.isFinite(card.timeSec);
-    const timeText = hasTime ? `${Number(card.timeSec).toFixed(2)}s` : "OPEN";
+    const timeText = hasTime ? Number(card.timeSec).toFixed(2) : "OPEN";
     ctx.font = `800 ${hasTime ? 76 : 64}px ${MONO_FONT}`;
     ctx.fillStyle = hasTime ? "#ffffff" : "#71717a";
     ctx.fillText(timeText, x + 32, recCardY + 168);
@@ -908,7 +908,7 @@ export async function renderCourseStoryCardBlob(
       ctx.font = `800 42px ${MONO_FONT}`;
       ctx.fillStyle = "#ffffff";
       ctx.fillText(
-        `${Number(leader.timeSec || 0).toFixed(2)}s`,
+        Number(leader.timeSec || 0).toFixed(2),
         width - 132,
         rowY + 66,
       );
@@ -966,7 +966,7 @@ export async function shareOrDownloadCourseStoryCard(
   const bestRecord =
     input.division === "F" ? input.womensRecordSec : input.mensRecordSec;
   const recordSnippet =
-    bestRecord > 0 ? ` — ${Number(bestRecord).toFixed(2)}s CR` : "";
+    bestRecord > 0 ? ` — 🥇 ${Number(bestRecord).toFixed(2)}` : "";
   return shareOrDownloadPngBlob({
     blob,
     filename: `apex-speed-run-course-${slug}-${input.mode}.png`,
@@ -1295,7 +1295,7 @@ export async function renderRivalryStoryCardBlob(
 
       ctx.font = `700 24px ${MONO_FONT}`;
       ctx.fillStyle = isA ? "#f99b52" : "#a1a1aa";
-      const timeAText = `${Number(row.timeA || 0).toFixed(2)}s`;
+      const timeAText = Number(row.timeA || 0).toFixed(2);
       ctx.fillText(timeAText, 132, rowY + 106);
 
       const slashX = 132 + ctx.measureText(timeAText).width + 16;
@@ -1304,12 +1304,12 @@ export async function renderRivalryStoryCardBlob(
 
       const timeBX = slashX + ctx.measureText("vs").width + 16;
       ctx.fillStyle = isB ? "#34d399" : "#a1a1aa";
-      ctx.fillText(`${Number(row.timeB || 0).toFixed(2)}s`, timeBX, rowY + 106);
+      ctx.fillText(Number(row.timeB || 0).toFixed(2), timeBX, rowY + 106);
 
       const deltaStr =
         row.delta === 0
-          ? "0.00s"
-          : `${row.delta > 0 ? "+" : ""}${Number(row.delta).toFixed(2)}s`;
+          ? "0.00"
+          : `${row.delta > 0 ? "+" : ""}${Number(row.delta).toFixed(2)}`;
       ctx.textAlign = "right";
       ctx.font = `800 36px ${MONO_FONT}`;
       ctx.fillStyle = isA ? "#f4792f" : isB ? "#10b981" : "#a1a1aa";

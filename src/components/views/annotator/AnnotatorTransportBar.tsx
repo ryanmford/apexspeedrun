@@ -315,11 +315,11 @@ export const AnnotatorTransportBar = React.memo(
                 <button
                   type="button"
                   onClick={handleAutoTrim}
-                  title="Auto-trim clip to 1.00s before first checkpoint and 1.00s after last checkpoint"
+                  title="Auto-trim clip to 2.00s before first freeze frame and 2.00s after last freeze frame"
                   className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-emerald-500/50 hover:text-emerald-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <Scissors size={12} />
-                  <span className="hidden xl:inline">Auto-Trim</span>
+                  <span className="hidden sm:inline">Auto-Trim ±2s</span>
                 </button>
               )}
               {isTrimmed && (
@@ -363,7 +363,7 @@ export const AnnotatorTransportBar = React.memo(
                   className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <Play size={11} />
-                  <span className="hidden xl:inline">Check</span>
+                  <span className="hidden sm:inline">Preview</span>
                 </button>
               </div>
             )}
@@ -398,7 +398,10 @@ export const AnnotatorTransportBar = React.memo(
               ))}
             </div>
 
-            <div className="flex rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
+            <div
+              className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs font-mono"
+              title="Timeline & export frame rate (FPS)"
+            >
               {([24, 30, 60] as const).map((rate) => (
                 <button
                   key={rate}
@@ -414,6 +417,9 @@ export const AnnotatorTransportBar = React.memo(
                   {rate}
                 </button>
               ))}
+              <span className="px-1.5 text-[10px] uppercase tracking-wider text-zinc-400 select-none">
+                fps
+              </span>
             </div>
           </div>
         </div>

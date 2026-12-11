@@ -118,14 +118,18 @@ export const OfTheDaySection = React.memo(
         shortLabel: "RUN",
         type: athleteEntity ? "player" : "course",
         previewVideoUrl: dailyRecord.videoUrl,
-        previewVideoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} · ${dailyRecord.course.name} (${dailyRecord.time}s)`,
+        previewVideoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} · ${dailyRecord.course.name} (${dailyRecord.time})`,
         entityData: athleteEntity || courseEntity,
         displayName: dailyRecord.athleteName,
         label: dailyRecord.isCR
-          ? "Run of the Day · Course Record"
-          : dailyRecord.rank
-            ? `Run of the Day · #${dailyRecord.rank}`
-            : "Run of the Day",
+          ? "Run of the Day · 🥇"
+          : dailyRecord.rank === 2
+            ? "Run of the Day · 🥈"
+            : dailyRecord.rank === 3
+              ? "Run of the Day · 🥉"
+              : dailyRecord.rank
+                ? `Run of the Day · #${dailyRecord.rank}`
+                : "Run of the Day",
         color: "text-orange-500",
         bg: "bg-orange-500/10",
         hoverBg: "group-hover:bg-orange-500",
@@ -143,7 +147,7 @@ export const OfTheDaySection = React.memo(
             ariaLabel: `Inspect course ${dailyRecord.course.name}`,
             prefetchCourseName: dailyRecord.course.name,
           },
-          { label: "Time", value: `${dailyRecord.time}s` },
+          { label: "Time", value: `${dailyRecord.time}` },
           { label: "LQ", value: dailyRecord.pts },
         ],
       });
@@ -161,16 +165,20 @@ export const OfTheDaySection = React.memo(
         : null;
       const rankTag =
         topPlayer.bestVideoRank === 1
-          ? "CR"
-          : topPlayer.bestVideoRank > 1
-            ? `#${topPlayer.bestVideoRank}`
-            : null;
+          ? "🥇"
+          : topPlayer.bestVideoRank === 2
+            ? "🥈"
+            : topPlayer.bestVideoRank === 3
+              ? "🥉"
+              : topPlayer.bestVideoRank > 1
+                ? `#${topPlayer.bestVideoRank}`
+                : null;
       cards.push({
         id: "player",
         shortLabel: "PLAYER",
         type: "player",
         previewVideoUrl: topPlayer.bestVideoUrl,
-        previewVideoTitle: `${topPlayer.name} · ${rawCourseLabel} (${topPlayer.bestVideoTime}s)`,
+        previewVideoTitle: `${topPlayer.name} · ${rawCourseLabel} (${topPlayer.bestVideoTime})`,
         entityData: topPlayer as unknown as Record<string, unknown>,
         displayName: pFlags ? `${pFlags} ${topPlayer.name}` : topPlayer.name,
         label: "Player of the Day",
@@ -182,7 +190,7 @@ export const OfTheDaySection = React.memo(
         prefetchPlayerKey: normalizeName(topPlayer.pKey || topPlayer.name),
         videoCredit: {
           courseLabel: topPlayer.bestVideoCourseName,
-          detailLabel: `${topPlayer.bestVideoTime}s${rankTag ? ` · ${rankTag}` : ""}`,
+          detailLabel: `${topPlayer.bestVideoTime}${rankTag ? ` · ${rankTag}` : ""}`,
           onClick: bestCourseEntity
             ? () => onNavigateEntity("course", bestCourseEntity)
             : undefined,
@@ -239,7 +247,7 @@ export const OfTheDaySection = React.memo(
         previewVideoTitle: resolvedCourseVideo
           ? hasWalkthrough
             ? `${topCourse.name} · Course Walkthrough`
-            : `${topCourse.name} · Verified Run (${Number(fallbackCrRun?.[1] || 0).toFixed(2)}s)`
+            : `${topCourse.name} · Verified Run (${Number(fallbackCrRun?.[1] || 0).toFixed(2)})`
           : undefined,
         entityData: topCourse as unknown as Record<string, unknown>,
         displayName: cFlags ? `${cFlags} ${topCourse.name}` : topCourse.name,
@@ -256,15 +264,15 @@ export const OfTheDaySection = React.memo(
             value: topCourse.totalAllTimeRuns || topCourse.totalRuns || 0,
           },
           {
-            label: "CR (M)",
+            label: "🥇 M",
             value: topCourse.mRecord
-              ? `${Number(topCourse.mRecord).toFixed(2)}s`
+              ? Number(topCourse.mRecord).toFixed(2)
               : "—",
           },
           {
-            label: "CR (W)",
+            label: "🥇 W",
             value: topCourse.fRecord
-              ? `${Number(topCourse.fRecord).toFixed(2)}s`
+              ? Number(topCourse.fRecord).toFixed(2)
               : "—",
           },
         ],

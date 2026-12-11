@@ -297,7 +297,7 @@ export const SessionQueuePanel = React.memo(
                       <div className="text-[10px] font-mono tabular-nums opacity-65 flex flex-wrap items-center gap-x-2">
                         {meters > 0 && <span>{Math.round(meters)}m</span>}
                         {typeof mRec === "number" && mRec > 0 && (
-                          <span>CR {mRec.toFixed(2)}s</span>
+                          <span>🥇 {mRec.toFixed(2)}</span>
                         )}
                         {typeof distanceKm === "number" && (
                           <span className="text-orange-500 font-bold opacity-100">

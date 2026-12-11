@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   type AnnotatorKeyframe,
+  DEFAULT_AUTO_TRIM_PAD_SEC,
   DEFAULT_FREEZE_DURATION,
+  TOOL_ORDER,
   TOOL_PRESETS,
   buildNodeRenderScriptV2,
   clientToNormalizedPoint,
@@ -16,21 +18,27 @@ import {
   flipLaserShapeAndNote,
   formatAnnotatorTimer,
   getDefaultCaptionForTool,
+  getKeyframeAccentColor,
   getShapeDisplayName,
+  hasRuleCaptionToken,
   hitTestArrowCurveMidpoint,
   hitTestKeyframeShapeBody,
   hitTestKeyframeVertex,
   hitTestPolygonEdgeForInsert,
   inferKeyframeLabel,
   insertShapeVertex,
+  isGateKeyframe,
   isNearFirstPoint,
   matchCourseNameFromFilename,
+  mergeRuleCaption,
   parseAnnotatorProject,
   parseExpectedCheckpointCount,
+  removeOrphanedLaserCaption,
   renumberCheckpointLabels,
   resolveTrimBounds,
   snapPointToAngle,
   stepFrameTime,
+  toggleRuleCaptionChip,
 } from "../annotator-utils";
 import {
   buildAvcCodecCandidates,
@@ -113,17 +121,32 @@ const sampleKeyframes: AnnotatorKeyframe[] = [
 ];
 
 describe("annotator-utils", () => {
-  it("defaults freeze duration to 0.66s and exposes Yellow (L) and Red (R) laser presets", () => {
+  it("defaults freeze duration to 0.66s and exposes unified TIME START/TIME STOP and ON YOUR LEFT/ON YOUR RIGHT presets", () => {
     expect(DEFAULT_FREEZE_DURATION).toBe(0.66);
+    expect(DEFAULT_AUTO_TRIM_PAD_SEC).toBe(2.0);
+    expect(TOOL_ORDER).toEqual([
+      "start-block",
+      "stop-block",
+      "laser-yellow",
+      "laser-red",
+      "arrow",
+      "no-go",
+    ]);
+    expect(TOOL_PRESETS["start-block"].shortLabel).toBe("TIME START");
+    expect(TOOL_PRESETS["stop-block"].shortLabel).toBe("TIME STOP");
+    expect(TOOL_PRESETS["laser-yellow"].shortLabel).toBe("ON YOUR LEFT");
+    expect(TOOL_PRESETS["laser-red"].shortLabel).toBe("ON YOUR RIGHT");
     expect(TOOL_PRESETS["laser-yellow"].color).toBe("#facc15");
     expect(TOOL_PRESETS["laser-red"].color).toBe("#ef4444");
-    expect(getShapeDisplayName(sampleKeyframes[1].shapes[0])).toBe("Yellow Laser (L)");
+    expect(getShapeDisplayName(sampleKeyframes[0].shapes[0])).toBe("TIME START");
+    expect(getShapeDisplayName(sampleKeyframes[2].shapes[0])).toBe("TIME STOP");
+    expect(getShapeDisplayName(sampleKeyframes[1].shapes[0])).toBe("ON YOUR LEFT");
     expect(
       getShapeDisplayName({
         ...sampleKeyframes[1].shapes[0],
         color: "#ef4444",
       }),
-    ).toBe("Red Laser (R)");
+    ).toBe("ON YOUR RIGHT");
   });
 
   it("formats seconds and minutes with 2-decimal precision", () => {
@@ -162,7 +185,8 @@ describe("annotator-utils", () => {
     expect(findNearbyKeyframe(sampleKeyframes, 4.7, 0.05)).toBeUndefined();
 
     expect(inferKeyframeLabel(sampleKeyframes, 6.0, "laser")).toBe("CP 2");
-    expect(inferKeyframeLabel(sampleKeyframes, 0.5, "start-block")).toBe("START");
+    expect(inferKeyframeLabel(sampleKeyframes, 0.5, "start-block")).toBe("TIME START");
+    expect(inferKeyframeLabel(sampleKeyframes, 9.5, "stop-block")).toBe("TIME STOP");
 
     const unordered: AnnotatorKeyframe[] = [
       { ...sampleKeyframes[1], id: "b", time: 6.0, label: "CP 1" },
@@ -422,25 +446,85 @@ describe("annotator-utils", () => {
     expect(formatResolutionTag(1920, 1080)).toBe("1080p");
   });
 
-  it("assigns smart default captions per tool and flips Yellow/Red laser color + PASS LEFT/RIGHT note together", () => {
-    expect(getDefaultCaptionForTool("start-block")).toBe("INITIAL TOUCH");
-    expect(getDefaultCaptionForTool("laser-yellow")).toBe("PASS LEFT");
-    expect(getDefaultCaptionForTool("laser-red")).toBe("PASS RIGHT");
-    expect(getDefaultCaptionForTool("no-go")).toBe("NO STEP");
-    expect(getDefaultCaptionForTool("stop-block")).toBe("STOP CLOCK");
+  it("assigns unified default captions per tool, supports simultaneous gate labels, and flips laser color + ON YOUR LEFT/RIGHT note together", () => {
+    expect(getDefaultCaptionForTool("start-block")).toBe("TIME START");
+    expect(getDefaultCaptionForTool("stop-block")).toBe("TIME STOP");
+    expect(getDefaultCaptionForTool("laser-yellow")).toBe("ON YOUR LEFT");
+    expect(getDefaultCaptionForTool("laser-red")).toBe("ON YOUR RIGHT");
+    expect(getDefaultCaptionForTool("no-go")).toBe("NO-GO");
     expect(getDefaultCaptionForTool("arrow")).toBe("");
 
+    // Legacy "PASS LEFT" upgrades cleanly on flip
     const flippedToRed = flipLaserShapeAndNote(sampleKeyframes[1], "sh_2");
     expect(flippedToRed.shapes[0].color).toBe("#ef4444");
-    expect(flippedToRed.note).toBe("PASS RIGHT");
+    expect(flippedToRed.note).toBe("ON YOUR RIGHT");
 
     const flippedBack = flipLaserShapeAndNote(flippedToRed, "sh_2");
     expect(flippedBack.shapes[0].color).toBe("#facc15");
-    expect(flippedBack.note).toBe("PASS LEFT");
+    expect(flippedBack.note).toBe("ON YOUR LEFT");
 
     // Non-laser shape should remain unchanged
     const untouched = flipLaserShapeAndNote(sampleKeyframes[1], "sh_3");
     expect(untouched).toEqual(sampleKeyframes[1]);
+
+    // Simultaneous Gate Checkpoint: ON YOUR LEFT + ON YOUR RIGHT on the same freeze frame
+    const mergedGateNote = mergeRuleCaption("ON YOUR LEFT", "ON YOUR RIGHT");
+    expect(mergedGateNote).toBe("ON YOUR LEFT · ON YOUR RIGHT");
+    expect(mergeRuleCaption("ON YOUR RIGHT", "ON YOUR LEFT")).toBe(
+      "ON YOUR LEFT · ON YOUR RIGHT",
+    );
+    expect(hasRuleCaptionToken(mergedGateNote, "ON YOUR LEFT")).toBe(true);
+    expect(hasRuleCaptionToken(mergedGateNote, "ON YOUR RIGHT")).toBe(true);
+    // Legacy PASS RIGHT notes match ON YOUR RIGHT chip active state
+    expect(hasRuleCaptionToken("PASS RIGHT", "ON YOUR RIGHT")).toBe(true);
+
+    // Multi-select chip toggling
+    const toggledBoth = toggleRuleCaptionChip("ON YOUR RIGHT", "ON YOUR LEFT");
+    expect(toggledBoth).toBe("ON YOUR LEFT · ON YOUR RIGHT");
+    const withModifier = toggleRuleCaptionChip(toggledBoth, "OVER");
+    expect(withModifier).toBe("ON YOUR LEFT · ON YOUR RIGHT · OVER");
+    const untoggledLeft = toggleRuleCaptionChip(withModifier, "ON YOUR LEFT");
+    expect(untoggledLeft).toBe("ON YOUR RIGHT · OVER");
+
+    // Gate keyframe detection, neutral white badge accent, and orphaned laser caption cleanup
+    const gateKf: AnnotatorKeyframe = {
+      id: "kf_gate",
+      time: 17.51,
+      freezeDuration: 0.66,
+      label: "CP 2",
+      note: "ON YOUR LEFT · ON YOUR RIGHT",
+      shapes: [
+        {
+          id: "sh_left",
+          type: "laser",
+          points: [
+            { x: 0.45, y: 0.1 },
+            { x: 0.45, y: 0.8 },
+          ],
+          color: "#facc15",
+          strokeScale: 4,
+        },
+        {
+          id: "sh_right",
+          type: "laser",
+          points: [
+            { x: 0.52, y: 0.1 },
+            { x: 0.52, y: 0.8 },
+          ],
+          color: "#ef4444",
+          strokeScale: 4,
+        },
+      ],
+    };
+    expect(isGateKeyframe(gateKf)).toBe(true);
+    expect(getKeyframeAccentColor(gateKf)).toBe("#ffffff");
+    expect(
+      removeOrphanedLaserCaption(
+        gateKf.note,
+        [gateKf.shapes[0]],
+        gateKf.shapes[1],
+      ),
+    ).toBe("ON YOUR LEFT");
   });
 
   it("auto-matches course names from messy athlete clip filenames", () => {
@@ -452,10 +536,26 @@ describe("annotator-utils", () => {
     expect(matchCourseNameFromFilename("IMG_4821.MOV", courses)).toBeNull();
   });
 
-  it("computes auto-trim windows, resolves trim bounds, and flags expected checkpoint mismatches & out-of-trim markers in QA", () => {
-    const auto = computeAutoTrimWindow(sampleKeyframes, 12.0, 1.0);
-    expect(auto.trimStart).toBeCloseTo(0.0, 3);
-    expect(auto.trimEnd).toBeCloseTo(9.2, 3);
+  it("computes ±2.00s default auto-trim windows, resolves trim bounds, and flags expected checkpoint mismatches & out-of-trim markers in QA", () => {
+    // Default padSec = 2.0s before first freeze (1.0s -> clamped to 0.0s) and 2.0s after last freeze (8.2s -> 10.2s)
+    const defaultAuto = computeAutoTrimWindow(sampleKeyframes, 12.0);
+    expect(defaultAuto.trimStart).toBeCloseTo(0.0, 3);
+    expect(defaultAuto.trimEnd).toBeCloseTo(10.2, 3);
+
+    const midClipAuto = computeAutoTrimWindow(
+      [
+        { ...sampleKeyframes[0], time: 5.0 },
+        { ...sampleKeyframes[2], time: 9.25 },
+      ],
+      15.0,
+    );
+    expect(midClipAuto.trimStart).toBeCloseTo(3.0, 3);
+    expect(midClipAuto.trimEnd).toBeCloseTo(11.25, 3);
+
+    // Explicit padSec override remains supported
+    const auto1s = computeAutoTrimWindow(sampleKeyframes, 12.0, 1.0);
+    expect(auto1s.trimStart).toBeCloseTo(0.0, 3);
+    expect(auto1s.trimEnd).toBeCloseTo(9.2, 3);
 
     expect(resolveTrimBounds(10, 2, 8)).toEqual({ startSec: 2, endSec: 8 });
     expect(resolveTrimBounds(10, -5, 99)).toEqual({ startSec: 0, endSec: 10 });

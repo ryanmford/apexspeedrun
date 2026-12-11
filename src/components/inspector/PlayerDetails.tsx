@@ -992,7 +992,7 @@ export const PlayerDetails = React.memo(
                   onClick={() =>
                     setPlayingVideoUrl(
                       featuredVideoRun.videoUrl,
-                      `${meta?.name || player.name} · ${featuredVideoRun.courseName} (${featuredVideoRun.timeSec.toFixed(2)}s)`,
+                      `${meta?.name || player.name} · ${featuredVideoRun.courseName} (${featuredVideoRun.timeSec.toFixed(2)})`,
                     )
                   }
                   aria-label={`Watch ${meta?.name || player.name} run on ${featuredVideoRun.courseName}`}
@@ -1038,7 +1038,7 @@ export const PlayerDetails = React.memo(
                     <div className="flex flex-col min-w-0">
                       <span className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-none">
                         {featuredVideoRun.isCR
-                          ? "Course Record Proof"
+                          ? "🥇 Record"
                           : "Best Verified Run"}
                       </span>
                       <span className="text-xs font-black uppercase tracking-tight truncate mt-1 leading-none">
@@ -1048,13 +1048,15 @@ export const PlayerDetails = React.memo(
                   </div>
                   <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
                     <span className="text-xs font-black">
-                      {featuredVideoRun.timeSec.toFixed(2)}s
+                      {featuredVideoRun.timeSec.toFixed(2)}
                     </span>
-                    <span className="text-[10px] font-bold text-orange-500 mt-0.5">
-                      {featuredVideoRun.lq > 0
-                        ? `${featuredVideoRun.lq.toFixed(2)} LQ`
-                        : "Watch"}
-                    </span>
+                    {!featuredVideoRun.isCR && (
+                      <span className="text-[10px] font-bold text-orange-500 mt-0.5">
+                        {featuredVideoRun.lq > 0
+                          ? `${featuredVideoRun.lq.toFixed(2)} LQ`
+                          : "Watch"}
+                      </span>
+                    )}
                   </div>
                 </button>
               </div>

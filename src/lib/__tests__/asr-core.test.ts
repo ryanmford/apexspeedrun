@@ -750,7 +750,8 @@ describe("Activity consistency streaks & audit post templates", () => {
     expect(template).toContain("Athlete: Joey Adrian");
     expect(template).toContain("Course: TIVOLI");
     expect(template).toContain("Location: Denver, CO, USA");
-    expect(template).toContain("Time: 14.20s");
+    expect(template).toContain("Time: 14.20");
+    expect(template).not.toContain("Time: 14.20s");
     expect(template).toContain("Clip: tivoli_raw.mp4 | 60fps | 5 CPs marked");
     expect(template).toContain("Video Link:");
   });
