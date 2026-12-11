@@ -6,11 +6,11 @@ import {
   Eraser,
   Hand,
   Pentagon,
+  Play,
   ScanSearch,
   Trash2,
   Undo2,
   X,
-  Zap,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -22,13 +22,18 @@ import {
   type AnnotatorToolId,
   type Point2D,
   type ToolPreset,
-  COLOR_SWATCHES,
   ERASER_BRUSH_PRESETS,
   getShapeDisplayName,
 } from "../../../lib/annotator-utils";
 
 export const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
 export type ZoomLevel = (typeof ZOOM_LEVELS)[number];
+
+const SHAPE_THICKNESS_OPTIONS = [
+  { label: "Thin", value: 2 },
+  { label: "Medium", value: 4 },
+  { label: "Bold", value: 6 },
+] as const;
 
 export interface AnnotatorDrawingState {
   active: boolean;
@@ -41,8 +46,9 @@ export interface AnnotatorDrawingState {
 }
 
 export interface AnnotatorStageToolbarProps {
+  isPlaying: boolean;
+  onResumePlayback: () => void;
   drawingState: AnnotatorDrawingState;
-  setDrawingState: React.Dispatch<React.SetStateAction<AnnotatorDrawingState>>;
   activeToolPreset: ToolPreset;
   isPolygonDrawing: boolean;
   fastTwoPointLaser: boolean;
@@ -90,8 +96,9 @@ export interface AnnotatorStageToolbarProps {
 
 export const AnnotatorStageToolbar = React.memo(
   ({
+    isPlaying,
+    onResumePlayback,
     drawingState,
-    setDrawingState,
     activeToolPreset,
     isPolygonDrawing,
     fastTwoPointLaser,
@@ -128,177 +135,166 @@ export const AnnotatorStageToolbar = React.memo(
     stepZoom,
     changeZoom,
   }: AnnotatorStageToolbarProps) => {
+    const ptCount = drawingState.points.length;
+
+    const drawingProgressText = isPolygonDrawing
+      ? fastFourPointQuad
+        ? ptCount === 0
+          ? "Click 4 corners for angled blocks, or drag a box"
+          : `Click corner ${Math.min(4, ptCount + 1)} of 4`
+        : ptCount === 0
+          ? "Click corners around surface, then Finish"
+          : `${ptCount} corners · click first corner or Finish`
+      : drawingState.shapeType === "laser"
+        ? fastTwoPointLaser
+          ? ptCount === 0
+            ? "Drag across line, or click start & end"
+            : "Click end point"
+          : ptCount === 0
+            ? "Click points along line, then Finish"
+            : `${ptCount} points · click Finish when done`
+        : ptCount === 0
+          ? "Drag start to end, or click 2 points"
+          : "Click end point";
+
+    const hasLaserOnPause = Boolean(
+      nearbyKeyframe?.shapes.some((s) => s.type === "laser"),
+    );
+
     return (
-      <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2 shrink-0 flex flex-wrap items-center justify-between gap-2 text-white">
-        {/* Left/Center Contextual Controls */}
+      <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2 shrink-0 flex flex-wrap items-center justify-between gap-2 text-zinc-100">
         {drawingState.active ? (
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-100 whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100 whitespace-nowrap">
               <span
                 className="w-2.5 h-2.5 rounded-sm border border-black/40"
                 style={{ backgroundColor: drawingState.color }}
               />
-              {activeToolPreset.shortLabel} ({drawingState.points.length})
+              <span>{activeToolPreset.shortLabel}</span>
             </span>
 
-            {/* Live Color Switcher */}
-            <div className="flex items-center gap-1 px-2 border-x border-zinc-800">
-              {COLOR_SWATCHES.slice(0, 6).map((sw) => (
-                <button
-                  key={sw.hex}
-                  type="button"
-                  title={sw.label}
-                  aria-label={`Color ${sw.label}`}
-                  onClick={() =>
-                    setDrawingState((prev) => ({
-                      ...prev,
-                      color: sw.hex,
-                    }))
-                  }
-                  style={{ backgroundColor: sw.hex }}
-                  className={cn(
-                    "w-5 h-5 rounded-sm border cursor-pointer transition-transform",
-                    drawingState.color.toLowerCase() === sw.hex
-                      ? "border-white scale-110 ring-1 ring-white"
-                      : "border-black/60 opacity-75 hover:opacity-100",
-                  )}
-                />
-              ))}
-              <input
-                type="color"
-                aria-label="Custom drawing color"
-                value={drawingState.color}
-                onChange={(e) =>
-                  setDrawingState((prev) => ({
-                    ...prev,
-                    color: e.target.value,
-                  }))
-                }
-                className="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer text-base"
-              />
-            </div>
+            <span className="text-xs text-zinc-300 truncate">
+              {drawingProgressText}
+            </span>
 
-            {/* 2-Pt Fast Laser Toggle */}
             {drawingState.shapeType === "laser" && (
               <button
                 type="button"
                 onClick={() => setFastTwoPointLaser((v) => !v)}
-                title="2-Pt Fast auto-finishes straight lasers on drag or 2nd click (Key M)"
+                title="Switch between straight 2-point line and multi-segment line (Key M)"
                 className={cn(
-                  "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
+                  "inline-flex items-center px-2.5 h-8 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap transition-colors",
                   fastTwoPointLaser
-                    ? "border-amber-400/50 bg-amber-400/15 text-amber-200"
-                    : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500",
+                    ? "border-zinc-500 bg-zinc-800 text-white"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200",
                 )}
               >
-                <Zap size={12} />
-                <span>{fastTwoPointLaser ? "2-Pt Fast" : "Multi-Pt"}</span>
+                {fastTwoPointLaser ? "Straight line" : "Multi-segment"}
               </button>
             )}
 
-            {/* 4-Pt Auto Quad Toggle for Start/Stop/No-Go Blocks */}
             {isPolygonDrawing && (
               <button
                 type="button"
                 onClick={() => setFastFourPointQuad((v) => !v)}
-                title="4-Pt Auto closes rectangular blocks automatically on the 4th corner click (Key M)"
+                title="Switch between 4-corner perspective surface and 5+ corner shape (Key M)"
                 className={cn(
-                  "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
+                  "inline-flex items-center px-2.5 h-8 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap transition-colors",
                   fastFourPointQuad
-                    ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200"
-                    : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500",
+                    ? "border-zinc-500 bg-zinc-800 text-white"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200",
                 )}
               >
-                <Zap size={12} />
-                <span>{fastFourPointQuad ? "4-Pt Auto" : "Free Poly"}</span>
+                {fastFourPointQuad ? "4 corners" : "5+ corners"}
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={undoLastPoint}
-              disabled={drawingState.points.length === 0}
-              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 text-xs font-semibold cursor-pointer"
-            >
-              <Undo2 size={12} /> Undo
-            </button>
-            {!(fastTwoPointLaser && drawingState.shapeType === "laser") && (
+            {ptCount > 0 && (
               <button
                 type="button"
-                onClick={finalizeDraftShape}
-                disabled={
-                  drawingState.points.length < activeToolPreset.minPoints
-                }
-                className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-35 text-xs font-bold cursor-pointer"
+                onClick={undoLastPoint}
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap"
               >
-                <Check size={12} /> Finish
+                <Undo2 size={12} />
+                <span>Undo corner</span>
               </button>
             )}
+
+            {!(fastTwoPointLaser && drawingState.shapeType === "laser") &&
+              !(fastFourPointQuad && isPolygonDrawing) && (
+                <button
+                  type="button"
+                  onClick={finalizeDraftShape}
+                  disabled={ptCount < activeToolPreset.minPoints}
+                  className="inline-flex items-center gap-1 px-3 h-8 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-30 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <Check size={12} />
+                  <span>Finish</span>
+                </button>
+              )}
+
             <button
               type="button"
               onClick={cancelDrawing}
-              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center px-2.5 h-8 rounded-lg border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap"
             >
               Cancel
             </button>
           </div>
         ) : eraserActive ? (
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap",
-                altKeyHeld ? "text-sky-300" : "text-amber-300",
-              )}
-            >
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap">
               <Eraser size={13} />
-              {altKeyHeld ? "Restore (Alt)" : "Mask Behind Body"}
+              <span>
+                {altKeyHeld ? "Restore line (Alt)" : "Hide behind body"}
+              </span>
             </span>
 
-            {/* Brush vs Polygon Cutout Switch */}
-            <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs">
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden text-xs h-8">
               <button
                 type="button"
                 onClick={() => {
                   setEraserMode("brush");
                   setDraftMaskPolyPoints([]);
                 }}
-                title="Freehand brush mask (Key M to switch)"
+                title="Paint over runner's body with brush (Key M)"
                 className={cn(
-                  "inline-flex items-center gap-1 px-2 min-h-[32px] cursor-pointer",
+                  "inline-flex items-center gap-1 px-2.5 h-full cursor-pointer font-medium whitespace-nowrap",
                   eraserMode === "brush"
-                    ? "bg-white text-zinc-950 font-bold"
+                    ? "bg-white text-zinc-950 font-semibold"
                     : "text-zinc-400 hover:text-white",
                 )}
               >
-                <Brush size={12} /> Brush
+                <Brush size={12} />
+                <span>Brush</span>
               </button>
               <button
                 type="button"
                 onClick={() => setEraserMode("polygon")}
-                title="Sharp polygon mask cutout for walls, pillars, or limbs (Key M to switch)"
+                title="Click corners for a sharp body cutout (Key M)"
                 className={cn(
-                  "inline-flex items-center gap-1 px-2 min-h-[32px] cursor-pointer",
+                  "inline-flex items-center gap-1 px-2.5 h-full cursor-pointer font-medium border-l border-zinc-800 whitespace-nowrap",
                   eraserMode === "polygon"
-                    ? "bg-white text-zinc-950 font-bold"
+                    ? "bg-white text-zinc-950 font-semibold"
                     : "text-zinc-400 hover:text-white",
                 )}
               >
-                <Pentagon size={12} /> Poly
+                <Pentagon size={12} />
+                <span>Cutout</span>
               </button>
             </div>
 
-            {/* Brush Size Presets (when Brush active) */}
             {eraserMode === "brush" ? (
-              <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
+              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden text-xs font-mono h-8">
                 {ERASER_BRUSH_PRESETS.map((b) => (
                   <button
                     key={b.label}
                     type="button"
                     onClick={() => setEraserRadiusScale(b.scale)}
                     className={cn(
-                      "px-2.5 min-h-[32px] transition-colors cursor-pointer",
+                      "px-2.5 h-full transition-colors cursor-pointer",
                       eraserRadiusScale === b.scale
-                        ? "bg-white text-zinc-950 font-bold"
+                        ? "bg-white text-zinc-950 font-semibold"
                         : "text-zinc-400 hover:text-white",
                     )}
                   >
@@ -318,9 +314,10 @@ export const AnnotatorStageToolbar = React.memo(
                     altKeyHeld,
                   )
                 }
-                className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md bg-amber-400 text-zinc-950 disabled:opacity-35 text-xs font-bold cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg bg-white text-zinc-950 disabled:opacity-30 text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
-                <Check size={12} /> Cut ({draftMaskPolyPoints.length})
+                <Check size={12} />
+                <span>Apply ({draftMaskPolyPoints.length})</span>
               </button>
             )}
 
@@ -341,9 +338,10 @@ export const AnnotatorStageToolbar = React.memo(
                   undoLastMask(nearbyKeyframe.id);
                 }
               }}
-              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-35 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-30 text-xs font-medium cursor-pointer whitespace-nowrap"
             >
-              <Undo2 size={12} /> Undo
+              <Undo2 size={12} />
+              <span>Undo</span>
             </button>
             <button
               type="button"
@@ -351,7 +349,7 @@ export const AnnotatorStageToolbar = React.memo(
               onClick={() =>
                 nearbyKeyframe && clearKeyframeMasks(nearbyKeyframe.id)
               }
-              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-800 text-zinc-300 hover:text-red-400 hover:border-red-500/40 disabled:opacity-35 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-600 disabled:opacity-30 text-xs font-medium cursor-pointer whitespace-nowrap"
             >
               Clear ({nearbyKeyframe?.masks?.length || 0})
             </button>
@@ -361,113 +359,64 @@ export const AnnotatorStageToolbar = React.memo(
                 setEraserActive(false);
                 setDraftMaskPolyPoints([]);
               }}
-              className="inline-flex items-center gap-1 px-3 min-h-[32px] rounded-md bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 h-8 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Check size={12} /> Done
+              <Check size={12} />
+              <span>Done</span>
             </button>
           </div>
         ) : selectedCanvasShape && nearbyKeyframe ? (
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-100 whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100 whitespace-nowrap">
               <span
                 className="w-2.5 h-2.5 rounded-sm border border-black/40"
                 style={{ backgroundColor: selectedCanvasShape.color }}
               />
-              {getShapeDisplayName(selectedCanvasShape)}
+              <span>{getShapeDisplayName(selectedCanvasShape)}</span>
             </span>
 
-            {/* Instant Off-Canvas Recolor Bar for Clicked Shape */}
-            <div className="flex items-center gap-1 px-2 border-x border-zinc-800">
-              {COLOR_SWATCHES.slice(0, 6).map((sw) => (
-                <button
-                  key={sw.hex}
-                  type="button"
-                  title={sw.label}
-                  aria-label={`Recolor to ${sw.label}`}
-                  onClick={() =>
-                    updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
-                      color: sw.hex,
-                    })
-                  }
-                  style={{ backgroundColor: sw.hex }}
-                  className={cn(
-                    "w-5 h-5 rounded-sm border cursor-pointer transition-transform",
-                    selectedCanvasShape.color.toLowerCase() === sw.hex
-                      ? "border-white scale-110 ring-1 ring-white"
-                      : "border-black/60 opacity-75 hover:opacity-100",
-                  )}
-                />
-              ))}
-              <input
-                type="color"
-                aria-label="Custom shape color"
-                value={selectedCanvasShape.color}
-                onChange={(e) =>
-                  updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
-                    color: e.target.value,
-                  })
-                }
-                className="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer text-base"
-              />
-            </div>
-
-            {/* Quick Flip L <-> R for Lasers */}
             {selectedCanvasShape.type === "laser" && (
               <button
                 type="button"
                 onClick={handleFlipSelectedLaser}
-                title="Flip ON YOUR LEFT (Yellow) ↔ ON YOUR RIGHT (Red) & caption (Key X)"
-                className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                title="Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)"
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 hover:text-white text-xs font-medium cursor-pointer whitespace-nowrap"
               >
-                <ArrowLeftRight size={12} /> Flip L/R
+                <ArrowLeftRight size={12} />
+                <span>Flip L/R</span>
               </button>
             )}
 
-            {/* Stroke Width Stepper */}
-            <div className="flex items-center gap-1 text-xs font-mono">
-              <span className="text-zinc-400">W</span>
-              <button
-                type="button"
-                aria-label="Decrease stroke width"
-                onClick={() =>
-                  updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
-                    strokeScale: Math.max(
-                      1,
-                      selectedCanvasShape.strokeScale - 1,
-                    ),
-                  })
-                }
-                className="w-6 h-6 rounded border border-zinc-700 hover:bg-zinc-800 cursor-pointer"
-              >
-                -
-              </button>
-              <span className="w-4 text-center tabular-nums">
-                {selectedCanvasShape.strokeScale}
-              </span>
-              <button
-                type="button"
-                aria-label="Increase stroke width"
-                onClick={() =>
-                  updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
-                    strokeScale: Math.min(
-                      10,
-                      selectedCanvasShape.strokeScale + 1,
-                    ),
-                  })
-                }
-                className="w-6 h-6 rounded border border-zinc-700 hover:bg-zinc-800 cursor-pointer"
-              >
-                +
-              </button>
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden text-xs h-8">
+              {SHAPE_THICKNESS_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() =>
+                    updateShape(nearbyKeyframe.id, selectedCanvasShape.id, {
+                      strokeScale: opt.value,
+                    })
+                  }
+                  className={cn(
+                    "px-2.5 h-full cursor-pointer transition-colors whitespace-nowrap",
+                    selectedCanvasShape.strokeScale === opt.value
+                      ? "bg-white text-zinc-950 font-semibold"
+                      : "text-zinc-400 hover:text-white",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             <button
               type="button"
               onClick={() => startEraser(nearbyKeyframe.id)}
-              title="Erase parts of this line behind a runner's body (Key E)"
-              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-zinc-700 bg-zinc-900 hover:border-amber-400/50 hover:text-amber-300 text-xs font-semibold cursor-pointer"
+              title="Hide line behind runner's body (Key E)"
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 hover:text-white text-xs font-medium cursor-pointer whitespace-nowrap"
             >
-              <Eraser size={12} /> Mask
+              <Eraser size={12} />
+              <span>Hide behind body</span>
             </button>
 
             <button
@@ -476,102 +425,141 @@ export const AnnotatorStageToolbar = React.memo(
                 deleteShape(nearbyKeyframe.id, selectedCanvasShape.id)
               }
               title="Delete selected shape (Delete / Backspace)"
-              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border border-red-500/35 text-red-400 hover:bg-red-500/10 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-red-400 hover:border-red-500/40 text-xs font-medium cursor-pointer whitespace-nowrap"
             >
-              <Trash2 size={12} /> Delete
+              <Trash2 size={12} />
+              <span>Delete</span>
             </button>
 
             <button
               type="button"
-              aria-label="Deselect shape"
+              aria-label="Done editing shape"
+              title="Done editing shape"
               onClick={() => setSelectedShapeId(null)}
-              className="p-1.5 min-h-[32px] rounded-md border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+              className="px-2 h-8 rounded-lg border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer inline-flex items-center justify-center"
             >
               <X size={13} />
             </button>
           </div>
         ) : (
-          <div className="text-xs text-zinc-400 truncate min-w-0 flex-1">
-            {nearbyKeyframe ? (
-              <span>
-                <strong className="text-zinc-200">
-                  {nearbyKeyframe.label}
-                </strong>{" "}
-                · Drag corners to adjust · Pick another tool to stack on this
-                frame · <span className="text-zinc-300 font-mono">X</span> flip
-                L/R · <span className="text-zinc-300 font-mono">P</span> preview
-              </span>
-            ) : (
-              <span>
-                Pause on a checkpoint and pick a tool (
-                <span className="text-zinc-300 font-mono">1–6</span>) ·{" "}
-                <span className="text-zinc-300 font-mono">I/O</span> trim ·{" "}
-                <span className="text-zinc-300 font-mono">Shift</span> snap 45°
-              </span>
+          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+            {nearbyKeyframe && !isPlaying && (
+              <button
+                type="button"
+                onClick={onResumePlayback}
+                title="Resume playback to find next checkpoint (Space)"
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Play size={12} />
+                <span>Resume</span>
+              </button>
             )}
+
+            {nearbyKeyframe && !isPlaying && hasLaserOnPause && (
+              <button
+                type="button"
+                onClick={handleFlipSelectedLaser}
+                title="Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)"
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeftRight size={12} />
+                <span>Flip L/R</span>
+              </button>
+            )}
+
+            {nearbyKeyframe &&
+              !isPlaying &&
+              nearbyKeyframe.shapes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => startEraser(nearbyKeyframe.id)}
+                  title="Hide lines behind runner's body (Key E)"
+                  className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Eraser size={12} />
+                  <span>Hide behind body</span>
+                </button>
+              )}
+
+            <p className="text-xs text-zinc-400 truncate min-w-0">
+              {nearbyKeyframe && !isPlaying ? (
+                <span>
+                  <span className="font-semibold text-zinc-200">
+                    {nearbyKeyframe.label}
+                  </span>{" "}
+                  · Drag corners to adjust · Pick another rule on the right to
+                  combine
+                </span>
+              ) : (
+                <span>
+                  Click video or press{" "}
+                  <span className="font-mono text-zinc-300">Space</span> to
+                  pause on contact, then pick a rule on the right
+                </span>
+              )}
+            </p>
           </div>
         )}
 
-        {/* Right Docked Loupe + Pan + Zoom Controls */}
         <div className="flex items-center gap-1.5 shrink-0 ml-auto">
           {zoom === 1 && (
             <button
               type="button"
               onClick={() => setLoupeEnabled((v) => !v)}
-              title="3× precision corner loupe while drawing or dragging corners (Key G)"
+              title="3× corner magnifier while placing points (Key G)"
               className={cn(
-                "inline-flex items-center gap-1 px-2 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap",
+                "inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap transition-colors",
                 loupeEnabled
-                  ? "border-sky-400/45 bg-sky-400/15 text-sky-200"
-                  : "border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600",
+                  ? "border-zinc-500 bg-zinc-800 text-white"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:border-zinc-600",
               )}
             >
               <ScanSearch size={13} />
-              <span className="hidden sm:inline">Loupe</span>
+              <span className="hidden sm:inline">Magnifier</span>
             </button>
           )}
           {zoom > 1 && (
             <button
               type="button"
               onClick={() => setPanMode((v) => !v)}
-              title="Pan zoomed video (or hold Alt + Drag)"
+              title="Pan zoomed video (or hold Alt + drag)"
               className={cn(
-                "inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-md border text-xs font-semibold cursor-pointer",
+                "inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border text-xs font-medium cursor-pointer transition-colors whitespace-nowrap",
                 panMode
-                  ? "bg-white text-zinc-950 border-white"
-                  : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
+                  ? "bg-white text-zinc-950 border-white font-semibold"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600",
               )}
             >
               <Hand size={13} />
               <span className="hidden sm:inline">Pan</span>
             </button>
           )}
-          <div className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-white">
+          <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden text-zinc-200 h-8">
             <button
               type="button"
               aria-label="Zoom out"
               disabled={zoom === 1}
               onClick={() => stepZoom(-1)}
               title="Zoom out (-)"
-              className="px-2 min-h-[32px] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+              className="px-2 h-full hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center"
             >
               <ZoomOut size={13} />
             </button>
             <button
               type="button"
               onClick={() => changeZoom(1)}
-              className="px-2 min-h-[32px] text-xs font-mono tabular-nums hover:bg-white/10 cursor-pointer"
-              title="Fit full video to screen (0)"
+              className="px-2 h-full text-xs font-mono tabular-nums hover:bg-zinc-800 cursor-pointer"
+              title="Fit video to screen (0)"
             >
-              {zoom === 1 ? "FIT" : `${zoom}x`}
+              {zoom === 1 ? "Fit" : `${zoom}x`}
             </button>
             <button
               type="button"
               aria-label="Zoom in"
               disabled={zoom === 4}
               onClick={() => stepZoom(1)}
-              title="Zoom in (+ or Ctrl+Scroll)"
-              className="px-2 min-h-[32px] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+              title="Zoom in (+ or Ctrl+scroll)"
+              className="px-2 h-full hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center"
             >
               <ZoomIn size={13} />
             </button>

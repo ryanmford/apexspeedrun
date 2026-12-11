@@ -6,6 +6,7 @@ export interface DecimalInputProps {
   min?: number;
   max?: number;
   onChange: (val: number) => void;
+  onBeforeCommit?: () => void;
   className?: string;
   ariaLabel?: string;
 }
@@ -15,6 +16,7 @@ export const ASRDecimalInput = ({
   min = 0,
   max,
   onChange,
+  onBeforeCommit,
   className,
   ariaLabel,
 }: DecimalInputProps) => {
@@ -27,26 +29,36 @@ export const ASRDecimalInput = ({
     }
   }, [value, isFocused]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawVal = e.target.value;
-    setLocalVal(rawVal);
-    const parsed = parseFloat(rawVal);
-    if (!Number.isNaN(parsed)) {
-      onChange(parsed);
-    }
-  };
-
-  const handleBlur = () => {
-    setIsFocused(false);
+  const commitValue = () => {
     const parsed = parseFloat(localVal);
     if (!Number.isNaN(parsed)) {
       let clamped = parsed;
       if (min !== undefined && clamped < min) clamped = min;
       if (max !== undefined && clamped > max) clamped = max;
       setLocalVal(clamped.toFixed(2));
-      onChange(clamped);
+      if (Math.abs(clamped - value) > 1e-5) {
+        onBeforeCommit?.();
+        onChange(clamped);
+      }
     } else {
       setLocalVal(value.toFixed(2));
+    }
+  };
+
+  const handleBlur = () => {
+    setIsFocused(false);
+    commitValue();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.currentTarget.blur();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setLocalVal(value.toFixed(2));
+      setIsFocused(false);
+      e.currentTarget.blur();
     }
   };
 
@@ -56,9 +68,10 @@ export const ASRDecimalInput = ({
       inputMode="decimal"
       aria-label={ariaLabel}
       value={localVal}
-      onChange={handleInputChange}
+      onChange={(e) => setLocalVal(e.target.value)}
       onFocus={() => setIsFocused(true)}
       onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
       className={cn("text-base font-mono tabular-nums", className)}
     />
   );

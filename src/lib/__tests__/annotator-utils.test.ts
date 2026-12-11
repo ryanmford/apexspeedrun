@@ -3,8 +3,10 @@ import {
   type AnnotatorKeyframe,
   DEFAULT_AUTO_TRIM_PAD_SEC,
   DEFAULT_FREEZE_DURATION,
+  QUICK_RULE_CAPTIONS,
   TOOL_ORDER,
   TOOL_PRESETS,
+  buildAxisAlignedQuad,
   buildNodeRenderScriptV2,
   clientToNormalizedPoint,
   computeAutoTrimWindow,
@@ -43,6 +45,7 @@ import {
 import {
   buildAvcCodecCandidates,
   computeTargetDimensions,
+  estimateMp4SizeMb,
   formatResolutionTag,
   snapToStandardFps,
 } from "../annotator-export";
@@ -121,8 +124,8 @@ const sampleKeyframes: AnnotatorKeyframe[] = [
 ];
 
 describe("annotator-utils", () => {
-  it("defaults freeze duration to 0.66s and exposes unified TIME START/TIME STOP and ON YOUR LEFT/ON YOUR RIGHT presets", () => {
-    expect(DEFAULT_FREEZE_DURATION).toBe(0.66);
+  it("defaults pause duration to 1.00s and exposes unified TIME START/TIME STOP and ON YOUR LEFT/ON YOUR RIGHT presets", () => {
+    expect(DEFAULT_FREEZE_DURATION).toBe(1.0);
     expect(DEFAULT_AUTO_TRIM_PAD_SEC).toBe(2.0);
     expect(TOOL_ORDER).toEqual([
       "start-block",
@@ -429,14 +432,27 @@ describe("annotator-utils", () => {
   it("selects H.264 Level 5.2 for 4K60 and Level 5.1 for 4K30, and snaps standard frame rates", () => {
     const uhd60 = buildAvcCodecCandidates(3840, 2160, 60);
     expect(uhd60.codecs[0]).toBe("avc1.640034");
-    expect(uhd60.bitrate).toBe(40_000_000);
+    expect(uhd60.bitrate).toBe(45_000_000);
 
     const uhd30 = buildAvcCodecCandidates(2160, 3840, 30);
     expect(uhd30.codecs[0]).toBe("avc1.640033");
-    expect(uhd30.bitrate).toBe(28_000_000);
+    expect(uhd30.bitrate).toBe(32_000_000);
 
     const hd60 = buildAvcCodecCandidates(1920, 1080, 60);
     expect(hd60.codecs[0]).toBe("avc1.64002a");
+    expect(hd60.bitrate).toBe(20_000_000);
+
+    const hd60Standard = buildAvcCodecCandidates(1920, 1080, 60, "standard");
+    expect(hd60Standard.bitrate).toBe(9_000_000);
+
+    const uhd60Standard = buildAvcCodecCandidates(3840, 2160, 60, "standard");
+    expect(uhd60Standard.bitrate).toBe(22_000_000);
+
+    const estStandardMb = estimateMp4SizeMb(1080, 1920, 3840, 60, 35, "standard");
+    const estMasterMb = estimateMp4SizeMb(1080, 1920, 3840, 60, 35, "master");
+    expect(estStandardMb).toBeLessThan(estMasterMb);
+    expect(estStandardMb).toBeGreaterThanOrEqual(35);
+    expect(estStandardMb).toBeLessThanOrEqual(42);
 
     expect(snapToStandardFps(23.976)).toBe(24);
     expect(snapToStandardFps(29.97)).toBe(30);
@@ -707,5 +723,26 @@ describe("annotator-utils", () => {
     expect(parsed?.verticalSafeHud).toBe(true);
     expect(parsed?.keyframes[0].masks?.[0].mode).toBe("polygon");
     expect(parsed?.keyframes[0].masks?.[0].restore).toBe(true);
+  });
+
+  it("builds clamped 4-corner quads from single drag gestures in any direction and exposes focused quick-rule captions", () => {
+    expect(QUICK_RULE_CAPTIONS).toEqual([
+      "ON YOUR LEFT",
+      "ON YOUR RIGHT",
+      "OVER",
+      "UNDER",
+      "NO-GO",
+    ]);
+
+    const quad = buildAxisAlignedQuad(
+      { x: 0.8, y: 0.9 },
+      { x: 0.2, y: -0.1 },
+    );
+    expect(quad).toEqual([
+      { x: 0.2, y: 0 },
+      { x: 0.8, y: 0 },
+      { x: 0.8, y: 0.9 },
+      { x: 0.2, y: 0.9 },
+    ]);
   });
 });

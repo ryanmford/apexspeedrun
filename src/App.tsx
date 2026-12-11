@@ -484,42 +484,43 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         Skip to content
       </a>
 
-      <div
-        className={cn(
-          "w-full flex flex-col pointer-events-auto z-[70]",
-          view === "home"
-            ? "fixed top-0 inset-x-0 pr-[var(--asr-scrollbar-comp,0px)]"
-            : "sticky top-0",
-        )}
-      >
-        <OfflineIndicator theme={theme} />
-        <ASRHeader
-          theme={theme as "light" | "dark"}
-          setTheme={setTheme}
-          eventType={eventType}
-          setEventType={setEventType}
-          currentView={view}
-          onNavigateView={handleViewChange}
-          hideTabs={
-            view === "hof" ||
-            view === "setters" ||
-            (view === "rankings" &&
-              ["setters", "teams", "clubs", "hof", "records"].includes(
-                new URLSearchParams(backgroundLocation.search).get("mode") ||
-                  "",
-              )) ||
-            view === "home" ||
-            view === "admin"
-          }
-          isTransparent={view === "home"}
-          overDarkHero={view === "home" && isOverDarkHero}
-          activeEntitySlug={activeEntitySlug}
-          activeEntityType={activeEntityType}
-          activeEntityName={activeEntityName}
-          activeEntityCountry={activeEntityCountry}
-          activeEntityCity={activeEntityCity}
-        />
-      </div>
+      {view !== "admin" && (
+        <div
+          className={cn(
+            "w-full flex flex-col pointer-events-auto z-[70]",
+            view === "home"
+              ? "fixed top-0 inset-x-0 pr-[var(--asr-scrollbar-comp,0px)]"
+              : "sticky top-0",
+          )}
+        >
+          <OfflineIndicator theme={theme} />
+          <ASRHeader
+            theme={theme as "light" | "dark"}
+            setTheme={setTheme}
+            eventType={eventType}
+            setEventType={setEventType}
+            currentView={view}
+            onNavigateView={handleViewChange}
+            hideTabs={
+              view === "hof" ||
+              view === "setters" ||
+              (view === "rankings" &&
+                ["setters", "teams", "clubs", "hof", "records"].includes(
+                  new URLSearchParams(backgroundLocation.search).get("mode") ||
+                    "",
+                )) ||
+              view === "home"
+            }
+            isTransparent={view === "home"}
+            overDarkHero={view === "home" && isOverDarkHero}
+            activeEntitySlug={activeEntitySlug}
+            activeEntityType={activeEntityType}
+            activeEntityName={activeEntityName}
+            activeEntityCountry={activeEntityCountry}
+            activeEntityCity={activeEntityCity}
+          />
+        </div>
+      )}
 
       <main
         id="main-content"

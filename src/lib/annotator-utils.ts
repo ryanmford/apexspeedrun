@@ -48,7 +48,7 @@ export interface AnnotatorKeyframe {
   id: string;
   /** Exact timestamp in source video (seconds) */
   time: number;
-  /** Freeze duration in seconds (default 0.66s) */
+  /** Pause duration in seconds (default 1.00s) */
   freezeDuration: number;
   /** Short badge label rendered on HUD, e.g. START, CP 1, STOP */
   label: string;
@@ -110,7 +110,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 3,
     isPolygon: true,
     defaultBadge: "TIME START",
-    hint: "Trace the TIME START surface (3+ corners, or press M for 4-Pt Auto). Click first corner or Enter to finish.",
+    hint: "Click 4 corners for angled blocks, or drag a flat box.",
   },
   laser: {
     type: "laser",
@@ -120,7 +120,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 2,
     isPolygon: false,
     defaultBadge: "CP",
-    hint: "Drag or click 2 points (hold Shift to snap straight).",
+    hint: "Drag across checkpoint line, or click 2 points (Shift snaps straight).",
   },
   arrow: {
     type: "arrow",
@@ -131,7 +131,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     maxPoints: 2,
     isPolygon: false,
     defaultBadge: "ARROW",
-    hint: "Drag tail to head (Shift snaps 45°). Drag the center diamond afterward to curve around obstacles.",
+    hint: "Drag tail to head (Shift snaps 45°). Drag the center handle afterward to curve.",
   },
   "no-go": {
     type: "no-go",
@@ -141,7 +141,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 3,
     isPolygon: true,
     defaultBadge: "NO-GO",
-    hint: "Trace an off-limits surface (3+ corners). Renders diagonal hazard stripes.",
+    hint: "Click 4 corners for angled off-limits surfaces, or drag a flat box.",
   },
   "stop-block": {
     type: "stop-block",
@@ -151,7 +151,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 3,
     isPolygon: true,
     defaultBadge: "TIME STOP",
-    hint: "Trace the TIME STOP surface (3+ corners, or press M for 4-Pt Auto). Initial touch stops the clock.",
+    hint: "Click 4 corners or drag a box to mark TIME STOP — auto-trims ±2.00s.",
   },
 };
 
@@ -170,19 +170,19 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     ...SHAPE_PRESETS.laser,
     id: "laser-yellow",
     shortLabel: "ON YOUR LEFT",
-    fullLabel: "ON YOUR LEFT (Yellow Laser)",
+    fullLabel: "ON YOUR LEFT (Yellow Line)",
     color: "#facc15",
     hotkey: "3",
-    hint: "Yellow laser — keep ON YOUR LEFT. Drag or click 2 pts (draw ON YOUR RIGHT on this same frame for a gate).",
+    hint: "Yellow line — keep ON YOUR LEFT. Drag or click 2 points (add ON YOUR RIGHT on the same pause for a gate).",
   },
   "laser-red": {
     ...SHAPE_PRESETS.laser,
     id: "laser-red",
     shortLabel: "ON YOUR RIGHT",
-    fullLabel: "ON YOUR RIGHT (Red Laser)",
+    fullLabel: "ON YOUR RIGHT (Red Line)",
     color: "#ef4444",
     hotkey: "4",
-    hint: "Red laser — keep ON YOUR RIGHT. Drag or click 2 pts (draw ON YOUR LEFT on this same frame for a gate).",
+    hint: "Red line — keep ON YOUR RIGHT. Drag or click 2 points (add ON YOUR LEFT on the same pause for a gate).",
   },
   arrow: {
     ...SHAPE_PRESETS.arrow,
@@ -218,11 +218,9 @@ export const COLOR_SWATCHES: Array<{ label: string; hex: string }> = [
 export const QUICK_RULE_CAPTIONS: string[] = [
   "ON YOUR LEFT",
   "ON YOUR RIGHT",
-  "TIME START",
-  "TIME STOP",
-  "NO-GO",
   "OVER",
   "UNDER",
+  "NO-GO",
 ];
 
 export const ERASER_BRUSH_PRESETS: Array<{ label: string; scale: number }> = [
@@ -232,7 +230,7 @@ export const ERASER_BRUSH_PRESETS: Array<{ label: string; scale: number }> = [
   { label: "XL", scale: 11 },
 ];
 
-export const DEFAULT_FREEZE_DURATION = 0.66;
+export const DEFAULT_FREEZE_DURATION = 1.0;
 export const DEFAULT_AUTO_TRIM_PAD_SEC = 2.0;
 export const KEYFRAME_GROUP_TOLERANCE_SEC = 0.05;
 export const FREEZE_INTRO_SEC = 0.14;
@@ -904,6 +902,26 @@ export function clampPoint(p: Point2D): Point2D {
     x: Math.max(0, Math.min(1, p.x)),
     y: Math.max(0, Math.min(1, p.y)),
   };
+}
+
+/**
+ * Builds a 4-corner normalized quad from two opposite drag corners so flat
+ * TIME START / TIME STOP / NO-GO blocks can be drawn in a single drag gesture
+ * while remaining editable corner-by-corner for perspective adjustments.
+ */
+export function buildAxisAlignedQuad(a: Point2D, b: Point2D): Point2D[] {
+  const ca = clampPoint(a);
+  const cb = clampPoint(b);
+  const minX = Math.min(ca.x, cb.x);
+  const maxX = Math.max(ca.x, cb.x);
+  const minY = Math.min(ca.y, cb.y);
+  const maxY = Math.max(ca.y, cb.y);
+  return [
+    { x: minX, y: minY },
+    { x: maxX, y: minY },
+    { x: maxX, y: maxY },
+    { x: minX, y: maxY },
+  ];
 }
 
 export interface VertexHit {
@@ -1908,7 +1926,6 @@ export function renderHudBannerToCanvas(
   const bottomSafeOffset = verticalSafe && isPortrait ? Math.round(h * 0.145) : margin;
   const badgeFontSize = Math.round(22 * unit);
   let noteFontSize = Math.round(18 * unit);
-  const courseFontSize = Math.round(13 * unit);
 
   const displayFont = '"Space Grotesk", system-ui, -apple-system, sans-serif';
   const monoFont = '"JetBrains Mono", ui-monospace, SFMono-Regular, monospace';
@@ -1978,18 +1995,19 @@ export function renderHudBannerToCanvas(
     ctx.clip();
   }
 
-  // Main HUD card backdrop
+  // Main HUD card backdrop (badge clipped cleanly inside outer card so inner seams stay flush)
   ctx.fillStyle = "rgba(9, 9, 11, 0.92)";
   roundRectPath(ctx, x, y, barW, barH, radius);
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
-  ctx.lineWidth = Math.max(1, 1.5 * unit);
-  ctx.stroke();
 
   if (label) {
+    const clampedBadgeW = Math.min(badgeBoxW, barW);
+    ctx.save();
+    roundRectPath(ctx, x, y, barW, barH, radius);
+    ctx.clip();
     ctx.fillStyle = accent;
-    roundRectPath(ctx, x, y, Math.min(badgeBoxW, barW), mainRowH, radius);
-    ctx.fill();
+    ctx.fillRect(x, y, clampedBadgeW, mainRowH);
+    ctx.restore();
 
     ctx.fillStyle = isLightHex(accent) ? "#09090b" : "#ffffff";
     ctx.font = `800 ${badgeFontSize}px ${displayFont}`;
@@ -1997,10 +2015,24 @@ export function renderHudBannerToCanvas(
     ctx.textAlign = "center";
     ctx.fillText(
       label,
-      x + Math.min(badgeBoxW, barW) / 2,
+      x + clampedBadgeW / 2,
       y + mainRowH / 2 + unit * 0.5,
     );
   }
+
+  if (showProgressRail) {
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.10)";
+    ctx.lineWidth = Math.max(1, unit);
+    ctx.beginPath();
+    ctx.moveTo(x + 1, y + mainRowH);
+    ctx.lineTo(x + barW - 1, y + mainRowH);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = Math.max(1, 1.5 * unit);
+  roundRectPath(ctx, x, y, barW, barH, radius);
+  ctx.stroke();
 
   if (hasNotes) {
     let cursorX = x + badgeBoxW + (label ? gap * 0.85 : padX);
@@ -2078,38 +2110,70 @@ export function renderHudBannerToCanvas(
     ctx.restore();
   }
 
-  // Top-left course name badge (skipped if persistent live timer header is already rendering it)
-  const cleanCourse = (courseName || "").trim().toUpperCase();
-  if (cleanCourse && !options?.hideTopCoursePill) {
-    const topSafeY = verticalSafe && isPortrait ? Math.round(h * 0.055) : margin;
-    ctx.font = `800 ${courseFontSize}px ${displayFont}`;
-    const cw = ctx.measureText(cleanCourse).width + padX * 1.25;
-    const ch = Math.round(courseFontSize + padY * 1.3);
-    ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
-    roundRectPath(
-      ctx,
-      margin,
-      topSafeY,
-      Math.min(cw, maxBarW),
-      ch,
-      Math.round(5 * unit),
-    );
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.14)";
-    ctx.lineWidth = Math.max(1, unit);
-    ctx.stroke();
-
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "left";
-    ctx.fillText(
-      cleanCourse,
-      margin + padX * 0.6,
-      topSafeY + ch / 2 + unit * 0.4,
-      maxBarW - padX * 1.2,
-    );
+  // Top-left course name badge (skipped when persistent video header or live timer already renders it)
+  if (courseName && !options?.hideTopCoursePill) {
+    renderTopCourseBadgeToCanvas(ctx, w, h, courseName, {
+      verticalSafeHud: verticalSafe,
+      opacity,
+    });
   }
 
+  ctx.restore();
+}
+
+export function renderTopCourseBadgeToCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  courseName?: string,
+  options?: {
+    verticalSafeHud?: boolean;
+    opacity?: number;
+  },
+): void {
+  const cleanCourse = (courseName || "").trim().toUpperCase();
+  if (!cleanCourse) return;
+  const isPortrait = h > w;
+  const verticalSafe = options?.verticalSafeHud ?? isPortrait;
+  const unit = Math.max(0.65, Math.min(w, h) / 720);
+  const padX = Math.round(18 * unit);
+  const padY = Math.round(11 * unit);
+  const margin = Math.round(24 * unit);
+  const maxBarW = w - margin * 2;
+  const courseFontSize = Math.round(13 * unit);
+  const topSafeY = verticalSafe && isPortrait ? Math.round(h * 0.055) : margin;
+  const displayFont = '"Space Grotesk", system-ui, -apple-system, sans-serif';
+
+  ctx.save();
+  if (options?.opacity !== undefined) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, options.opacity));
+  }
+  ctx.font = `800 ${courseFontSize}px ${displayFont}`;
+  const cw = ctx.measureText(cleanCourse).width + padX * 1.25;
+  const ch = Math.round(courseFontSize + padY * 1.3);
+  ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
+  roundRectPath(
+    ctx,
+    margin,
+    topSafeY,
+    Math.min(cw, maxBarW),
+    ch,
+    Math.round(5 * unit),
+  );
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.14)";
+  ctx.lineWidth = Math.max(1, unit);
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText(
+    cleanCourse,
+    margin + padX * 0.6,
+    topSafeY + ch / 2 + unit * 0.4,
+    maxBarW - padX * 1.2,
+  );
   ctx.restore();
 }
 
@@ -2163,8 +2227,8 @@ export function renderLiveRunTimerToCanvas(
     );
   }
 
-  // Top-right tabular split clock (2 decimal places per ASR standard)
-  const timeStr = `${formatAnnotatorTimer(options.elapsedSec)}s`;
+  // Top-right tabular split clock (unitless 2 decimal places per ASR [SPEED-061] standard)
+  const timeStr = formatAnnotatorTimer(options.elapsedSec);
   const tFont = Math.round(18 * unit);
   ctx.font = `800 ${tFont}px ${monoFont}`;
   const tw = ctx.measureText(timeStr).width;
@@ -2390,10 +2454,19 @@ export function renderMagnifierLoupeToCanvas(
   const px = cursorPoint.x * w;
   const py = cursorPoint.y * h;
 
-  // Offset above-left or flip cleanly if close to canvas edge
+  // Offset above-left or flip cleanly if close to canvas edge, clamped inside narrow 9:16 frames
   const offset = radius + Math.round(28 * unit);
-  const lx = px > w - offset - radius ? px - offset : px + offset;
-  const ly = py > offset + radius ? py - offset : py + offset;
+  const edgePad = Math.round(10 * unit);
+  const rawLx = px > w - offset - radius ? px - offset : px + offset;
+  const rawLy = py > offset + radius ? py - offset : py + offset;
+  const lx = Math.max(
+    radius + edgePad,
+    Math.min(Math.max(radius + edgePad, w - radius - edgePad), rawLx),
+  );
+  const ly = Math.max(
+    radius + edgePad,
+    Math.min(Math.max(radius + edgePad, h - radius - edgePad), rawLy),
+  );
 
   ctx.save();
   // Drop shadow frame
@@ -2474,12 +2547,18 @@ export function renderDraftShapeToCanvas(
   w: number,
   h: number,
   snapToClose: boolean,
+  isDragBox = false,
 ): void {
   if (points.length === 0) return;
   const unit = Math.max(0.65, Math.min(w, h) / 720);
   const strokeW = Math.max(2, strokeScale * 1.25 * unit);
   const preset = SHAPE_PRESETS[tool];
-  const pts = points.map((p) => ({ x: p.x * w, y: p.y * h }));
+
+  const effectiveNormPts =
+    isDragBox && preset.isPolygon && points.length === 1 && cursorPoint
+      ? buildAxisAlignedQuad(points[0], cursorPoint)
+      : points;
+  const pts = effectiveNormPts.map((p) => ({ x: p.x * w, y: p.y * h }));
 
   ctx.save();
   ctx.lineCap = "round";
@@ -2490,9 +2569,23 @@ export function renderDraftShapeToCanvas(
   for (let i = 1; i < pts.length; i++) {
     ctx.lineTo(pts[i].x, pts[i].y);
   }
-  if (cursorPoint) {
-    const target = snapToClose ? pts[0] : { x: cursorPoint.x * w, y: cursorPoint.y * h };
+  if (isDragBox && preset.isPolygon && pts.length === 4) {
+    ctx.closePath();
+    ctx.fillStyle = hexWithAlpha(color, 0.22);
+    ctx.fill();
+  } else if (cursorPoint) {
+    const target = snapToClose
+      ? pts[0]
+      : { x: cursorPoint.x * w, y: cursorPoint.y * h };
     ctx.lineTo(target.x, target.y);
+    // Live perspective surface preview when clicking 3rd & 4th corners of an angled block
+    if (!isDragBox && preset.isPolygon && pts.length >= 2) {
+      ctx.save();
+      ctx.closePath();
+      ctx.fillStyle = hexWithAlpha(color, 0.16);
+      ctx.fill();
+      ctx.restore();
+    }
   } else if (preset.isPolygon && pts.length >= 3) {
     ctx.lineTo(pts[0].x, pts[0].y);
   }
@@ -2509,7 +2602,7 @@ export function renderDraftShapeToCanvas(
 
   const r = Math.max(6, 7 * unit);
   pts.forEach((p, idx) => {
-    const isCloseTarget = idx === 0 && snapToClose;
+    const isCloseTarget = !isDragBox && idx === 0 && snapToClose;
     ctx.beginPath();
     ctx.arc(p.x, p.y, isCloseTarget ? r * 1.65 : r, 0, Math.PI * 2);
     ctx.fillStyle = isCloseTarget ? "#ffffff" : color;

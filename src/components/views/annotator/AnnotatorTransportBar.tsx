@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -28,7 +28,6 @@ export interface AnnotatorTransportBarProps {
   currentTime: number;
   duration: number;
   fps: 24 | 30 | 60;
-  setFps: React.Dispatch<React.SetStateAction<24 | 30 | 60>>;
   sourceWidth: number;
   sourceResTag: string;
   isTrimmed: boolean;
@@ -55,7 +54,6 @@ export interface AnnotatorTransportBarProps {
   handleAutoTrim: () => void;
   handleResetTrim: () => void;
   jumpRelativeKeyframe: (dir: -1 | 1) => void;
-  handlePreviewCheckpointContext: () => void;
   isMuted: boolean;
   setIsMuted: React.Dispatch<React.SetStateAction<boolean>>;
   playbackRate: 0.5 | 1;
@@ -70,7 +68,6 @@ export const AnnotatorTransportBar = React.memo(
     currentTime,
     duration,
     fps,
-    setFps,
     sourceWidth,
     sourceResTag,
     isTrimmed,
@@ -93,56 +90,105 @@ export const AnnotatorTransportBar = React.memo(
     handleAutoTrim,
     handleResetTrim,
     jumpRelativeKeyframe,
-    handlePreviewCheckpointContext,
     isMuted,
     setIsMuted,
     playbackRate,
     setPlaybackRate,
   }: AnnotatorTransportBarProps) => {
+    const stepFramesRef = useRef(stepFrames);
+    stepFramesRef.current = stepFrames;
+
+    const holdTimeoutRef = useRef<number | null>(null);
+    const holdIntervalRef = useRef<number | null>(null);
+    const pointerHandledRef = useRef(false);
+
+    const stopHoldStep = useCallback(() => {
+      if (holdTimeoutRef.current !== null) {
+        window.clearTimeout(holdTimeoutRef.current);
+        holdTimeoutRef.current = null;
+      }
+      if (holdIntervalRef.current !== null) {
+        window.clearInterval(holdIntervalRef.current);
+        holdIntervalRef.current = null;
+      }
+    }, []);
+
+    useEffect(() => stopHoldStep, [stopHoldStep]);
+
+    const startHoldStep = useCallback(
+      (delta: number, e: React.PointerEvent<HTMLButtonElement>) => {
+        if (e.button !== 0) return;
+        stopHoldStep();
+        pointerHandledRef.current = true;
+        stepFramesRef.current(delta);
+        holdTimeoutRef.current = window.setTimeout(() => {
+          holdIntervalRef.current = window.setInterval(() => {
+            stepFramesRef.current(delta);
+          }, 65);
+        }, 250);
+      },
+      [stopHoldStep],
+    );
+
+    const handleStepClickFallback = useCallback((delta: number) => {
+      if (pointerHandledRef.current) {
+        pointerHandledRef.current = false;
+        return;
+      }
+      // Keyboard Enter / Space activation fallback
+      stepFramesRef.current(delta);
+    }, []);
+
     return (
-      <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2.5 shrink-0 flex flex-col gap-2.5 text-white">
+      <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2.5 shrink-0 flex flex-col gap-2 text-zinc-100">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={handlePlayPause}
             aria-label={isPlaying ? "Pause video" : "Play video"}
-            className="w-11 h-11 rounded-full bg-white text-zinc-950 hover:bg-zinc-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           >
             {isPlaying ? (
-              <Pause size={20} />
+              <Pause size={18} />
             ) : (
-              <Play size={20} className="ml-0.5" />
+              <Play size={18} className="ml-0.5" />
             )}
           </button>
 
           <div className="flex-1 flex flex-col gap-1 min-w-0">
             <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-zinc-300">
-              <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                <span>
-                  {formatAnnotatorTimer(currentTime)}s · F
-                  {Math.round(currentTime * fps)}
+              <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                <span className="text-zinc-100">
+                  {formatAnnotatorTimer(currentTime)}
+                </span>
+                <span className="text-zinc-500">/</span>
+                <span className="text-zinc-400">
+                  {formatAnnotatorTimer(duration)}
                 </span>
                 {sourceWidth > 0 && (
-                  <span className="hidden sm:inline text-zinc-400">
+                  <span className="hidden sm:inline text-zinc-500">
                     · {sourceResTag} · {fps}fps
-                  </span>
-                )}
-                {isTrimmed && (
-                  <span className="hidden md:inline text-emerald-400">
-                    · Trim {resolvedTrim.startSec.toFixed(2)}–
-                    {resolvedTrim.endSec.toFixed(2)}s
                   </span>
                 )}
               </span>
               <span className="text-zinc-400 shrink-0">
-                Src {formatAnnotatorTimer(duration)}s · Out{" "}
-                {formatAnnotatorTimer(qa.outputDurationSec)}s
+                {isTrimmed
+                  ? `Clip ${formatAnnotatorTimer(resolvedTrim.startSec)}–${formatAnnotatorTimer(resolvedTrim.endSec)} · Length ${formatAnnotatorTimer(qa.outputDurationSec)}`
+                  : `Length ${formatAnnotatorTimer(qa.outputDurationSec)}`}
               </span>
             </div>
 
-            {/* Interactive Timeline Track */}
             <div
               ref={scrubberTrackRef}
+              onWheel={(e) => {
+                if (duration <= 0) return;
+                e.preventDefault();
+                const rawDelta =
+                  Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                if (Math.abs(rawDelta) < 0.5) return;
+                const step = e.shiftKey ? 5 : 1;
+                stepFrames(rawDelta > 0 ? step : -step);
+              }}
               onPointerMove={(e) => {
                 const res = clientXToTimelineSec(e.clientX);
                 setScrubberHoverTime(res);
@@ -150,34 +196,31 @@ export const AnnotatorTransportBar = React.memo(
               onPointerLeave={() => setScrubberHoverTime(null)}
               className="relative flex items-center h-7 select-none"
             >
-              {/* Hover timecode tooltip */}
               {scrubberHoverTime && (
                 <div
                   style={{ left: `${scrubberHoverTime.pct}%` }}
-                  className="pointer-events-none absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[11px] font-mono tabular-nums text-zinc-200 whitespace-nowrap z-30"
+                  className="pointer-events-none absolute -top-6 -translate-x-1/2 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-xs font-mono tabular-nums text-zinc-200 whitespace-nowrap z-30"
                 >
-                  {formatAnnotatorTimer(scrubberHoverTime.time)}s · F
-                  {Math.round(scrubberHoverTime.time * fps)}
+                  {formatAnnotatorTimer(scrubberHoverTime.time)}
                 </div>
               )}
 
-              {/* Active Trim Window Highlight */}
+              {/* Monochrome Active Trim Window Highlight (reserving Green/Yellow/Red strictly for course checkpoints) */}
               {duration > 0 && isTrimmed && (
                 <div
                   style={{
                     left: `${trimInPct}%`,
                     width: `${Math.max(0, trimOutPct - trimInPct)}%`,
                   }}
-                  className="pointer-events-none absolute bottom-1.5 h-1.5 bg-emerald-500/50 rounded-full z-[1]"
+                  className="pointer-events-none absolute bottom-1.5 h-1.5 bg-white/35 rounded-full z-[1]"
                 />
               )}
 
-              {/* Draggable Trim In & Out Brackets */}
               {duration > 0 && isTrimmed && (
                 <>
                   <button
                     type="button"
-                    title={`Trim In (${resolvedTrim.startSec.toFixed(2)}s) — drag to adjust`}
+                    title={`Trim start (${resolvedTrim.startSec.toFixed(2)}) — drag to adjust`}
                     aria-label="Drag trim start"
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -185,11 +228,11 @@ export const AnnotatorTransportBar = React.memo(
                       onStartDragTrim("in");
                     }}
                     style={{ left: `${trimInPct}%` }}
-                    className="absolute bottom-0.5 -translate-x-1/2 w-2 h-4 rounded-sm bg-emerald-400 border border-black z-20 cursor-ew-resize"
+                    className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-4 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
                   />
                   <button
                     type="button"
-                    title={`Trim Out (${resolvedTrim.endSec.toFixed(2)}s) — drag to adjust`}
+                    title={`Trim end (${resolvedTrim.endSec.toFixed(2)}) — drag to adjust`}
                     aria-label="Drag trim end"
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -197,12 +240,11 @@ export const AnnotatorTransportBar = React.memo(
                       onStartDragTrim("out");
                     }}
                     style={{ left: `${trimOutPct}%` }}
-                    className="absolute bottom-0.5 -translate-x-1/2 w-2 h-4 rounded-sm bg-emerald-400 border border-black z-20 cursor-ew-resize"
+                    className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-4 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
                   />
                 </>
               )}
 
-              {/* Draggable Checkpoint Markers */}
               {duration > 0 &&
                 keyframes.map((kf) => {
                   const pct = Math.max(
@@ -215,7 +257,7 @@ export const AnnotatorTransportBar = React.memo(
                     <button
                       key={kf.id}
                       type="button"
-                      title={`${kf.label} (${kf.time.toFixed(2)}s) — click to jump, drag to re-time`}
+                      title={`${kf.label} (${kf.time.toFixed(2)}) — click to jump, drag to move`}
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         pushHistory();
@@ -241,107 +283,133 @@ export const AnnotatorTransportBar = React.memo(
                 step={Number((1 / fps).toFixed(4))}
                 value={currentTime}
                 onChange={(e) => seekToTime(parseFloat(e.target.value), true)}
-                className="w-full mt-2.5 h-1.5 cursor-pointer appearance-none bg-zinc-700 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10 text-base"
+                className="w-full mt-2.5 h-1.5 cursor-pointer appearance-none bg-zinc-800 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10 text-base"
               />
             </div>
           </div>
         </div>
 
-        {/* Frame Step, Trim, Prev/Next CP Jump, Context Preview, Speed, Mute & FPS */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={() => stepFrames(-10)}
-              title="Back 10 frames (Shift+Left)"
-              className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-            >
-              <ChevronsLeft size={13} /> 10F
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFrames(-1)}
-              title="Back 1 frame (Left Arrow)"
-              className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-            >
-              <ChevronLeft size={13} /> 1F
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFrames(1)}
-              title="Forward 1 frame (Right Arrow)"
-              className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-            >
-              1F <ChevronRight size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFrames(10)}
-              title="Forward 10 frames (Shift+Right)"
-              className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-0.5 cursor-pointer"
-            >
-              10F <ChevronsRight size={13} />
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-8 text-xs font-medium select-none">
+              <button
+                type="button"
+                aria-label="Back 10 frames"
+                title="Back 10 frames — hold to rewind (Shift+Left)"
+                onPointerDown={(e) => startHoldStep(-10, e)}
+                onPointerUp={stopHoldStep}
+                onPointerLeave={stopHoldStep}
+                onPointerCancel={stopHoldStep}
+                onClick={() => handleStepClickFallback(-10)}
+                className="px-2 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+              >
+                <ChevronsLeft size={14} />
+              </button>
+              <button
+                type="button"
+                aria-label="Previous frame"
+                title="Back 1 frame — hold to scrub smoothly (Left arrow)"
+                onPointerDown={(e) => startHoldStep(-1, e)}
+                onPointerUp={stopHoldStep}
+                onPointerLeave={stopHoldStep}
+                onPointerCancel={stopHoldStep}
+                onClick={() => handleStepClickFallback(-1)}
+                className="px-2.5 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 border-l border-zinc-800 inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+              >
+                <ChevronLeft size={13} />
+                <span>Frame</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Next frame"
+                title="Forward 1 frame — hold to scrub smoothly (Right arrow)"
+                onPointerDown={(e) => startHoldStep(1, e)}
+                onPointerUp={stopHoldStep}
+                onPointerLeave={stopHoldStep}
+                onPointerCancel={stopHoldStep}
+                onClick={() => handleStepClickFallback(1)}
+                className="px-2.5 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 border-l border-zinc-800 inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+              >
+                <span>Frame</span>
+                <ChevronRight size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label="Forward 10 frames"
+                title="Forward 10 frames — hold to fast-step (Shift+Right)"
+                onPointerDown={(e) => startHoldStep(10, e)}
+                onPointerUp={stopHoldStep}
+                onPointerLeave={stopHoldStep}
+                onPointerCancel={stopHoldStep}
+                onClick={() => handleStepClickFallback(10)}
+                className="px-2 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 border-l border-zinc-800 inline-flex items-center justify-center cursor-pointer"
+              >
+                <ChevronsRight size={14} />
+              </button>
+            </div>
 
-            {/* In / Out / Auto-Trim Controls */}
-            <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-zinc-800">
-              <button
-                type="button"
-                onClick={handleSetTrimIn}
-                title="Set clip start In point at playhead (Key I)"
-                className={cn(
-                  "px-2 min-h-[34px] rounded-md border text-xs font-mono cursor-pointer whitespace-nowrap",
-                  resolvedTrim.startSec > 0.05
-                    ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300 font-bold"
-                    : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
-                )}
-              >
-                In
-              </button>
-              <button
-                type="button"
-                onClick={handleSetTrimOut}
-                title="Set clip end Out point at playhead (Key O)"
-                className={cn(
-                  "px-2 min-h-[34px] rounded-md border text-xs font-mono cursor-pointer whitespace-nowrap",
-                  duration > 0 && resolvedTrim.endSec < duration - 0.05
-                    ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300 font-bold"
-                    : "border-zinc-800 text-zinc-300 hover:border-zinc-600",
-                )}
-              >
-                Out
-              </button>
+            <div className="flex items-center gap-1">
+              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-8 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={handleSetTrimIn}
+                  title="Set clip start at current time (Key I)"
+                  className={cn(
+                    "px-2.5 h-full cursor-pointer transition-colors whitespace-nowrap",
+                    resolvedTrim.startSec > 0.05
+                      ? "bg-zinc-800 text-white font-semibold"
+                      : "text-zinc-300 hover:text-white",
+                  )}
+                >
+                  Trim start
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSetTrimOut}
+                  title="Set clip end at current time (Key O)"
+                  className={cn(
+                    "px-2.5 h-full border-l border-zinc-800 cursor-pointer transition-colors whitespace-nowrap",
+                    duration > 0 && resolvedTrim.endSec < duration - 0.05
+                      ? "bg-zinc-800 text-white font-semibold"
+                      : "text-zinc-300 hover:text-white",
+                  )}
+                >
+                  Trim end
+                </button>
+              </div>
+
               {keyframes.length > 0 && (
                 <button
                   type="button"
                   onClick={handleAutoTrim}
-                  title="Auto-trim clip to 2.00s before first freeze frame and 2.00s after last freeze frame"
-                  className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-emerald-500/50 hover:text-emerald-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  title="Trim clip to 2.00s before first checkpoint and 2.00s after last checkpoint"
+                  className="px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Scissors size={12} />
-                  <span className="hidden sm:inline">Auto-Trim ±2s</span>
+                  <span className="hidden sm:inline">Auto-trim ±2s</span>
                 </button>
               )}
               {isTrimmed && (
                 <button
                   type="button"
                   onClick={handleResetTrim}
-                  title="Reset clip trim to full duration"
-                  className="px-1.5 min-h-[34px] rounded-md border border-zinc-800 text-zinc-400 hover:text-white text-xs cursor-pointer"
+                  title="Reset trim to full clip"
+                  aria-label="Reset trim"
+                  className="px-2 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white text-xs cursor-pointer inline-flex items-center justify-center"
                 >
-                  <X size={12} />
+                  <X size={13} />
                 </button>
               )}
             </div>
 
             {keyframes.length > 0 && (
-              <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-zinc-800">
+              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-8 text-xs font-medium">
                 <button
                   type="button"
                   onClick={() => jumpRelativeKeyframe(-1)}
-                  title="Previous freeze frame ([)"
-                  aria-label="Previous freeze frame"
-                  className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-1 cursor-pointer"
+                  title="Previous checkpoint ([)"
+                  aria-label="Previous checkpoint"
+                  className="px-2.5 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <SkipBack size={12} />
                   <span className="hidden sm:inline">Prev</span>
@@ -349,77 +417,44 @@ export const AnnotatorTransportBar = React.memo(
                 <button
                   type="button"
                   onClick={() => jumpRelativeKeyframe(1)}
-                  title="Next freeze frame (])"
-                  aria-label="Next freeze frame"
-                  className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-mono inline-flex items-center gap-1 cursor-pointer"
+                  title="Next checkpoint (])"
+                  aria-label="Next checkpoint"
+                  className="px-2.5 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 border-l border-zinc-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <span className="hidden sm:inline">Next</span>
                   <SkipForward size={12} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePreviewCheckpointContext}
-                  title="Play from 1.00s before selected checkpoint (Key P or Shift+Space)"
-                  className="px-2 min-h-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                >
-                  <Play size={11} />
-                  <span className="hidden sm:inline">Preview</span>
                 </button>
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setIsMuted((m) => !m)}
-              aria-label={isMuted ? "Unmute preview" : "Mute preview"}
-              className="p-2 min-h-[34px] min-w-[34px] rounded-md border border-zinc-800 hover:border-zinc-600 inline-flex items-center justify-center cursor-pointer"
-              title={isMuted ? "Unmute preview" : "Mute preview"}
+              aria-label={isMuted ? "Unmute audio" : "Mute audio"}
+              title={isMuted ? "Unmute audio" : "Mute audio"}
+              className="w-8 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
             >
               {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
 
-            <div className="flex rounded-md border border-zinc-800 overflow-hidden text-xs font-mono">
+            <div className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-8 text-xs font-mono tabular-nums">
               {([0.5, 1] as const).map((spd) => (
                 <button
                   key={spd}
                   type="button"
                   onClick={() => setPlaybackRate(spd)}
                   className={cn(
-                    "px-2 min-h-[34px] transition-colors cursor-pointer",
+                    "px-2.5 h-full transition-colors cursor-pointer",
                     playbackRate === spd
-                      ? "bg-white text-zinc-950 font-bold"
+                      ? "bg-white text-zinc-950 font-semibold"
                       : "text-zinc-400 hover:text-white",
                   )}
                 >
                   {spd}x
                 </button>
               ))}
-            </div>
-
-            <div
-              className="flex items-center rounded-md border border-zinc-800 overflow-hidden text-xs font-mono"
-              title="Timeline & export frame rate (FPS)"
-            >
-              {([24, 30, 60] as const).map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => setFps(rate)}
-                  className={cn(
-                    "px-2 min-h-[34px] transition-colors cursor-pointer",
-                    fps === rate
-                      ? "bg-white text-zinc-950 font-bold"
-                      : "text-zinc-400 hover:text-white",
-                  )}
-                >
-                  {rate}
-                </button>
-              ))}
-              <span className="px-1.5 text-[10px] uppercase tracking-wider text-zinc-400 select-none">
-                fps
-              </span>
             </div>
           </div>
         </div>

@@ -6,6 +6,7 @@ import {
   computeLiveRunClock,
   renderKeyframeOverlay,
   renderLiveRunTimerToCanvas,
+  renderTopCourseBadgeToCanvas,
   resolveTrimBounds,
   slugifyFilenamePart,
   sortKeyframes,
@@ -20,6 +21,7 @@ export interface Mp4ExportProgress {
 }
 
 export type ExportMaxDimension = 1920 | 3840;
+export type ExportQualityPreset = "standard" | "master";
 
 export interface Mp4ExportOptions {
   videoUrl: string;
@@ -28,6 +30,8 @@ export interface Mp4ExportOptions {
   fps: 24 | 30 | 60;
   /** Default 3840 (Native up to 4K); 1920 forces 1080p downscale */
   maxDimension: ExportMaxDimension;
+  /** "standard" (~9–22 Mbps fast share) or "master" (~20–45 Mbps archive) */
+  quality?: ExportQualityPreset;
   includeAudio: boolean;
   showHudOverlay: boolean;
   courseName: string;
@@ -127,11 +131,21 @@ export function buildAvcCodecCandidates(
   width: number,
   height: number,
   fps: number,
+  quality: ExportQualityPreset = "master",
 ): { bitrate: number; codecs: string[] } {
   const pixels = width * height;
+  const isStandard = quality === "standard";
+
   if (pixels > 1920 * 1080) {
     // 4K / 2.7K / 1440p requires H.264 Level 5.2 (4K60) or Level 5.1 (4K30)
-    const bitrate = fps >= 48 ? 40_000_000 : 28_000_000;
+    const bitrate =
+      fps >= 48
+        ? isStandard
+          ? 22_000_000
+          : 45_000_000
+        : isStandard
+          ? 16_000_000
+          : 32_000_000;
     const codecs =
       fps >= 48
         ? ["avc1.640034", "avc1.4d0034", "avc1.640033", "avc1.4d0033"]
@@ -142,11 +156,19 @@ export function buildAvcCodecCandidates(
   const bitrate =
     pixels >= 1920 * 1080
       ? fps >= 48
-        ? 14_000_000
-        : 10_000_000
+        ? isStandard
+          ? 9_000_000
+          : 20_000_000
+        : isStandard
+          ? 6_500_000
+          : 14_000_000
       : fps >= 48
-        ? 8_000_000
-        : 6_000_000;
+        ? isStandard
+          ? 5_000_000
+          : 10_000_000
+        : isStandard
+          ? 4_000_000
+          : 8_000_000;
 
   const codecs = [
     "avc1.64002a", // High Profile L4.2 (1080p60)
@@ -158,12 +180,42 @@ export function buildAvcCodecCandidates(
   return { bitrate, codecs };
 }
 
+export function estimateMp4SizeMb(
+  srcW: number,
+  srcH: number,
+  maxDimension: ExportMaxDimension,
+  fps: number,
+  durationSec: number,
+  quality: ExportQualityPreset,
+): number {
+  if (durationSec <= 0) return 0;
+  const dims = computeTargetDimensions(
+    srcW > 0 ? srcW : 1920,
+    srcH > 0 ? srcH : 1080,
+    maxDimension,
+  );
+  const { bitrate } = buildAvcCodecCandidates(
+    dims.width,
+    dims.height,
+    fps,
+    quality,
+  );
+  const totalBits = (bitrate + 128_000) * durationSec;
+  return Math.max(1, Math.round(totalBits / 8 / (1024 * 1024)));
+}
+
 async function trySupportedAvcConfig(
   width: number,
   height: number,
   fps: number,
+  quality: ExportQualityPreset,
 ): Promise<VideoEncoderConfig | null> {
-  const { bitrate, codecs } = buildAvcCodecCandidates(width, height, fps);
+  const { bitrate, codecs } = buildAvcCodecCandidates(
+    width,
+    height,
+    fps,
+    quality,
+  );
   const hwModes: HardwareAcceleration[] = ["prefer-hardware", "no-preference"];
 
   for (const hardwareAcceleration of hwModes) {
@@ -193,6 +245,7 @@ async function resolveAvcEncoderConfig(
   srcH: number,
   requestedMaxDimension: ExportMaxDimension,
   fps: number,
+  quality: ExportQualityPreset = "master",
 ): Promise<{
   config: VideoEncoderConfig;
   width: number;
@@ -200,7 +253,12 @@ async function resolveAvcEncoderConfig(
   didFallbackTo1080p: boolean;
 }> {
   const target = computeTargetDimensions(srcW, srcH, requestedMaxDimension);
-  const primary = await trySupportedAvcConfig(target.width, target.height, fps);
+  const primary = await trySupportedAvcConfig(
+    target.width,
+    target.height,
+    fps,
+    quality,
+  );
   if (primary) {
     return {
       config: primary,
@@ -217,6 +275,7 @@ async function resolveAvcEncoderConfig(
       fallbackDims.width,
       fallbackDims.height,
       fps,
+      quality,
     );
     if (fallbackConfig) {
       return {
@@ -636,7 +695,7 @@ function buildSplicedPcmFromSegments(
     { length: numberOfChannels },
     () => new Float32Array(totalSamples),
   );
-  const fadeSamples = Math.min(Math.round(sampleRate * 0.028), 1400);
+  const fadeSamples = Math.min(Math.round(sampleRate * 0.065), 3200);
 
   let writePos = 0;
   for (const seg of segments) {
@@ -810,7 +869,13 @@ async function exportWithSequentialDecoder(
     const freezeStepUs = Math.round(1_000_000 / freezeFps);
 
     const { config: videoConfig, width, height, didFallbackTo1080p } =
-      await resolveAvcEncoderConfig(srcW, srcH, maxDimension, freezeFps);
+      await resolveAvcEncoderConfig(
+        srcW,
+        srcH,
+        maxDimension,
+        freezeFps,
+        options.quality ?? "master",
+      );
 
     const sortedKfs = sortKeyframes(keyframes).filter(
       (kf) =>
@@ -892,6 +957,8 @@ async function exportWithSequentialDecoder(
       videoEncoder.close();
       throw new Error("Could not acquire 2D canvas context for export.");
     }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
     const sink = new VideoSampleSink(videoTrack, {
       hardwareAcceleration: "prefer-hardware",
@@ -924,16 +991,27 @@ async function exportWithSequentialDecoder(
       currentVideoSegDurUs = 0;
     };
 
-    const drawOptionalLiveTimer = (sourceTimeSec: number, isFrozen: boolean) => {
-      if (!showLiveTimer) return;
-      const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
-      if (!clock.visible) return;
-      renderLiveRunTimerToCanvas(ctx, width, height, {
-        courseName,
-        elapsedSec: clock.elapsedSec,
-        state: clock.state,
-        verticalSafeHud,
-      });
+    const drawPersistentTopOverlays = (
+      sourceTimeSec: number,
+      isFrozen: boolean,
+    ) => {
+      if (showLiveTimer) {
+        const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
+        if (clock.visible) {
+          renderLiveRunTimerToCanvas(ctx, width, height, {
+            courseName,
+            elapsedSec: clock.elapsedSec,
+            state: clock.state,
+            verticalSafeHud,
+          });
+          return;
+        }
+      }
+      if (showHudOverlay && courseName.trim()) {
+        renderTopCourseBadgeToCanvas(ctx, width, height, courseName, {
+          verticalSafeHud,
+        });
+      }
     };
 
     const emitFreezeFromCurrentCanvas = async (
@@ -959,9 +1037,9 @@ async function exportWithSequentialDecoder(
         animProgress: 1,
         opacity: 1,
         verticalSafeHud,
-        hideTopCoursePill: showLiveTimer,
+        hideTopCoursePill: true,
       });
-      drawOptionalLiveTimer(sourceTimeSec, true);
+      drawPersistentTopOverlays(sourceTimeSec, true);
 
       const holdBitmap =
         typeof createImageBitmap === "function"
@@ -990,9 +1068,9 @@ async function exportWithSequentialDecoder(
               animProgress: anim.intro,
               opacity: anim.outro,
               verticalSafeHud,
-              hideTopCoursePill: showLiveTimer,
+              hideTopCoursePill: true,
             });
-            drawOptionalLiveTimer(sourceTimeSec, true);
+            drawPersistentTopOverlays(sourceTimeSec, true);
             frameSource = canvas;
           }
 
@@ -1074,9 +1152,9 @@ async function exportWithSequentialDecoder(
             await emitFreezeFromCurrentCanvas(kf, sampleTs);
           }
 
-          // Encode clean normal playback frame (+ optional live timer)
+          // Encode clean normal playback frame (+ persistent course badge / optional live timer)
           sample.draw(ctx, 0, 0, width, height);
-          drawOptionalLiveTimer(sampleTs, false);
+          drawPersistentTopOverlays(sampleTs, false);
           hasDrawnFrame = true;
 
           if (currentVideoSegStartSource === null) {
@@ -1242,7 +1320,13 @@ async function exportWithSeekFallback(
   }
 
   const { config: videoConfig, width, height, didFallbackTo1080p } =
-    await resolveAvcEncoderConfig(srcW, srcH, maxDimension, fps);
+    await resolveAvcEncoderConfig(
+      srcW,
+      srcH,
+      maxDimension,
+      fps,
+      options.quality ?? "master",
+    );
   const resLabel = formatResolutionTag(width, height);
 
   const slices = buildTimelineSlices(duration, keyframes, fps, trimStart, trimEnd);
@@ -1333,17 +1417,30 @@ async function exportWithSeekFallback(
     videoEncoder.close();
     throw new Error("Could not acquire 2D canvas context for export.");
   }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
 
-  const drawOptionalLiveTimer = (sourceTimeSec: number, isFrozen: boolean) => {
-    if (!showLiveTimer) return;
-    const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
-    if (!clock.visible) return;
-    renderLiveRunTimerToCanvas(ctx, width, height, {
-      courseName,
-      elapsedSec: clock.elapsedSec,
-      state: clock.state,
-      verticalSafeHud,
-    });
+  const drawPersistentTopOverlays = (
+    sourceTimeSec: number,
+    isFrozen: boolean,
+  ) => {
+    if (showLiveTimer) {
+      const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
+      if (clock.visible) {
+        renderLiveRunTimerToCanvas(ctx, width, height, {
+          courseName,
+          elapsedSec: clock.elapsedSec,
+          state: clock.state,
+          verticalSafeHud,
+        });
+        return;
+      }
+    }
+    if (showHudOverlay && courseName.trim()) {
+      renderTopCourseBadgeToCanvas(ctx, width, height, courseName, {
+        verticalSafeHud,
+      });
+    }
   };
 
   const frameDurationUs = Math.round(1_000_000 / fps);
@@ -1376,9 +1473,9 @@ async function exportWithSeekFallback(
           animProgress: 1,
           opacity: 1,
           verticalSafeHud,
-          hideTopCoursePill: showLiveTimer,
+          hideTopCoursePill: true,
         });
-        drawOptionalLiveTimer(slice.startSec, true);
+        drawPersistentTopOverlays(slice.startSec, true);
 
         const holdBitmap =
           typeof createImageBitmap === "function"
@@ -1409,9 +1506,9 @@ async function exportWithSeekFallback(
                 animProgress: anim.intro,
                 opacity: anim.outro,
                 verticalSafeHud,
-                hideTopCoursePill: showLiveTimer,
+                hideTopCoursePill: true,
               });
-              drawOptionalLiveTimer(slice.startSec, true);
+              drawPersistentTopOverlays(slice.startSec, true);
               frameSource = canvas;
             }
 
@@ -1456,7 +1553,7 @@ async function exportWithSeekFallback(
           const t = Math.min(slice.endSec, slice.startSec + i / fps);
           await seekVideo(video, t);
           ctx.drawImage(video, 0, 0, width, height);
-          drawOptionalLiveTimer(t, false);
+          drawPersistentTopOverlays(t, false);
 
           const frame = new VideoFrame(canvas, {
             timestamp: outFrameIndex * frameDurationUs,
@@ -1591,6 +1688,8 @@ export async function exportSingleKeyframePng(options: {
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas context unavailable.");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
     ctx.drawImage(video, 0, 0, w, h);
     renderKeyframeOverlay(ctx, options.keyframe, w, h, {
@@ -1649,6 +1748,8 @@ export async function exportCoverFramePng(options: {
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas context unavailable.");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
     ctx.drawImage(video, 0, 0, w, h);
     renderKeyframeOverlay(ctx, targetKf, w, h, {
@@ -1765,6 +1866,8 @@ export async function exportCheckpointGuideSheetPng(options: {
     tile.height = tileH;
     const tctx = tile.getContext("2d");
     if (!tctx) throw new Error("Canvas context unavailable.");
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = "high";
 
     for (let i = 0; i < sorted.length; i++) {
       const kf = sorted[i];
