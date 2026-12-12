@@ -349,7 +349,12 @@ export const PlayerDetails = React.memo(
       if (storyStatus === "busy") return;
       setStoryStatus("busy");
       try {
-        let outcome: "shared" | "downloaded" | "cancelled";
+        let outcome:
+          | "previewed"
+          | "shared"
+          | "downloaded"
+          | "cancelled"
+          | "failed";
         if (isSetterStoryContext) {
           const cMet = dataContext?.cMet || {};
           const setterRankIndex = (dataContext?.settersWithImpact || []).findIndex(
@@ -427,7 +432,11 @@ export const PlayerDetails = React.memo(
             topRuns,
           });
         }
-        if (outcome === "cancelled") {
+        if (
+          outcome === "previewed" ||
+          outcome === "cancelled" ||
+          outcome === "failed"
+        ) {
           setStoryStatus("idle");
           return;
         }
@@ -455,8 +464,8 @@ export const PlayerDetails = React.memo(
       if (!setModalStoryAction || hasActiveCompareOpponent) return;
       setModalStoryAction({
         label: isSetterStoryContext
-          ? "Save 9:16 Setter Story"
-          : "Save 9:16 Athlete Story",
+          ? "9:16 Setter Story"
+          : "9:16 Athlete Story",
         status: storyStatus,
         onTrigger: () => {
           void exportStoryRef.current();

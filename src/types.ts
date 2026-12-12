@@ -21,6 +21,7 @@ export interface PlayerPerformance {
   pts?: number;
   course?: string;
   name?: string;
+  feedOrder?: number;
   [key: string]: unknown;
 }
 
@@ -30,6 +31,7 @@ export interface RawBestRun {
   num: number;
   videoUrl: string;
   date: string | null;
+  feedOrder?: number;
 }
 
 export interface CourseRunEntry {
@@ -41,6 +43,7 @@ export interface CourseRunEntry {
   time: number;
   videoUrl: string;
   date: string | null;
+  feedOrder?: number;
 }
 
 export interface CourseRecordEntry {
@@ -53,6 +56,7 @@ export interface CourseRecordEntry {
   isInterim?: boolean;
   name?: string;
   athlete?: string;
+  feedOrder?: number;
 }
 
 export interface RecentFeedItem {
@@ -68,6 +72,7 @@ export interface RecentFeedItem {
   rank: number;
   fireCount: number;
   timeString: string;
+  feedOrder?: number;
 }
 
 export interface PlayerProfile {

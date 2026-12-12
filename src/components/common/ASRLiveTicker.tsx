@@ -378,7 +378,7 @@ export const ASRLiveTicker = React.memo(
       >
         <div className="relative z-10 w-full h-full flex items-center overflow-hidden ticker-edge-mask">
           {reducedMotion ? (
-            <div className="w-full h-full flex items-center overflow-x-auto no-scrollbar touch-pan-x px-4">
+            <div className="w-full h-full flex items-center overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar touch-pan-x px-4">
               <div className="flex items-center w-max whitespace-nowrap gap-12 sm:gap-20">
                 {singleEntries.map((entry) => renderEntry(entry, "rm", false))}
               </div>

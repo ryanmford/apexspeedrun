@@ -17,6 +17,7 @@ export interface CourseChampionRun {
   videoUrl?: string;
   demoVideo?: string;
   isInterim?: boolean;
+  feedOrder?: number;
 }
 
 export interface ChampionEntry {
@@ -81,7 +82,14 @@ export function computeCourseChampions(
       if (Boolean(a.isInterim) !== Boolean(b.isInterim)) {
         return a.isInterim ? -1 : 1;
       }
-      return b.timeVal - a.timeVal;
+      if (b.timeVal !== a.timeVal) return b.timeVal - a.timeVal;
+      // LIVE sheet is newest-first: larger feedOrder = further down sheet = chronologically earlier pioneer run
+      const aOrder = typeof a.feedOrder === "number" ? a.feedOrder : -1;
+      const bOrder = typeof b.feedOrder === "number" ? b.feedOrder : -1;
+      if (aOrder >= 0 && bOrder >= 0 && aOrder !== bOrder) {
+        return bOrder - aOrder;
+      }
+      return 0;
     });
 
   if (valid.length === 0) return [];

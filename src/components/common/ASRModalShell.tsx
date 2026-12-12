@@ -1,4 +1,4 @@
-import React, { useRef, useId } from "react";
+import React, { useEffect, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
@@ -14,9 +14,12 @@ interface ASRModalShellProps {
   maxWidthClass?: string;
   zLayer?: string;
   headerRight?: React.ReactNode;
+  footer?: React.ReactNode;
   hideHeader?: boolean;
   allowGlobalSearch?: boolean;
   preventDismiss?: boolean;
+  onBlockedDismiss?: () => void;
+  scrollResetKey?: string | number;
   children: React.ReactNode;
 }
 
@@ -29,9 +32,12 @@ export const ASRModalShell = ({
   maxWidthClass = "max-w-lg",
   zLayer = "z-[200]",
   headerRight,
+  footer,
   hideHeader = false,
   allowGlobalSearch = false,
   preventDismiss = false,
+  onBlockedDismiss,
+  scrollResetKey,
   children,
 }: ASRModalShellProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -43,7 +49,15 @@ export const ASRModalShell = ({
     allowGlobalSearch,
     enableBackClose: true,
     preventDismiss,
+    onPreventedDismiss: onBlockedDismiss,
   });
+
+  useEffect(() => {
+    if (!isOpen || scrollResetKey === undefined) return;
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [isOpen, scrollResetKey]);
 
   const swipeHandlers = useSwipeSheet({
     panelRef: containerRef,
@@ -71,7 +85,7 @@ export const ASRModalShell = ({
       <div
         ref={backdropRef}
         className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm touch-none asr-backdrop-in"
-        onClick={preventDismiss ? undefined : onClose}
+        onClick={preventDismiss ? onBlockedDismiss : onClose}
         aria-hidden="true"
       />
       <div
@@ -79,7 +93,8 @@ export const ASRModalShell = ({
         tabIndex={-1}
         {...swipeHandlers}
         className={cn(
-          "relative w-full rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border-t sm:border pb-[env(safe-area-inset-bottom)] sm:pb-0",
+          "relative w-full rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border-t sm:border",
+          !footer && "pb-[env(safe-area-inset-bottom)] sm:pb-0",
           maxWidthClass,
           theme === "dark"
             ? "bg-zinc-950 text-zinc-100 border-white/[0.08]"
@@ -131,8 +146,8 @@ export const ASRModalShell = ({
               {headerRight}
               <button
                 type="button"
-                onClick={preventDismiss ? undefined : onClose}
-                disabled={preventDismiss}
+                onClick={preventDismiss ? onBlockedDismiss : onClose}
+                disabled={preventDismiss && !onBlockedDismiss}
                 aria-label="Close modal"
                 className={cn(
                   "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed",
@@ -152,6 +167,18 @@ export const ASRModalShell = ({
         >
           {children}
         </div>
+        {footer && (
+          <div
+            className={cn(
+              "shrink-0 border-t px-4 sm:px-6 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:py-3.5",
+              theme === "dark"
+                ? "border-white/[0.08] bg-zinc-950"
+                : "border-black/[0.08] bg-white",
+            )}
+          >
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

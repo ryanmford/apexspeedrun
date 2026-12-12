@@ -989,7 +989,11 @@ export const CourseDetails = React.memo(
           topLeaders,
         });
 
-        if (outcome === "cancelled") {
+        if (
+          outcome === "previewed" ||
+          outcome === "cancelled" ||
+          outcome === "failed"
+        ) {
           setStoryStatus("idle");
           return;
         }
@@ -1019,7 +1023,7 @@ export const CourseDetails = React.memo(
     useEffect(() => {
       if (!setModalStoryAction) return;
       setModalStoryAction({
-        label: "Save 9:16 Course Story",
+        label: "9:16 Course Story",
         status: storyStatus,
         onTrigger: () => {
           void exportStoryRef.current();
@@ -1316,7 +1320,7 @@ export const CourseDetails = React.memo(
               )}
             >
               {availableVideos.length > 1 && (
-                <div className="flex items-center gap-1 p-1.5 border-b border-white/[0.08] bg-black/50 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1 p-1.5 border-b border-white/[0.08] bg-black/50 overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar">
                   {availableVideos.map((vid) => {
                     const isSelected = vid.id === activeShowcaseVideo.id;
                     return (

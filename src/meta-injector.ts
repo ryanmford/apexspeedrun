@@ -69,6 +69,7 @@ const KNOWN_STATIC_ROUTES = new Set([
   "map",
   "submit",
   "hof",
+  "wof",
   "annotator",
   "players",
   "setters",
@@ -264,7 +265,6 @@ export async function getDynamicSitemap(
     `${base}/rankings`,
     `${base}/setters`,
     `${base}/courses`,
-    `${base}/hof`,
   ];
 
   const seenPlayers = new Set<string>();
@@ -401,7 +401,7 @@ export function resolvePageMeta(
       } else if (section === "submit") {
         title = "SUBMIT A RUN — APEX SPEED RUN";
         description = "LOG A VERIFIED SPEED PARKOUR RUN OR SUBMIT A NEW OUTDOOR COURSE.";
-      } else if (section === "hof") {
+      } else if (section === "hof" || section === "wof") {
         title = "HALL OF FAME — APEX SPEED RUN";
         description = "ALL-TIME SPEED PARKOUR RECORDS, STREAKS & MILESTONES.";
       }

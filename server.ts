@@ -408,6 +408,16 @@ async function startServer() {
     return res.redirect(301, `/rankings${search}`);
   });
 
+  app.get(["/hof", "/wof"], (req, res) => {
+    const params = getRequestSearchParams(req.query);
+    if (params.get("mode") === "2026" && !params.get("eventType")) {
+      params.set("eventType", "2026");
+    }
+    params.set("mode", "hof");
+    const qs = params.toString();
+    return res.redirect(301, `/rankings${qs ? `?${qs}` : ""}`);
+  });
+
   app.get(["/map", "/map/:id"], (req, res) => {
     const queryIdx = req.originalUrl.indexOf("?");
     const search = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : "";
@@ -725,7 +735,9 @@ async function startServer() {
         const meta = await getPageMeta(req.path, canonicalParams, origin, {
           nonBlocking: true,
         });
-        const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
+        const canonicalUrl = meta.notFound
+          ? null
+          : `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
         const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
 
         template = injectMetaTags(template, {
@@ -783,7 +795,9 @@ async function startServer() {
         const cachedSsr = await getOrBuildSsrHtml(snapTag, ssrKey, async () => {
           const canonicalParams = new URLSearchParams(canonQuery);
           const meta = await getPageMeta(req.path, canonicalParams, origin);
-          const canonicalUrl = `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
+          const canonicalUrl = meta.notFound
+            ? null
+            : `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
           const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
 
           let html = injectMetaTags(cachedIndexHtml, {

@@ -47,9 +47,46 @@ export function resolveInitialRouteKeys(
     return parts.length >= 2 ? ["rankings", "inspector"] : ["rankings"];
   }
   if (firstSegment === "rankings" || firstSegment === "stats") return ["rankings"];
-  if (firstSegment === "hof") return ["rankings", "hof"];
+  if (firstSegment === "hof" || firstSegment === "wof") return ["rankings", "hof"];
   if (firstSegment === "submit") return ["home", "submit"];
   return [];
+}
+
+export interface InitialEntityTarget {
+  kind: "player" | "course";
+  slug: string;
+}
+
+/**
+ * Extracts a deep-linked Player/Setter or Course slug from the initial URL
+ * so `main.tsx` can prime its detail JSON request in parallel with `snapshot-directory.json`.
+ */
+export function resolveInitialEntityTarget(
+  pathname: string,
+  baseUrl = "/",
+): InitialEntityTarget | null {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const stripped =
+    cleanBase && pathname.startsWith(cleanBase)
+      ? pathname.slice(cleanBase.length)
+      : pathname;
+  const rawParts = stripped.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+  if (rawParts.length !== 2) return null;
+  const first = (rawParts[0] || "").trim().toLowerCase();
+  let rawSlug = rawParts[1] || "";
+  try {
+    rawSlug = decodeURIComponent(rawSlug).trim();
+  } catch {
+    rawSlug = rawSlug.trim();
+  }
+  if (!rawSlug) return null;
+  if (first === "players" || first === "setters") {
+    return { kind: "player", slug: rawSlug };
+  }
+  if (first === "courses" || first === "map") {
+    return { kind: "course", slug: rawSlug };
+  }
+  return null;
 }
 
 export function resolveInitialRouteKey(

@@ -27,6 +27,14 @@ export interface PendingMapFocus {
   zoom?: number;
 }
 
+export interface StoryCardPreviewPayload {
+  blob: Blob;
+  filename: string;
+  shareTitle: string;
+  shareText?: string;
+  shareUrl?: string;
+}
+
 export interface AppState {
   gen: "M" | "F";
   setGen: (gen: "M" | "F") => void;
@@ -99,6 +107,11 @@ export interface AppState {
   setIsRivalryOpen: (val: boolean) => void;
   rivalryOpponentKey: string | null;
   setRivalryOpponentKey: (key: string | null) => void;
+
+  // 9:16 Story Card Preview Modal
+  storyCardPreview: StoryCardPreviewPayload | null;
+  openStoryCardPreview: (payload: StoryCardPreviewPayload) => void;
+  closeStoryCardPreview: () => void;
 }
 
 const PINNED_PLAYER_STORAGE_KEY = "asr_pinned_player_key";
@@ -290,4 +303,8 @@ export const useAppStore = create<AppState>((set) => ({
   setIsRivalryOpen: (isRivalryOpen) => set({ isRivalryOpen }),
   rivalryOpponentKey: null,
   setRivalryOpponentKey: (rivalryOpponentKey) => set({ rivalryOpponentKey }),
+
+  storyCardPreview: null,
+  openStoryCardPreview: (storyCardPreview) => set({ storyCardPreview }),
+  closeStoryCardPreview: () => set({ storyCardPreview: null }),
 }));

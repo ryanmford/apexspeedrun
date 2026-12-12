@@ -118,6 +118,7 @@ export function useModalBehavior(
     allowGlobalSearch?: boolean;
     enableBackClose?: boolean;
     preventDismiss?: boolean;
+    onPreventedDismiss?: () => void;
     historySlotKind?: ModalHistorySlotKind;
   },
 ) {
@@ -126,6 +127,8 @@ export function useModalBehavior(
   onCloseRef.current = onClose;
   const preventDismissRef = useRef(Boolean(options?.preventDismiss));
   preventDismissRef.current = Boolean(options?.preventDismiss);
+  const onPreventedDismissRef = useRef(options?.onPreventedDismiss);
+  onPreventedDismissRef.current = options?.onPreventedDismiss;
   const allowGlobalSearch = Boolean(options?.allowGlobalSearch);
   const enableBackClose = Boolean(options?.enableBackClose);
   const historySlotKind: ModalHistorySlotKind =
@@ -188,6 +191,7 @@ export function useModalBehavior(
           } catch {
             // ignore pushState errors
           }
+          onPreventedDismissRef.current?.();
           return;
         }
         closedViaPopState = true;
@@ -219,7 +223,12 @@ export function useModalBehavior(
       if (!isTopModal(id)) return;
 
       if (e.key === "Escape") {
-        if (e.defaultPrevented || preventDismissRef.current) return;
+        if (e.defaultPrevented) return;
+        if (preventDismissRef.current) {
+          e.preventDefault();
+          onPreventedDismissRef.current?.();
+          return;
+        }
         e.preventDefault();
         onCloseRef.current();
         return;

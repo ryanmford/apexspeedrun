@@ -3,9 +3,19 @@ import {
   formatCourseDifficulty,
   formatLocation,
   getCombinedFlags,
-  isCoarsePointerDevice,
 } from "./asr-utils";
+import {
+  useAppStore,
+  type StoryCardPreviewPayload,
+} from "../store/useAppStore";
 import type { CourseData, PlayerProfile } from "../types";
+
+export type StoryCardOutcome =
+  | "previewed"
+  | "shared"
+  | "downloaded"
+  | "cancelled"
+  | "failed";
 
 export interface StoryCardRunItem {
   courseName: string;
@@ -212,55 +222,107 @@ function encodeCanvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
-async function shareOrDownloadPngBlob(options: {
-  blob: Blob;
-  filename: string;
-  title: string;
-  text: string;
-  url: string;
-}): Promise<"shared" | "downloaded" | "cancelled"> {
-  const { blob, filename, title, text, url } = options;
-
+export function canNativeShareStoryCard(
+  blob: Blob,
+  filename: string,
+): boolean {
   if (
-    typeof navigator !== "undefined" &&
-    isCoarsePointerDevice() &&
-    typeof navigator.share === "function" &&
-    typeof File !== "undefined"
+    typeof navigator === "undefined" ||
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function" ||
+    typeof File !== "function"
   ) {
-    try {
-      const file = new File([blob], filename, { type: "image/png" });
-      if (
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          title,
-          text,
-          url,
-          files: [file],
-        });
-        return "shared";
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return "cancelled";
-      }
-    }
+    return false;
   }
-
-  const objectUrl = URL.createObjectURL(blob);
   try {
+    const file = new File([blob], filename, { type: "image/png" });
+    return navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+export function canCopyStoryCardToClipboard(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    typeof navigator.clipboard?.write === "function" &&
+    typeof ClipboardItem !== "undefined"
+  );
+}
+
+export async function copyStoryCardBlobToClipboard(
+  blob: Blob,
+): Promise<boolean> {
+  if (!canCopyStoryCardToClipboard()) return false;
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": blob }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function downloadStoryCardBlob(
+  blob: Blob,
+  filename: string,
+): StoryCardOutcome {
+  if (typeof document === "undefined" || typeof URL === "undefined") {
+    return "failed";
+  }
+  try {
+    const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = objectUrl;
     link.download = filename;
     link.rel = "noopener";
     document.body.appendChild(link);
     link.click();
-    document.body.removeChild(link);
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
+    link.remove();
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+    }
+    return "downloaded";
+  } catch {
+    return "failed";
   }
-  return "downloaded";
+}
+
+export async function nativeShareStoryCardBlob(
+  blob: Blob,
+  filename: string,
+  shareTitle: string,
+): Promise<StoryCardOutcome> {
+  if (!canNativeShareStoryCard(blob, filename)) {
+    return downloadStoryCardBlob(blob, filename);
+  }
+  try {
+    const file = new File([blob], filename, { type: "image/png" });
+    await navigator.share({
+      title: shareTitle,
+      files: [file],
+    });
+    return "shared";
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return "cancelled";
+    }
+    if (err instanceof Error && err.name === "AbortError") {
+      return "cancelled";
+    }
+    return downloadStoryCardBlob(blob, filename);
+  }
+}
+
+function presentOrDownloadStoryCard(
+  payload: StoryCardPreviewPayload,
+): StoryCardOutcome {
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    useAppStore.getState().openStoryCardPreview(payload);
+    return "previewed";
+  }
+  return downloadStoryCardBlob(payload.blob, payload.filename);
 }
 
 export async function renderAthleteStoryCardBlob(
@@ -930,50 +992,71 @@ export async function renderCourseStoryCardBlob(
   return encodeCanvasPng(canvas);
 }
 
-export async function shareOrDownloadStoryCard(
+export async function buildAthleteStoryCardPreview(
   input: StoryCardInput,
-): Promise<"shared" | "downloaded" | "cancelled"> {
+): Promise<StoryCardPreviewPayload> {
   const blob = await renderAthleteStoryCardBlob(input);
   const slug = createSlug(input.player.name || "athlete") || "athlete";
-  return shareOrDownloadPngBlob({
+  return {
     blob,
     filename: `apex-speed-run-${slug}-${input.mode}.png`,
-    title: `${input.player.name} · Apex Speed Run`,
-    text: `${input.player.name} — ${Number(input.lq || 0).toFixed(2)} LQ on Apex Speed Run`,
-    url: `https://apexspeedrun.com/players/${slug}`,
-  });
+    shareTitle: `${input.player.name} · Apex Speed Run`,
+    shareText: `${input.player.name} — ${Number(input.lq || 0).toFixed(2)} LQ on Apex Speed Run`,
+    shareUrl: `https://apexspeedrun.com/players/${slug}`,
+  };
 }
 
-export async function shareOrDownloadSetterStoryCard(
+export async function buildSetterStoryCardPreview(
   input: SetterStoryCardInput,
-): Promise<"shared" | "downloaded" | "cancelled"> {
+): Promise<StoryCardPreviewPayload> {
   const blob = await renderSetterStoryCardBlob(input);
   const slug = createSlug(input.player.name || "setter") || "setter";
-  return shareOrDownloadPngBlob({
+  return {
     blob,
     filename: `apex-speed-run-setter-${slug}.png`,
-    title: `${input.player.name} · Course Setter · Apex Speed Run`,
-    text: `${input.player.name} — ${Math.round(Number(input.sets || 0))} Courses Set (${Math.round(Number(input.impact || 0))} Verified Runs) on Apex Speed Run`,
-    url: `https://apexspeedrun.com/setters/${slug}`,
-  });
+    shareTitle: `${input.player.name} · Course Setter · Apex Speed Run`,
+    shareText: `${input.player.name} — ${Math.round(Number(input.sets || 0))} Courses Set (${Math.round(Number(input.impact || 0))} Verified Runs) on Apex Speed Run`,
+    shareUrl: `https://apexspeedrun.com/setters/${slug}`,
+  };
 }
 
-export async function shareOrDownloadCourseStoryCard(
+export async function buildCourseStoryCardPreview(
   input: CourseStoryCardInput,
-): Promise<"shared" | "downloaded" | "cancelled"> {
+): Promise<StoryCardPreviewPayload> {
   const blob = await renderCourseStoryCardBlob(input);
   const slug = createSlug(input.course.name || "course") || "course";
   const bestRecord =
     input.division === "F" ? input.womensRecordSec : input.mensRecordSec;
   const recordSnippet =
     bestRecord > 0 ? ` — 🥇 ${Number(bestRecord).toFixed(2)}` : "";
-  return shareOrDownloadPngBlob({
+  return {
     blob,
     filename: `apex-speed-run-course-${slug}-${input.mode}.png`,
-    title: `${input.course.name} · Apex Speed Run`,
-    text: `${input.course.name}${recordSnippet} on Apex Speed Run`,
-    url: `https://apexspeedrun.com/courses/${slug}`,
-  });
+    shareTitle: `${input.course.name} · Apex Speed Run`,
+    shareText: `${input.course.name}${recordSnippet} on Apex Speed Run`,
+    shareUrl: `https://apexspeedrun.com/courses/${slug}`,
+  };
+}
+
+export async function shareOrDownloadStoryCard(
+  input: StoryCardInput,
+): Promise<StoryCardOutcome> {
+  const payload = await buildAthleteStoryCardPreview(input);
+  return presentOrDownloadStoryCard(payload);
+}
+
+export async function shareOrDownloadSetterStoryCard(
+  input: SetterStoryCardInput,
+): Promise<StoryCardOutcome> {
+  const payload = await buildSetterStoryCardPreview(input);
+  return presentOrDownloadStoryCard(payload);
+}
+
+export async function shareOrDownloadCourseStoryCard(
+  input: CourseStoryCardInput,
+): Promise<StoryCardOutcome> {
+  const payload = await buildCourseStoryCardPreview(input);
+  return presentOrDownloadStoryCard(payload);
 }
 
 export interface RivalryStorySharedCourseItem {
@@ -1337,18 +1420,25 @@ export async function renderRivalryStoryCardBlob(
   return encodeCanvasPng(canvas);
 }
 
-export async function shareOrDownloadRivalryStoryCard(
+export async function buildRivalryStoryCardPreview(
   input: RivalryStoryCardInput,
-): Promise<"shared" | "downloaded" | "cancelled"> {
+): Promise<StoryCardPreviewPayload> {
   const blob = await renderRivalryStoryCardBlob(input);
   const slugA = createSlug(input.playerA.name || "athlete") || "athlete";
   const slugB = createSlug(input.playerB.name || "rival") || "rival";
   const is2026 = input.mode === "2026";
-  return shareOrDownloadPngBlob({
+  return {
     blob,
     filename: `apex-speed-run-vs-${slugA}-${slugB}${is2026 ? "-2026" : ""}.png`,
-    title: `${input.playerA.name} vs ${input.playerB.name}${is2026 ? " (2026)" : ""} · Apex Speed Run`,
-    text: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ)${is2026 ? " in 2026" : ""} on Apex Speed Run`,
-    url: `https://apexspeedrun.com/players/${slugA}?compare=${encodeURIComponent(slugB)}${is2026 ? "&eventType=2026" : ""}`,
-  });
+    shareTitle: `${input.playerA.name} vs ${input.playerB.name}${is2026 ? " (2026)" : ""} · Apex Speed Run`,
+    shareText: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ)${is2026 ? " in 2026" : ""} on Apex Speed Run`,
+    shareUrl: `https://apexspeedrun.com/players/${slugA}?compare=${encodeURIComponent(slugB)}${is2026 ? "&eventType=2026" : ""}`,
+  };
+}
+
+export async function shareOrDownloadRivalryStoryCard(
+  input: RivalryStoryCardInput,
+): Promise<StoryCardOutcome> {
+  const payload = await buildRivalryStoryCardPreview(input);
+  return presentOrDownloadStoryCard(payload);
 }

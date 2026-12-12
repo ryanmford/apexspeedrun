@@ -70,6 +70,7 @@ function lazyWithRetry<T extends React.ComponentType<never>>(
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
 const ASRVideoModal = lazyWithRetry(() => import("./components/common/ASRVideoModal").then(m => ({ default: m.ASRVideoModal })));
 const ASRSubmitModal = lazyWithRetry(() => import("./components/common/ASRSubmitModal").then(m => ({ default: m.ASRSubmitModal })));
+const StoryCardPreviewModal = lazyWithRetry(() => import("./components/common/StoryCardPreviewModal").then(m => ({ default: m.StoryCardPreviewModal })));
 const RankingsView = lazyWithRetry(() => import("./components/views/RankingsView").then(m => ({ default: m.RankingsView })));
 const HomeView = lazyWithRetry(() => import("./components/views/HomeView").then(m => ({ default: m.HomeView })));
 const MapCoursesView = lazyWithRetry(() => import("./components/views/MapCoursesView").then(m => ({ default: m.MapCoursesView })));
@@ -621,6 +622,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 <Route path="/courses/:id?" element={null} />
                 <Route path="/stats" element={<LegacyStatsRedirect />} />
                 <Route path="/hof" element={<LegacyHofRedirect />} />
+                <Route path="/wof" element={<LegacyHofRedirect />} />
                 <Route path="/submit" element={<SubmitRouteRedirect />} />
                 <Route path="/admin/annotator" element={
                   <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
@@ -706,19 +708,21 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         </RouteErrorBoundary>
       </ASRBaseModal>
 
-      <LazyGlobalModals />
+      <LazyGlobalModals theme={theme} />
     </div>
   );
 }
 
-function LazyGlobalModals() {
+function LazyGlobalModals({ theme }: { theme: "light" | "dark" }) {
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+  const storyCardPreview = useAppStore((s) => s.storyCardPreview);
 
   return (
     <React.Suspense fallback={null}>
       {playingVideoUrl && <ASRVideoModal />}
       {isSubmitModalOpen && <ASRSubmitModal />}
+      {storyCardPreview && <StoryCardPreviewModal theme={theme} />}
     </React.Suspense>
   );
 }

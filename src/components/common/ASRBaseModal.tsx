@@ -366,7 +366,7 @@ export const ASRBaseModal = React.memo(
               <div className="flex-1 flex items-center justify-start px-1 overflow-hidden min-w-0">
                 <div
                   ref={breadcrumbsRef}
-                  className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap px-1"
+                  className="flex items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar whitespace-nowrap px-1"
                 >
                   {history && historyIndex > 0 ? (
                     <>
@@ -562,10 +562,10 @@ export const ASRBaseModal = React.memo(
                         />
                         <div className="flex flex-col min-w-0">
                           <span className="text-[11px] font-black uppercase tracking-wider leading-tight">
-                            {storyAction.label || "Save 9:16 Story Card"}
+                            {storyAction.label || "9:16 Story Card"}
                           </span>
                           <span className="text-[10px] font-medium opacity-55 leading-tight mt-0.5">
-                            Export high-res PNG
+                            Preview, share, or copy PNG
                           </span>
                         </div>
                       </button>

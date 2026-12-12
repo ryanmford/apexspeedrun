@@ -3,7 +3,7 @@ import { resolvePlayerCountries } from "./asr-utils.ts";
 export interface SeoInjectionOptions {
   title: string;
   description: string;
-  canonicalUrl: string;
+  canonicalUrl?: string | null;
   ogImageUrl: string;
   ogType?: string;
   ogImageWidth?: number;
@@ -42,13 +42,18 @@ function replaceOrInjectHeadTag(
   return html.replace(/<\/head>/i, () => `    ${tagHtml}\n  </head>`);
 }
 
+function stripHeadTag(html: string, pattern: RegExp): string {
+  return html.replace(new RegExp(`\\s*${pattern.source}`, pattern.flags), "");
+}
+
 export function injectMetaTags(
   html: string,
   opts: SeoInjectionOptions,
 ): string {
   const safeTitle = escapeHtml(opts.title);
   const safeDesc = escapeHtml(opts.description);
-  const safeCanonical = escapeHtml(opts.canonicalUrl);
+  const rawCanonical = typeof opts.canonicalUrl === "string" ? opts.canonicalUrl.trim() : "";
+  const safeCanonical = rawCanonical ? escapeHtml(rawCanonical) : "";
   const safeOgImage = escapeHtml(opts.ogImageUrl);
   const safeOgType = escapeHtml(opts.ogType || "website");
   const safeImageAlt = escapeHtml(opts.ogImageAlt || opts.title);
@@ -62,11 +67,15 @@ export function injectMetaTags(
     /<title>[\s\S]*?<\/title>/i,
     `<title>${safeTitle}</title>`,
   );
-  out = replaceOrInjectHeadTag(
-    out,
-    /<link\s+rel="canonical"[^>]*>/i,
-    `<link rel="canonical" href="${safeCanonical}">`,
-  );
+  if (safeCanonical) {
+    out = replaceOrInjectHeadTag(
+      out,
+      /<link\s+rel="canonical"[^>]*>/i,
+      `<link rel="canonical" href="${safeCanonical}">`,
+    );
+  } else {
+    out = stripHeadTag(out, /<link\s+rel="canonical"[^>]*>/gi);
+  }
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+name="title"[^>]*>/i,
@@ -92,11 +101,15 @@ export function injectMetaTags(
     /<meta\s+property="og:description"[^>]*>/i,
     `<meta property="og:description" content="${safeDesc}">`,
   );
-  out = replaceOrInjectHeadTag(
-    out,
-    /<meta\s+property="og:url"[^>]*>/i,
-    `<meta property="og:url" content="${safeCanonical}">`,
-  );
+  if (safeCanonical) {
+    out = replaceOrInjectHeadTag(
+      out,
+      /<meta\s+property="og:url"[^>]*>/i,
+      `<meta property="og:url" content="${safeCanonical}">`,
+    );
+  } else {
+    out = stripHeadTag(out, /<meta\s+property="og:url"[^>]*>/gi);
+  }
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+property="og:image"[^>]*>/i,
@@ -122,11 +135,15 @@ export function injectMetaTags(
     /<meta\s+property="og:image:alt"[^>]*>/i,
     `<meta property="og:image:alt" content="${safeImageAlt}">`,
   );
-  out = replaceOrInjectHeadTag(
-    out,
-    /<meta\s+(?:name|property)="twitter:url"[^>]*>/i,
-    `<meta name="twitter:url" content="${safeCanonical}">`,
-  );
+  if (safeCanonical) {
+    out = replaceOrInjectHeadTag(
+      out,
+      /<meta\s+(?:name|property)="twitter:url"[^>]*>/i,
+      `<meta name="twitter:url" content="${safeCanonical}">`,
+    );
+  } else {
+    out = stripHeadTag(out, /<meta\s+(?:name|property)="twitter:url"[^>]*>/gi);
+  }
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+(?:name|property)="twitter:title"[^>]*>/i,

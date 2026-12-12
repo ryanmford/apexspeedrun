@@ -157,18 +157,48 @@ export const useDataStore = create<ASRDataState>((set) => ({
   setData: (payload) =>
     set((state) => {
       const nextKind = payload.snapshotKind ?? state.snapshotKind;
+      const hasLoadedFullCatalog =
+        state.snapshotKind === "full" &&
+        (state.data.length > 0 || state.masterCourseList.length > 0);
 
-      // Never downgrade a full snapshot back to a directory snapshot
-      if (state.snapshotKind === "full" && nextKind === "directory") {
+      // Never downgrade an already-hydrated full snapshot back to a directory snapshot
+      if (hasLoadedFullCatalog && nextKind === "directory") {
         return state;
       }
 
-      // When refreshing a directory snapshot, preserve any already-hydrated per-entity slices
-      if (nextKind === "directory" && state.snapshotKind === "directory") {
+      // When applying or refreshing a directory snapshot, preserve any already-hydrated per-entity slices
+      // (including entity details primed in main.tsx before snapshot-directory.json resolves)
+      if (nextKind === "directory" && !hasLoadedFullCatalog) {
+        const mergedAtMet = payload.atMet ? { ...payload.atMet } : { ...state.atMet };
+        for (const pKey of Object.keys(state.hydratedPlayers)) {
+          if (state.atMet[pKey]) {
+            mergedAtMet[pKey] = { ...(mergedAtMet[pKey] || {}), ...state.atMet[pKey] };
+          }
+        }
+        const mergedCMet = payload.cMet ? { ...payload.cMet } : { ...state.cMet };
+        for (const cKey of Object.keys(state.hydratedCourses)) {
+          if (state.cMet[cKey]) {
+            mergedCMet[cKey] = { ...(mergedCMet[cKey] || {}), ...state.cMet[cKey] };
+          }
+        }
+        const mergedSetterMet = payload.setterMet
+          ? { ...payload.setterMet }
+          : { ...state.setterMet };
+        for (const pKey of Object.keys(state.hydratedPlayers)) {
+          if (state.setterMet[pKey]) {
+            mergedSetterMet[pKey] = {
+              ...(mergedSetterMet[pKey] || {}),
+              ...state.setterMet[pKey],
+            };
+          }
+        }
         return {
           ...state,
           ...payload,
           snapshotKind: "directory",
+          atMet: mergedAtMet,
+          cMet: mergedCMet,
+          setterMet: mergedSetterMet,
           atPerfs: { ...(payload.atPerfs || {}), ...state.atPerfs },
           season26Perfs: {
             ...(payload.season26Perfs || {}),

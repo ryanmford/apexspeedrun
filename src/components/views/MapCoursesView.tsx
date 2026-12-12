@@ -1,5 +1,5 @@
 import React, { useMemo, startTransition, useRef } from "react";
-import { useSearchParams, useLocation } from "react-router-dom";
+import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
@@ -53,7 +53,10 @@ import {
   StackedSpotPicker,
   type StackedCourseItem,
 } from "./map/StackedSpotPicker";
-import { SessionQueuePanel } from "./map/SessionQueuePanel";
+import {
+  SessionCircuitDrawer,
+  SessionQueuePanel,
+} from "./map/SessionQueuePanel";
 import {
   courseHasActiveBounty,
   hasActiveCourseDnaFilter,
@@ -138,6 +141,7 @@ export const MapCoursesView = React.memo(
 
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
+    const navigate = useNavigate();
     const searchKey = `q_COURSES`;
 
     const lastActiveParamsRef = useRef({
@@ -150,6 +154,7 @@ export const MapCoursesView = React.memo(
       mode: null as string | null,
       dnaDiff: "all" as CourseDifficultyTier,
       dnaBounty: false,
+      rawCircuitView: null as string | null,
     });
 
     if (isActive) {
@@ -166,6 +171,7 @@ export const MapCoursesView = React.memo(
         mode: searchParams.get("mode"),
         dnaDiff: VALID_DNA_DIFF.has(rawDiff) ? rawDiff : "all",
         dnaBounty: searchParams.get("bounty") === "1",
+        rawCircuitView: searchParams.get("circuitView"),
       };
     }
 
@@ -179,6 +185,7 @@ export const MapCoursesView = React.memo(
       mode: activeUrlMode,
       dnaDiff,
       dnaBounty,
+      rawCircuitView,
     } = lastActiveParamsRef.current;
 
     const dnaFilter = useMemo<CourseDnaFilterState>(
@@ -217,6 +224,10 @@ export const MapCoursesView = React.memo(
 
     const [circuitOnly, setCircuitOnly] = React.useState(false);
     const hydratedCircuitParamRef = useRef<string | null>(null);
+    const pushedCircuitHistoryRef = useRef(false);
+    const isCircuitDrawerOpen =
+      rawCircuitView === "1" && queuedCourses.length > 0;
+    const prevCircuitDrawerOpenRef = useRef(isCircuitDrawerOpen);
 
     const resetFiltersAndSeason = React.useCallback(() => {
       setCircuitOnly(false);
@@ -231,6 +242,7 @@ export const MapCoursesView = React.memo(
             next.delete("eventType");
             next.delete("circuit");
             next.delete("title");
+            next.delete("circuitView");
             return next;
           },
           { replace: true, state: location.state },
@@ -278,6 +290,79 @@ export const MapCoursesView = React.memo(
       }
     }, [queuedCourses.length, circuitOnly]);
 
+    const handleOpenCircuitDrawer = React.useCallback(() => {
+      if (rawCircuitView !== "1") {
+        pushedCircuitHistoryRef.current = true;
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("circuitView", "1");
+            return next;
+          },
+          { replace: false, state: location.state },
+        );
+      }
+      if (!isDesktop) {
+        setActiveCourseId(null);
+        setSnap((prev) => (prev < 0.86 ? 0.86 : prev));
+      } else {
+        setIsSidebarOpen(true);
+      }
+    }, [
+      rawCircuitView,
+      setSearchParams,
+      location.state,
+      isDesktop,
+      setActiveCourseId,
+    ]);
+
+    const handleCloseCircuitDrawer = React.useCallback(() => {
+      if (circuitOnly) {
+        setCircuitOnly(false);
+      }
+      const currentHasCircuitView =
+        new URLSearchParams(location.search).get("circuitView") === "1";
+      if (
+        pushedCircuitHistoryRef.current &&
+        location.pathname === "/courses" &&
+        currentHasCircuitView
+      ) {
+        pushedCircuitHistoryRef.current = false;
+        navigate(-1);
+        return;
+      }
+      pushedCircuitHistoryRef.current = false;
+      if (currentHasCircuitView || rawCircuitView === "1") {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete("circuitView");
+            return next;
+          },
+          { replace: true, state: location.state },
+        );
+      }
+    }, [
+      circuitOnly,
+      location.pathname,
+      location.search,
+      location.state,
+      navigate,
+      rawCircuitView,
+      setSearchParams,
+    ]);
+
+    React.useEffect(() => {
+      const wasOpen = prevCircuitDrawerOpenRef.current;
+      prevCircuitDrawerOpenRef.current = isCircuitDrawerOpen;
+      if (wasOpen && !isCircuitDrawerOpen) {
+        pushedCircuitHistoryRef.current = false;
+        if (circuitOnly) {
+          setCircuitOnly(false);
+        }
+      }
+    }, [isCircuitDrawerOpen, circuitOnly]);
+
     // Hydrate shareable ?circuit=slug1,slug2&title=... URLs into SessionQueueStore
     React.useEffect(() => {
       if (!isActive) return;
@@ -311,11 +396,51 @@ export const MapCoursesView = React.memo(
       if (matchedNames.length > 0) {
         setQueueCourses(matchedNames, titleRaw);
         setCircuitOnly(true);
+        if (!isDesktop) {
+          setActiveCourseId(null);
+          setSnap((prev) => (prev < 0.86 ? 0.86 : prev));
+        } else {
+          setIsSidebarOpen(true);
+        }
         window.requestAnimationFrame(() => {
           mapRef.current?.fitToCourses?.();
         });
       }
-    }, [isActive, searchParams, masterCourseList, setQueueCourses]);
+
+      const baseParams = new URLSearchParams(searchParams);
+      baseParams.delete("circuit");
+      baseParams.delete("title");
+      baseParams.delete("circuitView");
+      const baseQs = baseParams.toString();
+
+      startTransition(() => {
+        navigate(`${location.pathname}${baseQs ? `?${baseQs}` : ""}`, {
+          replace: true,
+          state: location.state,
+        });
+        if (matchedNames.length > 0) {
+          const drawerParams = new URLSearchParams(baseParams);
+          drawerParams.set("circuitView", "1");
+          pushedCircuitHistoryRef.current = true;
+          window.setTimeout(() => {
+            navigate(`${location.pathname}?${drawerParams.toString()}`, {
+              replace: false,
+              state: location.state,
+            });
+          }, 0);
+        }
+      });
+    }, [
+      isActive,
+      isDesktop,
+      searchParams,
+      masterCourseList,
+      setQueueCourses,
+      setActiveCourseId,
+      navigate,
+      location.pathname,
+      location.state,
+    ]);
 
     React.useEffect(() => {
       if (!previewCapNotice) return;
@@ -463,18 +588,30 @@ export const MapCoursesView = React.memo(
         : "all-time";
 
     // Courses already run by the pinned athlete in the active season (for map emerald rings & Run/Unrun filter)
-    const clearedSet = useMemo(() => {
+    const { clearedSet, pinnedBestTimeByCourse } = useMemo(() => {
       const set = new Set<string>();
+      const bestMap = new Map<string, number>();
       const perfSource = radarMode === "2026" ? season26Perfs : atPerfs;
-      if (!pinnedPlayerKey || !perfSource) return set;
+      if (!pinnedPlayerKey || !perfSource) {
+        return { clearedSet: set, pinnedBestTimeByCourse: bestMap };
+      }
       const runs = perfSource[pinnedPlayerKey];
       if (Array.isArray(runs)) {
         for (const r of runs) {
           const courseName = String(r?.label || r?.course || "").trim();
-          if (courseName) set.add(courseName.toUpperCase());
+          if (!courseName) continue;
+          const upper = courseName.toUpperCase();
+          set.add(upper);
+          const numTime = Number(r?.num ?? r?.time ?? 0);
+          if (Number.isFinite(numTime) && numTime > 0) {
+            const existing = bestMap.get(upper);
+            if (existing === undefined || numTime < existing) {
+              bestMap.set(upper, numTime);
+            }
+          }
         }
       }
-      return set;
+      return { clearedSet: set, pinnedBestTimeByCourse: bestMap };
     }, [pinnedPlayerKey, atPerfs, season26Perfs, radarMode]);
 
     const isPinnedHydrating = Boolean(
@@ -571,6 +708,7 @@ export const MapCoursesView = React.memo(
               next.delete("bounty");
               next.delete("circuit");
               next.delete("title");
+              next.delete("circuitView");
               return next;
             },
             { replace: true, state: location.state },
@@ -660,6 +798,7 @@ export const MapCoursesView = React.memo(
             next.delete("bounty");
             next.delete("circuit");
             next.delete("title");
+            next.delete("circuitView");
             next.delete("q");
             next.delete(searchKey);
             return next;
@@ -1086,8 +1225,34 @@ export const MapCoursesView = React.memo(
         wantsNearest && !userLocation && isMapLocating,
       );
 
+      const hasAnyResettableFilter =
+        activeFilterCount > 0 ||
+        Boolean(debouncedSearch) ||
+        Boolean(urlCountry || urlCity || urlSetter) ||
+        (hasPinnedFilter && mapFilterMode !== "all");
+
       return (
         <div className="flex flex-col h-full bg-transparent">
+          {isCircuitDrawerOpen && (
+            <SessionCircuitDrawer
+              theme={theme}
+              clearedSet={clearedSet}
+              hasPinnedPlayer={Boolean(pinnedPlayerKey)}
+              pinnedBestTimeByCourse={pinnedBestTimeByCourse}
+              currentSnap={currentSnap}
+              circuitOnly={isCircuitOnlyActive}
+              onToggleCircuitOnly={() => setCircuitOnly((prev) => !prev)}
+              onSelectCourse={handleItemClick}
+              onClose={handleCloseCircuitDrawer}
+            />
+          )}
+          <div
+            aria-hidden={isCircuitDrawerOpen || undefined}
+            className={cn(
+              "flex flex-col h-full bg-transparent",
+              isCircuitDrawerOpen && "hidden",
+            )}
+          >
           <div className="px-3 sm:px-4 pb-2 pt-2 shrink-0 pointer-events-auto flex flex-col gap-2">
             {/* Compact Top Row: Search + Nearest + Filters Drawer Toggle */}
             <div className="flex items-center gap-1.5 w-full">
@@ -1187,46 +1352,6 @@ export const MapCoursesView = React.memo(
                 )}
               </button>
             </div>
-
-            {/* Cold-start Nearby Discovery Prompt when GPS hasn't been enabled yet */}
-            {!userLocation &&
-              !urlCountry &&
-              !urlCity &&
-              !urlSetter &&
-              !debouncedSearch && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSortMode("nearest");
-                    mapRef.current?.locateUser?.();
-                  }}
-                  className={cn(
-                    "w-full min-h-[44px] px-3 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    isDark
-                      ? "bg-orange-500/12 border-orange-500/30 text-orange-300 hover:bg-orange-500/18"
-                      : "bg-orange-50 border-orange-500/25 text-orange-800 hover:bg-orange-100/80",
-                  )}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <Navigation
-                      size={13}
-                      strokeWidth={2.5}
-                      className={cn(
-                        "text-orange-500 shrink-0",
-                        isNearestPending && "animate-pulse",
-                      )}
-                    />
-                    <span className="text-[11px] font-black uppercase tracking-wider truncate">
-                      {isNearestPending
-                        ? "Locating nearby courses..."
-                        : "Find Courses Near Me"}
-                    </span>
-                  </span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-orange-500 shrink-0 whitespace-nowrap">
-                    {isNearestPending ? "GPS..." : "Use GPS →"}
-                  </span>
-                </button>
-              )}
 
             {/* Collapsible Season + Course DNA & Bounty Drawer */}
             {isFiltersOpen ? (
@@ -1355,18 +1480,35 @@ export const MapCoursesView = React.memo(
             ) : !hasPinnedFilter &&
               ((visibleRealCoursesCount === 0 &&
                 searchedRealCoursesCount > 0) ||
-                activeFilterCount > 0 ||
+                hasAnyResettableFilter ||
                 eventType === "2026") ? (
-              <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center justify-between gap-2 px-0.5">
                 {visibleRealCoursesCount === 0 &&
                 searchedRealCoursesCount > 0 ? (
                   <button
                     type="button"
                     onClick={() => mapRef.current?.fitToCourses?.()}
-                    className="min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 inline-flex items-center text-[10px] font-black uppercase tracking-[0.14em] text-orange-500 hover:underline tabular-nums cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                    className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl border border-orange-500/35 bg-orange-500/12 text-orange-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-orange-500/20 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                   >
                     0 IN VIEW · FIT {searchedRealCoursesCount}
                     {eventType === "2026" ? " · 2026" : ""}
+                  </button>
+                ) : hasAnyResettableFilter ? (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    title="Reset active map filters"
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                      isDark
+                        ? "bg-white/[0.06] border-white/15 text-zinc-200 hover:bg-white/[0.12]"
+                        : "bg-black/[0.05] border-black/15 text-zinc-800 hover:bg-black/[0.09]",
+                    )}
+                  >
+                    <span>{visibleRealCoursesCount}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>RESET</span>
+                    <X size={11} strokeWidth={2.6} className="shrink-0" />
                   </button>
                 ) : (
                   <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 tabular-nums">
@@ -1374,21 +1516,23 @@ export const MapCoursesView = React.memo(
                     {eventType === "2026" ? " · 2026" : ""}
                   </span>
                 )}
-                {activeFilterCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={resetFiltersAndSeason}
-                    className="min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 inline-flex items-center text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
-                  >
-                    Clear {activeFilterCount} filter
-                    {activeFilterCount > 1 ? "s" : ""} ×
-                  </button>
-                )}
               </div>
             ) : null}
 
-            {(urlCountry || urlCity || urlSetter) && (
+            {(urlCountry || urlCity || urlSetter || isCircuitOnlyActive) && (
               <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+                {isCircuitOnlyActive && (
+                  <button
+                    type="button"
+                    onClick={() => setCircuitOnly(false)}
+                    className="inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    title="Show all map courses (disable Circuit Only filter)"
+                  >
+                    <Bookmark size={10} className="fill-current" />
+                    <span>Circuit only ({queuedUpperSet.size})</span>
+                    <X size={11} />
+                  </button>
+                )}
                 {(urlCountry || urlCity) && (
                   <button
                     type="button"
@@ -1573,6 +1717,14 @@ export const MapCoursesView = React.memo(
                   </div>
                 );
               })()}
+            {/* Slim 1-Card Session Circuit Summary Bar (opens full-height SessionCircuitDrawer on tap) */}
+            <SessionQueuePanel
+              theme={theme}
+              clearedSet={clearedSet}
+              hasPinnedPlayer={Boolean(pinnedPlayerKey)}
+              pinnedBestTimeByCourse={pinnedBestTimeByCourse}
+              onOpenDrawer={handleOpenCircuitDrawer}
+            />
           </div>
           <div
             ref={scrollRef}
@@ -1596,14 +1748,6 @@ export const MapCoursesView = React.memo(
                   : "1rem",
             }}
           >
-            <SessionQueuePanel
-              theme={theme}
-              clearedSet={clearedSet}
-              hasPinnedPlayer={Boolean(pinnedPlayerKey)}
-              onSelectCourse={handleItemClick}
-              circuitOnly={isCircuitOnlyActive}
-              onToggleCircuitOnly={() => setCircuitOnly((prev) => !prev)}
-            />
             <ErrorBoundary fallbackMessage="Failed to render the data list.">
               {!isLoading &&
               !(isPinnedHydrating && mapFilterMode !== "all") &&
@@ -1728,6 +1872,7 @@ export const MapCoursesView = React.memo(
                 />
               )}
             </ErrorBoundary>
+          </div>
           </div>
         </div>
       );

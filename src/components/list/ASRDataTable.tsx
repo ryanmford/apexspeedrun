@@ -327,6 +327,7 @@ export const ASRDataTable = React.memo(
         count: !scrollElementRef ? data?.length || 0 : 0,
         estimateSize,
         overscan: 6,
+        initialRect: { width: 400, height: 640 },
         getItemKey,
       });
 
@@ -342,6 +343,7 @@ export const ASRDataTable = React.memo(
         getScrollElement: () => scrollElementRef?.current || null,
         estimateSize,
         overscan: 6,
+        initialRect: { width: 400, height: 640 },
         getItemKey,
       });
 

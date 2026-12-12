@@ -850,7 +850,7 @@ export const ASRHOF = React.memo(
               <nav
                 aria-label="Jump to record board"
                 className={cn(
-                  "flex sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar -mx-3 px-3 sm:mx-0 sm:p-2 sm:rounded-2xl sm:border",
+                  "flex sm:flex-wrap items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain sm:overflow-visible no-scrollbar -mx-3 px-3 sm:mx-0 sm:p-2 sm:rounded-2xl sm:border",
                   isDark
                     ? "sm:bg-zinc-950/70 sm:border-white/[0.08]"
                     : "sm:bg-white sm:border-black/[0.08]",
@@ -1068,7 +1068,7 @@ export const ASRHOF = React.memo(
                   : "bg-white border-black/[0.08]",
               )}
             >
-              <div className="overflow-x-auto no-scrollbar">
+              <div className="overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar">
                 <table className="w-full text-left border-collapse min-w-[356px] table-fixed">
                   <thead
                     className={cn(

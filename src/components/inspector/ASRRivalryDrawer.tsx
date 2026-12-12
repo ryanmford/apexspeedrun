@@ -611,7 +611,11 @@ export const ASRCompareDrawer = React.memo(
             winner: s.winner,
           })),
         });
-        if (outcome === "cancelled") {
+        if (
+          outcome === "previewed" ||
+          outcome === "cancelled" ||
+          outcome === "failed"
+        ) {
           setStoryStatus("idle");
           return;
         }
@@ -637,8 +641,8 @@ export const ASRCompareDrawer = React.memo(
       setModalStoryAction({
         label:
           h2hMode === "2026"
-            ? "Save 9:16 2026 H2H Story"
-            : "Save 9:16 H2H Story",
+            ? "9:16 2026 H2H Story"
+            : "9:16 H2H Story",
         status: storyStatus,
         onTrigger: () => {
           void shareCardRef.current();

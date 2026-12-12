@@ -1988,16 +1988,27 @@ const ALLOWED_UTM_KEYS = [
 
 const UTM_FORWARD_HOSTS = new Set([
   "apexmovement.co",
-  "www.apexmovement.co",
-  "apexdenver.com",
-  "www.apexdenver.com",
+  "apexmovement.com",
   "shop.apexmovement.com",
-  "skool.com",
-  "www.skool.com",
+  "apexdenver.com",
+  "apexspeedrun.com",
   "apexskillrun.com",
-  "www.apexskillrun.com",
+  "apexparkourworld.com",
   "ryanmford.github.io",
+  "skool.com",
+  "calendly.com",
+  "substack.com",
 ]);
+
+export const isUtmForwardHost = (rawUrl: string): boolean => {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return false;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "");
+    return UTM_FORWARD_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+};
 
 const SISTER_WEB_APP_ROOTS = [
   CONFIG.LINKS.HQ,
@@ -2082,14 +2093,11 @@ export const getStoredInboundUtms = (): Record<string, string> => {
 };
 
 export const forwardStoredUtms = (rawUrl: string): string => {
-  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  if (!isUtmForwardHost(rawUrl)) return rawUrl;
   const stored = getStoredInboundUtms();
   if (!stored.utm_source) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
-    if (!UTM_FORWARD_HOSTS.has(parsed.hostname.toLowerCase())) {
-      return rawUrl;
-    }
     for (const key of ALLOWED_UTM_KEYS) {
       if (stored[key] && !parsed.searchParams.has(key)) {
         parsed.searchParams.set(key, stored[key]);

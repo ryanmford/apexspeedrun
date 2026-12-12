@@ -4,6 +4,7 @@ import {
   buildSisterAppUrl,
   buildSkillRunEntityPath,
   getStoredInboundUtms,
+  isUtmForwardHost,
 } from "./asr-utils";
 import { computeDistanceKm } from "./geo-utils";
 
@@ -166,7 +167,7 @@ export function appendPromoUtm(
   promoId: string,
   scope: PromoScope,
 ): string {
-  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  if (!isUtmForwardHost(rawUrl)) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
     parsed.searchParams.set("utm_source", "apexspeedrun");

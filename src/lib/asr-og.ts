@@ -26,6 +26,8 @@ export const MAPBOX_OG_HEIGHT = 630;
 let loggedMissingMapboxToken = false;
 let loggedMapboxAuthError = false;
 let cachedFontData: Buffer | null = null;
+let cachedDisplayFontData: Buffer | null = null;
+let cachedMonoFontData: Buffer | null = null;
 
 export async function getOgFontData(rootDir = process.cwd()): Promise<Buffer> {
   if (!cachedFontData) {
@@ -41,6 +43,46 @@ export async function getOgFontData(rootDir = process.cwd()): Promise<Buffer> {
     );
   }
   return cachedFontData;
+}
+
+export async function getSpaceGroteskFontData(rootDir = process.cwd()): Promise<Buffer> {
+  if (!cachedDisplayFontData) {
+    try {
+      cachedDisplayFontData = await fs.readFile(
+        path.join(
+          rootDir,
+          "node_modules",
+          "@fontsource",
+          "space-grotesk",
+          "files",
+          "space-grotesk-latin-700-normal.woff",
+        ),
+      );
+    } catch {
+      cachedDisplayFontData = await getOgFontData(rootDir);
+    }
+  }
+  return cachedDisplayFontData;
+}
+
+export async function getJetBrainsMonoFontData(rootDir = process.cwd()): Promise<Buffer> {
+  if (!cachedMonoFontData) {
+    try {
+      cachedMonoFontData = await fs.readFile(
+        path.join(
+          rootDir,
+          "node_modules",
+          "@fontsource",
+          "jetbrains-mono",
+          "files",
+          "jetbrains-mono-latin-700-normal.woff",
+        ),
+      );
+    } catch {
+      cachedMonoFontData = await getOgFontData(rootDir);
+    }
+  }
+  return cachedMonoFontData;
 }
 
 export class OgImageCache {
@@ -632,6 +674,7 @@ export function getOgImageSvg(
                       type: "div",
                       props: {
                         style: {
+                          fontFamily: "Space Grotesk",
                           fontSize: 36,
                           fontWeight: 700,
                           color: "#ffffff",
@@ -674,6 +717,7 @@ export function getOgImageSvg(
                             type: "div",
                             props: {
                               style: {
+                                fontFamily: "Space Grotesk",
                                 fontSize: stats && stats.length > 0 ? 72 : 96,
                                 fontWeight: 700,
                                 marginBottom: "24px",
@@ -741,6 +785,7 @@ export function getOgImageSvg(
                                     type: "div",
                                     props: {
                                       style: {
+                                        fontFamily: "JetBrains Mono",
                                         fontSize: stats.length > 2 ? 64 : 100,
                                         fontWeight: 700,
                                         color: "#ffffff",
@@ -754,6 +799,7 @@ export function getOgImageSvg(
                                     type: "div",
                                     props: {
                                       style: {
+                                        fontFamily: "Space Grotesk",
                                         fontSize: stats.length > 2 ? 20 : 24,
                                         fontWeight: 700,
                                         color: "#d4d4d8",
@@ -781,7 +827,7 @@ export function getOgImageSvg(
   } as Parameters<typeof satoriType>[0];
 }
 
-export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v2";
+export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v3-sg-jbm";
 const SAFE_RENDERED_OG_FILENAME = /^[a-f0-9]{32}\.png$/;
 
 export function resolveSafeRenderedOgCacheFilePath(
@@ -857,7 +903,7 @@ export async function pruneOrphanRenderedOgPngs(
 export async function generateOgPngBuffer(opts: {
   title: string;
   desc: string;
-  fontData: Buffer;
+  fontData?: Buffer;
   type?: "player" | "course";
   stats?: { value: string; label: string }[];
   mapImageDataUri?: string | null;
@@ -890,7 +936,12 @@ export async function generateOgPngBuffer(opts: {
     }
   }
 
-  const { satori, Resvg } = await loadOgEngines();
+  const [{ satori, Resvg }, interFont, displayFont, monoFont] = await Promise.all([
+    loadOgEngines(),
+    opts.fontData ? Promise.resolve(opts.fontData) : getOgFontData(),
+    getSpaceGroteskFontData(),
+    getJetBrainsMonoFontData(),
+  ]);
   const svg = await satori(
     getOgImageSvg(opts.title, opts.desc, opts.type, opts.stats, opts.mapImageDataUri),
     {
@@ -899,7 +950,19 @@ export async function generateOgPngBuffer(opts: {
       fonts: [
         {
           name: "Inter",
-          data: opts.fontData,
+          data: interFont,
+          weight: 700,
+          style: "normal",
+        },
+        {
+          name: "Space Grotesk",
+          data: displayFont,
+          weight: 700,
+          style: "normal",
+        },
+        {
+          name: "JetBrains Mono",
+          data: monoFont,
           weight: 700,
           style: "normal",
         },

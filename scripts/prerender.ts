@@ -217,14 +217,6 @@ async function run() {
       description: `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and world records.`,
       canonicalUrl: `${BASE_URL}/courses`,
     },
-    {
-      segments: ["hof"],
-      ogFile: "hof.png",
-      ogTitle: "HALL OF FAME",
-      title: "HALL OF FAME — APEX SPEED RUN",
-      description: `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`,
-      canonicalUrl: `${BASE_URL}/hof`,
-    },
   ];
 
   const ogBackdropCacheDir = path.join(ROOT, ".cache", "og-backdrops");
@@ -343,6 +335,20 @@ async function run() {
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
     },
+    {
+      segments: ["hof"],
+      title: "HALL OF FAME — APEX SPEED RUN",
+      description: `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+      ogFile: "rankings.png",
+    },
+    {
+      segments: ["wof"],
+      title: "HALL OF FAME — APEX SPEED RUN",
+      description: `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`,
+      canonicalUrl: `${BASE_URL}/rankings`,
+      ogFile: "rankings.png",
+    },
   ];
   await Promise.all(
     staticAliasRoutes.map(async (alias) => {
@@ -359,13 +365,14 @@ async function run() {
     }),
   );
 
-  // GitHub Pages SPA 404 fallback: keep noindex for crawlers, but emit neutral live-count brand OG tags
+  // GitHub Pages SPA 404 fallback: keep noindex and omit canonical/og:url so crawlers never see
+  // a self-contradictory canonical="/", while still emitting neutral live-count brand OG tags
   // so newly added players/courses shared before the next hourly rebuild never cache "Page Not Found".
   const homeRoute = topLevelRoutes[0];
   const notFoundHtml = injectMetaTags(baseHtml, {
     title: homeRoute.title,
     description: homeRoute.description,
-    canonicalUrl: `${BASE_URL}/`,
+    canonicalUrl: null,
     ogImageUrl: `${BASE_URL}/og/home.png`,
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
@@ -408,7 +415,6 @@ async function run() {
     `${BASE_URL}/rankings`,
     `${BASE_URL}/setters`,
     `${BASE_URL}/courses`,
-    `${BASE_URL}/hof`,
   ];
 
   // 3. Pre-render Players (HTML + OG PNG + Per-Player Static JSON)
@@ -833,7 +839,7 @@ async function run() {
   }
 
   console.log(
-    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, 5 top-level routes, OG PNG cache (${ogRenderedHits} hits, ${ogRenderedWrites} rendered, ${prunedRenderedPngs} pruned), ${flagNetworkWrites} new OG flags cached, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
+    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, ${topLevelRoutes.length} top-level routes, OG PNG cache (${ogRenderedHits} hits, ${ogRenderedWrites} rendered, ${prunedRenderedPngs} pruned), ${flagNetworkWrites} new OG flags cached, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
   );
 }
 

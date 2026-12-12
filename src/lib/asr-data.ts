@@ -442,7 +442,7 @@ export const processLiveFeedData = (
   const courseRunsHistory: Record<string, CourseRunEntry[]> = {};
   const season26CourseRunsCount: Record<string, number> = {};
 
-  dataRows.forEach((vals) => {
+  dataRows.forEach((vals, rowIdx) => {
     const pName = (vals.athlete || "").trim();
     const rawCourse = (vals.course || "").trim();
     const numericValue = cleanNumeric(vals.result);
@@ -480,6 +480,7 @@ export const processLiveFeedData = (
         time: numericValue,
         videoUrl: proofUrl,
         date: parsedDateIso,
+        feedOrder: rowIdx,
       });
 
       if (!athleteDisplayNameMap[pKey]) athleteDisplayNameMap[pKey] = pName;
@@ -514,16 +515,17 @@ export const processLiveFeedData = (
       }
 
       if (!allTimeAthleteBestTimes[pKey]) allTimeAthleteBestTimes[pKey] = {};
-      if (
-        !allTimeAthleteBestTimes[pKey][normC] ||
-        numericValue < allTimeAthleteBestTimes[pKey][normC].num
-      ) {
+      const prevAtBest = allTimeAthleteBestTimes[pKey][normC];
+      if (!prevAtBest || numericValue <= prevAtBest.num) {
+        const isExactTie = Boolean(prevAtBest && numericValue === prevAtBest.num);
+        // LIVE sheet is newest-first: when an athlete ties their own PB time, <= keeps the chronologically earliest run (larger rowIdx)
         allTimeAthleteBestTimes[pKey][normC] = {
           label: rawCourse,
           value: vals.result,
           num: numericValue,
-          videoUrl: proofUrl,
-          date: parsedDateIso,
+          videoUrl: proofUrl || (isExactTie ? prevAtBest?.videoUrl || "" : ""),
+          date: parsedDateIso ?? (isExactTie ? prevAtBest?.date ?? null : null),
+          feedOrder: rowIdx,
         };
       }
     }
@@ -556,16 +558,16 @@ export const processLiveFeedData = (
     if (is2026 && isCourse2026) {
       if (!isPlaceholder) {
         if (!season26AthleteBestTimes[pKey]) season26AthleteBestTimes[pKey] = {};
-        if (
-          !season26AthleteBestTimes[pKey][normC] ||
-          numericValue < season26AthleteBestTimes[pKey][normC].num
-        ) {
+        const prev26Best = season26AthleteBestTimes[pKey][normC];
+        if (!prev26Best || numericValue <= prev26Best.num) {
+          const isExact26Tie = Boolean(prev26Best && numericValue === prev26Best.num);
           season26AthleteBestTimes[pKey][normC] = {
             label: rawCourse,
             value: vals.result,
             num: numericValue,
-            videoUrl: proofUrl,
-            date: parsedDateIso,
+            videoUrl: proofUrl || (isExact26Tie ? prev26Best?.videoUrl || "" : ""),
+            date: parsedDateIso ?? (isExact26Tie ? prev26Best?.date ?? null : null),
+            feedOrder: rowIdx,
           };
         }
         season26AthleteTotalSubmissions[pKey] = (season26AthleteTotalSubmissions[pKey] || 0) + 1;
@@ -638,6 +640,7 @@ export const processLiveFeedData = (
           city: courseMeta?.city,
           country: courseMeta?.country,
           location: courseMeta?.city || courseMeta?.country,
+          feedOrder: data.feedOrder,
         };
       });
 
@@ -667,21 +670,24 @@ export const processLiveFeedData = (
   result.atRawBest = allTimeAthleteBestTimes;
   result.filmerCredits = filmerCreditsCount;
 
-  const chronologicalRuns = [...dataRows]
-    .filter((run) => {
+  const chronologicalRuns = dataRows
+    .map((run, feedOrder) => ({ run, feedOrder }))
+    .filter(({ run }) => {
       const pName = (run.athlete || "").trim();
       const cName = (run.course || "").trim();
       return Boolean(pName && cName && cleanNumeric(run.result) !== null && !isPlaceholderPlayer(pName));
     })
     .sort((a, b) => {
-      const dateA = a.date ? parseSafeDate(a.date)?.getTime() || 0 : 0;
-      const dateB = b.date ? parseSafeDate(b.date)?.getTime() || 0 : 0;
-      return dateB - dateA;
+      const dateA = a.run.date ? parseSafeDate(a.run.date)?.getTime() || 0 : 0;
+      const dateB = b.run.date ? parseSafeDate(b.run.date)?.getTime() || 0 : 0;
+      if (dateB !== dateA) return dateB - dateA;
+      // LIVE sheet inserts newest runs at the top: smaller feedOrder = more recent on the same calendar day
+      return a.feedOrder - b.feedOrder;
     })
     .slice(0, 100);
 
   const recentFeedMemoBoards: Record<string, [string, number][]> = {};
-  result.recentFeed = chronologicalRuns.map((run, i): RecentFeedItem => {
+  result.recentFeed = chronologicalRuns.map(({ run, feedOrder }, i): RecentFeedItem => {
     const pName = (run.athlete || "").trim();
     const courseName = (run.course || "").trim();
     const normC = courseName.toUpperCase();
@@ -716,6 +722,7 @@ export const processLiveFeedData = (
       isCR: runRank === 1 && !isPlaceholderPlayer(pName),
       rank: runRank,
       fireCount,
+      feedOrder,
       timeString:
         (run.date && normalizeCalendarDateString(run.date)) ||
         run.date ||

@@ -276,6 +276,46 @@ export function primeInitialSnapshotFetch(): void {
     .catch(() => null);
 }
 
+const SAFE_PRIME_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,99}$/i;
+let hasPrimedInitialEntity = false;
+
+/**
+ * Starts the deep-linked Player/Setter or Course detail JSON fetch in `main.tsx`
+ * in parallel with `snapshot-directory.json` and React mount, eliminating a sequential RTT.
+ */
+export function primeInitialEntityDetailFetch(
+  target: { kind: "player" | "course"; slug: string } | null,
+): void {
+  if (
+    !target ||
+    hasPrimedInitialEntity ||
+    typeof window === "undefined" ||
+    typeof fetch !== "function"
+  ) {
+    return;
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return;
+  }
+  try {
+    if (!IS_STATIC_DEPLOY && localStorage.getItem(ETAG_HINT_STORAGE_KEY)) {
+      return;
+    }
+  } catch {
+    // Proceed with priming if localStorage is unavailable
+  }
+  const cleanSlug = createSlug(target.slug) || normalizeName(target.slug);
+  if (!cleanSlug || !SAFE_PRIME_SLUG_REGEX.test(cleanSlug)) {
+    return;
+  }
+  hasPrimedInitialEntity = true;
+  if (target.kind === "player") {
+    void fetchPlayerDetail(cleanSlug);
+  } else {
+    void fetchCourseDetail(cleanSlug);
+  }
+}
+
 function consumePrimedDirectoryPromise(): Promise<DirectorySnapshotWire | null> | null {
   const pending = primedDirectoryPromise;
   primedDirectoryPromise = null;

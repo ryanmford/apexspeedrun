@@ -228,13 +228,11 @@ input[type="search"]::-webkit-search-results-decoration {
   -webkit-appearance: none;
 }
 
-/* Guarantee >= 16px font size on form controls for touch devices to prevent iOS Safari focus auto-zoom */
-@media (pointer: coarse) {
-  input,
-  textarea,
-  select {
-    font-size: max(16px, 1em);
-  }
+/* Guarantee >= 16px font size on all form controls (including iPadOS + Magic Keyboard pointer: fine) to prevent WebKit focus auto-zoom */
+input,
+textarea,
+select {
+  font-size: max(16px, 1em);
 }
 
 @keyframes shimmer {
@@ -526,6 +524,7 @@ input[type="search"]::-webkit-search-results-decoration {
   .asr-dock-shell,
   .asr-dock-pill,
   #asr-map-container .mapboxgl-ctrl-bottom-left,
+  #asr-map-container .mapboxgl-ctrl-bottom-right,
   #asr-map-container .mapboxgl-ctrl-logo,
   #asr-map-container .mapboxgl-ctrl-attrib.mapboxgl-compact {
     transition-duration: 0.01ms !important;
@@ -555,6 +554,10 @@ input[type="search"]::-webkit-search-results-decoration {
     left: 12px;
   }
 
+  #asr-map-container .mapboxgl-ctrl-bottom-right {
+    bottom: 10px;
+  }
+
   #asr-map-container.asr-map-sidebar-open .mapboxgl-ctrl-bottom-left {
     left: 428px;
   }
@@ -567,7 +570,9 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 #asr-map-container .mapboxgl-ctrl-bottom-right {
+  bottom: var(--asr-mapbox-bottom-offset, calc(5rem + var(--safe-bottom)));
   z-index: 15;
+  transition: bottom 180ms ease;
 }
 
 #asr-map-container .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {

@@ -223,7 +223,7 @@ export const StackedSpotPicker = React.memo(
           {courses.length >= 3 && sortButtons.length > 1 && (
             <div
               className={cn(
-                "flex items-center gap-1.5 px-4 py-2 border-b shrink-0 overflow-x-auto no-scrollbar",
+                "flex items-center gap-1.5 px-4 py-2 border-b shrink-0 overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar",
                 theme === "dark" ? "border-white/[0.06]" : "border-black/[0.06]",
               )}
             >

@@ -53,7 +53,16 @@ import {
   injectStaticCspMeta,
   normalizeCspConnectOrigin,
 } from "../server-utils";
-import { resolveInitialRouteKeys } from "../route-preload";
+import {
+  resolveInitialRouteKeys,
+  resolveInitialEntityTarget,
+} from "../route-preload";
+import { computeAllState } from "../asr-data-compute";
+import {
+  serializeDirectorySnapshot,
+  hydrateDirectorySnapshot,
+} from "../asr-snapshot";
+import { useDataStore } from "../../store/useDataStore";
 import {
   useSessionQueueStore,
   MAX_SESSION_QUEUE_COURSES,
@@ -1797,6 +1806,299 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     }
   });
 });
+
+describe("SPEED-070 deep-link priming, cold-boot store preservation, feedOrder tie-breakers & canonical SEO", () => {
+  it("resolves initial deep-link entity targets and /wof preload route keys", () => {
+    expect(resolveInitialEntityTarget("/players/olof-wood")).toEqual({
+      kind: "player",
+      slug: "olof-wood",
+    });
+    expect(resolveInitialEntityTarget("/setters/ryan-ford")).toEqual({
+      kind: "player",
+      slug: "ryan-ford",
+    });
+    expect(resolveInitialEntityTarget("/courses/c4c")).toEqual({
+      kind: "course",
+      slug: "c4c",
+    });
+    expect(resolveInitialEntityTarget("/map/c4c")).toEqual({
+      kind: "course",
+      slug: "c4c",
+    });
+    expect(resolveInitialEntityTarget("/app/players/joey-adrian/", "/app/")).toEqual({
+      kind: "player",
+      slug: "joey-adrian",
+    });
+    expect(resolveInitialEntityTarget("/rankings")).toBeNull();
+    expect(resolveInitialEntityTarget("/map")).toBeNull();
+    expect(resolveInitialRouteKeys("/wof")).toEqual(["rankings", "hof"]);
+  });
+
+  it("preserves pre-hydrated player & course details when snapshot-directory.json lands on cold boot (snapshotKind === 'none')", () => {
+    const prevState = useDataStore.getState();
+    try {
+      useDataStore.setState({
+        snapshotKind: "none",
+        data: [],
+        masterCourseList: [],
+        atMet: {},
+        cMet: {},
+        setterMet: {},
+        atPerfs: {},
+        season26Perfs: {},
+        courseRunsHistory: {},
+        courseRecords_M_AT: {},
+        hydratedPlayers: {},
+        hydratedCourses: {},
+      });
+
+      useDataStore.getState().hydratePlayerDetail({
+        slug: "olof-wood",
+        pKey: "olofwood",
+        player: {
+          pKey: "olofwood",
+          name: "Olof Wood",
+          gender: "M",
+          rating: 99.4,
+          runs: 1,
+          bio: "Primed deep-link bio",
+        },
+        setter: {
+          name: "Olof Wood",
+          leads: 5,
+          assists: 1,
+          sets: 6,
+          impact: 88,
+        },
+        atPerfs: [
+          {
+            label: "C4C",
+            num: 11.42,
+            rank: 1,
+            points: 100,
+            videoUrl: "https://youtu.be/primed12345",
+            date: "2026-04-10",
+            fireCount: 0,
+          },
+        ],
+        season26Perfs: [],
+      });
+
+      useDataStore.getState().hydrateCourseDetail({
+        slug: "c4c",
+        courseName: "C4C",
+        course: {
+          name: "C4C",
+          city: "Boulder",
+          country: "United States",
+          mRecord: 11.42,
+        },
+        runsHistory: [
+          {
+            pKey: "olofwood",
+            athlete: "Olof Wood",
+            gender: "M",
+            course: "C4C",
+            num: 11.42,
+            time: 11.42,
+            videoUrl: "https://youtu.be/primed12345",
+            date: "2026-04-10",
+          },
+        ],
+        recordsM_AT: [{ pKey: "olofwood", time: 11.42, pts: 100, rank: 1 }],
+        recordsF_AT: [],
+        recordsM_2026: [],
+        recordsF_2026: [],
+      });
+
+      const dirWire = serializeDirectorySnapshot({
+        data: [
+          {
+            pKey: "olofwood",
+            name: "Olof Wood",
+            gender: "M",
+            rating: 99.4,
+            runs: 1,
+          },
+        ],
+        season26Data: [],
+        atMet: {
+          olofwood: {
+            pKey: "olofwood",
+            name: "Olof Wood",
+            gender: "M",
+            rating: 99.4,
+            runs: 1,
+          },
+        },
+        cMet: {
+          C4C: { name: "C4C", city: "Boulder", country: "United States" },
+        },
+        masterCourseList: [
+          { name: "C4C", city: "Boulder", country: "United States" },
+        ],
+        settersWithImpact: [],
+        teamsAggregated: {
+          gyms: { allTime: [], season26: [] },
+          teams: { allTime: [], season26: [] },
+        },
+        atPerfs: {},
+        season26Perfs: {},
+        courseRunsHistory: {},
+        courseRecords_M_AT: {},
+        courseRecords_F_AT: {},
+        courseRecords_M_2026: {},
+        courseRecords_F_2026: {},
+        recentFeed: [],
+        kpiStats: { players: 1, courses: 1, cities: 1, countries: 1, runs: 1 },
+        kpiTrends: { runs: [], players: [], courses: [], countries: [] },
+      });
+
+      const hydratedDir = hydrateDirectorySnapshot(dirWire);
+      useDataStore.getState().setData({
+        ...hydratedDir,
+        snapshotKind: "directory",
+      });
+
+      const after = useDataStore.getState();
+      expect(after.snapshotKind).toBe("directory");
+      expect(after.hydratedPlayers.olofwood).toBe(true);
+      expect(after.hydratedCourses.C4C).toBe(true);
+      expect(after.atPerfs.olofwood).toHaveLength(1);
+      expect(after.atPerfs.olofwood[0].num).toBe(11.42);
+      expect(after.atMet.olofwood.bio).toBe("Primed deep-link bio");
+      expect(after.setterMet.olofwood?.impact).toBe(88);
+      expect(after.courseRunsHistory.C4C).toHaveLength(1);
+      expect(after.courseRecords_M_AT.C4C).toHaveLength(1);
+    } finally {
+      useDataStore.setState(prevState);
+    }
+  });
+
+  it("orders same-day recentFeed newest-first via feedOrder and credits equal-time pioneers oldest-first in computeCourseChampions", () => {
+    const setsCsv = [
+      "Course,Length,Elev,Diff,Type,City,State,Country,Flag,Set On,Demo,Coords,Lead,Assistant,Open?,2026?,All-Time?",
+      "C4C,60m,+2m,Blue,Urban,Boulder,CO,USA,🇺🇸,2026-01-10,https://youtu.be/demo,\"40.0150, -105.2705\",Ryan Ford,,YES,YES,YES",
+    ].join("\n");
+
+    const mensCsv = [
+      "Name,Country,Flag,OVR,PTS,Runs,Wins,Sets,🪙,🔥,IG,Avg Time,Cert,Col13,Col14,Col15,Col16,Col17,Location,Col19,Home Gym,Gym Loc,Col22,Team1,T1Loc,T1Flag",
+      "Newest Runner,USA,🇺🇸,0,0,0,0,0,0,0,@newest,0,L1,,,,,,Boulder,CO,Apex Denver,Denver,🇺🇸,,,",
+      "Earlier Runner,USA,🇺🇸,0,0,0,0,0,0,0,@earlier,0,L1,,,,,,Boulder,CO,Apex Denver,Denver,🇺🇸,,,",
+    ].join("\n");
+
+    // Top row in LIVE sheet = newest submission on 2026-04-10; second row = earlier submission on same date
+    const liveCsv = [
+      "Athlete,Course,Result,Div,Date,Tag,Proof,🔥,Filmer",
+      "Newest Runner,C4C,12.10,M,2026-04-10,Open,https://youtu.be/new11111111,0,",
+      "Earlier Runner,C4C,12.10,M,2026-04-10,Open,https://youtu.be/old22222222,0,",
+    ].join("\n");
+
+    const state = computeAllState({
+      rM: mensCsv,
+      rF: "",
+      rLive: liveCsv,
+      rSet: setsCsv,
+      hasTotalError: false,
+      hasPartialError: false,
+    });
+
+    expect(state.recentFeed).toHaveLength(2);
+    expect(state.recentFeed[0].name).toBe("Newest Runner");
+    expect(state.recentFeed[1].name).toBe("Earlier Runner");
+    expect((state.recentFeed[0].feedOrder ?? -1) < (state.recentFeed[1].feedOrder ?? -1)).toBe(
+      true,
+    );
+
+    // For equal-time undated/same-date runs, computeCourseChampions credits the bottom-of-sheet pioneer (larger feedOrder)
+    const champions = computeCourseChampions(
+      [
+        {
+          athlete: "Copycat Tie",
+          pKey: "copycattie",
+          gender: "M",
+          num: 11.5,
+          date: "",
+          feedOrder: 2,
+        },
+        {
+          athlete: "Original Pioneer",
+          pKey: "originalpioneer",
+          gender: "M",
+          num: 11.5,
+          date: "",
+          feedOrder: 19,
+        },
+      ],
+      "M",
+    );
+    expect(champions).toHaveLength(1);
+    expect(champions[0].athlete).toBe("Original Pioneer");
+  });
+
+  it("strips canonical, og:url, and twitter:url on 404 responses (canonicalUrl: null) and omits /hof & /wof aliases from dynamic sitemap", () => {
+    const baseHtml = [
+      "<!doctype html>",
+      "<html><head>",
+      "<title>APEX SPEED RUN</title>",
+      '<link rel="canonical" href="https://apexspeedrun.com" />',
+      '<meta property="og:url" content="https://apexspeedrun.com" />',
+      '<meta name="twitter:url" content="https://apexspeedrun.com" />',
+      "</head><body><div id=\"root\"></div></body></html>",
+    ].join("\n");
+
+    const notFoundHtml = injectMetaTags(baseHtml, {
+      title: "Not Found | APEX SPEED RUN",
+      description: "Page not found.",
+      canonicalUrl: null,
+      ogImageUrl: "https://apexspeedrun.com/og/default.png",
+      noIndex: true,
+    });
+
+    expect(notFoundHtml).not.toContain('rel="canonical"');
+    expect(notFoundHtml).not.toContain('property="og:url"');
+    expect(notFoundHtml).not.toContain('name="twitter:url"');
+    expect(notFoundHtml).toContain('content="noindex, nofollow"');
+
+    const emptyState = computeAllState({
+      rM: "",
+      rF: "",
+      rLive: "",
+      rSet: "",
+      hasTotalError: false,
+      hasPartialError: false,
+    });
+    const wofMeta = resolvePageMeta(
+      emptyState,
+      "/wof",
+      new URLSearchParams(),
+      "https://apexspeedrun.com",
+    );
+    expect(wofMeta.notFound).toBeFalsy();
+    expect(wofMeta.title).toBe("HALL OF FAME — APEX SPEED RUN");
+
+    const root = process.cwd();
+    const metaInjectorSrc = fs.readFileSync(
+      path.join(root, "src", "meta-injector.ts"),
+      "utf-8",
+    );
+    expect(metaInjectorSrc).not.toContain("`${base}/hof`");
+    expect(metaInjectorSrc).not.toContain("`${base}/wof`");
+
+    const prerenderSrc = fs.readFileSync(
+      path.join(root, "scripts", "prerender.ts"),
+      "utf-8",
+    );
+    expect(prerenderSrc).toContain('canonicalUrl: `${BASE_URL}/rankings`');
+    expect(prerenderSrc).toContain("canonicalUrl: null");
+    expect(prerenderSrc).not.toContain("`${BASE_URL}/hof`");
+
+    const serverSrc = fs.readFileSync(path.join(root, "server.ts"), "utf-8");
+    expect(serverSrc).toContain('app.get(["/hof", "/wof"]');
+    expect(serverSrc).toContain("res.redirect(301");
+  });
+});
+
 
 
 

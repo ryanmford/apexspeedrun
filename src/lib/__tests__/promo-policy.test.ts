@@ -6,6 +6,7 @@ import {
   pickRandomPromo,
   resetLastShownPromo,
 } from "../promo-policy";
+import { isUtmForwardHost } from "../asr-utils";
 
 describe("promo-policy", () => {
   beforeEach(() => {
@@ -167,4 +168,32 @@ describe("promo-policy", () => {
     const second = pickRandomPromo(ctx, { rng: () => 0 });
     expect(second.id).not.toBe(first.id);
   });
+
+  it("normalizes www. across canonical Apex hosts for UTM forwarding and skips third-party hosts", () => {
+    expect(isUtmForwardHost("https://www.skool.com/apexparkour")).toBe(true);
+    expect(isUtmForwardHost("https://skool.com/apexparkour")).toBe(true);
+    expect(isUtmForwardHost("https://www.apexmovement.co/coach")).toBe(true);
+    expect(isUtmForwardHost("https://apexmovement.com")).toBe(true);
+    expect(isUtmForwardHost("https://www.apexskillrun.com/challenges/tivoli")).toBe(true);
+    expect(isUtmForwardHost("https://apexparkourworld.com/")).toBe(true);
+    expect(isUtmForwardHost("https://www.apexspeedrun.com/courses/c4c")).toBe(true);
+
+    expect(isUtmForwardHost("https://youtube.com/watch?v=abcDEF12345")).toBe(false);
+    expect(isUtmForwardHost("https://venmo.com/u/ryanmford")).toBe(false);
+    expect(isUtmForwardHost("https://evil-apexmovement.co/phish")).toBe(false);
+    expect(isUtmForwardHost("mailto:apexmovement@gmail.com")).toBe(false);
+
+    const skoolWithUtm = appendPromoUtm(
+      "https://www.skool.com/apexparkour",
+      "parkour-skool",
+      "player",
+    );
+    expect(skoolWithUtm).toContain("utm_source=apexspeedrun");
+    expect(skoolWithUtm).toContain("utm_campaign=parkour-skool");
+    expect(skoolWithUtm).toContain("utm_content=player");
+
+    const externalVenmo = "https://venmo.com/u/ryanmford";
+    expect(appendPromoUtm(externalVenmo, "tip-setter", "course")).toBe(externalVenmo);
+  });
 });
+
