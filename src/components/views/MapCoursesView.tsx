@@ -15,6 +15,7 @@ import { useDebounce } from "../../hooks/useDataHooks";
 import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
+  createSlug,
   formatLocation,
   getCombinedFlags,
   normalizeForSearch,
@@ -34,6 +35,7 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Coins,
   Navigation,
   Compass,
@@ -129,6 +131,7 @@ export const MapCoursesView = React.memo(
     const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
     const toggleQueueCourse = useSessionQueueStore((s) => s.toggleCourse);
+    const setQueueCourses = useSessionQueueStore((s) => s.setQueueCourses);
     const { navigateToEntity } = useAppNavigation();
     const { isAllTimeContext, eventType, setEventType } = useURLState();
     const courseList = useCourseList() as MapCourseItem[];
@@ -212,7 +215,11 @@ export const MapCoursesView = React.memo(
       [setSearchParams, dnaDiff, dnaBounty, location.state],
     );
 
+    const [circuitOnly, setCircuitOnly] = React.useState(false);
+    const hydratedCircuitParamRef = useRef<string | null>(null);
+
     const resetFiltersAndSeason = React.useCallback(() => {
+      setCircuitOnly(false);
       startTransition(() => {
         setSearchParams(
           (prev) => {
@@ -222,6 +229,8 @@ export const MapCoursesView = React.memo(
             next.delete("video");
             next.delete("bounty");
             next.delete("eventType");
+            next.delete("circuit");
+            next.delete("title");
             return next;
           },
           { replace: true, state: location.state },
@@ -262,6 +271,51 @@ export const MapCoursesView = React.memo(
     const [confirmUnpin, setConfirmUnpin] = React.useState(false);
     const [previewCapNotice, setPreviewCapNotice] = React.useState(false);
     const framedDirectCourseRef = useRef<string | null>(null);
+
+    React.useEffect(() => {
+      if (queuedCourses.length === 0 && circuitOnly) {
+        setCircuitOnly(false);
+      }
+    }, [queuedCourses.length, circuitOnly]);
+
+    // Hydrate shareable ?circuit=slug1,slug2&title=... URLs into SessionQueueStore
+    React.useEffect(() => {
+      if (!isActive) return;
+      const circuitRaw = (searchParams.get("circuit") || "").trim();
+      if (!circuitRaw) {
+        hydratedCircuitParamRef.current = null;
+        return;
+      }
+      if (!masterCourseList || masterCourseList.length === 0) return;
+      const titleRaw = searchParams.get("title") || "";
+      const hydrationKey = `${circuitRaw}::${titleRaw}`;
+      if (hydratedCircuitParamRef.current === hydrationKey) return;
+      hydratedCircuitParamRef.current = hydrationKey;
+
+      const bySlug = new Map<string, string>();
+      for (const c of masterCourseList) {
+        if (!c?.name) continue;
+        const slug = createSlug(c.name);
+        if (slug && !bySlug.has(slug)) {
+          bySlug.set(slug, c.name);
+        }
+      }
+      const matchedNames: string[] = [];
+      for (const part of circuitRaw.split(",")) {
+        const cleanSlug = createSlug(part);
+        const matched = cleanSlug ? bySlug.get(cleanSlug) : undefined;
+        if (matched) {
+          matchedNames.push(matched);
+        }
+      }
+      if (matchedNames.length > 0) {
+        setQueueCourses(matchedNames, titleRaw);
+        setCircuitOnly(true);
+        window.requestAnimationFrame(() => {
+          mapRef.current?.fitToCourses?.();
+        });
+      }
+    }, [isActive, searchParams, masterCourseList, setQueueCourses]);
 
     React.useEffect(() => {
       if (!previewCapNotice) return;
@@ -497,6 +551,7 @@ export const MapCoursesView = React.memo(
         setIsNavCompact(false);
         setStoreMapFilterMode("all");
         setCourseSortMode("runs");
+        setCircuitOnly(false);
         setSnap(DEFAULT_MAP_SHEET_SNAP);
         setSnapResetKey((k) => k + 1);
         startTransition(() => {
@@ -514,6 +569,8 @@ export const MapCoursesView = React.memo(
               next.delete("dist");
               next.delete("video");
               next.delete("bounty");
+              next.delete("circuit");
+              next.delete("title");
               return next;
             },
             { replace: true, state: location.state },
@@ -586,6 +643,7 @@ export const MapCoursesView = React.memo(
     const clearAllFilters = React.useCallback(() => {
       setStoreMapFilterMode("all");
       setActiveCourseId(null);
+      setCircuitOnly(false);
       startTransition(() => {
         setSearchParams(
           (prev) => {
@@ -600,6 +658,8 @@ export const MapCoursesView = React.memo(
             next.delete("dist");
             next.delete("video");
             next.delete("bounty");
+            next.delete("circuit");
+            next.delete("title");
             next.delete("q");
             next.delete(searchKey);
             return next;
@@ -650,6 +710,12 @@ export const MapCoursesView = React.memo(
       return stops;
     }, [queuedCourses, masterCourseList, courseList, cMet]);
 
+    const queuedUpperSet = useMemo(
+      () => new Set(queuedCourses),
+      [queuedCourses],
+    );
+    const isCircuitOnlyActive = circuitOnly && queuedUpperSet.size > 0;
+
     const searchedData = useMemo(() => {
       if (
         isPinnedHydrating &&
@@ -678,17 +744,21 @@ export const MapCoursesView = React.memo(
       if (
         !searchTerms.length &&
         activeClearedFilter === "all" &&
-        !hasDnaFilter
+        !hasDnaFilter &&
+        !isCircuitOnlyActive
       ) {
         return basePool;
       }
 
       const filtered = basePool.filter((item) => {
         if (item?.isDivider) return true;
+        const upperName = (item.name || "").toUpperCase();
+        if (isCircuitOnlyActive && !queuedUpperSet.has(upperName)) {
+          return false;
+        }
         if (hasDnaFilter && !matchesCourseDnaFilter(item, dnaFilter)) {
           return false;
         }
-        const upperName = (item.name || "").toUpperCase();
         if (activeClearedFilter === "boost") {
           if (!pinnedRadar?.boostTargets[upperName]) return false;
         } else if (activeClearedFilter === "cleared") {
@@ -735,6 +805,8 @@ export const MapCoursesView = React.memo(
       mapFilterMode,
       hasDnaFilter,
       dnaFilter,
+      isCircuitOnlyActive,
+      queuedUpperSet,
     ]);
 
     const nearestOverallCourse = useMemo(() => {
@@ -938,6 +1010,35 @@ export const MapCoursesView = React.memo(
       [setIsNavCompact],
     );
 
+    // Dynamically lift Mapbox bottom-left wordmark & compact attribution above mobile sheet / pin preview
+    React.useLayoutEffect(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      if (isDesktop) {
+        el.style.removeProperty("--asr-mapbox-bottom-offset");
+        return;
+      }
+      const hasPreview = Boolean(
+        previewCourse && stackedCourses.length === 0 && snap < 0.78,
+      );
+      if (snap > 0.02) {
+        const clampedVh = Math.round(Math.min(snap, 0.56) * 100);
+        el.style.setProperty(
+          "--asr-mapbox-bottom-offset",
+          hasPreview
+            ? `calc(${clampedVh}dvh + 9.25rem)`
+            : `calc(${clampedVh}dvh + 0.5rem)`,
+        );
+      } else {
+        el.style.setProperty(
+          "--asr-mapbox-bottom-offset",
+          hasPreview
+            ? "calc(13.25rem + var(--safe-bottom))"
+            : "calc(5rem + var(--safe-bottom))",
+        );
+      }
+    }, [isDesktop, snap, previewCourse, stackedCourses.length]);
+
     const renderListContent = (
       currentSnap: number,
       scrollRef: React.RefObject<HTMLDivElement | null>,
@@ -975,7 +1076,8 @@ export const MapCoursesView = React.memo(
       const activeFilterCount =
         (eventType === "2026" ? 1 : 0) +
         (dnaDiff !== "all" ? 1 : 0) +
-        (dnaBounty ? 1 : 0);
+        (dnaBounty ? 1 : 0) +
+        (isCircuitOnlyActive ? 1 : 0);
 
       const wantsNearest =
         rawSort === "nearest" || (!rawSort && courseSortMode === "nearest");
@@ -1499,6 +1601,8 @@ export const MapCoursesView = React.memo(
               clearedSet={clearedSet}
               hasPinnedPlayer={Boolean(pinnedPlayerKey)}
               onSelectCourse={handleItemClick}
+              circuitOnly={isCircuitOnlyActive}
+              onToggleCircuitOnly={() => setCircuitOnly((prev) => !prev)}
             />
             <ErrorBoundary fallbackMessage="Failed to render the data list.">
               {!isLoading &&
@@ -1654,8 +1758,9 @@ export const MapCoursesView = React.memo(
                 urlCity ||
                 urlSetter ||
                 mapFilterMode !== "all" ||
-                hasDnaFilter
-                  ? `${urlCountry}|${urlCity}|${urlSetter}|${mapFilterMode}|${dnaDiff}|${dnaBounty ? 1 : 0}`
+                hasDnaFilter ||
+                isCircuitOnlyActive
+                  ? `${urlCountry}|${urlCity}|${urlSetter}|${mapFilterMode}|${dnaDiff}|${dnaBounty ? 1 : 0}|${isCircuitOnlyActive ? queuedCourses.join(",") : ""}`
                   : ""
               }
               clearedSet={clearedSet}
@@ -1731,6 +1836,32 @@ export const MapCoursesView = React.memo(
             </ASRBottomSheet>
           </div>
         )}
+
+        {/* Mobile Floating Restore Button when Bottom Sheet is dismissed (snap === 0) */}
+        {!isDesktop &&
+          snap <= 0.02 &&
+          stackedCourses.length === 0 &&
+          !previewCourse && (
+            <button
+              type="button"
+              onClick={() => {
+                setSnap(DEFAULT_MAP_SHEET_SNAP);
+                setSnapResetKey((k) => k + 1);
+              }}
+              aria-label="Restore course list"
+              className={cn(
+                "pointer-events-auto absolute bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-30 min-h-[44px] px-4 rounded-2xl border shadow-xl inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-wider transition-transform active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 asr-fade-in",
+                theme === "dark"
+                  ? "bg-zinc-950/95 border-white/15 text-zinc-100 hover:bg-zinc-900"
+                  : "bg-white/95 border-black/10 text-zinc-900 hover:bg-zinc-50",
+              )}
+            >
+              <ChevronUp size={15} strokeWidth={2.5} className="text-orange-500" />
+              <span>
+                Courses ({searchedData.filter((i) => i && !i.isDivider).length})
+              </span>
+            </button>
+          )}
 
         {/* Floating Map Pin Preview Card — lets users inspect vital stats, queue a route stop, or watch video before opening the full modal */}
         {previewCourse && stackedCourses.length === 0 && (isDesktop || snap < 0.78) && (() => {

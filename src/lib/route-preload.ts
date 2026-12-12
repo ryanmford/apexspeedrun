@@ -46,8 +46,9 @@ export function resolveInitialRouteKeys(
   ) {
     return parts.length >= 2 ? ["rankings", "inspector"] : ["rankings"];
   }
-  if (firstSegment === "rankings") return ["rankings"];
+  if (firstSegment === "rankings" || firstSegment === "stats") return ["rankings"];
   if (firstSegment === "hof") return ["rankings", "hof"];
+  if (firstSegment === "submit") return ["home", "submit"];
   return [];
 }
 
@@ -79,6 +80,7 @@ export function preloadRouteChunk(
     void import("../components/views/MapCoursesView");
   } else if (
     itemId === "rankings" ||
+    itemId === "stats" ||
     itemId === "players" ||
     itemId === "teams" ||
     itemId === "gyms" ||
@@ -96,6 +98,10 @@ export function preloadRouteChunk(
     if (preloadedChunks.has("hof")) return;
     preloadedChunks.add("hof");
     void import("../components/views/ASRHOF");
+  } else if (itemId === "submit") {
+    if (preloadedChunks.has("submit")) return;
+    preloadedChunks.add("submit");
+    void import("../components/common/ASRSubmitModal");
   } else if (itemId === "inspector") {
     if (preloadedChunks.has("inspector")) return;
     preloadedChunks.add("inspector");

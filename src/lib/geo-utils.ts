@@ -36,6 +36,43 @@ export function computeCircuitDistanceKm(
   return total;
 }
 
+function runGreedyNearestNeighbor<T>(
+  entries: ReadonlyArray<{ item: T; coords: [number, number] }>,
+  initialCursor: [number, number],
+  initialPickIndex?: number,
+): Array<{ item: T; coords: [number, number] }> {
+  const remaining = [...entries];
+  const ordered: Array<{ item: T; coords: [number, number] }> = [];
+  let cursor = initialCursor;
+
+  if (
+    typeof initialPickIndex === "number" &&
+    initialPickIndex >= 0 &&
+    initialPickIndex < remaining.length
+  ) {
+    const [first] = remaining.splice(initialPickIndex, 1);
+    ordered.push(first);
+    cursor = first.coords;
+  }
+
+  while (remaining.length > 0) {
+    let bestIdx = 0;
+    let bestDist = computeDistanceKm(cursor, remaining[0].coords);
+    for (let i = 1; i < remaining.length; i++) {
+      const dist = computeDistanceKm(cursor, remaining[i].coords);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    const [picked] = remaining.splice(bestIdx, 1);
+    ordered.push(picked);
+    cursor = picked.coords;
+  }
+
+  return ordered;
+}
+
 export function optimizeNearestNeighborCircuit<T>(
   items: ReadonlyArray<T>,
   getCoords: (item: T) => [number, number] | null | undefined,
@@ -64,38 +101,41 @@ export function optimizeNearestNeighborCircuit<T>(
     return [...withCoords.map((e) => e.item), ...withoutCoords];
   }
 
-  const remaining = [...withCoords];
-  const ordered: T[] = [];
-  let cursor: [number, number];
-
-  if (
+  const hasStartCoords =
     Array.isArray(startCoords) &&
     startCoords.length === 2 &&
     Number.isFinite(startCoords[0]) &&
-    Number.isFinite(startCoords[1])
-  ) {
-    cursor = startCoords;
-  } else {
-    const first = remaining.shift()!;
-    ordered.push(first.item);
-    cursor = first.coords;
+    Number.isFinite(startCoords[1]);
+
+  if (hasStartCoords) {
+    const ordered = runGreedyNearestNeighbor(withCoords, startCoords);
+    return [...ordered.map((e) => e.item), ...withoutCoords];
   }
 
-  while (remaining.length > 0) {
-    let bestIdx = 0;
-    let bestDist = computeDistanceKm(cursor, remaining[0].coords);
-    for (let i = 1; i < remaining.length; i++) {
-      const dist = computeDistanceKm(cursor, remaining[i].coords);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestIdx = i;
-      }
+  // Without a fixed GPS origin, evaluate every stop as a candidate start (bounded <= 15 stops)
+  // so arbitrary first-queued items do not trap the route in a suboptimal path.
+  const maxCandidates =
+    withCoords.length <= 15 ? withCoords.length : 1;
+  let bestOrdered = runGreedyNearestNeighbor(
+    withCoords,
+    withCoords[0].coords,
+    0,
+  );
+  let bestDist = computeCircuitDistanceKm(bestOrdered.map((e) => e.coords));
+
+  for (let startIdx = 1; startIdx < maxCandidates; startIdx++) {
+    const candidate = runGreedyNearestNeighbor(
+      withCoords,
+      withCoords[startIdx].coords,
+      startIdx,
+    );
+    const dist = computeCircuitDistanceKm(candidate.map((e) => e.coords));
+    if (dist + 1e-6 < bestDist) {
+      bestDist = dist;
+      bestOrdered = candidate;
     }
-    const [picked] = remaining.splice(bestIdx, 1);
-    ordered.push(picked.item);
-    cursor = picked.coords;
   }
 
-  return [...ordered, ...withoutCoords];
+  return [...bestOrdered.map((e) => e.item), ...withoutCoords];
 }
 

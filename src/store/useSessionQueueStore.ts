@@ -1,10 +1,18 @@
 import { create } from "zustand";
 
 export const SESSION_QUEUE_STORAGE_KEY = "asr_speed_session_queue_v1";
+export const SESSION_QUEUE_TITLE_STORAGE_KEY = "asr_speed_session_title_v1";
 export const MAX_SESSION_QUEUE_COURSES = 12;
+export const MAX_CIRCUIT_TITLE_LENGTH = 48;
 
 function normalizeQueueName(name: string): string {
   return String(name || "").trim().toUpperCase();
+}
+
+function sanitizeCircuitTitle(raw: string | undefined | null): string {
+  return String(raw || "")
+    .replace(/[\r\n\t]+/g, " ")
+    .slice(0, MAX_CIRCUIT_TITLE_LENGTH);
 }
 
 function loadInitialQueue(): string[] {
@@ -30,6 +38,16 @@ function loadInitialQueue(): string[] {
   }
 }
 
+function loadInitialCircuitTitle(): string {
+  try {
+    if (typeof localStorage === "undefined") return "";
+    const raw = localStorage.getItem(SESSION_QUEUE_TITLE_STORAGE_KEY);
+    return sanitizeCircuitTitle(raw).trim();
+  } catch {
+    return "";
+  }
+}
+
 function persistQueue(courses: string[]): void {
   try {
     if (typeof localStorage === "undefined") return;
@@ -43,18 +61,36 @@ function persistQueue(courses: string[]): void {
   }
 }
 
+function persistCircuitTitle(title: string): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const trimmed = sanitizeCircuitTitle(title).trim();
+    if (!trimmed) {
+      localStorage.removeItem(SESSION_QUEUE_TITLE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SESSION_QUEUE_TITLE_STORAGE_KEY, trimmed);
+    }
+  } catch {
+    // Ignore storage quota / private browsing errors
+  }
+}
+
 export interface SessionQueueState {
   queuedCourses: string[];
+  circuitTitle: string;
   lastCapRejectedAt: number;
   toggleCourse: (courseName: string) => boolean;
   removeCourse: (courseName: string) => void;
   moveCourse: (index: number, direction: -1 | 1) => void;
   reorderQueue: (orderedNames: string[]) => void;
+  setCircuitTitle: (title: string) => void;
+  setQueueCourses: (courseNames: string[], title?: string) => void;
   clearQueue: () => void;
 }
 
 export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
   queuedCourses: loadInitialQueue(),
+  circuitTitle: loadInitialCircuitTitle(),
   lastCapRejectedAt: 0,
 
   toggleCourse: (courseName: string) => {
@@ -64,7 +100,12 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     if (current.includes(norm)) {
       const next = current.filter((c) => c !== norm);
       persistQueue(next);
-      set({ queuedCourses: next, lastCapRejectedAt: 0 });
+      if (next.length === 0) {
+        persistCircuitTitle("");
+        set({ queuedCourses: next, circuitTitle: "", lastCapRejectedAt: 0 });
+      } else {
+        set({ queuedCourses: next, lastCapRejectedAt: 0 });
+      }
       return false;
     }
     if (current.length >= MAX_SESSION_QUEUE_COURSES) {
@@ -82,7 +123,12 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     if (!norm) return;
     const next = get().queuedCourses.filter((c) => c !== norm);
     persistQueue(next);
-    set({ queuedCourses: next, lastCapRejectedAt: 0 });
+    if (next.length === 0) {
+      persistCircuitTitle("");
+      set({ queuedCourses: next, circuitTitle: "", lastCapRejectedAt: 0 });
+    } else {
+      set({ queuedCourses: next, lastCapRejectedAt: 0 });
+    }
   },
 
   moveCourse: (index: number, direction: -1 | 1) => {
@@ -127,9 +173,38 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     set({ queuedCourses: capped });
   },
 
+  setCircuitTitle: (title: string) => {
+    const clean = sanitizeCircuitTitle(title);
+    persistCircuitTitle(clean);
+    set({ circuitTitle: clean });
+  },
+
+  setQueueCourses: (courseNames: string[], title?: string) => {
+    const seen = new Set<string>();
+    const next: string[] = [];
+    for (const raw of courseNames) {
+      const norm = normalizeQueueName(raw);
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        next.push(norm);
+        if (next.length >= MAX_SESSION_QUEUE_COURSES) break;
+      }
+    }
+    const nextTitle =
+      title !== undefined ? sanitizeCircuitTitle(title).trim() : get().circuitTitle;
+    persistQueue(next);
+    persistCircuitTitle(next.length === 0 ? "" : nextTitle);
+    set({
+      queuedCourses: next,
+      circuitTitle: next.length === 0 ? "" : nextTitle,
+      lastCapRejectedAt: 0,
+    });
+  },
+
   clearQueue: () => {
     persistQueue([]);
-    set({ queuedCourses: [], lastCapRejectedAt: 0 });
+    persistCircuitTitle("");
+    set({ queuedCourses: [], circuitTitle: "", lastCapRejectedAt: 0 });
   },
 }));
 

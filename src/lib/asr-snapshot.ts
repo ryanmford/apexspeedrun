@@ -13,13 +13,16 @@ import type {
 import {
   isPlaceholderPlayer,
   isQualifiedAthlete,
+  normalizeCalendarDateString,
   normalizeCountryKey,
   normalizeName,
+  parseCalendarDate,
 } from "./asr-utils.ts";
 
 const toTimestamp = (d?: Date | string): number => {
   if (!d) return Infinity;
-  const t = d instanceof Date ? d.getTime() : new Date(d).getTime();
+  const parsed = parseCalendarDate(d);
+  const t = parsed ? parsed.getTime() : NaN;
   return isNaN(t) ? Infinity : t;
 };
 
@@ -278,12 +281,11 @@ export function extractWeeklyRunActivity(
     if (!Array.isArray(runs)) continue;
     for (const r of runs) {
       if (!r?.date) continue;
-      const raw = String(r.date).trim();
-      if (!raw) continue;
-      const d = new Date(raw.includes("T") ? raw : `${raw}T12:00:00Z`);
+      const dayKey = normalizeCalendarDateString(r.date);
+      if (!dayKey) continue;
+      const d = new Date(`${dayKey}T12:00:00Z`);
       const ts = d.getTime();
       if (Number.isNaN(ts) || ts < cutoffMs) continue;
-      const dayKey = d.toISOString().slice(0, 10);
       countsByDay.set(dayKey, (countsByDay.get(dayKey) || 0) + 1);
     }
   }

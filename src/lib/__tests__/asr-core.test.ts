@@ -18,6 +18,9 @@ import {
   normalizeCountryKey,
   resolveCountryEntities,
   resolvePlayerCountries,
+  parseCalendarDate,
+  normalizeCalendarDateString,
+  buildTimestampedVideoUrl,
 } from "../asr-utils";
 import { processSetListData, processRankingData, calculateWofStats } from "../asr-data";
 import {
@@ -834,6 +837,63 @@ describe("Multi-country splitting, flag pairing & townFlag isolation [SPEED-038]
   });
 });
 
+describe("Calendar date normalization & timestamped video URLs [SPEED-066 / SPEED-067]", () => {
+  it("parses YYYY-MM-DD, midnight-UTC ISO, and M/D/YY(YY) into local-noon calendar dates while rejecting invalid rollovers", () => {
+    const isoPlain = parseCalendarDate("2026-03-10");
+    expect(isoPlain?.getFullYear()).toBe(2026);
+    expect(isoPlain?.getMonth()).toBe(2);
+    expect(isoPlain?.getDate()).toBe(10);
 
+    const isoMidnightUtc = parseCalendarDate("2026-03-10T00:00:00.000Z");
+    expect(isoMidnightUtc?.getFullYear()).toBe(2026);
+    expect(isoMidnightUtc?.getMonth()).toBe(2);
+    expect(isoMidnightUtc?.getDate()).toBe(10);
 
+    const slashFull = parseCalendarDate("3/9/2026");
+    expect(slashFull?.getFullYear()).toBe(2026);
+    expect(slashFull?.getMonth()).toBe(2);
+    expect(slashFull?.getDate()).toBe(9);
 
+    const slashShort = parseCalendarDate("12/5/25");
+    expect(slashShort?.getFullYear()).toBe(2025);
+    expect(slashShort?.getMonth()).toBe(11);
+    expect(slashShort?.getDate()).toBe(5);
+
+    // Invalid calendar rollovers must return null
+    expect(parseCalendarDate("2026-02-31")).toBeNull();
+    expect(parseCalendarDate("2/30/2026")).toBeNull();
+    expect(parseCalendarDate("13/10/2026")).toBeNull();
+    expect(parseCalendarDate("")).toBeNull();
+
+    expect(normalizeCalendarDateString("3/9/2026")).toBe("2026-03-09");
+    expect(normalizeCalendarDateString("2026-03-10T00:00:00Z")).toBe("2026-03-10");
+    expect(normalizeCalendarDateString("2026-02-31")).toBe("");
+  });
+
+  it("builds timestamped share URLs for YouTube, Vimeo, and direct media while returning null for Drive/Instagram", () => {
+    expect(buildTimestampedVideoUrl("https://youtu.be/dQw4w9WgXcQ", 42.8)).toBe(
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s",
+    );
+    expect(
+      buildTimestampedVideoUrl("https://www.youtube.com/shorts/abc123XYZ_-", 7),
+    ).toBe("https://www.youtube.com/watch?v=abc123XYZ_-&t=7s");
+    expect(buildTimestampedVideoUrl("https://vimeo.com/123456789", 15.4)).toBe(
+      "https://vimeo.com/123456789#t=15s",
+    );
+    expect(
+      buildTimestampedVideoUrl("https://cdn.apexspeedrun.com/clip.mp4", 9.9),
+    ).toBe("https://cdn.apexspeedrun.com/clip.mp4#t=9");
+
+    // Non-timestampable or invalid inputs return null
+    expect(
+      buildTimestampedVideoUrl(
+        "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view",
+        12,
+      ),
+    ).toBeNull();
+    expect(
+      buildTimestampedVideoUrl("https://www.instagram.com/reel/C12345/", 12),
+    ).toBeNull();
+    expect(buildTimestampedVideoUrl("https://youtu.be/dQw4w9WgXcQ", -1)).toBeNull();
+  });
+});

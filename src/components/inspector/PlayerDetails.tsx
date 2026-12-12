@@ -447,8 +447,12 @@ export const PlayerDetails = React.memo(
     const exportStoryRef = React.useRef(handleExportStoryCard);
     exportStoryRef.current = handleExportStoryCard;
 
+    const hasActiveCompareOpponent = Boolean(
+      compareParam && compareParam !== "open",
+    );
+
     useEffect(() => {
-      if (!setModalStoryAction) return;
+      if (!setModalStoryAction || hasActiveCompareOpponent) return;
       setModalStoryAction({
         label: isSetterStoryContext
           ? "Save 9:16 Setter Story"
@@ -459,7 +463,12 @@ export const PlayerDetails = React.memo(
         },
       });
       return () => setModalStoryAction(null);
-    }, [setModalStoryAction, isSetterStoryContext, storyStatus]);
+    }, [
+      setModalStoryAction,
+      hasActiveCompareOpponent,
+      isSetterStoryContext,
+      storyStatus,
+    ]);
 
     const hasSetterActivity =
       coursesSet.length > 0 ||
@@ -1065,10 +1074,10 @@ export const PlayerDetails = React.memo(
             {/* Single Sticky Tab Bar */}
             <div
               className={cn(
-                "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+                "flex items-center justify-center border-y sticky -top-px z-30 transition-colors py-2 px-4",
                 isDark
-                  ? "border-white/[0.06] bg-zinc-950/95"
-                  : "border-black/[0.06] bg-white/95",
+                  ? "border-white/[0.06] bg-[#030303]"
+                  : "border-black/[0.06] bg-white",
               )}
             >
               <InspectorSegmentedControl

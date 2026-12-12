@@ -34,6 +34,7 @@ import {
   getMapBackground,
   getMapBackgroundWithMeta,
   pruneOrphanOgBackdrops,
+  pruneOrphanRenderedOgPngs,
   generateOgPngBuffer,
   MAPBOX_OG_WIDTH,
   MAPBOX_OG_HEIGHT,
@@ -228,10 +229,20 @@ async function run() {
 
   const ogBackdropCacheDir = path.join(ROOT, ".cache", "og-backdrops");
   const ogFlagCacheDir = path.join(ROOT, ".cache", "og-flags");
+  const ogRenderedCacheDir = path.join(ROOT, ".cache", "og-rendered");
   const ogAssetsDirtyFile = path.join(ROOT, ".cache", "og-assets.dirty");
+  const activeRenderedFilenames = new Set<string>();
   let flagNetworkWrites = 0;
+  let ogRenderedHits = 0;
+  let ogRenderedWrites = 0;
   const onFlagCacheWrite = () => {
     flagNetworkWrites++;
+  };
+  const onRenderedCacheHit = () => {
+    ogRenderedHits++;
+  };
+  const onRenderedCacheWrite = () => {
+    ogRenderedWrites++;
   };
 
   await Promise.all(
@@ -243,6 +254,10 @@ async function run() {
         stats: globalStats,
         flagCacheDir: ogFlagCacheDir,
         onFlagCacheWrite,
+        renderedCacheDir: ogRenderedCacheDir,
+        activeRenderedFilenames,
+        onRenderedCacheHit,
+        onRenderedCacheWrite,
       });
       await fs.writeFile(path.join(ogDir, route.ogFile), pngBuffer);
       const html = injectMetaTags(baseHtml, {
@@ -470,6 +485,10 @@ async function run() {
       mapImageDataUri,
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
+      renderedCacheDir: ogRenderedCacheDir,
+      activeRenderedFilenames,
+      onRenderedCacheHit,
+      onRenderedCacheWrite,
     });
     await fs.writeFile(ogFilePath, pngBuffer);
 
@@ -555,6 +574,10 @@ async function run() {
       mapImageDataUri,
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
+      renderedCacheDir: ogRenderedCacheDir,
+      activeRenderedFilenames,
+      onRenderedCacheHit,
+      onRenderedCacheWrite,
     });
     await fs.writeFile(ogFilePath, pngBuffer);
 
@@ -628,6 +651,10 @@ async function run() {
       ],
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
+      renderedCacheDir: ogRenderedCacheDir,
+      activeRenderedFilenames,
+      onRenderedCacheHit,
+      onRenderedCacheWrite,
     });
     await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
 
@@ -699,6 +726,10 @@ async function run() {
       ],
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
+      renderedCacheDir: ogRenderedCacheDir,
+      activeRenderedFilenames,
+      onRenderedCacheHit,
+      onRenderedCacheWrite,
     });
     await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
 
@@ -752,6 +783,10 @@ async function run() {
       ],
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
+      renderedCacheDir: ogRenderedCacheDir,
+      activeRenderedFilenames,
+      onRenderedCacheHit,
+      onRenderedCacheWrite,
     });
     await fs.writeFile(path.join(ogDir, ogFileName), pngBuffer);
 
@@ -780,7 +815,16 @@ async function run() {
     fs.writeFile(path.join(DIST_DIR, "robots.txt"), robotsTxt, "utf8"),
   ]);
 
-  const ogAssetsDirty = backdropCacheDirty || flagNetworkWrites > 0;
+  const prunedRenderedPngs = await pruneOrphanRenderedOgPngs(
+    ogRenderedCacheDir,
+    activeRenderedFilenames,
+  );
+
+  const ogAssetsDirty =
+    backdropCacheDirty ||
+    flagNetworkWrites > 0 ||
+    ogRenderedWrites > 0 ||
+    prunedRenderedPngs > 0;
   if (ogAssetsDirty) {
     await fs.mkdir(path.dirname(ogAssetsDirtyFile), { recursive: true });
     await fs.writeFile(ogAssetsDirtyFile, `${Date.now()}\n`, "utf8");
@@ -789,7 +833,7 @@ async function run() {
   }
 
   console.log(
-    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, 4 top-level routes, ${flagNetworkWrites} new OG flags cached, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
+    `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, 5 top-level routes, OG PNG cache (${ogRenderedHits} hits, ${ogRenderedWrites} rendered, ${prunedRenderedPngs} pruned), ${flagNetworkWrites} new OG flags cached, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,
   );
 }
 

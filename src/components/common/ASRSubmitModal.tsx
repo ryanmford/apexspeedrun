@@ -16,6 +16,7 @@ import {
   CONFIG,
   cn,
   copyTextWithFallback,
+  createSlug,
   buildAuditPostTemplate,
   buildCourseSetAuditTemplate,
   formatLocation,
@@ -56,6 +57,8 @@ export function ASRSubmitModal() {
   const [runTimeInput, setRunTimeInput] = useState("");
   const [runDivision, setRunDivision] = useState<"M" | "F">("M");
   const [videoLinkInput, setVideoLinkInput] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [hasSubmittedOrCopied, setHasSubmittedOrCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   const pinnedAthleteProfile = useMemo(() => {
@@ -72,6 +75,8 @@ export function ASRSubmitModal() {
     if (isOpen) {
       setAthleteNameInput(pinnedAthleteName || "");
       setRunDivision(pinnedAthleteProfile?.gender === "F" ? "F" : "M");
+      setConfirmDiscard(false);
+      setHasSubmittedOrCopied(false);
     } else {
       setSubmitMode("run");
       setCourseQuery("");
@@ -85,6 +90,8 @@ export function ASRSubmitModal() {
       setAthleteNameInput("");
       setRunTimeInput("");
       setVideoLinkInput("");
+      setConfirmDiscard(false);
+      setHasSubmittedOrCopied(false);
     }
   }, [isOpen, pinnedAthleteName, pinnedAthleteProfile?.gender]);
 
@@ -93,6 +100,25 @@ export function ASRSubmitModal() {
       setSubmitMode("run");
     }
   }, [isOpen, submitDraft, submitContext?.courseName]);
+
+  useEffect(() => {
+    setConfirmDiscard(false);
+    setHasSubmittedOrCopied(false);
+  }, [
+    submitMode,
+    courseQuery,
+    pickedCourse,
+    newCourseName,
+    newCourseLocation,
+    newCourseCoords,
+    newCourseLength,
+    newCourseElevation,
+    newCourseCheckpoints,
+    athleteNameInput,
+    runTimeInput,
+    runDivision,
+    videoLinkInput,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -110,10 +136,27 @@ export function ASRSubmitModal() {
       : "bg-zinc-50 border-black/[0.1] text-zinc-900",
   );
 
-  const contextCourseName =
+  const rawContextCourseName =
     submitDraft?.courseName?.trim() || submitContext?.courseName?.trim() || undefined;
-  const contextLocation =
+  const rawContextLocation =
     submitDraft?.location?.trim() || submitContext?.location?.trim() || undefined;
+
+  const matchedContextCourse = useMemo(() => {
+    if (!rawContextCourseName || !masterCourseList?.length) return undefined;
+    const targetUpper = rawContextCourseName.toUpperCase();
+    const targetSlug = createSlug(rawContextCourseName);
+    return masterCourseList.find(
+      (c) =>
+        c?.name &&
+        (c.name.toUpperCase() === targetUpper ||
+          (targetSlug.length > 0 && createSlug(c.name) === targetSlug)),
+    );
+  }, [rawContextCourseName, masterCourseList]);
+
+  const contextCourseName = matchedContextCourse?.name || rawContextCourseName;
+  const contextLocation =
+    rawContextLocation ||
+    (matchedContextCourse ? formatLocation(matchedContextCourse) || undefined : undefined);
 
   const resolvedCourseName = contextCourseName || pickedCourse?.name;
   const resolvedLocation = contextLocation || pickedCourse?.location;
@@ -208,6 +251,8 @@ export function ASRSubmitModal() {
   const handleCopyTemplate = async () => {
     const ok = await copyTextWithFallback(auditTemplateText);
     if (ok) {
+      setHasSubmittedOrCopied(true);
+      setConfirmDiscard(false);
       setCopiedTemplate(true);
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
@@ -219,10 +264,58 @@ export function ASRSubmitModal() {
     }
   };
 
+  const defaultAthleteName = pinnedAthleteName || "";
+  const isDirty = useMemo(() => {
+    if (hasSubmittedOrCopied) return false;
+    const athleteEdited = athleteNameInput.trim() !== defaultAthleteName.trim();
+    if (isCourseSetMode) {
+      return Boolean(
+        athleteEdited ||
+          newCourseName.trim() ||
+          newCourseLocation.trim() ||
+          newCourseCoords.trim() ||
+          newCourseLength.trim() ||
+          newCourseElevation.trim() ||
+          newCourseCheckpoints.trim(),
+      );
+    }
+    return Boolean(
+      athleteEdited ||
+        pickedCourse !== null ||
+        courseQuery.trim() ||
+        runTimeInput.trim() ||
+        videoLinkInput.trim(),
+    );
+  }, [
+    hasSubmittedOrCopied,
+    athleteNameInput,
+    defaultAthleteName,
+    isCourseSetMode,
+    newCourseName,
+    newCourseLocation,
+    newCourseCoords,
+    newCourseLength,
+    newCourseElevation,
+    newCourseCheckpoints,
+    pickedCourse,
+    courseQuery,
+    runTimeInput,
+    videoLinkInput,
+  ]);
+
+  const handleRequestClose = () => {
+    if (isDirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setConfirmDiscard(false);
+    setIsOpen(false);
+  };
+
   return (
     <ASRModalShell
       isOpen={isOpen}
-      onClose={() => setIsOpen(false)}
+      onClose={handleRequestClose}
       title={
         isCourseSetMode
           ? "Set a New Course"
@@ -239,6 +332,46 @@ export function ASRSubmitModal() {
       maxWidthClass="max-w-md"
     >
       <div className="p-3.5 sm:p-5 space-y-3">
+        {confirmDiscard && (
+          <div
+            role="alert"
+            className={cn(
+              "rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2",
+              isDark
+                ? "bg-amber-500/12 border-amber-500/35 text-amber-200"
+                : "bg-amber-50 border-amber-300 text-amber-950",
+            )}
+          >
+            <span className="text-xs font-bold leading-snug">
+              Discard unsaved draft?
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscard(false)}
+                className={cn(
+                  "min-h-[40px] px-3 rounded-lg border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  isDark
+                    ? "bg-zinc-900 border-white/15 text-zinc-100 hover:bg-zinc-800"
+                    : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100",
+                )}
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  setIsOpen(false);
+                }}
+                className="min-h-[40px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+
         {!submitDraft && (
           <InspectorSegmentedControl<"run" | "course">
             ariaLabel="Submission type"

@@ -357,10 +357,10 @@ export const TeamDetails = React.memo(
         {/* Single Sticky Tab Bar (hides 0-state SETTERS; folds VAULT into INFO) */}
         <div
           className={cn(
-            "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+            "flex items-center justify-center border-y sticky -top-px z-30 transition-colors py-2 px-4",
             isDark
-              ? "border-white/[0.06] bg-zinc-950/95"
-              : "border-black/[0.06] bg-white/95",
+              ? "border-white/[0.06] bg-[#030303]"
+              : "border-black/[0.06] bg-white",
           )}
         >
           <InspectorSegmentedControl

@@ -6,7 +6,7 @@ import { ASREmptyState } from "../common/ASREmptyState";
 interface ActivityChartProps {
   runs: { date?: string | null; count?: number }[];
   type?: "run" | "set" | "course" | "activity";
-  themeColor?: "orange" | "blue" | "emerald" | "pink";
+  themeColor?: "orange" | "blue" | "emerald";
   isLoading?: boolean;
   hideWhenEmpty?: boolean;
 }
@@ -148,13 +148,6 @@ export const ASRWeeklyActivityChart = ({
       text: "text-emerald-500",
       ring: "ring-emerald-500",
       hoverRing: "md:hover:ring-emerald-500"
-    },
-    pink: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-pink-900/60", "bg-pink-700/80", "bg-pink-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-pink-200", "bg-pink-400", "bg-pink-500"],
-      text: "text-pink-500",
-      ring: "ring-pink-500",
-      hoverRing: "md:hover:ring-pink-500"
     }
   };
 

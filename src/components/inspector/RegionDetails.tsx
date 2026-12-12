@@ -46,6 +46,7 @@ export const RegionDetails = React.memo(
     const isDark = theme === "dark";
 
     const storeData = useDataStore((s) => s.data);
+    const storeCourseRunsHistory = useDataStore((s) => s.courseRunsHistory);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
 
@@ -342,8 +343,52 @@ export const RegionDetails = React.memo(
       [regionalCourses],
     );
 
+    const localRunsByPKey = useMemo(() => {
+      const counts = new Map<string, number>();
+      const historyMap =
+        storeCourseRunsHistory && Object.keys(storeCourseRunsHistory).length > 0
+          ? storeCourseRunsHistory
+          : dataContext.courseRunsHistory || {};
+
+      regionalCourses.forEach((c) => {
+        const cKey = String(c.name || "").trim().toUpperCase();
+        const entries = cKey ? historyMap[cKey] : undefined;
+        if (Array.isArray(entries) && entries.length > 0) {
+          entries.forEach((entry) => {
+            const pKey = normalizeName(entry.pKey || entry.athlete || "");
+            if (pKey) {
+              counts.set(pKey, (counts.get(pKey) || 0) + 1);
+            }
+          });
+          return;
+        }
+
+        // Lean directory-snapshot fallback before full courseRunsHistory hydrates
+        const mMAll = c.allTimeAthletesM || c.athletesMAll;
+        if (Array.isArray(mMAll)) {
+          mMAll.forEach((a) => {
+            if (a && a[0]) {
+              const pKey = normalizeName(a[0]);
+              if (pKey) counts.set(pKey, (counts.get(pKey) || 0) + 1);
+            }
+          });
+        }
+        const fFAll = c.allTimeAthletesF || c.athletesFAll;
+        if (Array.isArray(fFAll)) {
+          fFAll.forEach((a) => {
+            if (a && a[0]) {
+              const pKey = normalizeName(a[0]);
+              if (pKey) counts.set(pKey, (counts.get(pKey) || 0) + 1);
+            }
+          });
+        }
+      });
+
+      return counts;
+    }, [regionalCourses, storeCourseRunsHistory, dataContext.courseRunsHistory]);
+
     const regionalPlayers = useMemo(() => {
-      const competedPKeys = new Set<string>();
+      const competedPKeys = new Set<string>(localRunsByPKey.keys());
 
       regionalCourses.forEach((c) => {
         const mMAll = c.allTimeAthletesM || c.athletesMAll;
@@ -393,7 +438,10 @@ export const RegionDetails = React.memo(
           if (bRanked !== aRanked) return bRanked - aRanked;
           const ratingDiff = (b.rating || 0) - (a.rating || 0);
           if (ratingDiff !== 0) return ratingDiff;
-          return (b.runs || 0) - (a.runs || 0);
+          return (
+            (localRunsByPKey.get(bKey) ?? 0) - (localRunsByPKey.get(aKey) ?? 0) ||
+            (b.runs || 0) - (a.runs || 0)
+          );
         });
     }, [
       contextData,
@@ -401,6 +449,7 @@ export const RegionDetails = React.memo(
       atMet,
       region,
       regionalCourses,
+      localRunsByPKey,
       allTimeRankedPKeys,
     ]);
 
@@ -465,7 +514,11 @@ export const RegionDetails = React.memo(
       const dir = playerSortDir === "asc" ? 1 : -1;
       const sorted = [...filteredWithRank].sort((a, b) => {
         if (playerSort === "runs") {
-          const diff = ((a.p.runs || 0) - (b.p.runs || 0)) * dir;
+          const aKey = a.p.pKey || normalizeName(a.p.name);
+          const bKey = b.p.pKey || normalizeName(b.p.name);
+          const aLocalRuns = localRunsByPKey.get(aKey) ?? 0;
+          const bLocalRuns = localRunsByPKey.get(bKey) ?? 0;
+          const diff = (aLocalRuns - bLocalRuns) * dir;
           return diff !== 0 ? diff : (b.p.rating || 0) - (a.p.rating || 0);
         }
         if (playerSort === "name") {
@@ -478,19 +531,26 @@ export const RegionDetails = React.memo(
       });
 
       const showDivSubtitle = playerDiv === "ALL" && hasBothGenders;
-      return sorted.map(({ p, canonicalRank }) => ({
-        pKey: p.pKey || normalizeName(p.name),
-        name: p.name,
-        rank: canonicalRank,
-        value: playerSort === "runs" ? p.runs || 0 : p.rating || 0,
-        customSubtitle: showDivSubtitle
-          ? p.gender === "F"
-            ? "Women's Division"
-            : "Men's Division"
-          : undefined,
-      }));
+      return sorted.map(({ p, canonicalRank }) => {
+        const pKey = p.pKey || normalizeName(p.name);
+        return {
+          pKey,
+          name: p.name,
+          rank: canonicalRank,
+          value:
+            playerSort === "runs"
+              ? localRunsByPKey.get(pKey) ?? 0
+              : p.rating || 0,
+          customSubtitle: showDivSubtitle
+            ? p.gender === "F"
+              ? "Women's Division"
+              : "Men's Division"
+            : undefined,
+        };
+      });
     }, [
       regionalPlayers,
+      localRunsByPKey,
       allTimeRankedPKeys,
       playerDiv,
       playerSort,
@@ -570,10 +630,10 @@ export const RegionDetails = React.memo(
         {/* Single Sticky Tab Bar */}
         <div
           className={cn(
-            "flex items-center justify-center border-y sticky top-0 z-30 transition-colors py-2 px-4",
+            "flex items-center justify-center border-y sticky -top-px z-30 transition-colors py-2 px-4",
             isDark
-              ? "border-white/[0.06] bg-zinc-950/95"
-              : "border-black/[0.06] bg-white/95",
+              ? "border-white/[0.06] bg-[#030303]"
+              : "border-black/[0.06] bg-white",
           )}
         >
           <InspectorSegmentedControl

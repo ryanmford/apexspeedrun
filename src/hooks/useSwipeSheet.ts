@@ -25,6 +25,39 @@ export interface SwipeHandlers {
 const SLOP_PX = 6;
 const INTERACTIVE_SELECTOR =
   "a, button, input, select, textarea, summary, [role='button'], [role='link'], [contenteditable='true']";
+const NO_SWIPE_SELECTOR = "pre, code, [data-no-swipe]";
+
+function isBlockedByNestedScroller(
+  target: HTMLElement | null,
+  boundary: HTMLElement | null,
+  primaryScroller: HTMLElement | null,
+): boolean {
+  if (!target || typeof window === "undefined") return false;
+  if (target.closest(NO_SWIPE_SELECTOR)) return true;
+  let el: HTMLElement | null = target;
+  while (el && el !== boundary && el !== document.body) {
+    if (el !== primaryScroller) {
+      const style = window.getComputedStyle(el);
+      const overflowX = style.overflowX;
+      if (
+        (overflowX === "auto" || overflowX === "scroll") &&
+        el.scrollWidth > el.clientWidth + 2
+      ) {
+        return true;
+      }
+      const overflowY = style.overflowY;
+      if (
+        (overflowY === "auto" || overflowY === "scroll") &&
+        el.scrollHeight > el.clientHeight + 2 &&
+        el.scrollTop > 2
+      ) {
+        return true;
+      }
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
 
 const prefersReducedMotion = (): boolean =>
   typeof window !== "undefined" &&
@@ -118,6 +151,12 @@ export function useSwipeSheet({
       // If starting inside the scrollable body, only allow pull-to-dismiss from scrollTop <= 2
       const scrollEl = scrollRef?.current;
       if (!startedOnHandle && scrollEl && scrollEl.scrollTop > 2) return;
+      if (
+        !startedOnHandle &&
+        isBlockedByNestedScroller(target, panelRef.current, scrollEl ?? null)
+      ) {
+        return;
+      }
 
       clearSnapTimer();
       const now = performance.now();
@@ -134,7 +173,7 @@ export function useSwipeSheet({
         startedOnHandle,
       };
     },
-    [clearSnapTimer, enabled, maxWidthPx, scrollRef],
+    [clearSnapTimer, enabled, maxWidthPx, panelRef, scrollRef],
   );
 
   const onPointerMove = useCallback(

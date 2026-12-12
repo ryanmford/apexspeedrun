@@ -689,7 +689,9 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
   it("defines --safe-bottom in src/index.css so Mapbox mobile bottom-left calc() never fails", () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), "src", "index.css"), "utf-8");
     expect(css).toContain("--safe-bottom: env(safe-area-inset-bottom, 0px)");
-    expect(css).toContain("bottom: calc(5rem + var(--safe-bottom))");
+    expect(css).toContain(
+      "bottom: var(--asr-mapbox-bottom-offset, calc(5rem + var(--safe-bottom)))",
+    );
   });
 
   it("folds extended Special-Latin characters and preserves #hash fragments in sister-app URLs", () => {

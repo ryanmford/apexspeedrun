@@ -1388,20 +1388,82 @@ export const parseCalendarDate = (
   }
   const s = String(raw).trim();
   if (!s) return null;
-  const isoDateMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
-  if (isoDateMatch) {
-    const year = Number(isoDateMatch[1]);
-    const month = Number(isoDateMatch[2]);
-    const day = Number(isoDateMatch[3]);
+
+  const buildValidatedLocalDate = (
+    year: number,
+    month: number,
+    day: number,
+  ): Date | null => {
+    if (
+      !Number.isInteger(year) ||
+      !Number.isInteger(month) ||
+      !Number.isInteger(day) ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31
+    ) {
+      return null;
+    }
     const d = new Date(year, month - 1, day);
-    return isNaN(d.getTime()) ? null : d;
+    if (
+      isNaN(d.getTime()) ||
+      d.getFullYear() !== year ||
+      d.getMonth() !== month - 1 ||
+      d.getDate() !== day
+    ) {
+      return null;
+    }
+    return d;
+  };
+
+  // YYYY-MM-DD, YYYY/MM/DD, or midnight-UTC ISO YYYY-MM-DDT00:00:00(.000)Z
+  const isoDateMatch =
+    /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:T00:00(?::00(?:\.0+)?)?Z)?$/i.exec(s);
+  if (isoDateMatch) {
+    return buildValidatedLocalDate(
+      Number(isoDateMatch[1]),
+      Number(isoDateMatch[2]),
+      Number(isoDateMatch[3]),
+    );
   }
+
+  // US slash calendar dates M/D/YYYY or M/D/YY
+  const usSlashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s);
+  if (usSlashMatch) {
+    const rawYear = Number(usSlashMatch[3]);
+    const year = usSlashMatch[3].length === 2 ? 2000 + rawYear : rawYear;
+    return buildValidatedLocalDate(
+      year,
+      Number(usSlashMatch[1]),
+      Number(usSlashMatch[2]),
+    );
+  }
+
+  // Reject malformed ISO-like calendar dates (e.g. 2026-02-31T12:00:00Z) if rollover occurs
+  const isoPrefixMatch = /^(\d{4})-(\d{2})-(\d{2})T/.exec(s);
+  if (isoPrefixMatch) {
+    const validDay = buildValidatedLocalDate(
+      Number(isoPrefixMatch[1]),
+      Number(isoPrefixMatch[2]),
+      Number(isoPrefixMatch[3]),
+    );
+    if (!validDay) return null;
+  }
+
   const parsed = new Date(s);
   return isNaN(parsed.getTime()) ? null : parsed;
 };
 
 export const formatYYYYMMDD = (date: Date): string => {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+
+export const normalizeCalendarDateString = (
+  raw: string | number | Date | null | undefined,
+): string => {
+  const parsed = parseCalendarDate(raw);
+  return parsed ? formatYYYYMMDD(parsed) : "";
 };
 
 export const parseCourseDifficulty = (diff: string): string => {
@@ -1842,6 +1904,47 @@ export const resolveVideoEmbed = (url: string | null | undefined): VideoEmbedSpe
   return null;
 };
 
+/**
+ * Builds a shareable deep-linked video URL anchored at `Math.floor(seconds)` for
+ * providers that support URL timestamp cues (YouTube, Vimeo, and direct HTML5 media).
+ */
+export const buildTimestampedVideoUrl = (
+  rawUrl: string | null | undefined,
+  seconds: number,
+): string | null => {
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  const parsed = parseSafeHttpUrl(rawUrl);
+  if (!parsed) return null;
+
+  const secFloor = Math.max(0, Math.floor(seconds));
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname;
+
+  const ytId = extractYouTubeId(parsed.href);
+  if (ytId) {
+    return `https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}&t=${secFloor}s`;
+  }
+
+  if (VIMEO_HOSTS.has(host)) {
+    const vimeoMatch = pathname.match(/^\/(?:video\/)?(\d+)(?:\/|$)/i);
+    if (vimeoMatch && vimeoMatch[1]) {
+      const out = new URL(parsed.href);
+      out.searchParams.delete("t");
+      out.searchParams.delete("start");
+      out.hash = `t=${secFloor}s`;
+      return out.toString();
+    }
+  }
+
+  if (/\.(mp4|webm|mov|m4v|ogg)$/i.test(pathname)) {
+    const out = new URL(parsed.href);
+    out.hash = `t=${secFloor}`;
+    return out.toString();
+  }
+
+  return null;
+};
+
 export const isCrossOriginFramed = (): boolean => {
   if (typeof window === "undefined") return false;
   try {
@@ -2245,7 +2348,10 @@ export const computeActivityStreaks = (
       typeof item.count === "number" && item.count > 0 ? item.count : 1;
     const raw = String(item.date).trim();
     if (!raw) continue;
-    const parsed = new Date(raw.includes("T") ? raw : `${raw}T12:00:00Z`);
+    const normDay = normalizeCalendarDateString(raw);
+    const parsed = normDay
+      ? new Date(`${normDay}T12:00:00Z`)
+      : new Date(raw.includes("T") ? raw : `${raw}T12:00:00Z`);
     const ts = parsed.getTime();
     if (Number.isNaN(ts)) continue;
     if (ts >= cutoff30d && ts <= nowMs + 24 * 60 * 60 * 1000) {

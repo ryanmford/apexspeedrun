@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
   X,
@@ -25,9 +25,11 @@ import {
   getCombinedFlags,
   normalizeForSearch,
   normalizeName,
+  rankSearchMatch,
 } from "../../lib/asr-utils";
 import { InspectorSegmentedControl } from "./InspectorComponents";
 import { ASREmptyState } from "../common/ASREmptyState";
+import { ModalStoryActionContext } from "../common/ASRBaseModal";
 import { shareOrDownloadRivalryStoryCard } from "../../lib/asr-story-card";
 import type { ASRDataContext, PlayerProfile, PlayerPerformance } from "../../types";
 
@@ -103,6 +105,8 @@ export const ASRCompareDrawer = React.memo(
   }: ASRCompareDrawerProps) => {
     const navigate = useNavigate();
     const location = useLocation();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const setModalStoryAction = React.useContext(ModalStoryActionContext);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
@@ -110,17 +114,55 @@ export const ASRCompareDrawer = React.memo(
     const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
+    const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
     const setterMet = useDataStore((s) => s.setterMet);
     const cMet = useDataStore((s) => s.cMet);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
 
+    const rawEventType =
+      searchParams.get("eventType") || searchParams.get("mode");
+    const h2hMode: "all-time" | "2026" =
+      rawEventType === "2026" ? "2026" : "all-time";
+
+    const handleSetH2hMode = useCallback(
+      (nextMode: "all-time" | "2026") => {
+        React.startTransition(() => {
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev);
+              if (nextMode === "2026") {
+                next.set("eventType", "2026");
+              } else {
+                next.delete("eventType");
+              }
+              if (
+                next.get("mode") === "2026" ||
+                next.get("mode") === "all-time"
+              ) {
+                next.delete("mode");
+              }
+              return next;
+            },
+            { replace: true, preventScrollReset: true, state: location.state },
+          );
+        });
+      },
+      [setSearchParams, location.state],
+    );
+
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
     const [copiedLink, setCopiedLink] = useState(false);
-    const [isGeneratingCard, setIsGeneratingCard] = useState(false);
+    const [storyStatus, setStoryStatus] = useState<
+      "idle" | "busy" | "shared" | "saved"
+    >("idle");
+    const isGeneratingCard = storyStatus === "busy";
     const copiedTimerRef = useRef<number | null>(null);
+    const storyTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
       setMatrixTab("shared");
@@ -130,6 +172,9 @@ export const ASRCompareDrawer = React.memo(
       return () => {
         if (copiedTimerRef.current !== null) {
           window.clearTimeout(copiedTimerRef.current);
+        }
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
         }
       };
     }, []);
@@ -158,7 +203,7 @@ export const ASRCompareDrawer = React.memo(
       navigate("/courses");
     };
 
-    const allPlayers = useMemo(() => {
+    const allTimePlayers = useMemo(() => {
       const seen = new Set<string>();
       const out: PlayerProfile[] = [];
       for (const p of [...(playerList_M_AT || []), ...(playerList_F_AT || [])]) {
@@ -172,41 +217,84 @@ export const ASRCompareDrawer = React.memo(
       return out;
     }, [playerList_M_AT, playerList_F_AT]);
 
+    const season26PlayerMap = useMemo(() => {
+      const map = new Map<string, PlayerProfile>();
+      for (const p of [
+        ...(playerList_M_2026 || []),
+        ...(playerList_F_2026 || []),
+      ]) {
+        if (!p || p.isDivider) continue;
+        const key = p.pKey || normalizeName(p.name);
+        if (key && !map.has(key)) {
+          map.set(key, p);
+        }
+      }
+      return map;
+    }, [playerList_M_2026, playerList_F_2026]);
+
+    const resolveScopedProfile = useCallback(
+      (profile: PlayerProfile): PlayerProfile => {
+        if (h2hMode !== "2026") return profile;
+        const key = profile.pKey || normalizeName(profile.name);
+        const s26 = key ? season26PlayerMap.get(key) : undefined;
+        if (s26) {
+          return {
+            ...profile,
+            ...s26,
+            pKey: profile.pKey || s26.pKey,
+          };
+        }
+        return {
+          ...profile,
+          rating: 0,
+          courses: 0,
+          runs: 0,
+          wins: 0,
+          pts: 0,
+          currentRank: "UR",
+          rank: "UR",
+        };
+      },
+      [h2hMode, season26PlayerMap],
+    );
+
+    const activePerfs = h2hMode === "2026" ? season26Perfs : atPerfs;
+
     const baseKey = basePlayer.pKey || basePlayer.name;
     const baseRecord = useMemo(() => {
-      return (
-        allPlayers.find(
+      const found =
+        allTimePlayers.find(
           (p) =>
             p.pKey === baseKey ||
             normalizeForSearch(p.name) === normalizeForSearch(basePlayer.name),
-        ) || basePlayer
-      );
-    }, [allPlayers, baseKey, basePlayer]);
+        ) || (basePlayer as PlayerProfile);
+      return resolveScopedProfile(found);
+    }, [allTimePlayers, baseKey, basePlayer, resolveScopedProfile]);
 
     const baseCourseMap = useMemo(
-      () => buildPlayerCourseMap(atPerfs?.[baseRecord.pKey]),
-      [atPerfs, baseRecord.pKey],
+      () => buildPlayerCourseMap(activePerfs?.[baseRecord.pKey]),
+      [activePerfs, baseRecord.pKey],
     );
 
     const opponent = useMemo(() => {
       if (!opponentSlug || opponentSlug === "open") return null;
       const target = opponentSlug.toLowerCase();
-      return (
-        allPlayers.find(
+      const found =
+        allTimePlayers.find(
           (p) =>
             createSlug(p.name) === target ||
             normalizeForSearch(p.name) === normalizeForSearch(target) ||
             String(p.pKey || "").toLowerCase() === target,
-        ) || null
-      );
-    }, [allPlayers, opponentSlug]);
+        ) || null;
+      return found ? resolveScopedProfile(found) : null;
+    }, [allTimePlayers, opponentSlug, resolveScopedProfile]);
 
     const pinnedCandidate = useMemo(() => {
       if (!pinnedPlayerKey) return null;
-      const found = allPlayers.find((p) => p.pKey === pinnedPlayerKey);
+      const found = allTimePlayers.find((p) => p.pKey === pinnedPlayerKey);
       if (!found || found.pKey === baseRecord.pKey) return null;
-      return found;
-    }, [allPlayers, baseRecord.pKey, pinnedPlayerKey]);
+      return resolveScopedProfile(found);
+    }, [allTimePlayers, baseRecord.pKey, pinnedPlayerKey, resolveScopedProfile]);
 
     const isBasePinned = useMemo(
       () =>
@@ -228,12 +316,15 @@ export const ASRCompareDrawer = React.memo(
 
     const handleSwapAthletes = () => {
       if (!opponent) return;
-      navigate(
-        `/players/${createSlug(opponent.name)}?compare=${encodeURIComponent(
-          createSlug(baseRecord.name),
-        )}`,
-        { replace: true, state: location.state },
-      );
+      const params = new URLSearchParams();
+      params.set("compare", createSlug(baseRecord.name));
+      if (h2hMode === "2026") {
+        params.set("eventType", "2026");
+      }
+      navigate(`/players/${createSlug(opponent.name)}?${params.toString()}`, {
+        replace: true,
+        state: location.state,
+      });
     };
 
     // Auto-hydrate both athletes' performances when comparing during lean directory-snapshot startup
@@ -250,15 +341,15 @@ export const ASRCompareDrawer = React.memo(
 
     // Suggest 6 closest-LQ peers (favoring same gender & shared courses) when search is empty
     const candidates = useMemo(() => {
-      const pool = allPlayers.filter(
-        (p) => p.pKey !== baseRecord.pKey && p.name !== baseRecord.name,
-      );
+      const rawPool = allTimePlayers
+        .filter((p) => p.pKey !== baseRecord.pKey && p.name !== baseRecord.name)
+        .map(resolveScopedProfile);
 
       // Fast shared-course counter reusing a single Set across candidates to avoid per-player allocations
       const matched = new Set<string>();
       const countSharedFast = (p: PlayerProfile): number => {
         if (baseCourseMap.size === 0) return 0;
-        const runs = atPerfs?.[p.pKey];
+        const runs = activePerfs?.[p.pKey];
         if (!Array.isArray(runs) || runs.length === 0) return 0;
         matched.clear();
         for (let i = 0; i < runs.length; i++) {
@@ -270,40 +361,70 @@ export const ASRCompareDrawer = React.memo(
         return matched.size;
       };
 
-      const q = normalizeForSearch(searchQuery);
+      const q = normalizeForSearch(searchQuery).trim();
       if (q.length >= 1) {
-        return pool
-          .filter((p) =>
-            normalizeForSearch(
-              `${p.name} ${p.location || ""} ${p.homeGym || ""}`,
-            ).includes(q),
+        return rawPool
+          .map((p) => {
+            const secondary = `${p.location || ""} ${p.homeGym || ""}`;
+            const tier = rankSearchMatch(q, p.name, secondary);
+            const matches =
+              q.length === 1
+                ? tier >= 2
+                : tier > 0 || normalizeForSearch(secondary).includes(q);
+            return matches ? { player: p, tier } : null;
+          })
+          .filter(
+            (entry): entry is { player: PlayerProfile; tier: number } =>
+              entry !== null,
           )
-          .sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
+          .sort(
+            (a, b) =>
+              b.tier - a.tier ||
+              Number(b.player.rating || 0) - Number(a.player.rating || 0) ||
+              (a.player.name || "").localeCompare(b.player.name || ""),
+          )
           .slice(0, 10)
-          .map((player) => ({ player, sharedCount: countSharedFast(player) }));
+          .map(({ player }) => ({
+            player,
+            sharedCount: countSharedFast(player),
+          }));
       }
 
+      const minCourses = h2hMode === "2026" ? 1 : 3;
+      const scopedPool = rawPool.filter((p) => (p.courses || 0) >= minCourses);
+      const effectivePool = scopedPool.length > 0 ? scopedPool : rawPool;
       const baseRating = Number(baseRecord.rating || 0);
       const baseGen = baseRecord.gender;
 
-      return pool
-        .filter((p) => (p.courses || 0) >= 3)
+      return effectivePool
         .map((p) => {
           const sharedCount = countSharedFast(p);
           const lqDiff = Math.abs(Number(p.rating || 0) - baseRating);
           const sameGenderBonus = baseGen && p.gender === baseGen ? 0 : 12;
           const sharedBonus = sharedCount > 0 ? -Math.min(sharedCount, 5) * 1.5 : 4;
-          return { player: p, sharedCount, score: lqDiff + sameGenderBonus + sharedBonus };
+          return {
+            player: p,
+            sharedCount,
+            score: lqDiff + sameGenderBonus + sharedBonus,
+          };
         })
         .sort((a, b) => a.score - b.score)
         .slice(0, 6)
         .map(({ player, sharedCount }) => ({ player, sharedCount }));
-    }, [allPlayers, baseRecord, searchQuery, atPerfs, baseCourseMap]);
+    }, [
+      allTimePlayers,
+      resolveScopedProfile,
+      baseRecord,
+      searchQuery,
+      activePerfs,
+      baseCourseMap,
+      h2hMode,
+    ]);
 
     const comparison = useMemo(() => {
       if (!opponent) return null;
 
-      const oppCourseMap = buildPlayerCourseMap(atPerfs?.[opponent.pKey]);
+      const oppCourseMap = buildPlayerCourseMap(activePerfs?.[opponent.pKey]);
 
       const shared: SharedCourseRow[] = [];
       const onlyBase: ExclusiveCourseRow[] = [];
@@ -415,12 +536,16 @@ export const ASRCompareDrawer = React.memo(
           b: oppCourses,
           fmt: (v: number) => String(Math.round(v)),
         },
-        {
-          label: "Setter Impact",
-          a: Number(baseSetter.impact || 0),
-          b: Number(oppSetter.impact || 0),
-          fmt: (v: number) => String(Math.round(v)),
-        },
+        ...(h2hMode === "all-time"
+          ? [
+              {
+                label: "Setter Impact",
+                a: Number(baseSetter.impact || 0),
+                b: Number(oppSetter.impact || 0),
+                fmt: (v: number) => String(Math.round(v)),
+              },
+            ]
+          : []),
       ];
 
       return {
@@ -434,7 +559,15 @@ export const ASRCompareDrawer = React.memo(
         lqGap,
         closestLoss,
       };
-    }, [opponent, baseRecord, baseCourseMap, atPerfs, setterMet, resolveCourseCoords]);
+    }, [
+      opponent,
+      baseRecord,
+      baseCourseMap,
+      activePerfs,
+      setterMet,
+      resolveCourseCoords,
+      h2hMode,
+    ]);
 
     const handleCopyMatchup = async () => {
       const ok = await copyTextWithFallback(window.location.href);
@@ -451,12 +584,13 @@ export const ASRCompareDrawer = React.memo(
     };
 
     const handleShareRivalryCard = async () => {
-      if (!opponent || !comparison || isGeneratingCard) return;
-      setIsGeneratingCard(true);
+      if (!opponent || !comparison || storyStatus === "busy") return;
+      setStoryStatus("busy");
       try {
-        await shareOrDownloadRivalryStoryCard({
+        const outcome = await shareOrDownloadRivalryStoryCard({
           playerA: baseRecord,
           playerB: opponent,
+          mode: h2hMode,
           lqA: comparison.metrics[0]?.a ?? Number(baseRecord.rating || 0),
           lqB: comparison.metrics[0]?.b ?? Number(opponent.rating || 0),
           wrsA: comparison.metrics[1]?.a ?? Number(baseRecord.wins || 0),
@@ -477,12 +611,41 @@ export const ASRCompareDrawer = React.memo(
             winner: s.winner,
           })),
         });
+        if (outcome === "cancelled") {
+          setStoryStatus("idle");
+          return;
+        }
+        setStoryStatus(outcome === "shared" ? "shared" : "saved");
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+        storyTimerRef.current = window.setTimeout(() => {
+          setStoryStatus("idle");
+          storyTimerRef.current = null;
+        }, 2200);
       } catch (err) {
         console.error("Failed to generate VS story card:", err);
-      } finally {
-        setIsGeneratingCard(false);
+        setStoryStatus("idle");
       }
     };
+
+    const shareCardRef = useRef(handleShareRivalryCard);
+    shareCardRef.current = handleShareRivalryCard;
+
+    useEffect(() => {
+      if (!setModalStoryAction || !opponent || !comparison) return;
+      setModalStoryAction({
+        label:
+          h2hMode === "2026"
+            ? "Save 9:16 2026 H2H Story"
+            : "Save 9:16 H2H Story",
+        status: storyStatus,
+        onTrigger: () => {
+          void shareCardRef.current();
+        },
+      });
+      return () => setModalStoryAction(null);
+    }, [setModalStoryAction, opponent, comparison, h2hMode, storyStatus]);
 
     const openCourseInspector = (courseName: string) => {
       const upper = courseName.toUpperCase();
@@ -506,6 +669,22 @@ export const ASRCompareDrawer = React.memo(
         {/* Picker Mode */}
         {!opponent ? (
           <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-widest opacity-55">
+                Head-to-Head Scope
+              </span>
+              <InspectorSegmentedControl<"all-time" | "2026">
+                ariaLabel="Head-to-head season"
+                roleVariant="tablist"
+                theme={theme}
+                value={h2hMode}
+                onChange={handleSetH2hMode}
+                options={[
+                  { value: "all-time", label: "ALL-TIME" },
+                  { value: "2026", label: "2026" },
+                ]}
+              />
+            </div>
             {pinnedCandidate && (
               <button
                 type="button"
@@ -692,9 +871,20 @@ export const ASRCompareDrawer = React.memo(
                 </div>
               </div>
 
-              {/* Matchup Quick Actions & All-Time Scope Indicator */}
+              {/* Matchup Quick Actions & Season Toggle */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <InspectorSegmentedControl<"all-time" | "2026">
+                    ariaLabel="Head-to-head season"
+                    roleVariant="tablist"
+                    theme={theme}
+                    value={h2hMode}
+                    onChange={handleSetH2hMode}
+                    options={[
+                      { value: "all-time", label: "ALL-TIME" },
+                      { value: "2026", label: "2026" },
+                    ]}
+                  />
                   <button
                     type="button"
                     onClick={handleShareRivalryCard}
@@ -706,7 +896,15 @@ export const ASRCompareDrawer = React.memo(
                     ) : (
                       <Share2 size={12} />
                     )}
-                    <span>{isGeneratingCard ? "Rendering..." : "Share VS Card"}</span>
+                    <span>
+                      {isGeneratingCard
+                        ? "Rendering..."
+                        : storyStatus === "shared"
+                          ? "Shared"
+                          : storyStatus === "saved"
+                            ? "Saved"
+                            : "Share VS Card"}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -725,10 +923,6 @@ export const ASRCompareDrawer = React.memo(
                     )}
                     <span>{copiedLink ? "Link Copied" : "Copy Matchup"}</span>
                   </button>
-                  <span className="text-[10px] font-black uppercase tracking-widest opacity-45 px-1 whitespace-nowrap">
-                    <span className="sm:hidden">All-Time</span>
-                    <span className="hidden sm:inline">All-Time H2H</span>
-                  </span>
                 </div>
                 <button
                   type="button"

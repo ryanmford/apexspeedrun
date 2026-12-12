@@ -15,6 +15,7 @@ import {
   normalizeCountryKey,
 } from "../lib/asr-utils";
 import { CourseData, PlayerProfile, SetterProfile, TeamProfile } from "../types";
+import { consumeModalHistorySlotForNavigation } from "./useModalBehavior";
 
 export const useURLState = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -221,13 +222,14 @@ export const useAppNavigation = () => {
           if (type === "region") prefix = "regions";
 
           if (type === "location") {
+            const consumedModalSlot = consumeModalHistorySlotForNavigation();
             const searchParams = new URLSearchParams(location.search);
             searchParams.set("q", rawEntityName);
             navigate(`/courses?${searchParams.toString()}`, {
               state: {
                 customIdx: (location.state?.customIdx || 0) + 1,
               },
-              replace: false,
+              replace: consumedModalSlot,
             });
             return;
           }
@@ -243,8 +245,9 @@ export const useAppNavigation = () => {
           const qs = nextParams.toString();
           const search = qs ? `?${qs}` : "";
 
-          // Replace when drilling modal-to-modal so browser Back never accumulates ghost modal stacks;
-          // in-modal breadcrumb history remains intact via location.state.backgroundLocation chain.
+          // Replace when drilling modal-to-modal or handing off from an ephemeral synthetic modal slot
+          // so browser Back never accumulates ghost modal stacks.
+          const consumedModalSlot = consumeModalHistorySlotForNavigation();
           const isAlreadyInModal = Boolean(location.state?.backgroundLocation);
           navigate(`/${prefix}/${slug}${search}`, {
             state: {
@@ -252,7 +255,7 @@ export const useAppNavigation = () => {
               customIdx: (location.state?.customIdx || 0) + 1,
               ...(resolvedRegionMeta ? { regionMeta: resolvedRegionMeta } : {}),
             },
-            replace: isAlreadyInModal,
+            replace: isAlreadyInModal || consumedModalSlot,
           });
         }
       } catch (e) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
+import React, { useState, useEffect, useRef, useLayoutEffect, useId } from "react";
 import { useLocation } from "react-router-dom";
 import {
   Share,
@@ -77,6 +77,7 @@ export const ASRBaseModal = React.memo(
     canForward,
   }: ASRBaseModalProps) => {
     const location = useLocation();
+    const titleId = useId();
     const routeKey = `${historyIndex}:${location.pathname}`;
     const modalRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
@@ -265,16 +266,19 @@ export const ASRBaseModal = React.memo(
               ? "Link Copied"
               : null;
 
+    const hasRootTitleNode = Boolean((!history || historyIndex <= 0) && title);
+
     return (
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={title || "Detail"}
+        aria-labelledby={hasRootTitleNode ? titleId : undefined}
+        aria-label={hasRootTitleNode ? undefined : title || "Detail"}
         className="fixed inset-0 z-[110] flex items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-12 overflow-hidden"
       >
         <div
           ref={backdropRef}
-          className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm asr-backdrop-in"
+          className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm touch-none asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -424,6 +428,7 @@ export const ASRBaseModal = React.memo(
                     </>
                   ) : title ? (
                     <span
+                      id={titleId}
                       className={cn(
                         "text-[11px] font-black uppercase tracking-widest truncate px-1.5 transition-opacity duration-200",
                         isScrolled
@@ -431,7 +436,6 @@ export const ASRBaseModal = React.memo(
                           : "opacity-0 pointer-events-none",
                         isDark ? "text-white" : "text-zinc-900",
                       )}
-                      aria-hidden={!isScrolled}
                     >
                       {title}
                     </span>

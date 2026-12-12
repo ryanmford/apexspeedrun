@@ -9,7 +9,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { ThemeContext } from "../../theme-context";
-import { CONFIG, trackEvent, cn } from "../../lib/asr-utils";
+import { CONFIG, forwardStoredUtms, trackEvent, cn } from "../../lib/asr-utils";
 import { ASRModalShell } from "./ASRModalShell";
 
 interface ASROnboardingProps {
@@ -32,6 +32,11 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
     }
   }, [isOpen]);
 
+  const skoolUrl = useMemo(
+    () => (isOpen ? forwardStoredUtms(CONFIG.SKOOL_LINK) : CONFIG.SKOOL_LINK),
+    [isOpen],
+  );
+
   const steps = useMemo(
     () => [
       {
@@ -46,13 +51,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             Use the ASR map to locate a course near you. Study the start/stop
             blocks and checkpoints. Join{" "}
             <a
-              href={CONFIG.SKOOL_LINK}
+              href={skoolUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="underline text-inherit hover:text-orange-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
-                  link_url: CONFIG.SKOOL_LINK,
+                  link_url: skoolUrl,
                   link_type: "onboarding_skool",
                 })
               }
@@ -72,13 +77,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             (4K, 24–60fps preferred) with clean start/stop touches or it
             doesn&apos;t count. Check{" "}
             <a
-              href={CONFIG.SKOOL_LINK}
+              href={skoolUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="underline text-inherit hover:text-orange-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
-                  link_url: CONFIG.SKOOL_LINK,
+                  link_url: skoolUrl,
                   link_type: "onboarding_skool",
                 })
               }
@@ -96,13 +101,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
           <>
             Post your raw video proof in{" "}
             <a
-              href={CONFIG.SKOOL_LINK}
+              href={skoolUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="underline text-inherit hover:text-orange-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
-                  link_url: CONFIG.SKOOL_LINK,
+                  link_url: skoolUrl,
                   link_type: "onboarding_skool",
                 })
               }
@@ -117,7 +122,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         action: "JOIN APEX SKOOL",
       },
     ],
-    [],
+    [skoolUrl],
   );
 
   const current = steps[step];
@@ -255,12 +260,12 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
 
             {current.action ? (
               <a
-                href={CONFIG.SKOOL_LINK}
+                href={skoolUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>
                   trackEvent("outbound_click", {
-                    link_url: CONFIG.SKOOL_LINK,
+                    link_url: skoolUrl,
                     link_type: "onboarding_action",
                   })
                 }

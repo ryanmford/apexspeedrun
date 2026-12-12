@@ -16,6 +16,8 @@ import {
   resolvePlayerCountries,
   sanitizeExternalUrl,
   createTimeoutSignal,
+  parseCalendarDate,
+  normalizeCalendarDateString,
 } from "./asr-utils.ts";
 import type {
   CourseData,
@@ -29,19 +31,13 @@ import type {
   SetterProfile,
 } from "../types.ts";
 
-const parseSafeDate = (dStr: string | null | undefined): Date | null => {
-  if (!dStr) return null;
-  const s = String(dStr).trim();
-  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(s)) {
-    return new Date(s.replace(/-/g, "/"));
-  }
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? null : d;
-};
+const parseSafeDate = (dStr: string | null | undefined): Date | null =>
+  parseCalendarDate(dStr);
 
 const toTimestamp = (d?: Date | string): number => {
   if (!d) return Infinity;
-  const t = d instanceof Date ? d.getTime() : new Date(d).getTime();
+  const parsed = parseCalendarDate(d);
+  const t = parsed ? parsed.getTime() : NaN;
   return isNaN(t) ? Infinity : t;
 };
 
@@ -324,7 +320,9 @@ export const processSetListData = (csv: string): Record<string, CourseData> => {
         shape: (vals.shape || "").trim(),
         startType: (vals.startType || "").trim(),
         googleMaps: (vals.googleMaps || "").trim(),
-        dateSet: (vals.dateSet || "").trim(),
+        dateSet:
+          normalizeCalendarDateString((vals.dateSet || "").trim()) ||
+          (vals.dateSet || "").trim(),
         setter: leadsRaw + (assistsRaw ? `, ${assistsRaw}` : ""),
         leadSetters: leadsRaw,
         leadSettersNormalized: getNormalizedNameList(leadsRaw),
@@ -466,7 +464,9 @@ export const processLiveFeedData = (
 
     const normC = rawCourse.toUpperCase();
     const isPlaceholder = isPlaceholderPlayer(pName);
-    const parsedDateIso = vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null;
+    const parsedDateIso = vals.date
+      ? normalizeCalendarDateString(vals.date) || null
+      : null;
     const proofUrl = (vals.proof || "").trim();
 
     if (!isPlaceholder) {
@@ -716,15 +716,18 @@ export const processLiveFeedData = (
       isCR: runRank === 1 && !isPlaceholderPlayer(pName),
       rank: runRank,
       fireCount,
-      timeString: run.date || "LATEST",
+      timeString:
+        (run.date && normalizeCalendarDateString(run.date)) ||
+        run.date ||
+        "LATEST",
     };
   });
 
   const getLatestRunDate = (perfs: PlayerPerformance[]): Date =>
     perfs.reduce((latest: Date, p) => {
       if (!p.date) return latest;
-      const runDate = new Date(p.date);
-      if (isNaN(runDate.getTime())) return latest;
+      const runDate = parseCalendarDate(p.date);
+      if (!runDate || isNaN(runDate.getTime())) return latest;
       return runDate > latest ? runDate : latest;
     }, new Date(0));
 

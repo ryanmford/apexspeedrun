@@ -228,6 +228,15 @@ input[type="search"]::-webkit-search-results-decoration {
   -webkit-appearance: none;
 }
 
+/* Guarantee >= 16px font size on form controls for touch devices to prevent iOS Safari focus auto-zoom */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
 @keyframes shimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
@@ -529,13 +538,15 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 #asr-map-container .mapboxgl-ctrl-bottom-left {
-  bottom: calc(5rem + var(--safe-bottom));
+  bottom: var(--asr-mapbox-bottom-offset, calc(5rem + var(--safe-bottom)));
   left: 10px;
   display: flex;
   align-items: center;
   gap: 4px;
   z-index: 15;
-  transition: left 180ms ease;
+  transition:
+    left 180ms ease,
+    bottom 180ms ease;
 }
 
 @media (min-width: 768px) {

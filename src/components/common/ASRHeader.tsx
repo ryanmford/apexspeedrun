@@ -174,6 +174,12 @@ export const ASRHeader = React.memo(
 
     const useDarkSurface = theme === "dark" || isOverDarkHero;
     const surfaceTheme: "light" | "dark" = useDarkSurface ? "dark" : "light";
+    const prevViewRef = useRef(currentView);
+    const isRouteSwitch = prevViewRef.current !== currentView;
+
+    useEffect(() => {
+      prevViewRef.current = currentView;
+    }, [currentView]);
 
     const skillRunPath = buildSkillRunEntityPath(
       activeEntityType,
@@ -202,14 +208,17 @@ export const ASRHeader = React.memo(
       <header
         ref={headerRef}
         className={cn(
-          "relative z-[60] w-full px-2.5 min-[360px]:px-3 sm:px-5 pb-2.5 sm:pb-3 pt-[max(0.625rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] flex flex-col gap-2 pointer-events-auto transition-[background-color,border-color,box-shadow] duration-200 select-none",
+          "relative z-[60] w-full px-2.5 min-[360px]:px-3 sm:px-5 pb-2.5 sm:pb-3 pt-[max(0.625rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] flex flex-col gap-2 pointer-events-auto border-b select-none",
+          isRouteSwitch
+            ? "transition-none"
+            : "transition-[background-color,border-color,box-shadow] duration-200",
           isOverDarkHero
-            ? "bg-gradient-to-b from-black/70 via-black/35 to-transparent bg-no-repeat bg-clip-padding border-b-0 shadow-none"
+            ? "bg-gradient-to-b from-black/70 via-black/35 to-transparent bg-no-repeat bg-clip-padding border-transparent shadow-none"
             : cn(
-                "sm:backdrop-blur-md border-b",
+                "sm:backdrop-blur-md",
                 theme === "dark"
-                  ? "bg-zinc-950/95 sm:bg-zinc-950/90 border-white/[0.06]"
-                  : "bg-white/95 sm:bg-white/92 border-black/[0.08]",
+                  ? "bg-[#030303] sm:bg-zinc-950/90 border-white/[0.06]"
+                  : "bg-[#FAFAFA] sm:bg-white/92 border-black/[0.08]",
               ),
         )}
       >
@@ -256,7 +265,7 @@ export const ASRHeader = React.memo(
               aria-haspopup="menu"
               aria-label="Switch Apex app"
               className={cn(
-                "min-h-[44px] min-w-[38px] min-[360px]:min-w-[44px] rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:scale-[0.98]",
+                "min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:scale-[0.98]",
                 isNetworkOpen
                   ? useDarkSurface
                     ? "bg-white/10 text-white"

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   ChevronRight,
@@ -59,10 +60,20 @@ export const StackedSpotPicker = React.memo(
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
     const toggleCourse = useSessionQueueStore((s) => s.toggleCourse);
     const [spotSort, setSpotSort] = useState<SpotSortMode>("runs");
+    const [capRejectedUpper, setCapRejectedUpper] = useState<string | null>(null);
 
     useEffect(() => {
-      if (!isOpen) setSpotSort("runs");
+      if (!isOpen) {
+        setSpotSort("runs");
+        setCapRejectedUpper(null);
+      }
     }, [isOpen]);
+
+    useEffect(() => {
+      if (!capRejectedUpper) return;
+      const timer = window.setTimeout(() => setCapRejectedUpper(null), 2400);
+      return () => window.clearTimeout(timer);
+    }, [capRejectedUpper]);
 
     useModalBehavior(isOpen, onClose, containerRef, { enableBackClose: true });
 
@@ -142,7 +153,7 @@ export const StackedSpotPicker = React.memo(
         : []),
     ];
 
-    return (
+    const modalTree = (
       <div
         className="fixed inset-0 z-[125] flex items-end sm:items-center justify-center p-0 sm:p-6 pointer-events-auto"
         role="dialog"
@@ -151,7 +162,7 @@ export const StackedSpotPicker = React.memo(
       >
         <div
           ref={backdropRef}
-          className="absolute inset-0 bg-black/55 sm:backdrop-blur-xs asr-backdrop-in"
+          className="absolute inset-0 bg-black/55 sm:backdrop-blur-xs asr-backdrop-in touch-none"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -368,21 +379,36 @@ export const StackedSpotPicker = React.memo(
                         ? `Remove ${c.name} from session queue`
                         : `Add ${c.name} to session queue`
                     }
-                    title={isQueued ? "Queued for session" : "Add to session queue"}
+                    title={
+                      capRejectedUpper === upperName
+                        ? "Queue full (12/12 max)"
+                        : isQueued
+                          ? "Queued for session"
+                          : "Add to session queue"
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleCourse(c.name);
+                      const ok = toggleCourse(c.name);
+                      if (!isQueued && !ok) {
+                        setCapRejectedUpper(upperName);
+                      } else {
+                        setCapRejectedUpper(null);
+                      }
                     }}
                     className={cn(
-                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                      isQueued
-                        ? "text-orange-500 bg-orange-500/15"
-                        : theme === "dark"
-                          ? "text-zinc-400 hover:text-orange-400 hover:bg-orange-500/15"
-                          : "text-zinc-500 hover:text-orange-700 hover:bg-orange-500/10",
+                      "min-w-[44px] min-h-[44px] px-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      capRejectedUpper === upperName
+                        ? "text-amber-500 bg-amber-500/15 font-mono text-[10px] font-black"
+                        : isQueued
+                          ? "text-orange-500 bg-orange-500/15"
+                          : theme === "dark"
+                            ? "text-zinc-400 hover:text-orange-400 hover:bg-orange-500/15"
+                            : "text-zinc-500 hover:text-orange-700 hover:bg-orange-500/10",
                     )}
                   >
-                    {isQueued ? (
+                    {capRejectedUpper === upperName ? (
+                      <span>12/12</span>
+                    ) : isQueued ? (
                       <Check size={15} strokeWidth={2.7} />
                     ) : (
                       <Plus size={16} strokeWidth={2.5} />
@@ -413,6 +439,10 @@ export const StackedSpotPicker = React.memo(
         </div>
       </div>
     );
+
+    return typeof document !== "undefined"
+      ? createPortal(modalTree, document.body)
+      : modalTree;
   },
 );
 

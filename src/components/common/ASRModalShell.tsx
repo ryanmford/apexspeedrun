@@ -1,4 +1,5 @@
 import React, { useRef, useId } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
@@ -57,7 +58,7 @@ export const ASRModalShell = ({
 
   if (!isOpen) return null;
 
-  return (
+  const modalNode = (
     <div
       className={cn(
         "fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-hidden pointer-events-auto",
@@ -69,7 +70,7 @@ export const ASRModalShell = ({
     >
       <div
         ref={backdropRef}
-        className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm asr-backdrop-in"
+        className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm touch-none asr-backdrop-in"
         onClick={preventDismiss ? undefined : onClose}
         aria-hidden="true"
       />
@@ -154,4 +155,8 @@ export const ASRModalShell = ({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(modalNode, document.body)
+    : modalNode;
 };

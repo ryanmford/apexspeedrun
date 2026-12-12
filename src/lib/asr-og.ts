@@ -781,6 +781,79 @@ export function getOgImageSvg(
   } as Parameters<typeof satoriType>[0];
 }
 
+export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v2";
+const SAFE_RENDERED_OG_FILENAME = /^[a-f0-9]{32}\.png$/;
+
+export function resolveSafeRenderedOgCacheFilePath(
+  cacheDir: string,
+  filename: string,
+): string | null {
+  if (!SAFE_RENDERED_OG_FILENAME.test(filename)) return null;
+  const resolvedRoot = path.resolve(cacheDir);
+  const resolvedTarget = path.resolve(resolvedRoot, filename);
+  if (
+    resolvedTarget !== resolvedRoot &&
+    !resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)
+  ) {
+    return null;
+  }
+  return resolvedTarget;
+}
+
+export function computeOgRenderCacheFilename(opts: {
+  title: string;
+  desc: string;
+  type?: "player" | "course";
+  stats?: { value: string; label: string }[];
+  mapImageDataUri?: string | null;
+}): string {
+  const hash = crypto.createHash("sha256");
+  hash.update(OG_RENDER_TEMPLATE_VERSION);
+  hash.update("\0");
+  hash.update(opts.title);
+  hash.update("\0");
+  hash.update(opts.desc);
+  hash.update("\0");
+  hash.update(opts.type || "");
+  hash.update("\0");
+  hash.update(JSON.stringify(opts.stats || []));
+  hash.update("\0");
+  if (opts.mapImageDataUri) {
+    const backdropDigest = crypto
+      .createHash("sha256")
+      .update(opts.mapImageDataUri)
+      .digest("hex");
+    hash.update(backdropDigest);
+  }
+  return `${hash.digest("hex").slice(0, 32)}.png`;
+}
+
+export async function pruneOrphanRenderedOgPngs(
+  cacheDir: string,
+  activeFilenames: Set<string>,
+): Promise<number> {
+  let removed = 0;
+  const resolvedRoot = path.resolve(cacheDir);
+  try {
+    const entries = await fs.readdir(resolvedRoot);
+    for (const entry of entries) {
+      if (!SAFE_RENDERED_OG_FILENAME.test(entry)) continue;
+      if (activeFilenames.has(entry)) continue;
+      const target = resolveSafeRenderedOgCacheFilePath(resolvedRoot, entry);
+      if (!target) continue;
+      try {
+        await fs.unlink(target);
+        removed++;
+      } catch {
+        // Ignore race condition on delete
+      }
+    }
+  } catch {
+    // Cache directory may not exist yet
+  }
+  return removed;
+}
+
 export async function generateOgPngBuffer(opts: {
   title: string;
   desc: string;
@@ -790,7 +863,33 @@ export async function generateOgPngBuffer(opts: {
   mapImageDataUri?: string | null;
   flagCacheDir?: string;
   onFlagCacheWrite?: () => void;
+  renderedCacheDir?: string;
+  activeRenderedFilenames?: Set<string>;
+  onRenderedCacheHit?: () => void;
+  onRenderedCacheWrite?: () => void;
 }): Promise<Buffer> {
+  let diskCachePath: string | null = null;
+  if (opts.renderedCacheDir) {
+    const cacheFilename = computeOgRenderCacheFilename(opts);
+    opts.activeRenderedFilenames?.add(cacheFilename);
+    diskCachePath = resolveSafeRenderedOgCacheFilePath(
+      opts.renderedCacheDir,
+      cacheFilename,
+    );
+    if (diskCachePath) {
+      try {
+        const cachedBuf = await fs.readFile(diskCachePath);
+        if (detectImageMimeFromMagicBytes(cachedBuf) === "image/png") {
+          opts.onRenderedCacheHit?.();
+          return cachedBuf;
+        }
+        await fs.unlink(diskCachePath).catch(() => {});
+      } catch {
+        // Cache miss; proceed to Satori + Resvg render
+      }
+    }
+  }
+
   const { satori, Resvg } = await loadOgEngines();
   const svg = await satori(
     getOgImageSvg(opts.title, opts.desc, opts.type, opts.stats, opts.mapImageDataUri),
@@ -822,5 +921,20 @@ export async function generateOgPngBuffer(opts: {
     fitTo: { mode: "width", value: MAPBOX_OG_WIDTH },
   });
 
-  return Buffer.from(resvg.render().asPng());
+  const pngBuffer = Buffer.from(resvg.render().asPng());
+
+  if (diskCachePath && opts.renderedCacheDir) {
+    try {
+      await fs.mkdir(path.resolve(opts.renderedCacheDir), { recursive: true });
+      const tmpPath = `${diskCachePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+      await fs.writeFile(tmpPath, pngBuffer);
+      await fs.rename(tmpPath, diskCachePath);
+      opts.onRenderedCacheWrite?.();
+    } catch {
+      // Non-fatal disk cache write failure
+    }
+  }
+
+  return pngBuffer;
 }
+

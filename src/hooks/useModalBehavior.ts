@@ -68,7 +68,47 @@ export function hasBlockingModalForSearch(): boolean {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+export type ModalHistorySlotKind = "shell" | "video";
+
+const HISTORY_SLOT_STATE_KEYS: Record<ModalHistorySlotKind, string> = {
+  shell: "__asrModalToken",
+  video: "__asrVideoModalToken",
+};
+
 let modalTokenSeq = 0;
+const activeHistoryTokens = new Map<string, ModalHistorySlotKind>();
+const consumedHistoryTokens = new Set<string>();
+
+/**
+ * Marks an active synthetic modal history slot as consumed when handing off
+ * directly to a React Router navigation so callers can pass `{ replace: true }`
+ * and prevent modal unmount cleanup from calling `window.history.back()`.
+ */
+export function consumeModalHistorySlotForNavigation(
+  kind?: ModalHistorySlotKind,
+): boolean {
+  if (typeof window === "undefined" || !window.history?.state) return false;
+  const state = window.history.state as Record<string, unknown>;
+  const kindsToCheck: ModalHistorySlotKind[] = kind
+    ? [kind]
+    : ["video", "shell"];
+
+  let consumed = false;
+  for (const k of kindsToCheck) {
+    const key = HISTORY_SLOT_STATE_KEYS[k];
+    const token = state[key];
+    if (
+      typeof token === "string" &&
+      token.length > 0 &&
+      !consumedHistoryTokens.has(token)
+    ) {
+      consumedHistoryTokens.add(token);
+      activeHistoryTokens.delete(token);
+      consumed = true;
+    }
+  }
+  return consumed;
+}
 
 export function useModalBehavior(
   isOpen: boolean,
@@ -78,6 +118,7 @@ export function useModalBehavior(
     allowGlobalSearch?: boolean;
     enableBackClose?: boolean;
     preventDismiss?: boolean;
+    historySlotKind?: ModalHistorySlotKind;
   },
 ) {
   const id = useId();
@@ -87,6 +128,8 @@ export function useModalBehavior(
   preventDismissRef.current = Boolean(options?.preventDismiss);
   const allowGlobalSearch = Boolean(options?.allowGlobalSearch);
   const enableBackClose = Boolean(options?.enableBackClose);
+  const historySlotKind: ModalHistorySlotKind =
+    options?.historySlotKind || "shell";
 
   useEffect(() => {
     if (!isOpen) return;
@@ -98,6 +141,7 @@ export function useModalBehavior(
 
     pushModal(id, allowGlobalSearch);
 
+    const tokenStateKey = HISTORY_SLOT_STATE_KEYS[historySlotKind];
     let stateToken: string | null = null;
     let closedViaPopState = false;
     if (
@@ -105,16 +149,19 @@ export function useModalBehavior(
       typeof window !== "undefined" &&
       typeof window.history?.pushState === "function"
     ) {
-      stateToken = `asr-modal-${++modalTokenSeq}`;
+      stateToken = `asr-${historySlotKind}-${++modalTokenSeq}`;
       try {
         const currentState =
           window.history.state && typeof window.history.state === "object"
             ? (window.history.state as Record<string, unknown>)
             : {};
+        const { key: _omitRouterKey, ...restState } = currentState;
+        void _omitRouterKey;
         window.history.pushState(
-          { ...currentState, __asrModalToken: stateToken },
+          { ...restState, [tokenStateKey]: stateToken },
           "",
         );
+        activeHistoryTokens.set(stateToken, historySlotKind);
       } catch {
         stateToken = null;
       }
@@ -123,8 +170,8 @@ export function useModalBehavior(
     const handlePopState = () => {
       if (!stateToken) return;
       const activeToken = (
-        window.history.state as { __asrModalToken?: string } | null
-      )?.__asrModalToken;
+        window.history.state as Record<string, unknown> | null
+      )?.[tokenStateKey];
       if (activeToken !== stateToken && isTopModal(id)) {
         if (preventDismissRef.current) {
           try {
@@ -132,8 +179,10 @@ export function useModalBehavior(
               window.history.state && typeof window.history.state === "object"
                 ? (window.history.state as Record<string, unknown>)
                 : {};
+            const { key: _omitRouterKey, ...restState } = currentState;
+            void _omitRouterKey;
             window.history.pushState(
-              { ...currentState, __asrModalToken: stateToken },
+              { ...restState, [tokenStateKey]: stateToken },
               "",
             );
           } catch {
@@ -142,6 +191,7 @@ export function useModalBehavior(
           return;
         }
         closedViaPopState = true;
+        activeHistoryTokens.delete(stateToken);
         onCloseRef.current();
       }
     };
@@ -218,18 +268,25 @@ export function useModalBehavior(
       window.removeEventListener("keydown", handleKeyDown);
       if (stateToken) {
         window.removeEventListener("popstate", handlePopState);
+        activeHistoryTokens.delete(stateToken);
       }
       popModal(id);
       if (stateToken && !closedViaPopState && typeof window !== "undefined") {
         const tokenToClean = stateToken;
-        window.setTimeout(() => {
+        queueMicrotask(() => {
+          if (consumedHistoryTokens.has(tokenToClean)) {
+            consumedHistoryTokens.delete(tokenToClean);
+            return;
+          }
           const activeToken = (
-            window.history.state as { __asrModalToken?: string } | null
-          )?.__asrModalToken;
-          if (!hasOpenModal() && activeToken === tokenToClean) {
+            window.history.state as Record<string, unknown> | null
+          )?.[tokenStateKey];
+          if (activeToken === tokenToClean) {
             window.history.back();
           }
-        }, 60);
+        });
+      } else if (stateToken) {
+        consumedHistoryTokens.delete(stateToken);
       }
       if (previouslyFocused && typeof previouslyFocused.focus === "function") {
         if (previouslyFocused.isConnected) {
@@ -237,5 +294,12 @@ export function useModalBehavior(
         }
       }
     };
-  }, [isOpen, id, containerRef, allowGlobalSearch, enableBackClose]);
+  }, [
+    isOpen,
+    id,
+    containerRef,
+    allowGlobalSearch,
+    enableBackClose,
+    historySlotKind,
+  ]);
 }

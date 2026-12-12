@@ -20,6 +20,9 @@ import {
   pruneOrphanOgBackdrops,
   getMapBackgroundWithMeta,
   resetMapboxAuthCircuitBreakerForTest,
+  computeOgRenderCacheFilename,
+  resolveSafeRenderedOgCacheFilePath,
+  pruneOrphanRenderedOgPngs,
 } from "../asr-og";
 import { computePinnedAthleteCourseRadar } from "../asr-data-compute";
 import type { PlayerPerformance, PlayerProfile } from "../../types";
@@ -117,7 +120,43 @@ describe("geo-utils & cross-app url helpers", () => {
       "COURSE A",
       "COURSE B",
     ]);
+
+    useSessionQueueStore
+      .getState()
+      .setQueueCourses(["Iron Works", "Tivoli", "iron works"], "Denver Sprint");
+    expect(useSessionQueueStore.getState().queuedCourses).toEqual([
+      "IRON WORKS",
+      "TIVOLI",
+    ]);
+    expect(useSessionQueueStore.getState().circuitTitle).toBe("Denver Sprint");
+
     useSessionQueueStore.getState().clearQueue();
+    expect(useSessionQueueStore.getState().circuitTitle).toBe("");
+  });
+
+  it("finds an optimal open path via multi-start nearest-neighbor when startCoords is omitted and remains idempotent", () => {
+    // Collinear stops: West (-105.20), Center (-105.01), Center-East (-105.00), East (-104.80).
+    // Starting greedily from Center (-105.01) would jump to -105.00, then -104.80, then backtrack all the way to -105.20!
+    // Multi-start picks an endpoint (-105.20 -> -105.01 -> -105.00 -> -104.80 or reverse) for minimum open-circuit distance.
+    const collinear = [
+      { name: "CENTER", coords: [39.74, -105.01] as [number, number] },
+      { name: "WEST END", coords: [39.74, -105.2] as [number, number] },
+      { name: "EAST END", coords: [39.74, -104.8] as [number, number] },
+      { name: "CENTER EAST", coords: [39.74, -105.0] as [number, number] },
+    ];
+
+    const once = optimizeNearestNeighborCircuit(collinear, (s) => s.coords, null);
+    const twice = optimizeNearestNeighborCircuit(once, (s) => s.coords, null);
+    expect(twice.map((s) => s.name)).toEqual(once.map((s) => s.name));
+
+    const optDist = computeCircuitDistanceKm(once.map((s) => s.coords));
+    const naiveFromCenterDist = computeCircuitDistanceKm([
+      [39.74, -105.01],
+      [39.74, -105.0],
+      [39.74, -104.8],
+      [39.74, -105.2],
+    ]);
+    expect(optDist).toBeLessThan(naiveFromCenterDist);
   });
 
   it("routes APW entity deep links to /players/:slug or /setters/:slug (never /athletes/)", () => {
@@ -263,6 +302,38 @@ describe("asr-og persistent disk cache, path confinement & circuit breaker", () 
     });
     expect(second.source).toBe("auth-blocked");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("hashes rendered OG PNG cache filenames deterministically, confines paths, and prunes stale files", async () => {
+    const fileA = computeOgRenderCacheFilename({
+      title: "IRON WORKS",
+      desc: "Boulder, CO, USA",
+      type: "course",
+      stats: [{ value: "10.00", label: "MEN'S CR" }],
+    });
+    const fileB = computeOgRenderCacheFilename({
+      title: "IRON WORKS",
+      desc: "Boulder, CO, USA",
+      type: "course",
+      stats: [{ value: "9.85", label: "MEN'S CR" }],
+    });
+    expect(fileA).toMatch(/^[a-f0-9]{32}\.png$/);
+    expect(fileB).toMatch(/^[a-f0-9]{32}\.png$/);
+    expect(fileA).not.toBe(fileB);
+
+    expect(resolveSafeRenderedOgCacheFilePath(tmpDir, fileA)).toBe(
+      path.resolve(tmpDir, fileA),
+    );
+    expect(resolveSafeRenderedOgCacheFilePath(tmpDir, `../${fileA}`)).toBeNull();
+    expect(resolveSafeRenderedOgCacheFilePath(tmpDir, "short.png")).toBeNull();
+
+    await fs.writeFile(path.join(tmpDir, fileA), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    await fs.writeFile(path.join(tmpDir, fileB), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    const pruned = await pruneOrphanRenderedOgPngs(tmpDir, new Set([fileB]));
+    expect(pruned).toBe(1);
+    const remaining = await fs.readdir(tmpDir);
+    expect(remaining).toEqual([fileB]);
   });
 });
 

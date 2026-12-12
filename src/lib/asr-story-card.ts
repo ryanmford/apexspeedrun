@@ -987,6 +987,7 @@ export interface RivalryStorySharedCourseItem {
 export interface RivalryStoryCardInput {
   playerA: PlayerProfile;
   playerB: PlayerProfile;
+  mode?: "all-time" | "2026";
   lqA: number;
   lqB: number;
   wrsA: number;
@@ -1015,7 +1016,13 @@ export async function renderRivalryStoryCardBlob(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D canvas context unavailable");
 
-  drawObsidianStoryBase(ctx, width, height, "ALL-TIME HEAD-TO-HEAD");
+  const is2026 = input.mode === "2026";
+  drawObsidianStoryBase(
+    ctx,
+    width,
+    height,
+    is2026 ? "2026 HEAD-TO-HEAD" : "ALL-TIME HEAD-TO-HEAD",
+  );
 
   // Dual emerald glow on right side to balance orange left side
   const rightGlow = ctx.createRadialGradient(840, 380, 30, 840, 380, 520);
@@ -1324,7 +1331,7 @@ export async function renderRivalryStoryCardBlob(
     ctx,
     width,
     height,
-    `apexspeedrun.com/players/${slugA}?compare=${slugB}`,
+    `apexspeedrun.com/players/${slugA}?compare=${slugB}${is2026 ? "&eventType=2026" : ""}`,
   );
 
   return encodeCanvasPng(canvas);
@@ -1336,11 +1343,12 @@ export async function shareOrDownloadRivalryStoryCard(
   const blob = await renderRivalryStoryCardBlob(input);
   const slugA = createSlug(input.playerA.name || "athlete") || "athlete";
   const slugB = createSlug(input.playerB.name || "rival") || "rival";
+  const is2026 = input.mode === "2026";
   return shareOrDownloadPngBlob({
     blob,
-    filename: `apex-speed-run-vs-${slugA}-${slugB}.png`,
-    title: `${input.playerA.name} vs ${input.playerB.name} · Apex Speed Run`,
-    text: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ) on Apex Speed Run`,
-    url: `https://apexspeedrun.com/players/${slugA}?compare=${encodeURIComponent(slugB)}`,
+    filename: `apex-speed-run-vs-${slugA}-${slugB}${is2026 ? "-2026" : ""}.png`,
+    title: `${input.playerA.name} vs ${input.playerB.name}${is2026 ? " (2026)" : ""} · Apex Speed Run`,
+    text: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ)${is2026 ? " in 2026" : ""} on Apex Speed Run`,
+    url: `https://apexspeedrun.com/players/${slugA}?compare=${encodeURIComponent(slugB)}${is2026 ? "&eventType=2026" : ""}`,
   });
 }

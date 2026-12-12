@@ -49,6 +49,7 @@ import { ASREmptyState } from "./ASREmptyState";
 import {
   useModalBehavior,
   hasBlockingModalForSearch,
+  consumeModalHistorySlotForNavigation,
 } from "../../hooks/useModalBehavior";
 import type {
   CourseData,
@@ -123,6 +124,39 @@ export const ASRGlobalSearch = React.memo(
     useModalBehavior(isSearchOpen, handleClose, dialogRef, {
       enableBackClose: true,
     });
+
+    const navigateFromSearch = useCallback(
+      (to: string, opts?: { state?: unknown; replace?: boolean }) => {
+        const consumed = consumeModalHistorySlotForNavigation();
+        handleClose();
+        navigate(to, {
+          ...opts,
+          replace: Boolean(opts?.replace || consumed),
+        });
+      },
+      [handleClose, navigate],
+    );
+
+    useEffect(() => {
+      if (!isSearchOpen || typeof window === "undefined") return;
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const updateViewportHeight = () => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const topOffsetPx = Math.max(16, rect.top - vv.offsetTop);
+        const maxH = Math.max(240, Math.floor(vv.height - topOffsetPx - 16));
+        dialog.style.setProperty("--asr-search-max-h", `${maxH}px`);
+      };
+      updateViewportHeight();
+      vv.addEventListener("resize", updateViewportHeight);
+      vv.addEventListener("scroll", updateViewportHeight);
+      return () => {
+        vv.removeEventListener("resize", updateViewportHeight);
+        vv.removeEventListener("scroll", updateViewportHeight);
+      };
+    }, [isSearchOpen]);
 
     // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
     useEffect(() => {
@@ -333,9 +367,8 @@ export const ASRGlobalSearch = React.memo(
               icon: <TrendingUp size={15} className="text-amber-500" />,
               prefetchPlayerKey: pinnedNormKey,
               onSelect: () => {
-                handleClose();
                 setMapFilterMode("boost");
-                navigate(`/courses?filter=boost${seasonSuffix}`);
+                navigateFromSearch(`/courses?filter=boost${seasonSuffix}`);
               },
             });
           } else {
@@ -348,9 +381,8 @@ export const ASRGlobalSearch = React.memo(
               icon: <Compass size={15} className="text-emerald-500" />,
               prefetchPlayerKey: pinnedNormKey,
               onSelect: () => {
-                handleClose();
                 setMapFilterMode("unrun");
-                navigate(`/courses?filter=unrun${seasonSuffix}`);
+                navigateFromSearch(`/courses?filter=unrun${seasonSuffix}`);
               },
             });
           }
@@ -362,7 +394,6 @@ export const ASRGlobalSearch = React.memo(
             icon: <ArrowLeftRight size={15} className="text-orange-500" />,
             prefetchPlayerKey: pinnedNormKey,
             onSelect: () => {
-              handleClose();
               const slug = encodeURIComponent(createSlug(pinnedPlayer.name));
               const targetPath = `/players/${slug}`;
               const params = new URLSearchParams();
@@ -370,7 +401,7 @@ export const ASRGlobalSearch = React.memo(
               params.set("compare", "open");
               const isAlreadyOnPlayer = location.pathname === targetPath;
               if (isAlreadyOnPlayer) {
-                navigate(`${targetPath}?${params.toString()}`, {
+                navigateFromSearch(`${targetPath}?${params.toString()}`, {
                   replace: true,
                   state: location.state,
                 });
@@ -381,7 +412,7 @@ export const ASRGlobalSearch = React.memo(
                 } | null;
                 const isAlreadyInModal = Boolean(stateObj?.backgroundLocation);
                 const prevIdx = stateObj?.customIdx || 0;
-                navigate(`${targetPath}?${params.toString()}`, {
+                navigateFromSearch(`${targetPath}?${params.toString()}`, {
                   state: { backgroundLocation: location, customIdx: prevIdx + 1 },
                   replace: isAlreadyInModal,
                 });
@@ -478,8 +509,7 @@ export const ASRGlobalSearch = React.memo(
             meta: "Daily featured & live ticker",
             icon: <Home size={15} className="opacity-65" />,
             onSelect: () => {
-              handleClose();
-              navigate("/");
+              navigateFromSearch("/");
             },
           },
           {
@@ -489,8 +519,7 @@ export const ASRGlobalSearch = React.memo(
             meta: `${courseCount} outdoor speed courses`,
             icon: <Compass size={15} className="opacity-65" />,
             onSelect: () => {
-              handleClose();
-              navigate("/courses");
+              navigateFromSearch("/courses");
             },
           },
           {
@@ -500,8 +529,7 @@ export const ASRGlobalSearch = React.memo(
             meta: "Players, setters, teams & Hall of Fame",
             icon: <Trophy size={15} className="opacity-65" />,
             onSelect: () => {
-              handleClose();
-              navigate("/rankings");
+              navigateFromSearch("/rankings");
             },
           },
           {
@@ -511,8 +539,7 @@ export const ASRGlobalSearch = React.memo(
             meta: `${settersList.length} verified course setters`,
             icon: <Hammer size={15} className="text-amber-500" />,
             onSelect: () => {
-              handleClose();
-              navigate("/rankings?mode=setters");
+              navigateFromSearch("/rankings?mode=setters");
             },
           },
           {
@@ -522,8 +549,7 @@ export const ASRGlobalSearch = React.memo(
             meta: `${teamsAggregated?.teams?.allTime?.length || 0} teams · ${teamsAggregated?.gyms?.allTime?.length || 0} gyms ranked by points`,
             icon: <Users size={15} className="text-indigo-400" />,
             onSelect: () => {
-              handleClose();
-              navigate("/rankings?mode=teams");
+              navigateFromSearch("/rankings?mode=teams");
             },
           },
           {
@@ -533,8 +559,7 @@ export const ASRGlobalSearch = React.memo(
             meta: "All-time milestones, streaks & country medals",
             icon: <Trophy size={15} className="text-orange-500" />,
             onSelect: () => {
-              handleClose();
-              navigate("/rankings?mode=hof");
+              navigateFromSearch("/rankings?mode=hof");
             },
           },
           {
@@ -634,12 +659,11 @@ export const ASRGlobalSearch = React.memo(
                   name: l.name,
                   flag: l.flag,
                 });
-                handleClose();
                 const params = new URLSearchParams();
                 if (l.city) params.set("city", l.city);
                 if (l.country) params.set("country", l.country);
                 if (!l.city && !l.country) params.set("q", l.name);
-                navigate(`/courses?${params.toString()}`);
+                navigateFromSearch(`/courses?${params.toString()}`);
               },
             },
           });
@@ -690,8 +714,7 @@ export const ASRGlobalSearch = React.memo(
           meta: `Filter map by "${trimmed}"`,
           icon: <MapIcon size={15} className="text-orange-500" />,
           onSelect: () => {
-            handleClose();
-            navigate(`/courses?q=${encodeURIComponent(trimmed)}`);
+            navigateFromSearch(`/courses?q=${encodeURIComponent(trimmed)}`);
           },
         });
       }
@@ -761,7 +784,6 @@ export const ASRGlobalSearch = React.memo(
                 pKey: p.pKey,
                 flag: p.flag,
               });
-              handleClose();
               const slug = encodeURIComponent(createSlug(p.name));
               const compareTarget =
                 pinnedPlayer && !isRowPinned
@@ -776,7 +798,7 @@ export const ASRGlobalSearch = React.memo(
               const h2hParams = new URLSearchParams();
               if (activeSeason === "2026") h2hParams.set("eventType", "2026");
               h2hParams.set("compare", compareTarget);
-              navigate(`/players/${slug}?${h2hParams.toString()}`, {
+              navigateFromSearch(`/players/${slug}?${h2hParams.toString()}`, {
                 state: { backgroundLocation: location, customIdx: prevIdx + 1 },
                 replace: isAlreadyInModal,
               });
@@ -793,8 +815,7 @@ export const ASRGlobalSearch = React.memo(
           meta: `Filter stats by "${trimmed}"`,
           icon: <Users size={15} className="text-orange-400" />,
           onSelect: () => {
-            handleClose();
-            navigate(`/rankings?q=${encodeURIComponent(trimmed)}`);
+            navigateFromSearch(`/rankings?q=${encodeURIComponent(trimmed)}`);
           },
         });
       }
@@ -883,7 +904,7 @@ export const ASRGlobalSearch = React.memo(
       addRecentSearchItem,
       handleClose,
       location,
-      navigate,
+      navigateFromSearch,
       pinnedPlayerKey,
       setPinnedPlayerKey,
       setIsSubmitModalOpen,
@@ -970,7 +991,7 @@ export const ASRGlobalSearch = React.memo(
         className="fixed inset-0 z-[220] flex items-start justify-center pt-[max(4rem,10vh)] sm:pt-[12vh] px-3 sm:px-6 pb-6 pointer-events-auto"
       >
         <div
-          className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm asr-backdrop-in"
+          className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm touch-none asr-backdrop-in"
           onClick={handleClose}
         />
 
@@ -978,7 +999,7 @@ export const ASRGlobalSearch = React.memo(
           ref={dialogRef}
           tabIndex={-1}
           className={cn(
-            "relative z-10 w-full max-w-xl max-h-[75vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden outline-none asr-dialog-in",
+            "relative z-10 w-full max-w-xl max-h-[min(75dvh,var(--asr-search-max-h,75dvh))] flex flex-col rounded-2xl border shadow-2xl overflow-hidden outline-none asr-dialog-in",
             theme === "dark"
               ? "bg-zinc-950 border-white/12 text-zinc-100"
               : "bg-white border-black/10 text-zinc-900",

@@ -11,10 +11,11 @@ import {
   Play,
   Copy,
   Check,
+  Repeat,
 } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
 import {
+  buildTimestampedVideoUrl,
   cn,
   copyTextWithFallback,
   formatMediaTimestamp,
@@ -28,7 +29,7 @@ import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 const IFRAME_LOAD_TIMEOUT_MS = 6000;
 const FRAME_STEP_SECONDS = 1 / 30;
-const PLAYBACK_RATES = [0.25, 0.5, 1] as const;
+const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5] as const;
 
 const YOUTUBE_POSTMESSAGE_ORIGINS = new Set([
   "https://www.youtube-nocookie.com",
@@ -60,29 +61,31 @@ export const ASRVideoModal = () => {
   const [hasMediaError, setHasMediaError] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedTimestampLink, setCopiedTimestampLink] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
   const [hasYtTelemetry, setHasYtTelemetry] = useState(false);
   const [splitAudit, setSplitAudit] = useState<SplitAuditState>({ kind: "idle" });
+  const [loopSegment, setLoopSegment] = useState<{
+    startSec: number;
+    endSec: number | null;
+  } | null>(null);
   const [wallNowMs, setWallNowMs] = useState<number>(0);
   const [isAuditOpen, setIsAuditOpen] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 640 : true,
   );
-  const location = useLocation();
-  const navigate = useNavigate();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const tsCopyTimerRef = useRef<number | null>(null);
   const ytTimeRef = useRef<number>(0);
   const ytDurationRef = useRef<number>(Infinity);
-  const closingExplicitlyRef = useRef(false);
-  const lastState = useRef(
-    Boolean((location.state as Record<string, unknown>)?.videoModal),
-  );
+  const loopSegmentRef = useRef(loopSegment);
+  loopSegmentRef.current = loopSegment;
 
   const isOpen = Boolean(playingVideoUrl);
   const safeExternalUrl = isSafeHttpUrl(internalUrl)
@@ -138,11 +141,13 @@ export const ASRVideoModal = () => {
       setHasMediaError(false);
       setThumbFailed(false);
       setCopiedLink(false);
+      setCopiedTimestampLink(false);
       setReplayNonce(0);
       setPlaybackRate(1);
       setPlayheadSec(0);
       setHasYtTelemetry(false);
       setSplitAudit({ kind: "idle" });
+      setLoopSegment(null);
       setIsAuditOpen(
         typeof window !== "undefined" ? window.innerWidth >= 640 : true,
       );
@@ -155,6 +160,9 @@ export const ASRVideoModal = () => {
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
+      }
+      if (tsCopyTimerRef.current !== null) {
+        window.clearTimeout(tsCopyTimerRef.current);
       }
     };
   }, []);
@@ -196,8 +204,21 @@ export const ASRVideoModal = () => {
             typeof payload.info.currentTime === "number" &&
             Number.isFinite(payload.info.currentTime)
           ) {
-            ytTimeRef.current = payload.info.currentTime;
-            setPlayheadSec(payload.info.currentTime);
+            const activeLoop = loopSegmentRef.current;
+            if (
+              activeLoop &&
+              activeLoop.endSec !== null &&
+              activeLoop.endSec > activeLoop.startSec + 0.05 &&
+              payload.info.currentTime >= activeLoop.endSec
+            ) {
+              ytTimeRef.current = activeLoop.startSec;
+              setPlayheadSec(activeLoop.startSec);
+              sendYouTubeCommand("seekTo", [activeLoop.startSec, true]);
+              sendYouTubeCommand("playVideo");
+            } else {
+              ytTimeRef.current = payload.info.currentTime;
+              setPlayheadSec(payload.info.currentTime);
+            }
             setHasYtTelemetry(true);
           }
           if (
@@ -213,7 +234,7 @@ export const ASRVideoModal = () => {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [isOpen, isYouTubeEmbed]);
+  }, [isOpen, isYouTubeEmbed, sendYouTubeCommand]);
 
   // Tick wall-clock split audit timer while active on non-telemetry embeds
   useEffect(() => {
@@ -244,65 +265,9 @@ export const ASRVideoModal = () => {
     return () => window.clearTimeout(timer);
   }, [isOpen, embedSpec, bypassIframe, hasMediaError, isLoading, replayNonce]);
 
-  const pushedHistoryRef = useRef(false);
-
-  useEffect(() => {
-    if (!isOpen) {
-      closingExplicitlyRef.current = false;
-      pushedHistoryRef.current = false;
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const isVideoModalInHistory = Boolean(
-      (location.state as Record<string, unknown>)?.videoModal,
-    );
-
-    if (isOpen && !isVideoModalInHistory && !closingExplicitlyRef.current) {
-      if (lastState.current) {
-        pushedHistoryRef.current = false;
-        closeVideo();
-      } else {
-        pushedHistoryRef.current = true;
-        navigate(location.pathname + location.search, {
-          state: {
-            ...((location.state as Record<string, unknown>) || {}),
-            videoModal: true,
-          },
-          replace: false,
-        });
-      }
-    }
-
-    lastState.current = isVideoModalInHistory;
-  }, [
-    isOpen,
-    location.state,
-    location.pathname,
-    location.search,
-    navigate,
-    closeVideo,
-  ]);
-
   const handleClose = useCallback(() => {
-    closingExplicitlyRef.current = true;
     closeVideo();
-
-    const stateObj = (location.state as Record<string, unknown>) || {};
-    if (stateObj.videoModal) {
-      if (pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        navigate(-1);
-      } else {
-        const restState = { ...stateObj };
-        delete restState.videoModal;
-        navigate(location.pathname + location.search, {
-          state: restState,
-          replace: true,
-        });
-      }
-    }
-  }, [location.pathname, location.search, location.state, navigate, closeVideo]);
+  }, [closeVideo]);
 
   const handleReplayFromTimestamp = useCallback(() => {
     if (!embedSpec) return;
@@ -426,6 +391,38 @@ export const ASRVideoModal = () => {
     setSplitAudit({ kind: "idle" });
   }, []);
 
+  const handleCycleLoop = useCallback(() => {
+    if (!useTimelineSplit) return;
+    const nowSec = getCurrentMediaTime();
+    setLoopSegment((prev) => {
+      if (!prev) {
+        return { startSec: nowSec, endSec: null };
+      }
+      if (prev.endSec === null) {
+        const start = Math.min(prev.startSec, nowSec);
+        const end = Math.max(start + 0.1, Math.max(prev.startSec, nowSec));
+        if (embedSpec?.kind === "video" && videoRef.current) {
+          videoRef.current.currentTime = start;
+          setPlayheadSec(start);
+          void videoRef.current.play().catch(() => {});
+        } else if (isYouTubeEmbed) {
+          ytTimeRef.current = start;
+          setPlayheadSec(start);
+          sendYouTubeCommand("seekTo", [start, true]);
+          sendYouTubeCommand("playVideo");
+        }
+        return { startSec: start, endSec: end };
+      }
+      return null;
+    });
+  }, [
+    useTimelineSplit,
+    getCurrentMediaTime,
+    embedSpec?.kind,
+    isYouTubeEmbed,
+    sendYouTubeCommand,
+  ]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -444,6 +441,9 @@ export const ASRVideoModal = () => {
       } else if (supportsFrameControls && e.key === ".") {
         e.preventDefault();
         stepFrame(1);
+      } else if (useTimelineSplit && (e.key === "l" || e.key === "L")) {
+        e.preventDefault();
+        handleCycleLoop();
       } else if (e.key === "[" || e.key === "s" || e.key === "S") {
         e.preventDefault();
         handleMarkStart();
@@ -460,13 +460,18 @@ export const ASRVideoModal = () => {
   }, [
     isOpen,
     supportsFrameControls,
+    useTimelineSplit,
     stepFrame,
+    handleCycleLoop,
     handleMarkStart,
     handleMarkStop,
     splitAudit.kind,
   ]);
 
-  useModalBehavior(isOpen, handleClose, containerRef);
+  useModalBehavior(isOpen, handleClose, containerRef, {
+    enableBackClose: true,
+    historySlotKind: "video",
+  });
 
   const swipeHandlers = useSwipeSheet({
     panelRef: containerRef,
@@ -492,6 +497,28 @@ export const ASRVideoModal = () => {
   const isInstagramProvider = embedSpec?.provider === "instagram";
   const hasTimestampCue =
     Boolean(embedSpec) && embedSpec?.startSeconds !== undefined;
+
+  const timestampedShareUrl = useTimelineSplit
+    ? buildTimestampedVideoUrl(safeExternalUrl, playheadSec)
+    : null;
+
+  const handleCopyTimestampedLink = async () => {
+    const targetUrl =
+      buildTimestampedVideoUrl(safeExternalUrl, getCurrentMediaTime()) ||
+      timestampedShareUrl;
+    if (!targetUrl) return;
+    const ok = await copyTextWithFallback(targetUrl);
+    if (ok) {
+      setCopiedTimestampLink(true);
+      if (tsCopyTimerRef.current !== null) {
+        window.clearTimeout(tsCopyTimerRef.current);
+      }
+      tsCopyTimerRef.current = window.setTimeout(() => {
+        setCopiedTimestampLink(false);
+        tsCopyTimerRef.current = null;
+      }, 2000);
+    }
+  };
 
   const handleCopyVideoLink = async () => {
     if (!safeExternalUrl) return;
@@ -566,7 +593,7 @@ export const ASRVideoModal = () => {
     >
       <div
         ref={backdropRef}
-        className="absolute inset-0 bg-black/88 sm:backdrop-blur-sm asr-backdrop-in"
+        className="absolute inset-0 touch-none bg-black/88 sm:backdrop-blur-sm asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
       />
@@ -618,6 +645,28 @@ export const ASRVideoModal = () => {
                   <RotateCcw size={13} />
                   <span>
                     {formatMediaTimestamp(embedSpec.startSeconds)}
+                  </span>
+                </button>
+              )}
+              {showEmbed && timestampedShareUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyTimestampedLink();
+                  }}
+                  title={`Copy video link at ${formatMediaTimestamp(playheadSec)}`}
+                  aria-label={`Copy video link at ${formatMediaTimestamp(playheadSec)}`}
+                  className="min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
+                >
+                  {copiedTimestampLink ? (
+                    <Check size={13} className="text-emerald-400 shrink-0" />
+                  ) : (
+                    <Copy size={13} className="shrink-0" />
+                  )}
+                  <span>
+                    {copiedTimestampLink
+                      ? "Copied"
+                      : `@ ${formatMediaTimestamp(playheadSec)}`}
                   </span>
                 </button>
               )}
@@ -702,7 +751,22 @@ export const ASRVideoModal = () => {
                   }}
                   onCanPlay={() => setIsLoading(false)}
                   onTimeUpdate={(e) => {
-                    setPlayheadSec(e.currentTarget.currentTime);
+                    const current = e.currentTarget.currentTime;
+                    const activeLoop = loopSegmentRef.current;
+                    if (
+                      activeLoop &&
+                      activeLoop.endSec !== null &&
+                      activeLoop.endSec > activeLoop.startSec + 0.05 &&
+                      current >= activeLoop.endSec
+                    ) {
+                      e.currentTarget.currentTime = activeLoop.startSec;
+                      setPlayheadSec(activeLoop.startSec);
+                      if (e.currentTarget.paused) {
+                        void e.currentTarget.play().catch(() => {});
+                      }
+                      return;
+                    }
+                    setPlayheadSec(current);
                   }}
                   onError={() => {
                     setIsLoading(false);
@@ -806,9 +870,39 @@ export const ASRVideoModal = () => {
                         })}
                       </div>
                       {(embedSpec.kind === "video" || hasYtTelemetry) && (
-                        <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
-                          {playheadSec.toFixed(2)}
-                        </span>
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleCycleLoop}
+                            title={
+                              !loopSegment
+                                ? "Mark A/B contact loop start (L)"
+                                : loopSegment.endSec === null
+                                  ? "Mark A/B contact loop end (L)"
+                                  : `Clear A/B loop (${loopSegment.startSec.toFixed(2)}–${loopSegment.endSec.toFixed(2)}) (L)`
+                            }
+                            className={cn(
+                              "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer border",
+                              loopSegment?.endSec !== null && loopSegment
+                                ? "bg-orange-500/20 text-orange-300 border-orange-500/45"
+                                : loopSegment
+                                  ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
+                                  : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
+                            )}
+                          >
+                            <Repeat size={12} className="shrink-0" />
+                            <span>
+                              {!loopSegment
+                                ? "LOOP A"
+                                : loopSegment.endSec === null
+                                  ? "SET B"
+                                  : "A–B ×"}
+                            </span>
+                          </button>
+                          <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
+                            {playheadSec.toFixed(2)}
+                          </span>
+                        </>
                       )}
                     </div>
                   ) : (
