@@ -1554,7 +1554,7 @@ export function computeCoverDrawPlacement(
   const safeSrcW = Math.max(1, srcW);
   const safeSrcH = Math.max(1, srcH);
   const clampedZoom = Math.max(
-    0.45,
+    0.25,
     Math.min(2.5, Number.isFinite(zoom) ? zoom : 1),
   );
   const clampedPanX = Math.max(-1, Math.min(1, Number.isFinite(panX) ? panX : 0));

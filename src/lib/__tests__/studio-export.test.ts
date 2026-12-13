@@ -187,6 +187,13 @@ describe("ASR Studio — Multi-Tool Routing, Stopwatch & Side-by-Side Compare En
 
     const rightEdge = computeCoverDrawPlacement(1920, 1080, cell, 1, 0, 1);
     expect(rightEdge.dx + rightEdge.drawW).toBeCloseTo(540, 3);
+
+    // Zoom-out / Fit (< 1.0) centers uncropped frame cleanly inside cell bounds
+    const fitZoom = (540 / 1920) / (960 / 1080);
+    const fitted = computeCoverDrawPlacement(1920, 1080, cell, 0, 0, fitZoom);
+    expect(fitted.drawW).toBeCloseTo(540, 3);
+    expect(fitted.dx).toBeCloseTo(0, 3);
+    expect(fitted.dy).toBeGreaterThan(200);
   });
 
   it("enforces tabless non-colliding headers, no auto-trim presets, simplified 'Export' CTAs, and unified single-line 1f transport", async () => {
@@ -260,6 +267,14 @@ describe("ASR Studio — Multi-Tool Routing, Stopwatch & Side-by-Side Compare En
     expect(exportModalSrc).not.toContain("Download MP4");
 
     expect(hubSrc).toContain("onClick={() => onSelectTool(card.id)}");
+    expect(hubSrc).not.toContain("body masks");
+
+    // 4. Compare zero-flicker frame cache, unified arrival dropzone, and live -1f/+1f sync nudge
+    expect(compareSrc).toContain("cellFrameCacheRef");
+    expect(compareSrc).toContain("<span>Load videos</span>");
+    expect(compareSrc).toContain("-1f");
+    expect(compareSrc).toContain("+1f");
+    expect(compareSrc).not.toContain("Loading ${slot.label}...");
   });
 
   it("defaults Stopwatch HUD to top-center, scales seamlessly with edge clamping, and renders White -> Green -> Red traffic-light highlights", async () => {

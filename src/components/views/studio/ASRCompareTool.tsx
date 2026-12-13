@@ -1337,7 +1337,7 @@ export function ASRCompareTool({
     const containScale = Math.min(cell.width / srcW, cell.height / srcH);
     const coverScale = Math.max(cell.width / srcW, cell.height / srcH);
     if (coverScale <= 0) return 1;
-    return Math.max(0.45, Math.min(1, Number((containScale / coverScale).toFixed(2))));
+    return Math.max(0.25, Math.min(1, containScale / coverScale));
   }, [previewCells, activeSlotIdx, activeSlot]);
 
   // Unified keyboard shortcuts: Space=Play, Arrows=1f (Shift=5f), 1=Start, 2=Stop, I/O=Trim, S=Speed, R=Race, [/]=Slot
@@ -2546,7 +2546,7 @@ export function ASRCompareTool({
                       <input
                         type="range"
                         aria-label="Zoom clip"
-                        min={0.5}
+                        min={0.25}
                         max={2.4}
                         step={0.05}
                         value={activeSlot.zoom}

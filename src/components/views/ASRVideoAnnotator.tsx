@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Video, AlertTriangle } from "lucide-react";
+import { Crosshair, AlertTriangle } from "lucide-react";
 import { cn, createSlug } from "../../lib/asr-utils";
 import {
   type AnnotatorKeyframe, type AnnotatorMask, type AnnotatorProjectV2,
@@ -3010,15 +3010,15 @@ export function ASRVideoAnnotator(props: {
                 <div className="w-full max-w-xl flex flex-col items-start gap-4">
                   <label className="w-full rounded-2xl border border-dashed border-zinc-800 hover:border-zinc-600 bg-zinc-950/90 hover:bg-zinc-900/60 transition-colors p-5 sm:p-8 flex flex-col items-start gap-3.5 cursor-pointer text-left">
                     <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-900 flex items-center justify-center text-zinc-100">
-                      <Video size={19} />
+                      <Crosshair size={19} />
                     </div>
                     <div className="space-y-1">
                       <p className="font-display text-lg sm:text-xl font-bold text-white">
                         Checkpoints
                       </p>
                       <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-md">
-                        Draw start and stop blocks, lines, no-go zones, and body
-                        masks.
+                        Draw start and stop blocks, lines, no-go zones, and
+                        eraser cutouts.
                       </p>
                     </div>
                     <span className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-white text-zinc-950 text-xs sm:text-sm font-semibold">

@@ -72,7 +72,7 @@ export function StudioHubLanding({
       index: "03",
       title: "Checkpoints",
       meta: "Course rules",
-      summary: "Draw start and stop blocks, lines, no-go zones, and body masks.",
+      summary: "Draw start and stop blocks, lines, no-go zones, and eraser cutouts.",
       icon: <Crosshair size={18} />,
       draftNote: savedCheckpointDraft
         ? `Draft · ${savedCheckpointDraft.courseName || savedCheckpointDraft.sourceFilename} (${savedCheckpointDraft.keyframes.length} CP)`

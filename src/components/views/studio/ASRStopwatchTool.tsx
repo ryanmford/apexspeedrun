@@ -350,7 +350,13 @@ export function ASRStopwatchTool({
     (overrideTime?: number) => {
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      if (!video || !canvas || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      if (
+        !video ||
+        !canvas ||
+        video.readyState < 2 ||
+        video.videoWidth <= 0 ||
+        video.videoHeight <= 0
+      ) {
         return;
       }
 
@@ -971,7 +977,7 @@ export function ASRStopwatchTool({
             playsInline
             muted={isMuted}
             controls={false}
-            className="absolute w-px h-px opacity-0 pointer-events-none"
+            className="fixed -left-[9999px] top-0 w-16 h-16 opacity-[0.01] pointer-events-none"
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               const dur = Number.isFinite(v.duration) ? v.duration : 0;
@@ -988,6 +994,7 @@ export function ASRStopwatchTool({
               }
             }}
             onLoadedData={() => drawCanvasFrame()}
+            onCanPlay={() => drawCanvasFrame()}
             onSeeked={(e) => {
               setCurrentTime(e.currentTarget.currentTime);
               drawCanvasFrame(e.currentTarget.currentTime);
@@ -1093,8 +1100,8 @@ export function ASRStopwatchTool({
           </div>
 
           {/* Strictly Single-Line Transport: [< 1f] [Play] [1f >] [In | Out] --- [1x] [Audio] [Options] */}
-          <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar flex-nowrap">
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar flex-nowrap">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 aria-label="Back 1 frame"
@@ -1110,9 +1117,9 @@ export function ASRStopwatchTool({
                   }
                   stepFrames(-1);
                 }}
-                className="min-w-[48px] min-h-[44px] px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+                className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
               >
-                <ChevronLeft size={15} />
+                <ChevronLeft size={14} />
                 <span>1f</span>
               </button>
 
@@ -1121,9 +1128,9 @@ export function ASRStopwatchTool({
                 onClick={handlePlayPause}
                 aria-label={isPlaying ? "Pause" : "Play"}
                 title="Play / Pause (Space)"
-                className="min-w-[50px] min-h-[44px] px-3.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
+                className="min-w-[46px] min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
               >
-                {isPlaying ? <Pause size={17} /> : <Play size={17} />}
+                {isPlaying ? <Pause size={16} /> : <Play size={16} />}
               </button>
 
               <button
@@ -1141,10 +1148,10 @@ export function ASRStopwatchTool({
                   }
                   stepFrames(1);
                 }}
-                className="min-w-[48px] min-h-[44px] px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+                className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
               >
                 <span>1f</span>
-                <ChevronRight size={15} />
+                <ChevronRight size={14} />
               </button>
 
               {/* Optional Custom Trim In / Out (defaults to untrimmed) */}
@@ -1189,12 +1196,12 @@ export function ASRStopwatchTool({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setPlaybackRate(cycleSpeedRate)}
                 title="Cycle speed (S)"
-                className="min-w-[46px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
+                className="min-w-[42px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
                 {playbackRate}x
               </button>
@@ -1203,9 +1210,9 @@ export function ASRStopwatchTool({
                 type="button"
                 onClick={() => setIsMuted((m) => !m)}
                 aria-label={isMuted ? "Unmute preview" : "Mute preview"}
-                className="min-w-[44px] min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                className="min-w-[42px] min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
               >
-                {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
               </button>
 
               <button
@@ -1214,7 +1221,7 @@ export function ASRStopwatchTool({
                 aria-expanded={mobileOptionsOpen}
                 aria-label="Toggle options"
                 className={cn(
-                  "lg:hidden min-w-[44px] min-h-[44px] rounded-xl border inline-flex items-center justify-center cursor-pointer transition-colors",
+                  "lg:hidden min-w-[42px] min-h-[44px] rounded-xl border inline-flex items-center justify-center cursor-pointer transition-colors",
                   mobileOptionsOpen
                     ? "border-white bg-white text-zinc-950"
                     : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white",
@@ -1499,7 +1506,7 @@ export function ASRStopwatchTool({
           className="lg:hidden min-h-[40px] px-3 rounded-xl border border-zinc-800 bg-zinc-900/50 text-xs text-zinc-300 flex items-center justify-between gap-2 cursor-pointer"
         >
           <span className="truncate">
-            Options · {isTrimmed ? "Trimmed" : "Full clip"} ·{" "}
+            Options · {isTrimmed ? "Trimmed" : "Full"} ·{" "}
             {quality === "master" ? "4K" : "1080p"} ·{" "}
             {includeAudio ? "Audio" : "Muted"}
           </span>
