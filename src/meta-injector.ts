@@ -70,6 +70,7 @@ const KNOWN_STATIC_ROUTES = new Set([
   "submit",
   "hof",
   "wof",
+  "studio",
   "annotator",
   "players",
   "setters",
@@ -365,13 +366,14 @@ export function resolvePageMeta(
     const eventType: "all-time" | "2026" = rawEvent === "2026" ? "2026" : "all-time";
 
     if (
+      cleanedPath === "studio" ||
       cleanedPath === "admin/annotator" ||
-      (parts.length === 1 && section === "annotator")
+      (parts.length === 1 && (section === "studio" || section === "annotator"))
     ) {
       return {
-        title: "VIDEO ANNOTATOR — APEX SPEED RUN",
+        title: "ASR STUDIO — APEX SPEED RUN",
         description:
-          "PRECISION FRAME TIMING AND OVERLAY TOOL FOR SPEED RUN SUBMISSIONS.",
+          "PRECISION FRAME TIMING AND COURSE OVERLAY STUDIO FOR APEX SPEED RUN.",
         jsonLd: defaultJsonLd,
         notFound: false,
         noIndex: true,
@@ -724,7 +726,7 @@ export function resolvePageMeta(
 
 function isStaticTopLevelPath(urlPath: string): boolean {
   const cleanedPath = urlPath.replace(/^\/+|\/+$/g, "");
-  if (cleanedPath === "admin/annotator") return true;
+  if (cleanedPath === "studio" || cleanedPath === "admin/annotator") return true;
   const parts = cleanedPath ? cleanedPath.split("/") : [""];
   return parts.length === 1;
 }

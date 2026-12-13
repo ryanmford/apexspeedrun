@@ -429,6 +429,12 @@ async function startServer() {
     return res.redirect(301, `${target}${search}`);
   });
 
+  app.get(["/admin/annotator", "/annotator"], (req, res) => {
+    const queryIdx = req.originalUrl.indexOf("?");
+    const search = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : "";
+    return res.redirect(301, `/studio${search}`);
+  });
+
   // Dynamic robots.txt and sitemap.xml
   app.get("/robots.txt", (req, res) => {
     const body = buildRobotsTxt(getRequestOrigin(req));

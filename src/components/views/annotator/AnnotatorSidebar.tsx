@@ -148,26 +148,42 @@ export const AnnotatorSidebar = React.memo(
       [],
     );
 
-    const getActiveChipStyle = (cap: string): string => {
+    const getActiveChipBorderStyle = (cap: string): string => {
       const accent = getRuleTokenAccentColor(cap);
       if (accent === "#facc15") {
-        return "bg-yellow-400 text-zinc-950 border-yellow-300 font-semibold";
+        return "bg-zinc-950 text-white border-yellow-400 font-semibold";
+      }
+      if (accent === "#f97316") {
+        return "bg-zinc-950 text-white border-orange-500 font-semibold";
+      }
+      if (accent === "#38bdf8") {
+        return "bg-zinc-950 text-white border-sky-400 font-semibold";
       }
       if (accent === "#22c55e") {
-        return "bg-emerald-500 text-zinc-950 border-emerald-400 font-semibold";
+        return "bg-zinc-950 text-white border-emerald-500 font-semibold";
       }
       if (accent === "#ef4444") {
-        return "bg-red-500 text-white border-red-400 font-semibold";
+        return "bg-zinc-950 text-white border-red-500 font-semibold";
       }
-      return "bg-white text-zinc-950 border-white font-semibold";
+      return "bg-zinc-950 text-white border-white font-semibold";
+    };
+
+    const getChipAccentBarClass = (cap: string): string => {
+      const accent = getRuleTokenAccentColor(cap);
+      if (accent === "#facc15") return "bg-yellow-400";
+      if (accent === "#f97316") return "bg-orange-500";
+      if (accent === "#38bdf8") return "bg-sky-400";
+      if (accent === "#22c55e") return "bg-emerald-500";
+      if (accent === "#ef4444") return "bg-red-500";
+      return "bg-white";
     };
 
     const nextStepPrompt = !qa.hasStartBlock
-      ? "Next: Pause on first contact and pick TIME START (1)"
+      ? "Pause on first contact and pick TIME START (1)."
       : !qa.hasStopBlock && qa.checkpointCount === 0
-        ? "Next: Play to each checkpoint (3 or 4), then TIME STOP (2)"
+        ? "Mark checkpoints (3, 4, 7, 8), then TIME STOP (2)."
         : !qa.hasStopBlock
-          ? "Next: Pause on final contact and pick TIME STOP (2)"
+          ? "Pause on final contact and pick TIME STOP (2)."
           : null;
 
     return (
@@ -239,8 +255,8 @@ export const AnnotatorSidebar = React.memo(
             </p>
           ) : eraserActive ? (
             <p className="text-xs leading-snug text-zinc-400">
-              Paint over the runner&apos;s body, or switch to Cutout (M). Hold
-              Alt to restore.
+              Paint over the runner&apos;s body with Eraser, or switch to Cutout
+              (M). Hold Alt to restore.
             </p>
           ) : nextStepPrompt ? (
             <p className="text-xs leading-snug text-zinc-400">
@@ -298,17 +314,21 @@ export const AnnotatorSidebar = React.memo(
                       Checkpoints:
                     </span>{" "}
                     Draw <span className="text-zinc-200">ON YOUR LEFT</span> (
-                    <span className="font-mono">3</span>) or{" "}
+                    <span className="font-mono">3</span>),{" "}
                     <span className="text-zinc-200">ON YOUR RIGHT</span> (
-                    <span className="font-mono">4</span>). Combine both on one
-                    pause for a gate.
+                    <span className="font-mono">4</span>),{" "}
+                    <span className="text-zinc-200">GO OVER</span> (
+                    <span className="font-mono">7</span>), or{" "}
+                    <span className="text-zinc-200">GO UNDER</span> (
+                    <span className="font-mono">8</span>). Combine on one pause
+                    for gates.
                   </li>
                   <li>
                     <span className="font-semibold text-zinc-200">
                       TIME STOP:
                     </span>{" "}
-                    Mark final contact (<span className="font-mono">2</span>) to
-                    auto-trim ±2.00s and export.
+                    Mark final contact (<span className="font-mono">2</span>),
+                    then hit Export.
                   </li>
                 </ol>
               </div>
@@ -361,7 +381,7 @@ export const AnnotatorSidebar = React.memo(
                       </span>
                       {(kf.masks?.length ?? 0) > 0 && (
                         <span
-                          title={`${kf.masks?.length} body mask(s)`}
+                          title={`${kf.masks?.length} eraser mask(s)`}
                           className="inline-flex items-center text-zinc-400 shrink-0"
                         >
                           <Eraser size={12} />
@@ -513,13 +533,20 @@ export const AnnotatorSidebar = React.memo(
                               }}
                               title="Toggle rule label (combine ON YOUR LEFT + ON YOUR RIGHT for gates)"
                               className={cn(
-                                "px-2 h-7 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
+                                "px-2 h-7 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5",
                                 isChipActive
-                                  ? getActiveChipStyle(cap)
+                                  ? getActiveChipBorderStyle(cap)
                                   : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600",
                               )}
                             >
-                              {cap}
+                              <span
+                                className={cn(
+                                  "w-1 h-3 rounded-full shrink-0 transition-opacity",
+                                  getChipAccentBarClass(cap),
+                                  isChipActive ? "opacity-100" : "opacity-45",
+                                )}
+                              />
+                              <span>{cap}</span>
                             </button>
                           );
                         })}
@@ -683,14 +710,14 @@ export const AnnotatorSidebar = React.memo(
                               type="button"
                               onClick={() => startEraser(kf.id)}
                               className="inline-flex items-center gap-1 cursor-pointer hover:text-white"
-                              title="Edit body mask on this pause"
+                              title="Edit Eraser on this pause"
                             >
                               <Eraser size={11} />
-                              <span>Body mask ({kf.masks?.length})</span>
+                              <span>Eraser ({kf.masks?.length})</span>
                             </button>
                             <button
                               type="button"
-                              aria-label="Clear body masks on this pause"
+                              aria-label="Clear Eraser on this pause"
                               onClick={() => clearKeyframeMasks(kf.id)}
                               className="text-zinc-500 hover:text-red-400 cursor-pointer"
                             >
@@ -760,11 +787,11 @@ export const AnnotatorSidebar = React.memo(
             <button
               type="button"
               onClick={onPlayFullPreview}
-              title="Watch the full trimmed rules video with animated checkpoint pauses"
+              title="Preview full edit with checkpoint pauses"
               className="w-full h-9 px-3 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Play size={12} />
-              <span>Preview full edit</span>
+              <span>Preview</span>
             </button>
           )}
         </div>

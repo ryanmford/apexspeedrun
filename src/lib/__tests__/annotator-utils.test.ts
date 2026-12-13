@@ -21,6 +21,8 @@ import {
   formatAnnotatorTimer,
   getDefaultCaptionForTool,
   getKeyframeAccentColor,
+  getKeyframeLaserAccents,
+  getRuleTokenAccentColor,
   getShapeDisplayName,
   hasRuleCaptionToken,
   hitTestArrowCurveMidpoint,
@@ -36,6 +38,9 @@ import {
   parseAnnotatorProject,
   parseExpectedCheckpointCount,
   removeOrphanedLaserCaption,
+  renderHudBannerToCanvas,
+  renderLiveRunTimerToCanvas,
+  renderShapeToCanvas,
   renumberCheckpointLabels,
   resolveTrimBounds,
   snapPointToAngle,
@@ -124,7 +129,7 @@ const sampleKeyframes: AnnotatorKeyframe[] = [
 ];
 
 describe("annotator-utils", () => {
-  it("defaults pause duration to 1.00s and exposes unified TIME START/TIME STOP and ON YOUR LEFT/ON YOUR RIGHT presets", () => {
+  it("defaults pause duration to 1.00s and exposes unified 8-tool palette including GO OVER (orange) and GO UNDER (blue)", () => {
     expect(DEFAULT_FREEZE_DURATION).toBe(1.0);
     expect(DEFAULT_AUTO_TRIM_PAD_SEC).toBe(2.0);
     expect(TOOL_ORDER).toEqual([
@@ -134,13 +139,23 @@ describe("annotator-utils", () => {
       "laser-red",
       "arrow",
       "no-go",
+      "laser-orange",
+      "laser-blue",
     ]);
     expect(TOOL_PRESETS["start-block"].shortLabel).toBe("TIME START");
     expect(TOOL_PRESETS["stop-block"].shortLabel).toBe("TIME STOP");
     expect(TOOL_PRESETS["laser-yellow"].shortLabel).toBe("ON YOUR LEFT");
     expect(TOOL_PRESETS["laser-red"].shortLabel).toBe("ON YOUR RIGHT");
+    expect(TOOL_PRESETS["laser-orange"].shortLabel).toBe("GO OVER");
+    expect(TOOL_PRESETS["laser-blue"].shortLabel).toBe("GO UNDER");
     expect(TOOL_PRESETS["laser-yellow"].color).toBe("#facc15");
     expect(TOOL_PRESETS["laser-red"].color).toBe("#ef4444");
+    expect(TOOL_PRESETS["laser-orange"].color).toBe("#f97316");
+    expect(TOOL_PRESETS["laser-blue"].color).toBe("#38bdf8");
+    expect(TOOL_PRESETS["laser-orange"].hotkey).toBe("7");
+    expect(TOOL_PRESETS["laser-blue"].hotkey).toBe("8");
+    expect(getDefaultCaptionForTool("laser-orange")).toBe("GO OVER");
+    expect(getDefaultCaptionForTool("laser-blue")).toBe("GO UNDER");
     expect(getShapeDisplayName(sampleKeyframes[0].shapes[0])).toBe("TIME START");
     expect(getShapeDisplayName(sampleKeyframes[2].shapes[0])).toBe("TIME STOP");
     expect(getShapeDisplayName(sampleKeyframes[1].shapes[0])).toBe("ON YOUR LEFT");
@@ -150,6 +165,18 @@ describe("annotator-utils", () => {
         color: "#ef4444",
       }),
     ).toBe("ON YOUR RIGHT");
+    expect(
+      getShapeDisplayName({
+        ...sampleKeyframes[1].shapes[0],
+        color: "#f97316",
+      }),
+    ).toBe("GO OVER");
+    expect(
+      getShapeDisplayName({
+        ...sampleKeyframes[1].shapes[0],
+        color: "#38bdf8",
+      }),
+    ).toBe("GO UNDER");
   });
 
   it("formats seconds and minutes with 2-decimal precision", () => {
@@ -498,9 +525,9 @@ describe("annotator-utils", () => {
     const toggledBoth = toggleRuleCaptionChip("ON YOUR RIGHT", "ON YOUR LEFT");
     expect(toggledBoth).toBe("ON YOUR LEFT · ON YOUR RIGHT");
     const withModifier = toggleRuleCaptionChip(toggledBoth, "OVER");
-    expect(withModifier).toBe("ON YOUR LEFT · ON YOUR RIGHT · OVER");
+    expect(withModifier).toBe("ON YOUR LEFT · ON YOUR RIGHT · GO OVER");
     const untoggledLeft = toggleRuleCaptionChip(withModifier, "ON YOUR LEFT");
-    expect(untoggledLeft).toBe("ON YOUR RIGHT · OVER");
+    expect(untoggledLeft).toBe("ON YOUR RIGHT · GO OVER");
 
     // Gate keyframe detection, neutral white badge accent, and orphaned laser caption cleanup
     const gateKf: AnnotatorKeyframe = {
@@ -725,13 +752,69 @@ describe("annotator-utils", () => {
     expect(parsed?.keyframes[0].masks?.[0].restore).toBe(true);
   });
 
-  it("builds clamped 4-corner quads from single drag gestures in any direction and exposes focused quick-rule captions", () => {
+  it("builds clamped 4-corner quads from single drag gestures in any direction and exposes GO OVER / GO UNDER quick-rule captions, flipping, and multi-accent gates", () => {
     expect(QUICK_RULE_CAPTIONS).toEqual([
       "ON YOUR LEFT",
       "ON YOUR RIGHT",
-      "OVER",
-      "UNDER",
+      "GO OVER",
+      "GO UNDER",
       "NO-GO",
+    ]);
+
+    expect(getRuleTokenAccentColor("GO OVER")).toBe("#f97316");
+    expect(getRuleTokenAccentColor("GO UNDER")).toBe("#38bdf8");
+    // Legacy OVER / UNDER captions transparently canonicalize to GO OVER / GO UNDER
+    expect(hasRuleCaptionToken("OVER", "GO OVER")).toBe(true);
+    expect(hasRuleCaptionToken("UNDER", "GO UNDER")).toBe(true);
+    expect(mergeRuleCaption("GO UNDER", "GO OVER")).toBe("GO OVER · GO UNDER");
+
+    const overKf: AnnotatorKeyframe = {
+      id: "kf_over",
+      time: 3.1,
+      freezeDuration: 1.0,
+      label: "CP 2",
+      note: "GO OVER",
+      shapes: [
+        {
+          id: "sh_over",
+          type: "laser",
+          points: [
+            { x: 0.2, y: 0.5 },
+            { x: 0.8, y: 0.5 },
+          ],
+          color: "#f97316",
+          strokeScale: 4,
+        },
+      ],
+    };
+    const flippedUnder = flipLaserShapeAndNote(overKf, "sh_over");
+    expect(flippedUnder.shapes[0].color).toBe("#38bdf8");
+    expect(flippedUnder.note).toBe("GO UNDER");
+    const flippedBack = flipLaserShapeAndNote(flippedUnder, "sh_over");
+    expect(flippedBack.shapes[0].color).toBe("#f97316");
+    expect(flippedBack.note).toBe("GO OVER");
+
+    const windowGateKf: AnnotatorKeyframe = {
+      ...overKf,
+      note: "GO OVER · GO UNDER",
+      shapes: [
+        ...overKf.shapes,
+        {
+          id: "sh_under",
+          type: "laser",
+          points: [
+            { x: 0.2, y: 0.3 },
+            { x: 0.8, y: 0.3 },
+          ],
+          color: "#38bdf8",
+          strokeScale: 4,
+        },
+      ],
+    };
+    expect(isGateKeyframe(windowGateKf)).toBe(true);
+    expect(getKeyframeLaserAccents(windowGateKf)).toEqual([
+      "#f97316",
+      "#38bdf8",
     ]);
 
     const quad = buildAxisAlignedQuad(
@@ -744,5 +827,251 @@ describe("annotator-utils", () => {
       { x: 0.8, y: 0.9 },
       { x: 0.2, y: 0.9 },
     ]);
+  });
+
+  it("renders HUD labels and finished run timer as white text on black cards with color highlight stripes", () => {
+    const createMockCtx = () => {
+      const textDraws: Array<{ text: string; fillStyle: unknown }> = [];
+      const rectFills: Array<{
+        w: number;
+        h: number;
+        fillStyle: unknown;
+      }> = [];
+      const pathFills: Array<{ fillStyle: unknown }> = [];
+      const arcs: Array<{
+        r: number;
+        fillStyle?: unknown;
+      }> = [];
+      let lastArcR = 0;
+
+      const ctx = {
+        fillStyle: "#000000" as unknown,
+        strokeStyle: "#000000" as unknown,
+        shadowColor: "transparent",
+        shadowBlur: 0,
+        shadowOffsetX: 0,
+        shadowOffsetY: 0,
+        lineWidth: 1,
+        lineCap: "round",
+        lineJoin: "round",
+        globalAlpha: 1,
+        font: "16px sans-serif",
+        textBaseline: "middle",
+        textAlign: "left",
+        save: () => {},
+        restore: () => {},
+        beginPath: () => {},
+        closePath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        arcTo: () => {},
+        quadraticCurveTo: () => {},
+        arc: (_x: number, _y: number, r: number) => {
+          lastArcR = r;
+          arcs.push({ r });
+        },
+        rect: () => {},
+        clip: () => {},
+        setLineDash: () => {},
+        stroke: () => {},
+        fill: () => {
+          pathFills.push({ fillStyle: ctx.fillStyle });
+          if (arcs.length > 0 && arcs[arcs.length - 1].r === lastArcR) {
+            arcs[arcs.length - 1].fillStyle = ctx.fillStyle;
+          }
+        },
+        fillRect: (_x: number, _y: number, w: number, h: number) => {
+          rectFills.push({ w, h, fillStyle: ctx.fillStyle });
+        },
+        fillText: (text: string) => {
+          textDraws.push({ text, fillStyle: ctx.fillStyle });
+        },
+        measureText: (text: string) => ({ width: text.length * 9 }),
+        createLinearGradient: () => ({
+          addColorStop: () => {},
+        }),
+      };
+
+      return {
+        ctx: ctx as unknown as CanvasRenderingContext2D,
+        textDraws,
+        rectFills,
+        pathFills,
+        arcs,
+      };
+    };
+
+    // 1. TIME START block: black card backdrop, pure white text, narrow green (#22c55e) left stripe
+    const startMock = createMockCtx();
+    renderHudBannerToCanvas(
+      startMock.ctx,
+      {
+        id: "kf_s",
+        time: 1.0,
+        freezeDuration: 1.0,
+        label: "TIME START",
+        note: "TIME START",
+        shapes: sampleKeyframes[0].shapes,
+      },
+      1280,
+      720,
+      "Iron Works",
+    );
+    expect(
+      startMock.pathFills.some((f) => f.fillStyle === "rgba(6, 7, 10, 0.94)"),
+    ).toBe(true);
+    expect(
+      startMock.pathFills.some((f) => f.fillStyle === "rgba(6, 7, 10, 0.92)"),
+    ).toBe(true);
+    expect(
+      startMock.textDraws.find((t) => t.text === "TIME START")?.fillStyle,
+    ).toBe("#ffffff");
+    expect(
+      startMock.textDraws.find((t) => t.text === "IRON WORKS")?.fillStyle,
+    ).toBe("#ffffff");
+    // Green accent is strictly a slim highlight bar (width <= 12px at 720p), never a wide text box
+    const greenStripes = startMock.rectFills.filter(
+      (r) => r.fillStyle === "#22c55e",
+    );
+    expect(greenStripes.length).toBe(1);
+    expect(greenStripes[0].w).toBeLessThanOrEqual(12);
+
+    // 2. Dual-laser Gate CP: split #facc15 + #ef4444 left stripe + per-token color indicators + pure white text
+    const gateMock = createMockCtx();
+    renderHudBannerToCanvas(
+      gateMock.ctx,
+      {
+        id: "kf_gate",
+        time: 2.5,
+        freezeDuration: 1.0,
+        label: "CP 1",
+        note: "ON YOUR LEFT • ON YOUR RIGHT",
+        shapes: [
+          {
+            id: "l_y",
+            type: "laser",
+            points: [
+              { x: 0.2, y: 0.2 },
+              { x: 0.2, y: 0.8 },
+            ],
+            color: "#facc15",
+            strokeScale: 4,
+          },
+          {
+            id: "l_r",
+            type: "laser",
+            points: [
+              { x: 0.6, y: 0.2 },
+              { x: 0.6, y: 0.8 },
+            ],
+            color: "#ef4444",
+            strokeScale: 4,
+          },
+        ],
+      },
+      1280,
+      720,
+    );
+    expect(gateMock.textDraws.map((t) => t.text)).toEqual([
+      "CP 1",
+      "ON YOUR LEFT",
+      "ON YOUR RIGHT",
+    ]);
+    expect(gateMock.textDraws.every((t) => t.fillStyle === "#ffffff")).toBe(
+      true,
+    );
+    expect(
+      gateMock.rectFills.some((r) => r.fillStyle === "#facc15" && r.w <= 12),
+    ).toBe(true);
+    expect(
+      gateMock.rectFills.some((r) => r.fillStyle === "#ef4444" && r.w <= 12),
+    ).toBe(true);
+    expect(gateMock.pathFills.some((f) => f.fillStyle === "#facc15")).toBe(
+      true,
+    );
+    expect(gateMock.pathFills.some((f) => f.fillStyle === "#ef4444")).toBe(
+      true,
+    );
+
+    // 3. Live Run Timer: stays on obsidian-black card with traffic-light highlight stripe (White 0.00 -> Green Start -> Red Stop)
+    const preTimerMock = createMockCtx();
+    renderLiveRunTimerToCanvas(preTimerMock.ctx, 1280, 720, {
+      elapsedSec: 0,
+      state: "pre",
+    });
+    expect(
+      preTimerMock.rectFills.some((r) => r.fillStyle === "#ffffff" && r.w <= 12),
+    ).toBe(true);
+
+    const runTimerMock = createMockCtx();
+    renderLiveRunTimerToCanvas(runTimerMock.ctx, 1280, 720, {
+      elapsedSec: 5.12,
+      state: "running",
+    });
+    expect(
+      runTimerMock.rectFills.some((r) => r.fillStyle === "#22c55e" && r.w <= 12),
+    ).toBe(true);
+
+    const timerMock = createMockCtx();
+    renderLiveRunTimerToCanvas(timerMock.ctx, 1280, 720, {
+      courseName: "Iron Works",
+      elapsedSec: 14.28,
+      state: "finished",
+    });
+    expect(
+      timerMock.pathFills.some((f) => f.fillStyle === "rgba(6, 7, 10, 0.92)"),
+    ).toBe(true);
+    expect(
+      timerMock.pathFills.some((f) =>
+        String(f.fillStyle).includes("22, 163, 74"),
+      ),
+    ).toBe(false);
+    expect(
+      timerMock.rectFills.some((r) => r.fillStyle === "#ef4444" && r.w <= 12),
+    ).toBe(true);
+    expect(
+      timerMock.textDraws.find((t) => t.text === "14.28")?.fillStyle,
+    ).toBe("#ffffff");
+
+    // 4. Offline SVG render script mirrors black card + flush accent stripe
+    const script = buildNodeRenderScriptV2({
+      version: 2,
+      courseName: "Iron Works",
+      sourceFilename: "run.mp4",
+      fps: 60,
+      defaultFreezeDuration: 1.0,
+      showHudOverlay: true,
+      keyframes: sampleKeyframes,
+      updatedAt: "2026-12-12T00:00:00.000Z",
+    });
+    expect(script).toContain("rgba(6,7,10,0.94)");
+    expect(script).toContain('clip-path="url(#hud-card-clip)"');
+
+    // 5. Subtle endpoint micro-caps & resting vertex handles (expanding only on hover)
+    const laserShape = sampleKeyframes[1].shapes[0];
+    const exportCapsMock = createMockCtx();
+    renderShapeToCanvas(exportCapsMock.ctx, laserShape, 1280, 720, {
+      showHandles: false,
+    });
+    // Laser exported micro-caps stay subtle (<= 2.5px at 720p, strokeScale 4)
+    expect(exportCapsMock.arcs).toHaveLength(2);
+    expect(exportCapsMock.arcs[0].r).toBeLessThanOrEqual(2.5);
+
+    const restHandlesMock = createMockCtx();
+    renderShapeToCanvas(restHandlesMock.ctx, laserShape, 1280, 720, {
+      showHandles: true,
+      hoveredPointIndex: null,
+    });
+    const restingHandleRadii = restHandlesMock.arcs.slice(2).map((a) => a.r);
+    expect(restingHandleRadii).toHaveLength(2);
+    expect(restingHandleRadii[0]).toBeLessThan(3.6);
+
+    const hoverHandlesMock = createMockCtx();
+    renderShapeToCanvas(hoverHandlesMock.ctx, laserShape, 1280, 720, {
+      showHandles: true,
+      hoveredPointIndex: 0,
+    });
+    const hoveredHandleRadii = hoverHandlesMock.arcs.slice(2).map((a) => a.r);
+    expect(hoveredHandleRadii[0]).toBeGreaterThan(restingHandleRadii[0] * 1.5);
   });
 });

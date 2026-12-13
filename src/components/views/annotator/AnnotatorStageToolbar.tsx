@@ -7,6 +7,7 @@ import {
   Hand,
   Pentagon,
   Play,
+  RotateCcw,
   ScanSearch,
   Trash2,
   Undo2,
@@ -24,6 +25,8 @@ import {
   type ToolPreset,
   ERASER_BRUSH_PRESETS,
   getShapeDisplayName,
+  isBlueLaserColor,
+  isOrangeLaserColor,
 } from "../../../lib/annotator-utils";
 
 export const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
@@ -48,6 +51,7 @@ export interface AnnotatorDrawingState {
 export interface AnnotatorStageToolbarProps {
   isPlaying: boolean;
   onResumePlayback: () => void;
+  onPreviewCheckpoint: () => void;
   drawingState: AnnotatorDrawingState;
   activeToolPreset: ToolPreset;
   isPolygonDrawing: boolean;
@@ -98,6 +102,7 @@ export const AnnotatorStageToolbar = React.memo(
   ({
     isPlaying,
     onResumePlayback,
+    onPreviewCheckpoint,
     drawingState,
     activeToolPreset,
     isPolygonDrawing,
@@ -140,26 +145,38 @@ export const AnnotatorStageToolbar = React.memo(
     const drawingProgressText = isPolygonDrawing
       ? fastFourPointQuad
         ? ptCount === 0
-          ? "Click 4 corners for angled blocks, or drag a box"
-          : `Click corner ${Math.min(4, ptCount + 1)} of 4`
+          ? "Click 4 corners or drag a box"
+          : `Corner ${Math.min(4, ptCount + 1)} of 4`
         : ptCount === 0
-          ? "Click corners around surface, then Finish"
-          : `${ptCount} corners · click first corner or Finish`
+          ? "Click corners, then Finish"
+          : `${ptCount} corners`
       : drawingState.shapeType === "laser"
         ? fastTwoPointLaser
           ? ptCount === 0
-            ? "Drag across line, or click start & end"
+            ? "Drag line or click 2 points"
             : "Click end point"
           : ptCount === 0
-            ? "Click points along line, then Finish"
-            : `${ptCount} points · click Finish when done`
+            ? "Click points, then Finish"
+            : `${ptCount} points`
         : ptCount === 0
-          ? "Drag start to end, or click 2 points"
+          ? "Drag or click 2 points"
           : "Click end point";
 
-    const hasLaserOnPause = Boolean(
-      nearbyKeyframe?.shapes.some((s) => s.type === "laser"),
+    const laserOnPause = nearbyKeyframe?.shapes.find((s) => s.type === "laser");
+    const hasLaserOnPause = Boolean(laserOnPause);
+    const activeLaserForFlip =
+      selectedCanvasShape?.type === "laser"
+        ? selectedCanvasShape
+        : laserOnPause;
+    const isOverUnderLaser = Boolean(
+      activeLaserForFlip &&
+      (isOrangeLaserColor(activeLaserForFlip.color) ||
+        isBlueLaserColor(activeLaserForFlip.color)),
     );
+    const flipLabel = isOverUnderLaser ? "Flip Over/Under" : "Flip L/R";
+    const flipTitle = isOverUnderLaser
+      ? "Swap GO OVER ↔ GO UNDER color and label (Key X)"
+      : "Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)";
 
     return (
       <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2 shrink-0 flex flex-wrap items-center justify-between gap-2 text-zinc-100">
@@ -216,7 +233,7 @@ export const AnnotatorStageToolbar = React.memo(
                 className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap"
               >
                 <Undo2 size={12} />
-                <span>Undo corner</span>
+                <span>Undo</span>
               </button>
             )}
 
@@ -245,9 +262,7 @@ export const AnnotatorStageToolbar = React.memo(
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap">
               <Eraser size={13} />
-              <span>
-                {altKeyHeld ? "Restore line (Alt)" : "Hide behind body"}
-              </span>
+              <span>{altKeyHeld ? "Restore (Alt)" : "Eraser"}</span>
             </span>
 
             <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden text-xs h-8">
@@ -379,11 +394,11 @@ export const AnnotatorStageToolbar = React.memo(
               <button
                 type="button"
                 onClick={handleFlipSelectedLaser}
-                title="Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)"
+                title={flipTitle}
                 className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 hover:text-white text-xs font-medium cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeftRight size={12} />
-                <span>Flip L/R</span>
+                <span>{flipLabel}</span>
               </button>
             )}
 
@@ -412,11 +427,11 @@ export const AnnotatorStageToolbar = React.memo(
             <button
               type="button"
               onClick={() => startEraser(nearbyKeyframe.id)}
-              title="Hide line behind runner's body (Key E)"
+              title="Erase overlay behind runner's body (Key E)"
               className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 hover:text-white text-xs font-medium cursor-pointer whitespace-nowrap"
             >
               <Eraser size={12} />
-              <span>Hide behind body</span>
+              <span>Eraser</span>
             </button>
 
             <button
@@ -444,26 +459,37 @@ export const AnnotatorStageToolbar = React.memo(
         ) : (
           <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
             {nearbyKeyframe && !isPlaying && (
-              <button
-                type="button"
-                onClick={onResumePlayback}
-                title="Resume playback to find next checkpoint (Space)"
-                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Play size={12} />
-                <span>Resume</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onResumePlayback}
+                  title="Resume playback to find next checkpoint (Space)"
+                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Play size={12} />
+                  <span>Resume</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onPreviewCheckpoint}
+                  title="Replay 1s before this checkpoint with pause & sound (Key P)"
+                  className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw size={12} />
+                  <span>Replay</span>
+                </button>
+              </>
             )}
 
             {nearbyKeyframe && !isPlaying && hasLaserOnPause && (
               <button
                 type="button"
                 onClick={handleFlipSelectedLaser}
-                title="Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)"
+                title={flipTitle}
                 className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ArrowLeftRight size={12} />
-                <span>Flip L/R</span>
+                <span>{flipLabel}</span>
               </button>
             )}
 
@@ -473,11 +499,11 @@ export const AnnotatorStageToolbar = React.memo(
                 <button
                   type="button"
                   onClick={() => startEraser(nearbyKeyframe.id)}
-                  title="Hide lines behind runner's body (Key E)"
+                  title="Erase overlays behind runner's body (Key E)"
                   className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Eraser size={12} />
-                  <span>Hide behind body</span>
+                  <span>Eraser</span>
                 </button>
               )}
 
@@ -487,15 +513,10 @@ export const AnnotatorStageToolbar = React.memo(
                   <span className="font-semibold text-zinc-200">
                     {nearbyKeyframe.label}
                   </span>{" "}
-                  · Drag corners to adjust · Pick another rule on the right to
-                  combine
+                  · Drag points to adjust
                 </span>
               ) : (
-                <span>
-                  Click video or press{" "}
-                  <span className="font-mono text-zinc-300">Space</span> to
-                  pause on contact, then pick a rule on the right
-                </span>
+                <span>Pause on contact, then pick a rule</span>
               )}
             </p>
           </div>

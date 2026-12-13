@@ -61,7 +61,6 @@ export interface AnnotatorExportModalProps {
 
 export const AnnotatorExportModal = React.memo(
   ({
-    exportTargetTag,
     courseName,
     videoFilename,
     keyframesCount,
@@ -133,13 +132,11 @@ export const AnnotatorExportModal = React.memo(
           <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between shrink-0 bg-zinc-950">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-                {isFinished
-                  ? "Rules video ready"
-                  : `Export ${exportTargetTag} rules video`}
+                {isFinished ? "Ready" : "Export"}
               </h2>
               <p className="text-xs mt-0.5 font-mono tabular-nums text-zinc-400 truncate">
-                {courseName.trim() || videoFilename} · {keyframesCount}{" "}
-                checkpoints · {qa.outputDurationSec.toFixed(2)}
+                {courseName.trim() || videoFilename} · {keyframesCount} CP ·{" "}
+                {qa.outputDurationSec.toFixed(2)}
                 {isTrimmed ? " (trimmed)" : ""}
               </p>
             </div>
@@ -158,7 +155,7 @@ export const AnnotatorExportModal = React.memo(
           <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-4">
             {!webCodecsSupported && (
               <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200">
-                Hardware MP4 export requires Chrome, Edge, or Safari 16.4+.
+                Video export requires Chrome, Edge, or Safari 16.4+.
               </div>
             )}
 
@@ -166,8 +163,7 @@ export const AnnotatorExportModal = React.memo(
               <div className="flex flex-col gap-3.5">
                 {mp4Result.result.didFallbackTo1080p && (
                   <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200">
-                    Your browser rejected 4K H.264 Level 5.2 encoding and
-                    exported at 1080p instead.
+                    Browser capped export at 1080p.
                   </div>
                 )}
 
@@ -180,10 +176,8 @@ export const AnnotatorExportModal = React.memo(
 
                 <p className="text-xs font-mono tabular-nums text-zinc-400">
                   {mp4Result.result.width}×{mp4Result.result.height} ·{" "}
-                  {mp4Result.result.fps}fps ·{" "}
                   {mp4Result.result.durationSec.toFixed(2)} ·{" "}
-                  {(mp4Result.result.blob.size / (1024 * 1024)).toFixed(2)} MB ·
-                  rendered in {mp4Result.result.renderTimeSec.toFixed(2)}s
+                  {(mp4Result.result.blob.size / (1024 * 1024)).toFixed(2)} MB
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -193,7 +187,7 @@ export const AnnotatorExportModal = React.memo(
                     className="flex-1 min-w-[160px] h-10 px-4 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <Download size={14} />
-                    <span>Download MP4</span>
+                    <span>Download</span>
                   </a>
 
                   {missingCoursesCount > 0 && (
@@ -202,7 +196,7 @@ export const AnnotatorExportModal = React.memo(
                       onClick={onNextMissingAfterExport}
                       className="h-10 px-3.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
-                      <span>Next missing course</span>
+                      <span>Next course</span>
                       <ArrowRight size={13} />
                     </button>
                   )}
@@ -214,7 +208,7 @@ export const AnnotatorExportModal = React.memo(
                   className="self-start inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
                 >
                   <RotateCcw size={12} />
-                  <span>Change settings &amp; re-render</span>
+                  <span>Edit settings</span>
                 </button>
               </div>
             ) : (
@@ -224,31 +218,26 @@ export const AnnotatorExportModal = React.memo(
                   qa.checkpointMismatch ||
                   qa.outsideTrimCount > 0) && (
                   <div className="p-3 rounded-lg border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 leading-relaxed">
-                    <span className="font-semibold text-amber-300">
-                      Pre-flight check:{" "}
-                    </span>
+                    <span className="font-semibold text-amber-300">Note: </span>
                     {[
-                      !qa.hasStartBlock ? "No TIME START marked" : null,
-                      !qa.hasStopBlock ? "No TIME STOP marked" : null,
+                      !qa.hasStartBlock ? "No TIME START" : null,
+                      !qa.hasStopBlock ? "No TIME STOP" : null,
                       qa.checkpointMismatch && qa.expectedCheckpoints
-                        ? `${qa.checkpointCount} of ${qa.expectedCheckpoints} expected checkpoints marked`
+                        ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP marked`
                         : null,
                       qa.outsideTrimCount > 0
-                        ? `${qa.outsideTrimCount} checkpoint(s) outside trim window`
+                        ? `${qa.outsideTrimCount} outside trim`
                         : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    . You can still export as-is.
                   </div>
                 )}
 
-                {/* File Size / Bitrate Preset, Resolution & Audio */}
+                {/* Quality, Resolution & Audio */}
                 <div className="flex flex-col gap-3 text-xs">
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-zinc-400 font-medium">
-                      Quality &amp; file size
-                    </span>
+                    <span className="text-zinc-400 font-medium">Quality</span>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -262,12 +251,10 @@ export const AnnotatorExportModal = React.memo(
                         )}
                       >
                         <span className="font-semibold text-zinc-100">
-                          Fast share
+                          Standard
                         </span>
                         <span className="font-mono tabular-nums text-zinc-400">
-                          {standardMb > 0
-                            ? `~${standardMb} MB · Drive, Reels & YouTube`
-                            : "Crisp web file"}
+                          {standardMb > 0 ? `~${standardMb} MB` : "Fast share"}
                         </span>
                       </button>
 
@@ -282,13 +269,9 @@ export const AnnotatorExportModal = React.memo(
                             : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200",
                         )}
                       >
-                        <span className="font-semibold text-zinc-100">
-                          Max quality
-                        </span>
+                        <span className="font-semibold text-zinc-100">Max</span>
                         <span className="font-mono tabular-nums text-zinc-400">
-                          {masterMb > 0
-                            ? `~${masterMb} MB · archive master`
-                            : "Archive master"}
+                          {masterMb > 0 ? `~${masterMb} MB` : "Full quality"}
                         </span>
                       </button>
                     </div>
@@ -296,9 +279,7 @@ export const AnnotatorExportModal = React.memo(
 
                   {isSourceAbove1080p && (
                     <div className="flex items-center justify-between gap-3 pt-0.5">
-                      <span className="text-zinc-400 font-medium">
-                        Resolution
-                      </span>
+                      <span className="text-zinc-400 font-medium">Size</span>
                       <div className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-8 font-mono tabular-nums">
                         <button
                           type="button"
@@ -311,7 +292,7 @@ export const AnnotatorExportModal = React.memo(
                               : "text-zinc-400 hover:text-white",
                           )}
                         >
-                          Native {sourceResTag}
+                          {sourceResTag}
                         </button>
                         <button
                           type="button"
@@ -341,7 +322,7 @@ export const AnnotatorExportModal = React.memo(
                         }
                         className="w-4 h-4 accent-white rounded"
                       />
-                      <span>Keep clip audio</span>
+                      <span>Audio</span>
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
@@ -351,7 +332,7 @@ export const AnnotatorExportModal = React.memo(
                         onChange={(e) => setFreezeSfx(e.target.checked)}
                         className="w-4 h-4 accent-white rounded"
                       />
-                      <span>Checkpoint sound</span>
+                      <span>Freeze sound</span>
                     </label>
                   </div>
                 </div>
@@ -386,9 +367,7 @@ export const AnnotatorExportModal = React.memo(
                     className="w-full h-10 px-4 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Download size={15} />
-                    <span>
-                      Render &amp; download {exportTargetTag} MP4 ({fps}fps)
-                    </span>
+                    <span>Export</span>
                   </button>
                 )}
 
@@ -407,7 +386,7 @@ export const AnnotatorExportModal = React.memo(
                 onClick={() => setShowMoreExportOptions((v) => !v)}
                 className="w-full flex items-center justify-between py-1 text-xs font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer"
               >
-                <span>More exports &amp; project backup</span>
+                <span>More</span>
                 <ChevronDown
                   size={14}
                   className={cn(
@@ -426,9 +405,7 @@ export const AnnotatorExportModal = React.memo(
                     className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
                   >
                     <ImageIcon size={13} />
-                    <span>
-                      {isExportingCover ? "Generating..." : "Cover PNG"}
-                    </span>
+                    <span>{isExportingCover ? "Saving..." : "Cover"}</span>
                   </button>
 
                   <button
@@ -438,9 +415,7 @@ export const AnnotatorExportModal = React.memo(
                     className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
                   >
                     <ImageIcon size={13} />
-                    <span>
-                      {isExportingGuide ? "Generating..." : "Guide sheet PNG"}
-                    </span>
+                    <span>{isExportingGuide ? "Saving..." : "Guide sheet"}</span>
                   </button>
 
                   <button
@@ -449,7 +424,7 @@ export const AnnotatorExportModal = React.memo(
                     className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
                   >
                     <FileJson size={13} />
-                    <span>Save draft JSON</span>
+                    <span>Save draft</span>
                   </button>
 
                   <button
@@ -458,7 +433,7 @@ export const AnnotatorExportModal = React.memo(
                     className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
                   >
                     <Upload size={13} />
-                    <span>Load draft JSON</span>
+                    <span>Load draft</span>
                   </button>
                 </div>
               )}

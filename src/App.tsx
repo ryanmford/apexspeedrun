@@ -74,7 +74,7 @@ const StoryCardPreviewModal = lazyWithRetry(() => import("./components/common/St
 const RankingsView = lazyWithRetry(() => import("./components/views/RankingsView").then(m => ({ default: m.RankingsView })));
 const HomeView = lazyWithRetry(() => import("./components/views/HomeView").then(m => ({ default: m.HomeView })));
 const MapCoursesView = lazyWithRetry(() => import("./components/views/MapCoursesView").then(m => ({ default: m.MapCoursesView })));
-const ASRVideoAnnotator = lazyWithRetry(() => import("./components/views/ASRVideoAnnotator").then(m => ({ default: m.ASRVideoAnnotator })));
+const ASRStudioView = lazyWithRetry(() => import("./components/views/ASRStudioView").then(m => ({ default: m.ASRStudioView })));
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
@@ -132,6 +132,16 @@ function LegacyStatsRedirect() {
   return (
     <Navigate
       to={`/rankings${location.search}${location.hash || ""}`}
+      replace
+    />
+  );
+}
+
+function LegacyStudioRedirect() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={`/studio${location.search}${location.hash || ""}`}
       replace
     />
   );
@@ -368,6 +378,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       : null;
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
+  const isStudioView = view === "studio" || view === "admin";
 
   const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
   useEffect(() => {
@@ -376,8 +387,8 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       return;
     }
     if (!hasVisitedCourses) return;
-    // Immediately free Mapbox WebGL (~150-250MB) when entering the heavy Video Annotator studio
-    if (view === "admin") {
+    // Immediately free Mapbox WebGL (~150-250MB) when entering ASR Studio
+    if (isStudioView) {
       setHasVisitedCourses(false);
       return;
     }
@@ -386,7 +397,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       setHasVisitedCourses(false);
     }, 5 * 60 * 1000);
     return () => window.clearTimeout(idleTimer);
-  }, [view, hasVisitedCourses]);
+  }, [view, isStudioView, hasVisitedCourses]);
 
   const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
   useEffect(() => {
@@ -485,7 +496,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         Skip to content
       </a>
 
-      {view !== "admin" && (
+      {!isStudioView && (
         <div
           className={cn(
             "w-full flex flex-col pointer-events-auto z-[70]",
@@ -527,7 +538,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
-          view === "courses" || view === "admin" || view === "home"
+          view === "courses" || isStudioView || view === "home"
             ? "max-w-none pt-0"
             : "max-w-7xl pt-0 sm:pt-4",
         )}
@@ -624,11 +635,13 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 <Route path="/hof" element={<LegacyHofRedirect />} />
                 <Route path="/wof" element={<LegacyHofRedirect />} />
                 <Route path="/submit" element={<SubmitRouteRedirect />} />
-                <Route path="/admin/annotator" element={
+                <Route path="/studio" element={
                   <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
-                    <ASRVideoAnnotator theme={theme} />
+                    <ASRStudioView theme={theme} />
                   </div>
                 } />
+                <Route path="/admin/annotator" element={<LegacyStudioRedirect />} />
+                <Route path="/annotator" element={<LegacyStudioRedirect />} />
                 <Route
                   path="*"
                   element={
@@ -646,10 +659,10 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           </React.Suspense>
           </RouteErrorBoundary>
         </div>
-        {view !== "courses" && view !== "admin" && <ASRFooter />}
+        {view !== "courses" && !isStudioView && <ASRFooter />}
       </main>
 
-      {view !== "admin" && (
+      {!isStudioView && (
         <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
       )}
       <ASRGlobalSearch theme={theme} />

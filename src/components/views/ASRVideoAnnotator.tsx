@@ -1,93 +1,42 @@
-import React, {
-  useRef,
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-} from "react";
+import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Video, AlertTriangle } from "lucide-react";
-import { cn } from "../../lib/asr-utils";
+import { cn, createSlug } from "../../lib/asr-utils";
 import {
-  type AnnotatorKeyframe,
-  type AnnotatorMask,
-  type AnnotatorProjectV2,
-  type AnnotatorShape,
-  type AnnotatorShapeType,
-  type AnnotatorToolId,
-  type Point2D,
-  type VertexHit,
-  DEFAULT_AUTO_TRIM_PAD_SEC,
-  DEFAULT_FREEZE_DURATION,
-  SHAPE_PRESETS,
-  TOOL_ORDER,
-  TOOL_PRESETS,
-  buildAxisAlignedQuad,
-  clampPoint,
-  clientToNormalizedPoint,
-  computeAutoTrimWindow,
-  computeFreezeAnimState,
-  computeLiveRunClock,
-  evaluateRulesQa,
-  findCrossedKeyframe,
-  findNearbyKeyframe,
-  flipLaserShapeAndNote,
-  getDefaultCaptionForTool,
-  getShapeDisplayName,
-  hitTestArrowCurveMidpoint,
-  hitTestKeyframeShapeBody,
-  hitTestKeyframeVertex,
-  hitTestPolygonEdgeForInsert,
-  inferKeyframeLabel,
-  insertShapeVertex,
-  isNearFirstPoint,
-  makeId,
-  matchCourseNameFromFilename,
-  mergeRuleCaption,
-  parseAnnotatorProject,
-  parseExpectedCheckpointCount,
-  removeOrphanedLaserCaption,
-  renderDraftPolygonMaskToCanvas,
-  renderDraftShapeToCanvas,
-  renderEraserCursorToCanvas,
-  renderKeyframeOverlay,
-  renderLiveRunTimerToCanvas,
-  renderMagnifierLoupeToCanvas,
-  renderTopCourseBadgeToCanvas,
-  renumberCheckpointLabels,
-  resolveTrimBounds,
-  slugifyFilenamePart,
-  snapPointToAngle,
-  sortKeyframes,
-  stepFrameTime,
+  type AnnotatorKeyframe, type AnnotatorMask, type AnnotatorProjectV2,
+  type AnnotatorShape, type AnnotatorShapeType, type AnnotatorToolId,
+  type Point2D, type VertexHit, DEFAULT_FREEZE_DURATION,
+  SHAPE_PRESETS, TOOL_ORDER, TOOL_PRESETS, buildAxisAlignedQuad, clampPoint,
+  clientToNormalizedPoint, computeFreezeAnimState,
+  computeLiveRunClock, evaluateRulesQa, findCrossedKeyframe, findNearbyKeyframe,
+  flipLaserShapeAndNote, getDefaultCaptionForTool, getShapeDisplayName,
+  hitTestArrowCurveMidpoint, hitTestKeyframeShapeBody, hitTestKeyframeVertex,
+  hitTestPolygonEdgeForInsert, inferKeyframeLabel, insertShapeVertex,
+  isBlueLaserColor, isNearFirstPoint, isOrangeLaserColor, makeId,
+  matchCourseNameFromFilename, mergeRuleCaption, parseAnnotatorProject,
+  parseExpectedCheckpointCount, removeOrphanedLaserCaption,
+  renderDraftPolygonMaskToCanvas, renderDraftShapeToCanvas,
+  renderEraserCursorToCanvas, renderKeyframeOverlay, renderLiveRunTimerToCanvas,
+  renderMagnifierLoupeToCanvas, renderTopCourseBadgeToCanvas,
+  renumberCheckpointLabels, resolveTrimBounds, slugifyFilenamePart,
+  snapPointToAngle, sortKeyframes, stepFrameTime,
 } from "../../lib/annotator-utils";
 import {
-  type ExportMaxDimension,
-  type ExportQualityPreset,
-  type Mp4ExportProgress,
-  type Mp4ExportResult,
-  type ProbedVideoMeta,
-  exportCheckpointGuideSheetPng,
-  exportCoverFramePng,
-  exportRulesMp4,
-  exportSingleKeyframePng,
-  formatResolutionTag,
-  isWebCodecsMp4Supported,
-  playFreezeCuePreview,
-  probeVideoFile,
-  triggerBlobDownload,
+  type ExportMaxDimension, type ExportQualityPreset, type Mp4ExportProgress,
+  type Mp4ExportResult, type ProbedVideoMeta, exportCheckpointGuideSheetPng,
+  exportCoverFramePng, exportRulesMp4, exportSingleKeyframePng,
+  formatResolutionTag, isWebCodecsMp4Supported, playFreezeCuePreview,
+  probeVideoFile, triggerBlobDownload,
 } from "../../lib/annotator-export";
 import { useDataStore } from "../../store/useDataStore";
 import {
-  AnnotatorStageToolbar,
-  ZOOM_LEVELS,
-  type ZoomLevel,
-  type AnnotatorDrawingState,
+  AnnotatorStageToolbar, ZOOM_LEVELS, type ZoomLevel, type AnnotatorDrawingState,
 } from "./annotator/AnnotatorStageToolbar";
 import { AnnotatorTransportBar } from "./annotator/AnnotatorTransportBar";
 import { AnnotatorSidebar } from "./annotator/AnnotatorSidebar";
 import { AnnotatorExportModal } from "./annotator/AnnotatorExportModal";
 import { AnnotatorTopBar } from "./annotator/AnnotatorTopBar";
+import type { StudioSharedClip } from "../../lib/studio-export";
 
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
 const MAX_HISTORY = 35;
@@ -100,10 +49,24 @@ interface HistorySnapshot {
 
 type DrawingState = AnnotatorDrawingState;
 
-export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
+export function ASRVideoAnnotator(props: {
+  theme?: "light" | "dark";
+  onBackToStudioHub?: () => void;
+  onSelectStudioTool?: (
+    tool: "hub" | "timer" | "compare" | "checkpoints",
+  ) => void;
+  initialFile?: File | null;
+  onConsumeInitialFile?: () => void;
+  initialCourseOverride?: string;
+  sessionClip?: StudioSharedClip | null;
+  onSessionClipChange?: (clip: StudioSharedClip | null) => void;
+}) {
   const cMet = useDataStore((s) => s.cMet);
   const [searchParams] = useSearchParams();
-  const initialCourseParam = searchParams.get("course")?.trim() || "";
+  const initialCourseParam =
+    props.initialCourseOverride?.trim() ||
+    searchParams.get("course")?.trim() ||
+    "";
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -130,7 +93,8 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
   // Playback & trim state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState<0.5 | 1>(1);
+  const [playbackRate, setPlaybackRate] = useState<0.25 | 0.5 | 1 | 1.5>(1);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [trimStart, setTrimStart] = useState(0);
@@ -239,7 +203,6 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
   } | null>(null);
   const draggingMarkerKfIdRef = useRef<string | null>(null);
   const draggingTrimHandleRef = useRef<"in" | "out" | null>(null);
-  const hasManualTrimRef = useRef<boolean>(false);
   const emptyCanvasClickRef = useRef<{
     clientX: number;
     clientY: number;
@@ -300,6 +263,45 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
     const key = courseName.trim().toUpperCase();
     return key && cMet ? cMet[key] : undefined;
   }, [courseName, cMet]);
+
+  // Upgrade ?course=<slug-or-lowercase> query param to canonical course name when cMet loads
+  useEffect(() => {
+    if (!initialCourseParam || !cMet) return;
+    const entries = Object.values(cMet);
+    if (entries.length === 0) return;
+    const targetSlug = createSlug(initialCourseParam);
+    const matched = entries.find(
+      (c) =>
+        c.name.toLowerCase() === initialCourseParam.toLowerCase() ||
+        createSlug(c.name) === targetSlug,
+    );
+    if (
+      matched &&
+      courseName.trim().toLowerCase() === initialCourseParam.toLowerCase() &&
+      courseName !== matched.name
+    ) {
+      setCourseName(matched.name);
+    }
+  }, [initialCourseParam, cMet, courseName]);
+
+  // Keep browser tab title synced with ASR Studio and active course
+  useEffect(() => {
+    const trimmed = courseName.trim();
+    document.title = trimmed
+      ? `${trimmed} — ASR Studio`
+      : "ASR Studio — APEX SPEED RUN";
+  }, [courseName]);
+
+  // Protect active loaded video + checkpoints from accidental tab close/reload
+  useEffect(() => {
+    if (!videoSrc || keyframes.length === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [videoSrc, keyframes.length]);
 
   const expectedCheckpoints = useMemo(
     () => parseExpectedCheckpointCount(selectedCourseMeta?.checkpoints),
@@ -622,7 +624,6 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
       setMp4Result(null);
       setMp4Error(null);
       setThumbnails({});
-      hasManualTrimRef.current = false;
       lastFrozenIdRef.current = null;
       prevPlaybackTimeRef.current = 0;
 
@@ -643,10 +644,6 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
         setKeyframes(matchingDraft.keyframes);
         setTrimStart(matchingDraft.trimStart ?? 0);
         setTrimEnd(matchingDraft.trimEnd ?? null);
-        hasManualTrimRef.current = Boolean(
-          (matchingDraft.trimStart ?? 0) > 0.05 ||
-            matchingDraft.trimEnd !== null,
-        );
         if (matchingDraft.autoCaptions !== undefined) {
           setAutoCaptions(matchingDraft.autoCaptions);
         }
@@ -709,6 +706,47 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
       showToast,
     ],
   );
+
+  useEffect(() => {
+    if (!props.initialFile) return;
+    if (props.initialCourseOverride?.trim()) {
+      setCourseName(props.initialCourseOverride.trim());
+    }
+    loadVideoFile(props.initialFile);
+    props.onConsumeInitialFile?.();
+  }, [props, loadVideoFile]);
+
+  const onSessionClipChange = props.onSessionClipChange;
+  useEffect(() => {
+    if (!onSessionClipChange || !sourceFile || !videoSrc) return;
+    const startKf = keyframes.find((k) => k.label === "TIME START");
+    const stopKf = keyframes.find((k) => k.label === "TIME STOP");
+    onSessionClipChange({
+      file: sourceFile,
+      objectUrl: videoSrc,
+      filename: videoFilename,
+      meta: sourceMeta,
+      durationSec: duration,
+      width: sourceMeta?.width ?? videoDims?.width ?? 1920,
+      height: sourceMeta?.height ?? videoDims?.height ?? 1080,
+      fps,
+      startSec: startKf ? startKf.time : null,
+      stopSec: stopKf ? stopKf.time : null,
+      label: courseName.trim() || undefined,
+      courseName: courseName.trim() || undefined,
+    });
+  }, [
+    onSessionClipChange,
+    sourceFile,
+    videoSrc,
+    videoFilename,
+    sourceMeta,
+    duration,
+    videoDims,
+    fps,
+    keyframes,
+    courseName,
+  ]);
 
   const handleImportJsonFile = useCallback(
     async (file: File) => {
@@ -928,6 +966,7 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
           video.paused && !isPlaying && !drawingState.active && !eraserActive,
         selectedShapeId,
         hoveredVertex,
+        hoveredArrowMidId,
         activeEraserStroke,
         animProgress,
         opacity,
@@ -1070,6 +1109,7 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
     panMode,
     cursorPoint,
     hoveredVertex,
+    hoveredArrowMidId,
     selectedShapeId,
     loupeEnabled,
     zoom,
@@ -1351,7 +1391,7 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
 
       if (!target || target.shapes.length === 0) {
         showToast(
-          "Jump to a checkpoint with shapes first, then press E to hide behind body.",
+          "Jump to a checkpoint with shapes first, then press E for Eraser.",
         );
         return;
       }
@@ -1484,39 +1524,6 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
 
       setKeyframes(nextKeyframes);
 
-      // Zero-click Auto-Trim ±2.00s as soon as both TIME START and TIME STOP are placed
-      const vidDur =
-        duration ||
-        (videoRef.current && Number.isFinite(videoRef.current.duration)
-          ? videoRef.current.duration
-          : 0);
-      if (
-        !hasManualTrimRef.current &&
-        vidDur > 0 &&
-        (shapeType === "start-block" || shapeType === "stop-block")
-      ) {
-        const hasStart = nextKeyframes.some((k) =>
-          k.shapes.some((s) => s.type === "start-block"),
-        );
-        const hasStop = nextKeyframes.some((k) =>
-          k.shapes.some((s) => s.type === "stop-block"),
-        );
-        if (hasStart && hasStop) {
-          const auto = computeAutoTrimWindow(
-            nextKeyframes,
-            vidDur,
-            DEFAULT_AUTO_TRIM_PAD_SEC,
-          );
-          setTrimStart(auto.trimStart);
-          setTrimEnd(auto.trimEnd);
-          if (auto.trimStart > 0.05 || auto.trimEnd < vidDur - 0.05) {
-            showToast(
-              `Auto-trimmed ±${DEFAULT_AUTO_TRIM_PAD_SEC.toFixed(2)}s (${auto.trimStart.toFixed(2)}s – ${auto.trimEnd.toFixed(2)}s).`,
-            );
-          }
-        }
-      }
-
       setDrawingState((prevDraw) => ({
         ...prevDraw,
         active: false,
@@ -1527,14 +1534,7 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
       setCursorPoint(null);
       if (nextSelectedId) setSelectedKeyframeId(nextSelectedId);
     },
-    [
-      currentTime,
-      duration,
-      defaultFreezeDuration,
-      autoCaptions,
-      pushHistory,
-      showToast,
-    ],
+    [currentTime, defaultFreezeDuration, autoCaptions, pushHistory],
   );
 
   const finalizeDraftShape = useCallback(() => {
@@ -1614,6 +1614,9 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
           )
         : undefined) || nearbyKeyframe.shapes.find((s) => s.type === "laser");
     if (!targetShape) return;
+    const isOverUnder =
+      isOrangeLaserColor(targetShape.color) ||
+      isBlueLaserColor(targetShape.color);
     pushHistory();
     setKeyframes((prev) =>
       prev.map((kf) =>
@@ -1622,56 +1625,41 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
           : kf,
       ),
     );
-    showToast("Flipped laser side (ON YOUR LEFT ↔ ON YOUR RIGHT).");
+    showToast(
+      isOverUnder
+        ? "Flipped line (GO OVER ↔ GO UNDER)."
+        : "Flipped line (ON YOUR LEFT ↔ ON YOUR RIGHT).",
+    );
   }, [nearbyKeyframe, selectedShapeId, pushHistory, showToast]);
 
-  // Trim actions
+  // Custom Trim actions (no trimming by default)
   const handleSetTrimIn = useCallback(() => {
     if (!duration) return;
     pushHistory();
-    hasManualTrimRef.current = true;
     const t = Number(currentTime.toFixed(3));
     setTrimStart(t);
     if (trimEnd !== null && trimEnd <= t + 0.1) {
       setTrimEnd(duration);
     }
-    showToast(`Trim start set to ${t.toFixed(2)}.`);
+    showToast(`Trim start ${t.toFixed(2)}.`);
   }, [currentTime, duration, trimEnd, pushHistory, showToast]);
 
   const handleSetTrimOut = useCallback(() => {
     if (!duration) return;
     pushHistory();
-    hasManualTrimRef.current = true;
     const t = Number(currentTime.toFixed(3));
     if (t <= trimStart + 0.1) {
       setTrimStart(0);
     }
     setTrimEnd(t);
-    showToast(`Trim end set to ${t.toFixed(2)}.`);
+    showToast(`Trim end ${t.toFixed(2)}.`);
   }, [currentTime, duration, trimStart, pushHistory, showToast]);
-
-  const handleAutoTrim = useCallback(() => {
-    if (!duration || keyframes.length === 0) return;
-    pushHistory();
-    hasManualTrimRef.current = true;
-    const { trimStart: nextIn, trimEnd: nextOut } = computeAutoTrimWindow(
-      keyframes,
-      duration,
-      DEFAULT_AUTO_TRIM_PAD_SEC,
-    );
-    setTrimStart(nextIn);
-    setTrimEnd(nextOut);
-    showToast(
-      `Auto-trimmed (±${DEFAULT_AUTO_TRIM_PAD_SEC.toFixed(2)}s): ${nextIn.toFixed(2)}s – ${nextOut.toFixed(2)}s.`,
-    );
-  }, [duration, keyframes, pushHistory, showToast]);
 
   const handleResetTrim = useCallback(() => {
     pushHistory();
-    hasManualTrimRef.current = true;
     setTrimStart(0);
     setTrimEnd(null);
-    showToast("Reset trim to full clip.");
+    showToast("Trim cleared.");
   }, [pushHistory, showToast]);
 
   const handleAdvanceNextMissingCourse = useCallback(() => {
@@ -1694,7 +1682,6 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
 
   // Global keyboard shortcuts
   useEffect(() => {
-    if (!videoSrc) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -1706,6 +1693,14 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
       ) {
         return;
       }
+
+      if (e.key === "?" && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      if (!videoSrc) return;
 
       // Global Cmd/Ctrl + Z / Shift+Z / Y
       if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) {
@@ -1733,6 +1728,12 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
       } else if ((e.key === "p" || e.key === "P") && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         handlePreviewCheckpointContext();
+      } else if ((e.key === "s" || e.key === "S") && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        const order: Array<0.25 | 0.5 | 1 | 1.5> = [1, 0.5, 0.25, 1.5];
+        const nextSpd = order[(order.indexOf(playbackRate) + 1) % order.length];
+        setPlaybackRate(nextSpd);
+        showToast(`Playback speed ${nextSpd}x.`);
       } else if ((e.key === "k" || e.key === "K") && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         handlePlayPause();
@@ -1762,10 +1763,10 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
         slipKeyframeFrames(nearbyKeyframe.id, 1);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        stepFrames(e.shiftKey ? -10 : -1);
+        stepFrames(e.shiftKey ? -5 : -1);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        stepFrames(e.shiftKey ? 10 : 1);
+        stepFrames(e.shiftKey ? 5 : 1);
       } else if (e.key === "[") {
         e.preventDefault();
         if (eraserActive && eraserMode === "brush") {
@@ -1905,6 +1906,7 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
     exitActiveMode,
     startTool,
     startEraser,
+    playbackRate,
   ]);
 
   // Turn off pan mode automatically when returning to FIT (1x)
@@ -2930,6 +2932,8 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
   return (
     <div className="w-full min-h-dvh lg:h-dvh overflow-x-hidden lg:overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
       <AnnotatorTopBar
+        onBackToStudioHub={props.onBackToStudioHub}
+        onSelectStudioTool={props.onSelectStudioTool}
         courseName={courseName}
         setCourseName={setCourseName}
         courseOptions={courseOptions}
@@ -2977,6 +2981,8 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
         }
         fps={fps}
         setFps={setFps}
+        shortcutsOpen={shortcutsOpen}
+        setShortcutsOpen={setShortcutsOpen}
       />
 
       {/* Main Split Workspace */}
@@ -2992,28 +2998,31 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
             onDrop={handleDrop}
             onWheel={handleStageWheel}
             className={cn(
-              "relative w-full h-[58dvh] sm:h-[64dvh] lg:h-auto lg:flex-1 min-h-0 min-w-0 bg-black overflow-hidden",
+              "relative w-full min-h-0 min-w-0 bg-black overflow-hidden",
+              videoSrc
+                ? "h-[38dvh] sm:h-[52dvh] lg:h-auto lg:flex-1"
+                : "flex-1 min-h-[56dvh] lg:h-auto",
               isDraggingFile && "ring-2 ring-inset ring-white",
             )}
           >
             {!videoSrc && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-                <div className="w-full max-w-lg flex flex-col items-center gap-6">
-                  <label className="w-full rounded-xl border border-dashed border-zinc-800 hover:border-zinc-600 bg-zinc-950/80 hover:bg-zinc-900/70 transition-colors p-8 sm:p-10 flex flex-col items-center gap-4 cursor-pointer">
-                    <div className="w-11 h-11 rounded-lg border border-zinc-800 bg-zinc-900 flex items-center justify-center text-zinc-100">
-                      <Video size={20} />
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-8 text-left">
+                <div className="w-full max-w-xl flex flex-col items-start gap-4">
+                  <label className="w-full rounded-2xl border border-dashed border-zinc-800 hover:border-zinc-600 bg-zinc-950/90 hover:bg-zinc-900/60 transition-colors p-5 sm:p-8 flex flex-col items-start gap-3.5 cursor-pointer text-left">
+                    <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-900 flex items-center justify-center text-zinc-100">
+                      <Video size={19} />
                     </div>
-                    <div className="space-y-1.5">
-                      <p className="text-sm font-semibold text-zinc-100">
-                        Drop a course run video here, or click to select
+                    <div className="space-y-1">
+                      <p className="font-display text-lg sm:text-xl font-bold text-white">
+                        Checkpoints
                       </p>
-                      <p className="text-xs text-zinc-400 leading-relaxed max-w-sm mx-auto">
-                        16:9 horizontal or 9:16 vertical MP4 / MOV. Auto-matches
-                        course names and exports crisp native 4K MP4.
+                      <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-md">
+                        Draw start and stop blocks, lines, no-go zones, and body
+                        masks.
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-2 px-4 h-9 rounded-lg bg-white text-zinc-950 text-xs font-semibold">
-                      Select course video
+                    <span className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-white text-zinc-950 text-xs sm:text-sm font-semibold">
+                      Load video
                     </span>
                     <input
                       type="file"
@@ -3023,28 +3032,23 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
                     />
                   </label>
 
-                  <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-zinc-400">
-                    <span>
-                      <strong className="font-semibold text-zinc-200">
-                        1.
-                      </strong>{" "}
-                      Mark TIME START &amp; checkpoints
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      <strong className="font-semibold text-zinc-200">
-                        2.
-                      </strong>{" "}
-                      Mark TIME STOP (auto-trims ±2.00s)
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      <strong className="font-semibold text-zinc-200">
-                        3.
-                      </strong>{" "}
-                      Export MP4
-                    </span>
-                  </div>
+                  {props.sessionClip?.file && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!props.sessionClip) return;
+                        if (props.sessionClip.courseName && !courseName.trim()) {
+                          setCourseName(props.sessionClip.courseName);
+                        }
+                        loadVideoFile(props.sessionClip.file);
+                      }}
+                      className="min-h-[44px] px-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer"
+                    >
+                      <span className="truncate">
+                        Use {props.sessionClip.filename}
+                      </span>
+                    </button>
+                  )}
 
                   {savedDraftAvailable && keyframes.length === 0 && (
                     <div className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-lg border border-zinc-800 bg-zinc-900/70 text-xs text-zinc-300 text-left">
@@ -3202,6 +3206,7 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
             <AnnotatorStageToolbar
               isPlaying={isPlaying}
               onResumePlayback={handlePlayPause}
+              onPreviewCheckpoint={handlePreviewCheckpointContext}
               drawingState={drawingState}
               activeToolPreset={activeToolPreset}
               isPolygonDrawing={isPolygonDrawing}
@@ -3262,7 +3267,6 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
               clientXToTimelineSec={clientXToTimelineSec}
               pushHistory={pushHistory}
               onStartDragTrim={(handle) => {
-                hasManualTrimRef.current = true;
                 draggingTrimHandleRef.current = handle;
               }}
               onStartDragMarker={(kfId, time) => {
@@ -3276,7 +3280,6 @@ export function ASRVideoAnnotator(_props: { theme?: "light" | "dark" }) {
               stepFrames={stepFrames}
               handleSetTrimIn={handleSetTrimIn}
               handleSetTrimOut={handleSetTrimOut}
-              handleAutoTrim={handleAutoTrim}
               handleResetTrim={handleResetTrim}
               jumpRelativeKeyframe={jumpRelativeKeyframe}
               isMuted={isMuted}

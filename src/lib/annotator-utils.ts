@@ -9,6 +9,8 @@ export type AnnotatorToolId =
   | "start-block"
   | "laser-yellow"
   | "laser-red"
+  | "laser-orange"
+  | "laser-blue"
   | "arrow"
   | "no-go"
   | "stop-block";
@@ -151,7 +153,7 @@ export const SHAPE_PRESETS: Record<AnnotatorShapeType, ShapePreset> = {
     minPoints: 3,
     isPolygon: true,
     defaultBadge: "TIME STOP",
-    hint: "Click 4 corners or drag a box to mark TIME STOP — auto-trims ±2.00s.",
+    hint: "Click 4 corners or drag a box to mark TIME STOP.",
   },
 };
 
@@ -194,6 +196,24 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     id: "no-go",
     hotkey: "6",
   },
+  "laser-orange": {
+    ...SHAPE_PRESETS.laser,
+    id: "laser-orange",
+    shortLabel: "GO OVER",
+    fullLabel: "GO OVER (Orange Line)",
+    color: "#f97316",
+    hotkey: "7",
+    hint: "Orange line — pass GO OVER this obstacle or rail. Drag or click 2 points.",
+  },
+  "laser-blue": {
+    ...SHAPE_PRESETS.laser,
+    id: "laser-blue",
+    shortLabel: "GO UNDER",
+    fullLabel: "GO UNDER (Blue Line)",
+    color: "#38bdf8",
+    hotkey: "8",
+    hint: "Blue line — pass GO UNDER this obstacle or bar. Drag or click 2 points.",
+  },
 };
 
 export const TOOL_ORDER: AnnotatorToolId[] = [
@@ -203,23 +223,25 @@ export const TOOL_ORDER: AnnotatorToolId[] = [
   "laser-red",
   "arrow",
   "no-go",
+  "laser-orange",
+  "laser-blue",
 ];
 
 export const COLOR_SWATCHES: Array<{ label: string; hex: string }> = [
   { label: "Yellow (ON YOUR LEFT)", hex: "#facc15" },
   { label: "Red (ON YOUR RIGHT / STOP)", hex: "#ef4444" },
   { label: "Green (TIME START)", hex: "#22c55e" },
-  { label: "Cyan", hex: "#38bdf8" },
+  { label: "Orange (GO OVER)", hex: "#f97316" },
+  { label: "Blue (GO UNDER)", hex: "#38bdf8" },
   { label: "White", hex: "#ffffff" },
-  { label: "Orange", hex: "#f97316" },
   { label: "Magenta", hex: "#e879f9" },
 ];
 
 export const QUICK_RULE_CAPTIONS: string[] = [
   "ON YOUR LEFT",
   "ON YOUR RIGHT",
-  "OVER",
-  "UNDER",
+  "GO OVER",
+  "GO UNDER",
   "NO-GO",
 ];
 
@@ -250,10 +272,22 @@ export function isRedLaserColor(color: string): boolean {
   return c === "#ef4444" || c === "#ff3838";
 }
 
+export function isOrangeLaserColor(color: string): boolean {
+  const c = color.trim().toLowerCase();
+  return c === "#f97316" || c === "#fb923c" || c === "#ea580c";
+}
+
+export function isBlueLaserColor(color: string): boolean {
+  const c = color.trim().toLowerCase();
+  return c === "#38bdf8" || c === "#0ea5e9" || c === "#3b82f6";
+}
+
 export function canonicalizeRuleToken(token: string): string {
   const upper = token.trim().toUpperCase();
   if (upper === "PASS LEFT") return "ON YOUR LEFT";
   if (upper === "PASS RIGHT") return "ON YOUR RIGHT";
+  if (upper === "OVER") return "GO OVER";
+  if (upper === "UNDER") return "GO UNDER";
   if (upper === "INITIAL TOUCH") return "TIME START";
   if (upper === "STOP CLOCK") return "TIME STOP";
   if (upper === "NO STEP") return "NO-GO";
@@ -263,7 +297,7 @@ export function canonicalizeRuleToken(token: string): string {
 export function splitRuleCaptionTokens(note: string): string[] {
   if (!note || !note.trim()) return [];
   const raw = note
-    .split(/\s*(?:·|\||\/|\+|&|,)\s*/)
+    .split(/\s*(?:·|•|\||\/|\+|&|,)\s*/)
     .map((t) => t.trim().toUpperCase())
     .filter(Boolean);
   const seen = new Set<string>();
@@ -272,7 +306,7 @@ export function splitRuleCaptionTokens(note: string): string[] {
     const canon = canonicalizeRuleToken(t);
     if (!seen.has(canon)) {
       seen.add(canon);
-      out.push(t);
+      out.push(canon);
     }
   }
   return out;
@@ -287,22 +321,32 @@ function orderRuleCaptionTokens(tokens: string[]): string[] {
     const canon = canonicalizeRuleToken(t);
     if (seen.has(canon)) continue;
     seen.add(canon);
-    unique.push(t);
+    unique.push(canon);
   }
+  const result = [...unique];
   // Keep left-to-right spatial order when both gate labels are present
-  const leftIdx = unique.findIndex(
+  const leftIdx = result.findIndex(
     (t) => canonicalizeRuleToken(t) === "ON YOUR LEFT",
   );
-  const rightIdx = unique.findIndex(
+  const rightIdx = result.findIndex(
     (t) => canonicalizeRuleToken(t) === "ON YOUR RIGHT",
   );
   if (leftIdx > rightIdx && rightIdx !== -1) {
-    const copy = [...unique];
-    const [leftToken] = copy.splice(leftIdx, 1);
-    copy.splice(rightIdx, 0, leftToken);
-    return copy;
+    const [leftToken] = result.splice(leftIdx, 1);
+    result.splice(rightIdx, 0, leftToken);
   }
-  return unique;
+  // Keep GO OVER before GO UNDER when both vertical clearance labels are present
+  const overIdx = result.findIndex(
+    (t) => canonicalizeRuleToken(t) === "GO OVER",
+  );
+  const underIdx = result.findIndex(
+    (t) => canonicalizeRuleToken(t) === "GO UNDER",
+  );
+  if (overIdx > underIdx && underIdx !== -1) {
+    const [overToken] = result.splice(overIdx, 1);
+    result.splice(underIdx, 0, overToken);
+  }
+  return result;
 }
 
 export function formatRuleCaptionTokens(tokens: string[]): string {
@@ -366,16 +410,29 @@ export function removeOrphanedLaserCaption(
   if (removedShape.type !== "laser" || !note.trim()) return note;
   const wasYellow = isYellowLaserColor(removedShape.color);
   const wasRed = isRedLaserColor(removedShape.color);
-  if (!wasYellow && !wasRed) return note;
+  const wasOrange = isOrangeLaserColor(removedShape.color);
+  const wasBlue = isBlueLaserColor(removedShape.color);
+  if (!wasYellow && !wasRed && !wasOrange && !wasBlue) return note;
+
+  const matchesRemovedFamily = (color: string): boolean => {
+    if (wasYellow) return isYellowLaserColor(color);
+    if (wasRed) return isRedLaserColor(color);
+    if (wasOrange) return isOrangeLaserColor(color);
+    return isBlueLaserColor(color);
+  };
 
   const stillHasColor = remainingShapes.some(
-    (s) =>
-      s.type === "laser" &&
-      (wasYellow ? isYellowLaserColor(s.color) : isRedLaserColor(s.color)),
+    (s) => s.type === "laser" && matchesRemovedFamily(s.color),
   );
   if (stillHasColor) return note;
 
-  const targetToken = wasYellow ? "ON YOUR LEFT" : "ON YOUR RIGHT";
+  const targetToken = wasYellow
+    ? "ON YOUR LEFT"
+    : wasRed
+      ? "ON YOUR RIGHT"
+      : wasOrange
+        ? "GO OVER"
+        : "GO UNDER";
   const tokens = splitRuleCaptionTokens(note);
   const filtered = tokens.filter(
     (t) => canonicalizeRuleToken(t) !== targetToken,
@@ -383,20 +440,37 @@ export function removeOrphanedLaserCaption(
   return formatRuleCaptionTokens(filtered);
 }
 
+/**
+ * Returns distinct colored laser rule accents present on a keyframe in canonical order
+ * (`#facc15` yellow, `#ef4444` red, `#f97316` orange, `#38bdf8` blue).
+ */
+export function getKeyframeLaserAccents(kf: AnnotatorKeyframe): string[] {
+  const accents: string[] = [];
+  if (kf.shapes.some((s) => s.type === "laser" && isYellowLaserColor(s.color))) {
+    accents.push("#facc15");
+  }
+  if (kf.shapes.some((s) => s.type === "laser" && isRedLaserColor(s.color))) {
+    accents.push("#ef4444");
+  }
+  if (kf.shapes.some((s) => s.type === "laser" && isOrangeLaserColor(s.color))) {
+    accents.push("#f97316");
+  }
+  if (kf.shapes.some((s) => s.type === "laser" && isBlueLaserColor(s.color))) {
+    accents.push("#38bdf8");
+  }
+  return accents;
+}
+
 export function isGateKeyframe(kf: AnnotatorKeyframe): boolean {
-  const hasYellow = kf.shapes.some(
-    (s) => s.type === "laser" && isYellowLaserColor(s.color),
-  );
-  const hasRed = kf.shapes.some(
-    (s) => s.type === "laser" && isRedLaserColor(s.color),
-  );
-  return hasYellow && hasRed;
+  return getKeyframeLaserAccents(kf).length >= 2;
 }
 
 export function getRuleTokenAccentColor(token: string): string | null {
   const canon = canonicalizeRuleToken(token);
   if (canon === "ON YOUR LEFT") return "#facc15";
   if (canon === "ON YOUR RIGHT") return "#ef4444";
+  if (canon === "GO OVER") return "#f97316";
+  if (canon === "GO UNDER") return "#38bdf8";
   if (canon === "TIME START") return "#22c55e";
   if (canon === "TIME STOP" || canon === "NO-GO") return "#ef4444";
   return null;
@@ -410,6 +484,10 @@ export function getDefaultCaptionForTool(toolId: AnnotatorToolId): string {
       return "ON YOUR LEFT";
     case "laser-red":
       return "ON YOUR RIGHT";
+    case "laser-orange":
+      return "GO OVER";
+    case "laser-blue":
+      return "GO UNDER";
     case "no-go":
       return "NO-GO";
     case "stop-block":
@@ -425,6 +503,46 @@ export function flipLaserShapeAndNote(
 ): AnnotatorKeyframe {
   const target = kf.shapes.find((s) => s.id === shapeId);
   if (!target || target.type !== "laser") return kf;
+
+  const isVerticalPair =
+    isOrangeLaserColor(target.color) || isBlueLaserColor(target.color);
+
+  if (isVerticalPair) {
+    const isOrange = isOrangeLaserColor(target.color);
+    const nextColor = isOrange ? "#38bdf8" : "#f97316";
+    const updatedShapes = kf.shapes.map((s) =>
+      s.id === shapeId ? { ...s, color: nextColor } : s,
+    );
+
+    const tokens = splitRuleCaptionTokens(kf.note);
+    const hasVerticalToken = tokens.some((t) => {
+      const c = canonicalizeRuleToken(t);
+      return c === "GO OVER" || c === "GO UNDER";
+    });
+
+    let nextNote = kf.note;
+    if (hasVerticalToken) {
+      const hasOrangeNow = updatedShapes.some(
+        (s) => s.type === "laser" && isOrangeLaserColor(s.color),
+      );
+      const hasBlueNow = updatedShapes.some(
+        (s) => s.type === "laser" && isBlueLaserColor(s.color),
+      );
+      const otherTokens = tokens
+        .map(canonicalizeRuleToken)
+        .filter((c) => c !== "GO OVER" && c !== "GO UNDER");
+      const nextVertical: string[] = [];
+      if (hasOrangeNow) nextVertical.push("GO OVER");
+      if (hasBlueNow) nextVertical.push("GO UNDER");
+      nextNote = formatRuleCaptionTokens([...otherTokens, ...nextVertical]);
+    }
+
+    return {
+      ...kf,
+      note: nextNote,
+      shapes: updatedShapes,
+    };
+  }
 
   const isYellow = isYellowLaserColor(target.color);
   const nextColor = isYellow ? "#ef4444" : "#facc15";
@@ -660,6 +778,8 @@ export function getShapeDisplayName(shape: AnnotatorShape): string {
   if (shape.type === "laser") {
     if (isYellowLaserColor(shape.color)) return "ON YOUR LEFT";
     if (isRedLaserColor(shape.color)) return "ON YOUR RIGHT";
+    if (isOrangeLaserColor(shape.color)) return "GO OVER";
+    if (isBlueLaserColor(shape.color)) return "GO UNDER";
     return "LASER";
   }
   if (shape.type === "arrow" && shape.points.length === 3) {
@@ -1520,57 +1640,86 @@ export function renderShapeHandlesToCanvas(
   h: number,
   hoveredPointIndex?: number | null,
   isSelected?: boolean,
+  hoveredArrowMid?: boolean,
 ): void {
   const unit = Math.max(0.65, Math.min(w, h) / 720);
-  const baseR = Math.max(6, 7 * unit);
+  const baseR = Math.max(3.2, 3.8 * unit);
   ctx.save();
 
   shape.points.forEach((p, idx) => {
     const isHovered = hoveredPointIndex === idx;
-    const isControlPt = shape.type === "arrow" && shape.points.length === 3 && idx === 1;
-    const r = isHovered ? baseR * 1.35 : isControlPt ? baseR * 0.95 : baseR;
+    const isControlPt =
+      shape.type === "arrow" && shape.points.length === 3 && idx === 1;
+    const r = isHovered
+      ? baseR * 1.45
+      : isControlPt
+        ? isSelected
+          ? baseR * 0.92
+          : baseR * 0.78
+        : isSelected
+          ? baseR
+          : baseR * 0.82;
     const px = p.x * w;
     const py = p.y * h;
 
     if (isControlPt) {
-      // Diamond control handle for curved arrow bend point
+      // Subtle diamond control handle for curved arrow bend point
       ctx.beginPath();
-      ctx.moveTo(px, py - r * 1.25);
-      ctx.lineTo(px + r * 1.25, py);
-      ctx.lineTo(px, py + r * 1.25);
-      ctx.lineTo(px - r * 1.25, py);
+      ctx.moveTo(px, py - r * 1.2);
+      ctx.lineTo(px + r * 1.2, py);
+      ctx.lineTo(px, py + r * 1.2);
+      ctx.lineTo(px - r * 1.2, py);
       ctx.closePath();
-      ctx.fillStyle = isHovered ? "#ffffff" : "#38bdf8";
+      ctx.fillStyle = isHovered
+        ? "#ffffff"
+        : hexWithAlpha("#38bdf8", isSelected ? 0.74 : 0.42);
       ctx.fill();
-      ctx.strokeStyle = "#09090b";
-      ctx.lineWidth = 2 * unit;
+      ctx.strokeStyle = "rgba(9, 9, 11, 0.68)";
+      ctx.lineWidth = 1.15 * unit;
+      ctx.stroke();
+    } else if (isHovered) {
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(9, 9, 11, 0.85)";
+      ctx.lineWidth = 2.6 * unit;
+      ctx.stroke();
+      ctx.strokeStyle = shape.color;
+      ctx.lineWidth = 1.5 * unit;
       ctx.stroke();
     } else {
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fillStyle = isHovered ? "#ffffff" : shape.color;
+      ctx.fillStyle = hexWithAlpha(shape.color, isSelected ? 0.72 : 0.42);
       ctx.fill();
-      ctx.strokeStyle = isSelected ? "#ffffff" : "#09090b";
-      ctx.lineWidth = (isSelected ? 2.6 : 2.2) * unit;
+      ctx.strokeStyle = isSelected
+        ? "rgba(255, 255, 255, 0.85)"
+        : "rgba(9, 9, 11, 0.62)";
+      ctx.lineWidth = (isSelected ? 1.35 : 1.1) * unit;
       ctx.stroke();
     }
   });
 
-  // Virtual bend-handle diamond on 2-point straight arrows so users know they can curve it
+  // Subtle virtual bend-handle diamond on 2-point straight arrows
   if (shape.type === "arrow" && shape.points.length === 2) {
     const mx = ((shape.points[0].x + shape.points[1].x) / 2) * w;
     const my = ((shape.points[0].y + shape.points[1].y) / 2) * h;
-    const dr = baseR * 0.82;
+    const dr = hoveredArrowMid ? baseR * 1.15 : baseR * 0.68;
     ctx.beginPath();
     ctx.moveTo(mx, my - dr);
     ctx.lineTo(mx + dr, my);
     ctx.lineTo(mx, my + dr);
     ctx.lineTo(mx - dr, my);
     ctx.closePath();
-    ctx.fillStyle = "rgba(9, 9, 11, 0.85)";
+    ctx.fillStyle = hoveredArrowMid ? "#ffffff" : "rgba(9, 9, 11, 0.42)";
     ctx.fill();
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 1.8 * unit;
+    ctx.strokeStyle = hoveredArrowMid
+      ? "#38bdf8"
+      : isSelected
+        ? "rgba(56, 189, 248, 0.72)"
+        : "rgba(255, 255, 255, 0.32)";
+    ctx.lineWidth = (hoveredArrowMid ? 1.5 : 1.05) * unit;
     ctx.stroke();
   }
 
@@ -1619,6 +1768,7 @@ export function renderShapeToCanvas(
   options?: {
     showHandles?: boolean;
     hoveredPointIndex?: number | null;
+    hoveredArrowMid?: boolean;
     isSelected?: boolean;
     /** 0..1 intro draw-on progress (default 1 = fully drawn) */
     animProgress?: number;
@@ -1758,22 +1908,16 @@ export function renderShapeToCanvas(
     ctx.lineWidth = Math.max(1.4, strokeW * 0.34);
     ctx.stroke();
 
-    // Precision anchor reticles at laser endpoints
-    const endCapR = Math.max(3.8 * unit, strokeW * 0.75);
-    const caps = animProgress >= 0.98 ? [drawPts[0], drawPts[drawPts.length - 1]] : [drawPts[0], drawPts[drawPts.length - 1]];
+    // Subtle flush endpoint micro-caps so laser lines terminate cleanly without bulky dots
+    const endCapR = Math.max(1.7 * unit, strokeW * 0.34);
+    const caps = [drawPts[0], drawPts[drawPts.length - 1]];
     for (const cap of caps) {
       ctx.beginPath();
-      ctx.arc(cap.x, cap.y, endCapR * 1.45, 0, Math.PI * 2);
-      ctx.strokeStyle = hexWithAlpha(shape.color, 0.55);
-      ctx.lineWidth = 1.6 * unit;
-      ctx.stroke();
-
-      ctx.beginPath();
       ctx.arc(cap.x, cap.y, endCapR, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
       ctx.fill();
-      ctx.strokeStyle = shape.color;
-      ctx.lineWidth = 2.2 * unit;
+      ctx.strokeStyle = hexWithAlpha(shape.color, 0.45);
+      ctx.lineWidth = Math.max(0.8, 0.95 * unit);
       ctx.stroke();
     }
   } else {
@@ -1861,13 +2005,13 @@ export function renderShapeToCanvas(
     }
     ctx.setLineDash([]);
 
-    // Precision white corner ticks on Start/Stop blocks
+    // Subtle corner registration micro-dots on Start/Stop blocks
     if (shape.type !== "no-go" && animProgress > 0.65) {
-      const tickR = Math.max(2.6 * unit, strokeW * 0.45);
+      const tickR = Math.max(1.4 * unit, strokeW * 0.24);
       for (const p of pts) {
         ctx.beginPath();
         ctx.arc(p.x, p.y, tickR, 0, Math.PI * 2);
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.34)";
         ctx.fill();
       }
     }
@@ -1883,6 +2027,7 @@ export function renderShapeToCanvas(
       h,
       options.hoveredPointIndex,
       options.isSelected,
+      options.hoveredArrowMid,
     );
   }
 }
@@ -1918,13 +2063,36 @@ export function renderHudBannerToCanvas(
   const verticalSafe = options?.verticalSafeHud ?? isPortrait;
 
   const unit = Math.max(0.65, Math.min(w, h) / 720);
-  const accent = getKeyframeAccentColor(keyframe);
-  const isGate = isGateKeyframe(keyframe) || displayTokens.length >= 2;
-  const padX = Math.round(18 * unit);
+  const laserAccents = getKeyframeLaserAccents(keyframe);
+  const isDualGate = laserAccents.length >= 2;
+  const baseAccent = getKeyframeAccentColor(keyframe);
+  const inferredAccent =
+    baseAccent !== "#ffffff"
+      ? baseAccent
+      : getRuleTokenAccentColor(label) ||
+        (displayTokens.length === 1
+          ? getRuleTokenAccentColor(displayTokens[0])
+          : null) ||
+        "#ffffff";
+
+  const coloredTokenCount = displayTokens.filter(
+    (t) => getRuleTokenAccentColor(t) !== null,
+  ).length;
+  const showPerTokenHighlight =
+    isDualGate ||
+    coloredTokenCount >= 2 ||
+    displayTokens.some((t) => {
+      const ta = getRuleTokenAccentColor(t);
+      return ta !== null && ta !== inferredAccent;
+    });
+
+  const accentStripeW = Math.max(4, Math.round(5.5 * unit));
+  const padX = Math.round(16 * unit);
   const padY = Math.round(11 * unit);
   const margin = Math.round(24 * unit);
-  const bottomSafeOffset = verticalSafe && isPortrait ? Math.round(h * 0.145) : margin;
-  const badgeFontSize = Math.round(22 * unit);
+  const bottomSafeOffset =
+    verticalSafe && isPortrait ? Math.round(h * 0.145) : margin;
+  const badgeFontSize = Math.round(21 * unit);
   let noteFontSize = Math.round(18 * unit);
 
   const displayFont = '"Space Grotesk", system-ui, -apple-system, sans-serif';
@@ -1934,23 +2102,35 @@ export function renderHudBannerToCanvas(
   ctx.globalAlpha = opacity;
 
   ctx.font = `800 ${badgeFontSize}px ${displayFont}`;
-  const badgeTextW = label ? ctx.measureText(label).width : 0;
-  const badgeBoxW = label ? badgeTextW + padX * 1.45 : 0;
+  const labelTextW = label ? ctx.measureText(label).width : 0;
 
   const maxBarW = w - margin * 2;
-  const gap = label && hasNotes ? Math.round(16 * unit) : 0;
-  const indicatorW = Math.max(3, Math.round(4.5 * unit));
+  const dividerGap = Math.round(13 * unit);
+  const dividerW = Math.max(1, Math.round(1.25 * unit));
+  const indicatorW = Math.max(3.5, Math.round(4.2 * unit));
   const indicatorGap = Math.round(7 * unit);
-  const tokenItemGap = Math.round(18 * unit);
+  const tokenItemGap = Math.round(16 * unit);
+  const dotSepText = "·";
+
+  const leftPrefixW = label
+    ? accentStripeW +
+      padX +
+      labelTextW +
+      (hasNotes ? dividerGap * 2 + dividerW : padX)
+    : accentStripeW + padX;
 
   const measureTokensRow = (fontSize: number): number => {
     if (!hasNotes) return 0;
     ctx.font = `700 ${fontSize}px ${displayFont}`;
+    const dotW = ctx.measureText(dotSepText).width;
     let total = 0;
     displayTokens.forEach((tok, idx) => {
-      if (idx > 0) total += tokenItemGap;
       const tokAccent = getRuleTokenAccentColor(tok);
-      if (tokAccent && isGate) {
+      const hasPill = Boolean(tokAccent && showPerTokenHighlight);
+      if (idx > 0) {
+        total += hasPill ? tokenItemGap : dotW + Math.round(14 * unit);
+      }
+      if (hasPill) {
         total += indicatorW + indicatorGap;
       }
       total += ctx.measureText(tok).width;
@@ -1959,10 +2139,13 @@ export function renderHudBannerToCanvas(
   };
 
   let noteRowW = measureTokensRow(noteFontSize);
-  const maxNotesAvailW = Math.max(80, maxBarW - badgeBoxW - gap - padX * 1.1);
+  const maxNotesAvailW = Math.max(80, maxBarW - leftPrefixW - padX);
   if (noteRowW > maxNotesAvailW && noteRowW > 0) {
     const scaleDown = Math.max(0.68, maxNotesAvailW / noteRowW);
-    noteFontSize = Math.max(Math.round(12 * unit), Math.floor(noteFontSize * scaleDown));
+    noteFontSize = Math.max(
+      Math.round(12 * unit),
+      Math.floor(noteFontSize * scaleDown),
+    );
     noteRowW = measureTokensRow(noteFontSize);
   }
 
@@ -1974,13 +2157,20 @@ export function renderHudBannerToCanvas(
   const activeIdx = sortedAll.findIndex((k) => k.id === keyframe.id);
   const showProgressRail = sortedAll.length >= 2 && activeIdx >= 0;
 
-  const mainRowH = Math.round(Math.max(badgeFontSize, noteFontSize) + padY * 2.0);
+  const mainRowH = Math.round(
+    Math.max(badgeFontSize, noteFontSize) + padY * 2.0,
+  );
   const railH = showProgressRail ? Math.round(18 * unit) : 0;
   const barH = mainRowH + railH;
 
-  const minRailW = showProgressRail ? Math.min(maxBarW, sortedAll.length * 30 * unit + padX * 2) : 0;
-  const contentW = Math.max(minRailW, badgeBoxW + gap + (hasNotes ? noteRowW + padX : 0));
-  const barW = Math.min(maxBarW, Math.max(badgeBoxW, contentW));
+  const minRailW = showProgressRail
+    ? Math.min(
+        maxBarW,
+        accentStripeW + sortedAll.length * 30 * unit + padX * 2,
+      )
+    : 0;
+  const contentW = hasNotes ? leftPrefixW + noteRowW + padX : leftPrefixW;
+  const barW = Math.min(maxBarW, Math.max(minRailW, contentW));
 
   const slideOffset = Math.round((1 - animProgress) * 18 * unit);
   const x = margin - slideOffset;
@@ -1991,65 +2181,117 @@ export function renderHudBannerToCanvas(
   if (animProgress < 0.999) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(margin - 4, y - 4, (barW + 8) * Math.max(0.08, animProgress), barH + 8);
+    ctx.rect(
+      margin - 4,
+      y - 4,
+      (barW + 8) * Math.max(0.08, animProgress),
+      barH + 8,
+    );
     ctx.clip();
   }
 
-  // Main HUD card backdrop (badge clipped cleanly inside outer card so inner seams stay flush)
-  ctx.fillStyle = "rgba(9, 9, 11, 0.92)";
+  // Sleek obsidian-black HUD card backdrop with grounded drop shadow
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.52)";
+  ctx.shadowBlur = Math.round(14 * unit);
+  ctx.shadowOffsetY = Math.round(3 * unit);
+  ctx.fillStyle = "rgba(6, 7, 10, 0.94)";
   roundRectPath(ctx, x, y, barW, barH, radius);
   ctx.fill();
+  ctx.restore();
 
+  // Flush left color highlight bar clipped cleanly inside the black shape
+  ctx.save();
+  roundRectPath(ctx, x, y, barW, barH, radius);
+  ctx.clip();
+  if (isDualGate) {
+    const sliceH = barH / laserAccents.length;
+    for (let aIdx = 0; aIdx < laserAccents.length; aIdx++) {
+      const sy = y + aIdx * sliceH;
+      const sh = aIdx === laserAccents.length - 1 ? y + barH - sy : sliceH;
+      ctx.fillStyle = laserAccents[aIdx];
+      ctx.fillRect(x, sy, accentStripeW, sh);
+    }
+  } else {
+    ctx.fillStyle = inferredAccent;
+    ctx.fillRect(x, y, accentStripeW, barH);
+  }
+  ctx.restore();
+
+  // Pure stark white title/badge text on black background
   if (label) {
-    const clampedBadgeW = Math.min(badgeBoxW, barW);
-    ctx.save();
-    roundRectPath(ctx, x, y, barW, barH, radius);
-    ctx.clip();
-    ctx.fillStyle = accent;
-    ctx.fillRect(x, y, clampedBadgeW, mainRowH);
-    ctx.restore();
-
-    ctx.fillStyle = isLightHex(accent) ? "#09090b" : "#ffffff";
+    const labelX = x + accentStripeW + padX;
+    const maxLabelAvailW = Math.max(24, barW - accentStripeW - padX * 2);
+    ctx.fillStyle = "#ffffff";
     ctx.font = `800 ${badgeFontSize}px ${displayFont}`;
     ctx.textBaseline = "middle";
-    ctx.textAlign = "center";
+    ctx.textAlign = "left";
     ctx.fillText(
       label,
-      x + clampedBadgeW / 2,
+      labelX,
       y + mainRowH / 2 + unit * 0.5,
+      hasNotes ? Math.min(labelTextW + 2, maxLabelAvailW) : maxLabelAvailW,
     );
+
+    if (hasNotes) {
+      const divX = labelX + labelTextW + dividerGap;
+      if (divX < x + barW - padX) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+        ctx.fillRect(
+          divX,
+          y + Math.round(padY * 0.8),
+          dividerW,
+          Math.max(8, mainRowH - Math.round(padY * 1.6)),
+        );
+      }
+    }
   }
 
   if (showProgressRail) {
     ctx.strokeStyle = "rgba(255, 255, 255, 0.10)";
     ctx.lineWidth = Math.max(1, unit);
     ctx.beginPath();
-    ctx.moveTo(x + 1, y + mainRowH);
+    ctx.moveTo(x + accentStripeW, y + mainRowH);
     ctx.lineTo(x + barW - 1, y + mainRowH);
     ctx.stroke();
   }
 
   ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
-  ctx.lineWidth = Math.max(1, 1.5 * unit);
+  ctx.lineWidth = Math.max(1, 1.35 * unit);
   roundRectPath(ctx, x, y, barW, barH, radius);
   ctx.stroke();
 
   if (hasNotes) {
-    let cursorX = x + badgeBoxW + (label ? gap * 0.85 : padX);
-    const maxRight = x + barW - padX * 0.65;
+    let cursorX = x + leftPrefixW;
+    const maxRight = x + barW - padX * 0.8;
     const centerY = y + mainRowH / 2 + unit * 0.5;
-    const pillH = Math.round(noteFontSize * 0.95);
+    const pillH = Math.round(noteFontSize * 0.88);
     ctx.font = `700 ${noteFontSize}px ${displayFont}`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
+    const dotW = ctx.measureText(dotSepText).width;
+    const dotPad = Math.round(7 * unit);
 
     for (let i = 0; i < displayTokens.length; i++) {
       const tok = displayTokens[i];
-      if (i > 0) cursorX += tokenItemGap;
+      const tokAccent = getRuleTokenAccentColor(tok);
+      const hasPill = Boolean(tokAccent && showPerTokenHighlight);
+
+      if (i > 0) {
+        if (hasPill) {
+          cursorX += tokenItemGap;
+        } else {
+          cursorX += dotPad;
+          if (cursorX + dotW < maxRight - 8) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.38)";
+            ctx.fillText(dotSepText, cursorX, centerY);
+          }
+          cursorX += dotW + dotPad;
+        }
+      }
       if (cursorX >= maxRight - 10) break;
 
-      const tokAccent = getRuleTokenAccentColor(tok);
-      if (tokAccent && isGate) {
+      if (hasPill && tokAccent) {
         ctx.fillStyle = tokAccent;
         roundRectPath(
           ctx,
@@ -2065,7 +2307,7 @@ export function renderHudBannerToCanvas(
 
       const tokW = ctx.measureText(tok).width;
       const availTokW = Math.max(12, maxRight - cursorX);
-      ctx.fillStyle = "#fafafa";
+      ctx.fillStyle = "#ffffff";
       ctx.fillText(tok, cursorX, centerY, availTokW);
       cursorX += Math.min(tokW, availTokW);
     }
@@ -2075,35 +2317,59 @@ export function renderHudBannerToCanvas(
   if (showProgressRail) {
     const railY = y + mainRowH;
     const railPadX = Math.round(10 * unit);
+    const railLeftX = x + accentStripeW + railPadX;
     const countText = `${activeIdx + 1}/${sortedAll.length}`;
     ctx.font = `700 ${Math.round(11 * unit)}px ${monoFont}`;
     const countW = ctx.measureText(countText).width + 10 * unit;
     const segGap = Math.max(3, Math.round(4 * unit));
-    const availRailW = Math.max(40, barW - railPadX * 2 - countW);
+    const availRailW = Math.max(
+      40,
+      barW - accentStripeW - railPadX * 2 - countW,
+    );
     const segW = Math.max(
       4,
       (availRailW - segGap * (sortedAll.length - 1)) / sortedAll.length,
     );
     const segH = Math.max(3.5, Math.round(4.5 * unit));
     const segY = railY + (railH - segH) / 2;
+    const segRad = Math.round(2 * unit);
 
     for (let i = 0; i < sortedAll.length; i++) {
-      const sx = x + railPadX + i * (segW + segGap);
+      const sx = railLeftX + i * (segW + segGap);
       const isCurrent = i === activeIdx;
       const isPast = i < activeIdx;
-      ctx.fillStyle = isCurrent
-        ? accent
-        : isPast
-          ? "rgba(255, 255, 255, 0.52)"
-          : "rgba(255, 255, 255, 0.16)";
-      roundRectPath(ctx, sx, segY, segW, segH, Math.round(2 * unit));
-      ctx.fill();
+      if (isCurrent && isDualGate) {
+        ctx.save();
+        roundRectPath(ctx, sx, segY, segW, segH, segRad);
+        ctx.clip();
+        const sliceW = segW / laserAccents.length;
+        for (let aIdx = 0; aIdx < laserAccents.length; aIdx++) {
+          const sliceX = sx + aIdx * sliceW;
+          const sw =
+            aIdx === laserAccents.length - 1 ? sx + segW - sliceX : sliceW;
+          ctx.fillStyle = laserAccents[aIdx];
+          ctx.fillRect(sliceX, segY, sw, segH);
+        }
+        ctx.restore();
+      } else {
+        ctx.fillStyle = isCurrent
+          ? inferredAccent
+          : isPast
+            ? "rgba(255, 255, 255, 0.52)"
+            : "rgba(255, 255, 255, 0.16)";
+        roundRectPath(ctx, sx, segY, segW, segH, segRad);
+        ctx.fill();
+      }
     }
 
-    ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
     ctx.textBaseline = "middle";
     ctx.textAlign = "right";
-    ctx.fillText(countText, x + barW - railPadX, railY + railH / 2 + unit * 0.4);
+    ctx.fillText(
+      countText,
+      x + barW - railPadX,
+      railY + railH / 2 + unit * 0.4,
+    );
   }
 
   if (animProgress < 0.999) {
@@ -2149,30 +2415,32 @@ export function renderTopCourseBadgeToCanvas(
     ctx.globalAlpha = Math.max(0, Math.min(1, options.opacity));
   }
   ctx.font = `800 ${courseFontSize}px ${displayFont}`;
-  const cw = ctx.measureText(cleanCourse).width + padX * 1.25;
+  const cw = Math.min(maxBarW, ctx.measureText(cleanCourse).width + padX * 1.25);
   const ch = Math.round(courseFontSize + padY * 1.3);
-  ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
-  roundRectPath(
-    ctx,
-    margin,
-    topSafeY,
-    Math.min(cw, maxBarW),
-    ch,
-    Math.round(5 * unit),
-  );
+  const radius = Math.round(5 * unit);
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+  ctx.shadowBlur = Math.round(10 * unit);
+  ctx.shadowOffsetY = Math.round(2 * unit);
+  ctx.fillStyle = "rgba(6, 7, 10, 0.92)";
+  roundRectPath(ctx, margin, topSafeY, cw, ch, radius);
   ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.14)";
-  ctx.lineWidth = Math.max(1, unit);
+  ctx.restore();
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = Math.max(1, 1.15 * unit);
+  roundRectPath(ctx, margin, topSafeY, cw, ch, radius);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.fillStyle = "#ffffff";
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.fillText(
     cleanCourse,
-    margin + padX * 0.6,
+    margin + padX * 0.62,
     topSafeY + ch / 2 + unit * 0.4,
-    maxBarW - padX * 1.2,
+    maxBarW - padX * 1.24,
   );
   ctx.restore();
 }
@@ -2201,7 +2469,7 @@ export function renderLiveRunTimerToCanvas(
 
   ctx.save();
 
-  // Top-left course name bug
+  // Top-left course name bug (sleek black shape + stark white text)
   const cleanCourse = (options.courseName || "").trim().toUpperCase();
   if (cleanCourse) {
     const cFont = Math.round(13 * unit);
@@ -2209,14 +2477,23 @@ export function renderLiveRunTimerToCanvas(
     const maxW = Math.round(w * 0.55);
     const cw = Math.min(maxW, ctx.measureText(cleanCourse).width + padX * 1.5);
     const ch = Math.round(cFont + padY * 1.8);
-    ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
-    roundRectPath(ctx, margin, topY, cw, ch, Math.round(5 * unit));
+    const cRad = Math.round(5 * unit);
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+    ctx.shadowBlur = Math.round(10 * unit);
+    ctx.shadowOffsetY = Math.round(2 * unit);
+    ctx.fillStyle = "rgba(6, 7, 10, 0.92)";
+    roundRectPath(ctx, margin, topY, cw, ch, cRad);
     ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.14)";
-    ctx.lineWidth = Math.max(1, unit);
+    ctx.restore();
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = Math.max(1, 1.15 * unit);
+    roundRectPath(ctx, margin, topY, cw, ch, cRad);
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.fillStyle = "#ffffff";
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     ctx.fillText(
@@ -2227,34 +2504,62 @@ export function renderLiveRunTimerToCanvas(
     );
   }
 
-  // Top-right tabular split clock (unitless 2 decimal places per ASR [SPEED-061] standard)
+  // Top-right tabular split clock: white text on black shape with traffic-light state highlight
   const timeStr = formatAnnotatorTimer(options.elapsedSec);
-  const tFont = Math.round(18 * unit);
+  const tFont = Math.round(22 * unit);
   ctx.font = `800 ${tFont}px ${monoFont}`;
   const tw = ctx.measureText(timeStr).width;
-  const boxW = Math.round(tw + padX * 1.8);
-  const boxH = Math.round(tFont + padY * 1.6);
+  const stripeW = Math.max(4, Math.round(5 * unit));
+  const boxW = Math.round(stripeW + tw + padX * 1.8);
+  const boxH = Math.round(tFont + padY * 1.65);
   const bx = w - margin - boxW;
+  const bRad = Math.round(5 * unit);
 
-  ctx.fillStyle =
+  const timerAccent =
     options.state === "finished"
-      ? "rgba(22, 163, 74, 0.92)"
-      : "rgba(9, 9, 11, 0.84)";
-  roundRectPath(ctx, bx, topY, boxW, boxH, Math.round(5 * unit));
+      ? "#ef4444"
+      : options.state === "frozen"
+        ? "#facc15"
+        : options.state === "running"
+          ? "#22c55e"
+          : "#ffffff";
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+  ctx.shadowBlur = Math.round(10 * unit);
+  ctx.shadowOffsetY = Math.round(2 * unit);
+  ctx.fillStyle = "rgba(6, 7, 10, 0.92)";
+  roundRectPath(ctx, bx, topY, boxW, boxH, bRad);
   ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  roundRectPath(ctx, bx, topY, boxW, boxH, bRad);
+  ctx.clip();
+  ctx.fillStyle = timerAccent;
+  ctx.fillRect(bx, topY, stripeW, boxH);
+  ctx.restore();
+
   ctx.strokeStyle =
     options.state === "finished"
-      ? "rgba(255, 255, 255, 0.35)"
+      ? "rgba(239, 68, 68, 0.5)"
       : options.state === "frozen"
-        ? "rgba(250, 204, 21, 0.55)"
-        : "rgba(255, 255, 255, 0.16)";
+        ? "rgba(250, 204, 21, 0.45)"
+        : options.state === "running"
+          ? "rgba(34, 197, 94, 0.48)"
+          : "rgba(255, 255, 255, 0.26)";
   ctx.lineWidth = Math.max(1, 1.3 * unit);
+  roundRectPath(ctx, bx, topY, boxW, boxH, bRad);
   ctx.stroke();
 
   ctx.fillStyle = "#ffffff";
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  ctx.fillText(timeStr, bx + boxW / 2, topY + boxH / 2 + unit * 0.5);
+  ctx.fillText(
+    timeStr,
+    bx + stripeW + (boxW - stripeW) / 2,
+    topY + boxH / 2 + unit * 0.5,
+  );
 
   ctx.restore();
 }
@@ -2271,6 +2576,7 @@ export function renderKeyframeOverlay(
     showHandles?: boolean;
     selectedShapeId?: string | null;
     hoveredVertex?: VertexHit | null;
+    hoveredArrowMidId?: string | null;
     activeEraserStroke?: AnnotatorMask | null;
     /** 0..1 intro draw-on progress (default 1 = fully drawn) */
     animProgress?: number;
@@ -2329,6 +2635,7 @@ export function renderKeyframeOverlay(
             ? options.hoveredVertex.pointIndex
             : null,
           options.selectedShapeId === shape.id,
+          options.hoveredArrowMidId === shape.id,
         );
       }
     }
@@ -2341,6 +2648,7 @@ export function renderKeyframeOverlay(
           options?.hoveredVertex?.shapeId === shape.id
             ? options.hoveredVertex.pointIndex
             : null,
+        hoveredArrowMid: options?.hoveredArrowMidId === shape.id,
         animProgress,
         opacity,
       });
@@ -2419,15 +2727,15 @@ export function renderDraftPolygonMaskToCanvas(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const r = Math.max(5.5, 6 * unit);
+  const r = Math.max(3.2, 3.8 * unit);
   pts.forEach((p, idx) => {
     const closeTarget = idx === 0 && snapToClose;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, closeTarget ? r * 1.6 : r, 0, Math.PI * 2);
-    ctx.fillStyle = closeTarget ? "#ffffff" : accent;
+    ctx.arc(p.x, p.y, closeTarget ? r * 1.7 : r, 0, Math.PI * 2);
+    ctx.fillStyle = closeTarget ? "#ffffff" : hexWithAlpha(accent, 0.58);
     ctx.fill();
-    ctx.strokeStyle = "#09090b";
-    ctx.lineWidth = 2 * unit;
+    ctx.strokeStyle = closeTarget ? accent : "rgba(9, 9, 11, 0.72)";
+    ctx.lineWidth = (closeTarget ? 1.8 : 1.2) * unit;
     ctx.stroke();
   });
   ctx.restore();
@@ -2600,15 +2908,15 @@ export function renderDraftShapeToCanvas(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const r = Math.max(6, 7 * unit);
+  const r = Math.max(3.2, 3.8 * unit);
   pts.forEach((p, idx) => {
     const isCloseTarget = !isDragBox && idx === 0 && snapToClose;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, isCloseTarget ? r * 1.65 : r, 0, Math.PI * 2);
-    ctx.fillStyle = isCloseTarget ? "#ffffff" : color;
+    ctx.arc(p.x, p.y, isCloseTarget ? r * 1.7 : r, 0, Math.PI * 2);
+    ctx.fillStyle = isCloseTarget ? "#ffffff" : hexWithAlpha(color, 0.58);
     ctx.fill();
-    ctx.strokeStyle = "#09090b";
-    ctx.lineWidth = 2.2 * unit;
+    ctx.strokeStyle = isCloseTarget ? color : "rgba(9, 9, 11, 0.72)";
+    ctx.lineWidth = (isCloseTarget ? 1.8 : 1.2) * unit;
     ctx.stroke();
   });
 
@@ -2640,16 +2948,6 @@ function hexWithAlpha(hex: string, alpha: number): string {
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function isLightHex(hex: string): boolean {
-  const clean = hex.replace("#", "");
-  if (clean.length !== 6) return false;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62;
 }
 
 /**
@@ -2704,15 +3002,6 @@ function escXml(str) {
     .replace(/"/g, "&quot;");
 }
 
-function isLightHex(hex) {
-  const c = String(hex || "").replace("#", "");
-  if (c.length !== 6) return false;
-  const r = parseInt(c.slice(0, 2), 16);
-  const g = parseInt(c.slice(2, 4), 16);
-  const b = parseInt(c.slice(4, 6), 16);
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
-}
-
 function probeVideo(file) {
   const raw = run("ffprobe", [
     "-v", "error",
@@ -2758,14 +3047,14 @@ function shapeToSvg(shape, w, h, unit) {
   }
 
   if (shape.type === "laser" || pts.length < 3) {
-    const capR = Math.max(3.5 * unit, strokeW * 0.75);
+    const capR = Math.max(1.7 * unit, strokeW * 0.34);
     const first = pts[0];
     const last = pts[pts.length - 1];
     return \`
       <polyline points="\${ptsStr}" fill="none" stroke="rgba(0,0,0,0.72)" stroke-width="\${casingW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />
       <polyline points="\${ptsStr}" fill="none" stroke="\${shape.color}" stroke-width="\${strokeW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)" />
-      <circle cx="\${first.x.toFixed(2)}" cy="\${first.y.toFixed(2)}" r="\${capR.toFixed(2)}" fill="#ffffff" stroke="\${shape.color}" stroke-width="\${(2 * unit).toFixed(2)}" />
-      <circle cx="\${last.x.toFixed(2)}" cy="\${last.y.toFixed(2)}" r="\${capR.toFixed(2)}" fill="#ffffff" stroke="\${shape.color}" stroke-width="\${(2 * unit).toFixed(2)}" />
+      <circle cx="\${first.x.toFixed(2)}" cy="\${first.y.toFixed(2)}" r="\${capR.toFixed(2)}" fill="#ffffff" fill-opacity="0.52" stroke="\${shape.color}" stroke-opacity="0.45" stroke-width="\${Math.max(0.8, 0.95 * unit).toFixed(2)}" />
+      <circle cx="\${last.x.toFixed(2)}" cy="\${last.y.toFixed(2)}" r="\${capR.toFixed(2)}" fill="#ffffff" fill-opacity="0.52" stroke="\${shape.color}" stroke-opacity="0.45" stroke-width="\${Math.max(0.8, 0.95 * unit).toFixed(2)}" />
     \`;
   }
 
@@ -2819,27 +3108,44 @@ function renderKeyframeOverlayPng(kf, w, h, outFile) {
 
   if (PROJECT.showHudOverlay !== false) {
     const label = String(kf.label || "").trim().toUpperCase();
-    const note = String(kf.note || "").trim().toUpperCase();
+    const rawNote = String(kf.note || "").trim().toUpperCase();
+    const note = label && rawNote === label ? "" : rawNote;
     const accent = (kf.shapes && kf.shapes[0] && kf.shapes[0].color) || "#ffffff";
     const margin = Math.round(24 * unit);
-    const padX = Math.round(18 * unit);
+    const stripeW = Math.max(4, Math.round(5.5 * unit));
+    const padX = Math.round(16 * unit);
     const padY = Math.round(11 * unit);
-    const badgeFont = Math.round(22 * unit);
+    const badgeFont = Math.round(21 * unit);
     const noteFont = Math.round(18 * unit);
-    const barH = Math.round(Math.max(badgeFont, noteFont) + padY * 2.1);
-    const badgeW = label ? Math.round(label.length * badgeFont * 0.68 + padX * 1.4) : 0;
-    const noteW = note ? Math.round(note.length * noteFont * 0.62 + padX * 1.5) : 0;
-    const barW = Math.min(w - margin * 2, Math.max(badgeW, badgeW + noteW + (label && note ? padX : 0)));
+    const divGap = Math.round(13 * unit);
+    const barH = Math.round(Math.max(badgeFont, noteFont) + padY * 2.0);
+    const labelW = label ? Math.round(label.length * badgeFont * 0.64) : 0;
+    const noteW = note ? Math.round(note.length * noteFont * 0.62) : 0;
+    const contentW =
+      stripeW +
+      padX +
+      labelW +
+      (label && note ? divGap * 2 + 1 : 0) +
+      noteW +
+      padX;
+    const barW = Math.min(w - margin * 2, Math.max(stripeW + padX * 2, contentW));
     const y = h - margin - barH;
     const r = Math.round(6 * unit);
+    const labelX = margin + stripeW + padX;
+    const divX = labelX + labelW + divGap;
+    const noteX = label ? divX + 1 + divGap : labelX;
 
     if (label || note) {
-      const badgeTextColor = isLightHex(accent) ? "#09090b" : "#ffffff";
       hudSvg += \`
-        <rect x="\${margin}" y="\${y}" width="\${barW}" height="\${barH}" rx="\${r}" fill="rgba(9,9,11,0.88)" stroke="rgba(255,255,255,0.16)" stroke-width="\${Math.max(1, 1.5 * unit)}" />
-        \${label ? \`<rect x="\${margin}" y="\${y}" width="\${Math.min(badgeW, barW)}" height="\${barH}" rx="\${r}" fill="\${accent}" />
-        <text x="\${margin + Math.min(badgeW, barW) / 2}" y="\${y + barH / 2 + badgeFont * 0.34}" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="\${badgeFont}" fill="\${badgeTextColor}">\${escXml(label)}</text>\` : ""}
-        \${note ? \`<text x="\${margin + badgeW + (label ? padX * 0.9 : padX)}" y="\${y + barH / 2 + noteFont * 0.34}" font-family="sans-serif" font-weight="700" font-size="\${noteFont}" fill="#fafafa">\${escXml(note)}</text>\` : ""}
+        <clipPath id="hud-card-clip">
+          <rect x="\${margin}" y="\${y}" width="\${barW}" height="\${barH}" rx="\${r}" />
+        </clipPath>
+        <rect x="\${margin}" y="\${y}" width="\${barW}" height="\${barH}" rx="\${r}" fill="rgba(6,7,10,0.94)" />
+        <rect x="\${margin}" y="\${y}" width="\${stripeW}" height="\${barH}" fill="\${accent}" clip-path="url(#hud-card-clip)" />
+        <rect x="\${margin}" y="\${y}" width="\${barW}" height="\${barH}" rx="\${r}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="\${Math.max(1, 1.35 * unit)}" />
+        \${label ? \`<text x="\${labelX}" y="\${y + barH / 2 + badgeFont * 0.34}" font-family="sans-serif" font-weight="800" font-size="\${badgeFont}" fill="#ffffff">\${escXml(label)}</text>\` : ""}
+        \${label && note ? \`<rect x="\${divX}" y="\${y + Math.round(padY * 0.8)}" width="\${Math.max(1, Math.round(1.25 * unit))}" height="\${Math.max(8, barH - Math.round(padY * 1.6))}" fill="rgba(255,255,255,0.18)" />\` : ""}
+        \${note ? \`<text x="\${noteX}" y="\${y + barH / 2 + noteFont * 0.34}" font-family="sans-serif" font-weight="700" font-size="\${noteFont}" fill="#ffffff">\${escXml(note)}</text>\` : ""}
       \`;
     }
 
@@ -2849,7 +3155,7 @@ function renderKeyframeOverlayPng(kf, w, h, outFile) {
       const cw = Math.min(w - margin * 2, Math.round(course.length * cFont * 0.66 + padX * 1.4));
       const ch = Math.round(cFont + padY * 1.3);
       hudSvg += \`
-        <rect x="\${margin}" y="\${margin}" width="\${cw}" height="\${ch}" rx="\${Math.round(5 * unit)}" fill="rgba(9,9,11,0.74)" stroke="rgba(255,255,255,0.14)" stroke-width="\${Math.max(1, unit)}" />
+        <rect x="\${margin}" y="\${margin}" width="\${cw}" height="\${ch}" rx="\${Math.round(5 * unit)}" fill="rgba(6,7,10,0.92)" stroke="rgba(255,255,255,0.16)" stroke-width="\${Math.max(1, 1.15 * unit)}" />
         <text x="\${margin + padX * 0.65}" y="\${margin + ch / 2 + cFont * 0.34}" font-family="sans-serif" font-weight="800" font-size="\${cFont}" fill="#ffffff">\${escXml(course)}</text>
       \`;
     }

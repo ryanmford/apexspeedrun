@@ -365,6 +365,21 @@ async function run() {
     }),
   );
 
+  // Prerender ASR Studio at /studio (and legacy /admin/annotator) as noindex so direct loads return 200 without entering sitemap
+  const studioHtml = injectMetaTags(baseHtml, {
+    title: "ASR STUDIO — APEX SPEED RUN",
+    description:
+      "PRECISION FRAME TIMING AND COURSE OVERLAY STUDIO FOR APEX SPEED RUN.",
+    canonicalUrl: null,
+    ogImageUrl: `${BASE_URL}/og/home.png`,
+    ogImageWidth: MAPBOX_OG_WIDTH,
+    ogImageHeight: MAPBOX_OG_HEIGHT,
+    noIndex: true,
+    jsonLd: webAppJsonLd,
+  });
+  await writeStaticPage(["studio"], studioHtml);
+  await writeStaticPage(["admin", "annotator"], studioHtml);
+
   // GitHub Pages SPA 404 fallback: keep noindex and omit canonical/og:url so crawlers never see
   // a self-contradictory canonical="/", while still emitting neutral live-count brand OG tags
   // so newly added players/courses shared before the next hourly rebuild never cache "Page Not Found".

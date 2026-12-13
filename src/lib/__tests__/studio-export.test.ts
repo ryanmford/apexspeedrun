@@ -1,0 +1,423 @@
+import { describe, expect, it } from "vitest";
+import {
+  type CompareClipSpec,
+  computeCompareCellRects,
+  computeCompareMasterWindow,
+  computeCoverDrawPlacement,
+  computeStopwatchClock,
+  computeStopwatchTrimWindow,
+  getCompareLayoutsForCount,
+  getDefaultCompareLayout,
+  mapRelTimeToClipTime,
+  resolveCompareCanvasDimensions,
+  resolveStopwatchCustomTrimWindow,
+} from "../studio-export";
+import { resolveStudioToolFromParams } from "../../components/views/ASRStudioView";
+
+describe("ASR Studio — Multi-Tool Routing, Stopwatch & Side-by-Side Compare Engine", () => {
+  it("routes /studio to clean Hub by default while preserving ?tool= and ?course= deep links", () => {
+    expect(resolveStudioToolFromParams(new URLSearchParams(""))).toBe("hub");
+    expect(resolveStudioToolFromParams(new URLSearchParams("tool=timer"))).toBe(
+      "timer",
+    );
+    expect(
+      resolveStudioToolFromParams(new URLSearchParams("tool=stopwatch")),
+    ).toBe("timer");
+    expect(
+      resolveStudioToolFromParams(new URLSearchParams("tool=compare")),
+    ).toBe("compare");
+    expect(
+      resolveStudioToolFromParams(new URLSearchParams("tool=checkpoints")),
+    ).toBe("checkpoints");
+    expect(
+      resolveStudioToolFromParams(new URLSearchParams("course=tivoli-sprint")),
+    ).toBe("checkpoints");
+  });
+
+  it("holds stopwatch at 0.00 pre-start, runs live, and locks statically on final time after finish", () => {
+    const pre = computeStopwatchClock(1.25, 2.5, 14.84);
+    expect(pre.state).toBe("pre");
+    expect(pre.elapsedSec).toBe(0);
+    expect(pre.finalSec).toBeCloseTo(12.34, 5);
+
+    const mid = computeStopwatchClock(6.5, 2.5, 14.84);
+    expect(mid.state).toBe("running");
+    expect(mid.elapsedSec).toBeCloseTo(4.0, 5);
+
+    const atFinish = computeStopwatchClock(14.84, 2.5, 14.84);
+    expect(atFinish.state).toBe("finished");
+    expect(atFinish.elapsedSec).toBeCloseTo(12.34, 5);
+
+    // Static hold while celebration / run-out continues playing
+    const postRoll = computeStopwatchClock(19.9, 2.5, 14.84);
+    expect(postRoll.state).toBe("finished");
+    expect(postRoll.elapsedSec).toBeCloseTo(12.34, 5);
+  });
+
+  it("defaults Stopwatch trimming to full untrimmed clip and clamps optional custom In/Out bounds cleanly", () => {
+    // Default (omitted padPreset) = no trimming
+    expect(computeStopwatchTrimWindow(22, 3.5, 15.2)).toEqual({
+      startSec: 0,
+      endSec: 22,
+    });
+    expect(computeStopwatchTrimWindow(22, 3.5, 15.2, "full")).toEqual({
+      startSec: 0,
+      endSec: 22,
+    });
+    expect(computeStopwatchTrimWindow(22, 3.5, 15.2, 2)).toEqual({
+      startSec: 1.5,
+      endSec: 17.2,
+    });
+
+    // Custom In / Out window resolution
+    expect(resolveStopwatchCustomTrimWindow(22)).toEqual({
+      startSec: 0,
+      endSec: 22,
+    });
+    expect(resolveStopwatchCustomTrimWindow(22, 2.15, 17.8)).toEqual({
+      startSec: 2.15,
+      endSec: 17.8,
+    });
+    expect(resolveStopwatchCustomTrimWindow(22, -4, 99)).toEqual({
+      startSec: 0,
+      endSec: 22,
+    });
+  });
+
+  it("partitions 2, 3, and 4 clips across 9:16, 16:9, and 1:1 canvases without gaps or overflow", () => {
+    expect(getDefaultCompareLayout(2, "9:16")).toBe("2-stack");
+    expect(getDefaultCompareLayout(2, "16:9")).toBe("2-side");
+    expect(getDefaultCompareLayout(3, "9:16")).toBe("3-stack");
+    expect(getDefaultCompareLayout(3, "16:9")).toBe("3-side");
+    expect(getDefaultCompareLayout(4, "9:16")).toBe("4-grid");
+    expect(getDefaultCompareLayout(4, "16:9")).toBe("4-grid");
+
+    expect(resolveCompareCanvasDimensions("9:16", 1920)).toEqual({
+      width: 1080,
+      height: 1920,
+    });
+    expect(resolveCompareCanvasDimensions("16:9", 3840)).toEqual({
+      width: 3840,
+      height: 2160,
+    });
+
+    for (const count of [2, 3, 4] as const) {
+      const layouts = getCompareLayoutsForCount(count);
+      for (const opt of layouts) {
+        const rects = computeCompareCellRects(1080, 1920, count, opt.id, 4);
+        expect(rects).toHaveLength(count);
+        for (const r of rects) {
+          expect(r.x).toBeGreaterThanOrEqual(0);
+          expect(r.y).toBeGreaterThanOrEqual(0);
+          expect(r.width).toBeGreaterThan(100);
+          expect(r.height).toBeGreaterThan(100);
+          expect(r.x + r.width).toBeLessThanOrEqual(1080);
+          expect(r.y + r.height).toBeLessThanOrEqual(1920);
+        }
+      }
+    }
+  });
+
+  it("locks multi-run Anchor-Point Sync to virtual t = 0.00, defaults to full untrimmed span, and supports custom In/Out", () => {
+    const clips: CompareClipSpec[] = [
+      {
+        id: "a",
+        label: "Run A",
+        file: null,
+        videoUrl: "blob:a",
+        durationSec: 20,
+        width: 1080,
+        height: 1920,
+        fps: 60,
+        syncSec: 3.42,
+        finishSec: 15.82, // 12.40 run
+        panX: 0,
+        panY: 0,
+        zoom: 1,
+      },
+      {
+        id: "b",
+        label: "Run B",
+        file: null,
+        videoUrl: "blob:b",
+        durationSec: 18,
+        width: 1080,
+        height: 1920,
+        fps: 60,
+        syncSec: 1.15,
+        finishSec: 13.93, // 12.78 run (+0.38)
+        panX: 0,
+        panY: 0,
+        zoom: 1,
+      },
+    ];
+
+    // At t_rel = 0.00, both athletes hit their start touch simultaneously
+    expect(mapRelTimeToClipTime(clips[0], 0)).toBeCloseTo(3.42, 5);
+    expect(mapRelTimeToClipTime(clips[1], 0)).toBeCloseTo(1.15, 5);
+
+    // Default (omitted padPreset) = full synchronized span without auto-trimming
+    const fullWin = computeCompareMasterWindow(clips);
+    expect(fullWin.minRelSec).toBeCloseTo(-3.42, 5);
+    expect(fullWin.maxRelSec).toBeCloseTo(16.85, 5);
+    expect(fullWin.fastestRunSec).toBeCloseTo(12.4, 5);
+
+    // Custom In / Out relative trim window
+    const customWin = computeCompareMasterWindow(clips, "full", {
+      inRelSec: -0.75,
+      outRelSec: 13.5,
+    });
+    expect(customWin.minRelSec).toBeCloseTo(-0.75, 5);
+    expect(customWin.maxRelSec).toBeCloseTo(13.5, 5);
+
+    const paddedWin = computeCompareMasterWindow(clips, 2);
+    expect(paddedWin.minRelSec).toBeCloseTo(-2, 5);
+    expect(paddedWin.maxRelSec).toBeCloseTo(14.78, 5);
+  });
+
+  it("computes cover crop placement with panX/panY clamped strictly to cell bounds", () => {
+    const cell = { x: 0, y: 0, width: 540, height: 960 };
+    const centered = computeCoverDrawPlacement(1920, 1080, cell, 0, 0, 1);
+    expect(centered.drawH).toBeCloseTo(960, 3);
+    expect(centered.drawW).toBeGreaterThan(540);
+    expect(centered.dx).toBeLessThan(0);
+
+    const leftEdge = computeCoverDrawPlacement(1920, 1080, cell, -1, 0, 1);
+    expect(leftEdge.dx).toBeCloseTo(0, 3);
+
+    const rightEdge = computeCoverDrawPlacement(1920, 1080, cell, 1, 0, 1);
+    expect(rightEdge.dx + rightEdge.drawW).toBeCloseTo(540, 3);
+  });
+
+  it("enforces tabless non-colliding headers, no auto-trim presets, simplified 'Export' CTAs, and unified single-line 1f transport", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const root = process.cwd();
+
+    const studioHeaderSrc = fs.readFileSync(
+      path.join(root, "src/components/views/studio/StudioHeader.tsx"),
+      "utf8",
+    );
+    const annotatorTopBarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorTopBar.tsx"),
+      "utf8",
+    );
+    const stopwatchSrc = fs.readFileSync(
+      path.join(root, "src/components/views/studio/ASRStopwatchTool.tsx"),
+      "utf8",
+    );
+    const compareSrc = fs.readFileSync(
+      path.join(root, "src/components/views/studio/ASRCompareTool.tsx"),
+      "utf8",
+    );
+    const checkpointsTransportSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src/components/views/annotator/AnnotatorTransportBar.tsx",
+      ),
+      "utf8",
+    );
+    const exportModalSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorExportModal.tsx"),
+      "utf8",
+    );
+    const hubSrc = fs.readFileSync(
+      path.join(root, "src/components/views/studio/StudioHubLanding.tsx"),
+      "utf8",
+    );
+
+    // 1. Redundant Overview & Stopwatch top nav tabs removed; mobile header protected against collision
+    expect(studioHeaderSrc).not.toContain("Overview");
+    expect(studioHeaderSrc).not.toContain("Stopwatch");
+    expect(studioHeaderSrc).toContain("min-w-0 overflow-hidden");
+    expect(annotatorTopBarSrc).not.toContain("Overview");
+    expect(annotatorTopBarSrc).not.toContain("· Checkpoints");
+    expect(annotatorTopBarSrc).toContain("min-w-0 overflow-hidden");
+    expect(annotatorTopBarSrc).toContain("<span>Export</span>");
+    expect(annotatorTopBarSrc).not.toContain("Export MP4");
+
+    // 2. Unified single-line 1f transport + no auto-trim preset buttons
+    for (const src of [stopwatchSrc, compareSrc, checkpointsTransportSrc]) {
+      expect(src).not.toContain("ChevronsLeft");
+      expect(src).not.toContain("ChevronsRight");
+      expect(src).not.toContain("<span>5f</span>");
+      expect(src).not.toContain("±1.00");
+      expect(src).not.toContain("±2.00");
+      expect(src).not.toContain("±2s");
+      expect(src).toContain("<span>1f</span>");
+      expect(src).toContain("flex-nowrap");
+    }
+
+    // 3. Simplified Export CTAs free of MP4 jargon
+    expect(stopwatchSrc).toContain("<span>Export</span>");
+    expect(stopwatchSrc).not.toContain("Export MP4");
+    expect(stopwatchSrc).not.toContain("Export Timed MP4");
+    expect(compareSrc).toContain("<span>Export</span>");
+    expect(compareSrc).not.toContain("Export MP4");
+    expect(compareSrc).not.toContain("Compare MP4");
+    expect(exportModalSrc).toContain("<span>Export</span>");
+    expect(exportModalSrc).not.toContain("Render &amp; download");
+    expect(exportModalSrc).not.toContain("Download MP4");
+
+    expect(hubSrc).toContain("onClick={() => onSelectTool(card.id)}");
+  });
+
+  it("defaults Stopwatch HUD to top-center, scales seamlessly with edge clamping, and renders White -> Green -> Red traffic-light highlights", async () => {
+    const {
+      renderStopwatchHudToCanvas,
+      renderCompareCellHud,
+      resolveNearestStopwatchHudPosition,
+    } = await import("../studio-export");
+
+    function createMockHudCtx() {
+      const rectFills: { fillStyle: string; x: number; y: number; w: number; h: number }[] = [];
+      const textDraws: { text: string; fillStyle: string; font: string }[] = [];
+      let fillStyle = "#000000";
+      let strokeStyle = "#000000";
+      let font = "16px monospace";
+
+      const ctx = {
+        get fillStyle() {
+          return fillStyle;
+        },
+        set fillStyle(v: string) {
+          fillStyle = v;
+        },
+        get strokeStyle() {
+          return strokeStyle;
+        },
+        set strokeStyle(v: string) {
+          strokeStyle = v;
+        },
+        get font() {
+          return font;
+        },
+        set font(v: string) {
+          font = v;
+        },
+        lineWidth: 1,
+        shadowColor: "transparent",
+        shadowBlur: 0,
+        shadowOffsetY: 0,
+        textAlign: "left" as CanvasTextAlign,
+        textBaseline: "middle" as CanvasTextBaseline,
+        save: () => {},
+        restore: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        arcTo: () => {},
+        closePath: () => {},
+        rect: () => {},
+        fill: () => {},
+        stroke: () => {},
+        clip: () => {},
+        fillRect: (x: number, y: number, w: number, h: number) => {
+          rectFills.push({ fillStyle: String(fillStyle), x, y, w, h });
+        },
+        fillText: (text: string) => {
+          textDraws.push({ text, fillStyle: String(fillStyle), font });
+        },
+        measureText: (text: string) => {
+          const pxMatch = /(\d+)px/.exec(font);
+          const px = pxMatch ? Number(pxMatch[1]) : 24;
+          return { width: text.length * px * 0.62 } as TextMetrics;
+        },
+      } as unknown as CanvasRenderingContext2D;
+
+      return { ctx, rectFills, textDraws };
+    }
+
+    // 1. Default position is top-center & pre-start 0.00 renders white stripe + white text
+    const preMock = createMockHudCtx();
+    const defaultBox = renderStopwatchHudToCanvas(preMock.ctx, 1080, 1920, {
+      elapsedSec: 0,
+      state: "pre",
+    });
+    expect(defaultBox).not.toBeNull();
+    if (!defaultBox) return;
+    const boxCenterX = defaultBox.x + defaultBox.width / 2;
+    expect(Math.abs(boxCenterX - 540)).toBeLessThanOrEqual(2);
+    expect(defaultBox.y).toBeLessThan(300);
+    expect(preMock.rectFills.some((r) => r.fillStyle === "#ffffff")).toBe(true);
+    expect(
+      preMock.textDraws.find((t) => t.text === "0.00")?.fillStyle,
+    ).toBe("#ffffff");
+
+    // 2. Running state turns Green (#22c55e) & Finished state turns Red (#ef4444)
+    const runMock = createMockHudCtx();
+    renderStopwatchHudToCanvas(runMock.ctx, 1080, 1920, {
+      elapsedSec: 6.45,
+      state: "running",
+    });
+    expect(runMock.rectFills.some((r) => r.fillStyle === "#22c55e")).toBe(true);
+
+    const stopMock = createMockHudCtx();
+    renderStopwatchHudToCanvas(stopMock.ctx, 1080, 1920, {
+      elapsedSec: 12.84,
+      state: "finished",
+    });
+    expect(stopMock.rectFills.some((r) => r.fillStyle === "#ef4444")).toBe(true);
+
+    // 3. Seamless numeric scaling grows smoothly and clamps safely inside frame bounds
+    const smallBox = renderStopwatchHudToCanvas(createMockHudCtx().ctx, 1080, 1920, {
+      elapsedSec: 12.84,
+      state: "finished",
+      scale: 0.65,
+    });
+    const largeBox = renderStopwatchHudToCanvas(createMockHudCtx().ctx, 1080, 1920, {
+      elapsedSec: 12.84,
+      state: "finished",
+      scale: 2.4,
+      label: "SUPER LONG COURSE OVERLAY TITLE",
+    });
+    expect(smallBox!.height).toBeLessThan(defaultBox.height);
+    expect(largeBox!.height).toBeGreaterThan(defaultBox.height);
+    expect(largeBox!.x).toBeGreaterThanOrEqual(10);
+    expect(largeBox!.x + largeBox!.width).toBeLessThanOrEqual(1070);
+
+    // 4. Drag-to-snap grid maps normalized stage coordinates across all 6 anchor positions
+    expect(resolveNearestStopwatchHudPosition(0.5, 0.12)).toBe("top-center");
+    expect(resolveNearestStopwatchHudPosition(0.1, 0.15)).toBe("top-left");
+    expect(resolveNearestStopwatchHudPosition(0.88, 0.2)).toBe("top-right");
+    expect(resolveNearestStopwatchHudPosition(0.5, 0.85)).toBe("bottom-center");
+    expect(resolveNearestStopwatchHudPosition(0.12, 0.85)).toBe("bottom-left");
+    expect(resolveNearestStopwatchHudPosition(0.9, 0.85)).toBe("bottom-right");
+
+    // 5. Compare per-cell HUD clocks match White -> Green -> Red traffic-light states
+    const cell = { x: 0, y: 0, width: 540, height: 960 };
+    const cmpPre = createMockHudCtx();
+    renderCompareCellHud(cmpPre.ctx, cell, {
+      label: "Run A",
+      relSec: -0.5,
+      runDurationSec: 11.9,
+      fastestRunSec: 11.9,
+      compareFinishedCount: 2,
+      showTimer: true,
+    });
+    expect(cmpPre.rectFills.some((r) => r.fillStyle === "#ffffff")).toBe(true);
+
+    const cmpRun = createMockHudCtx();
+    renderCompareCellHud(cmpRun.ctx, cell, {
+      label: "Run A",
+      relSec: 4.2,
+      runDurationSec: 11.9,
+      fastestRunSec: 11.9,
+      compareFinishedCount: 2,
+      showTimer: true,
+    });
+    expect(cmpRun.rectFills.some((r) => r.fillStyle === "#22c55e")).toBe(true);
+
+    const cmpFin = createMockHudCtx();
+    renderCompareCellHud(cmpFin.ctx, cell, {
+      label: "Run B",
+      relSec: 12.5,
+      runDurationSec: 12.28,
+      fastestRunSec: 11.9,
+      compareFinishedCount: 2,
+      showTimer: true,
+      hudScale: 1.35,
+    });
+    expect(cmpFin.rectFills.some((r) => r.fillStyle === "#ef4444")).toBe(true);
+    expect(cmpFin.textDraws.some((t) => t.text === "+0.38")).toBe(true);
+  });
+});

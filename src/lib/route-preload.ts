@@ -49,6 +49,13 @@ export function resolveInitialRouteKeys(
   if (firstSegment === "rankings" || firstSegment === "stats") return ["rankings"];
   if (firstSegment === "hof" || firstSegment === "wof") return ["rankings", "hof"];
   if (firstSegment === "submit") return ["home", "submit"];
+  if (
+    firstSegment === "studio" ||
+    firstSegment === "annotator" ||
+    (firstSegment === "admin" && parts[1] === "annotator")
+  ) {
+    return ["studio"];
+  }
   return [];
 }
 
@@ -143,5 +150,9 @@ export function preloadRouteChunk(
     if (preloadedChunks.has("inspector")) return;
     preloadedChunks.add("inspector");
     void import("../components/inspector/InspectorBody");
+  } else if (itemId === "studio") {
+    if (preloadedChunks.has("studio")) return;
+    preloadedChunks.add("studio");
+    void import("../components/views/ASRStudioView");
   }
 }

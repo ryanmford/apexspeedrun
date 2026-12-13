@@ -431,9 +431,15 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const validRegion = resolvePageMeta(minimalState, "/regions/denver", new URLSearchParams());
     expect(validRegion.notFound).toBe(false);
 
-    const annotatorMeta = resolvePageMeta(minimalState, "/admin/annotator", new URLSearchParams());
-    expect(annotatorMeta.notFound).toBe(false);
-    expect(annotatorMeta.noIndex).toBe(true);
+    const studioMeta = resolvePageMeta(minimalState, "/studio", new URLSearchParams());
+    expect(studioMeta.title).toBe("ASR STUDIO — APEX SPEED RUN");
+    expect(studioMeta.notFound).toBe(false);
+    expect(studioMeta.noIndex).toBe(true);
+
+    const legacyAnnotatorMeta = resolvePageMeta(minimalState, "/admin/annotator", new URLSearchParams());
+    expect(legacyAnnotatorMeta.title).toBe("ASR STUDIO — APEX SPEED RUN");
+    expect(legacyAnnotatorMeta.notFound).toBe(false);
+    expect(legacyAnnotatorMeta.noIndex).toBe(true);
   });
 
   it("enforces byte-bounded LRU eviction on OgImageCache", () => {
@@ -1075,7 +1081,9 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(agentsMd).toContain("Icon-Only Mobile Bottom Nav (`ASRNavDock`)");
 
     const appSrc = fs.readFileSync(path.join(root, "src", "App.tsx"), "utf-8");
+    expect(appSrc).toContain('path="/studio"');
     expect(appSrc).toContain('path="/admin/annotator"');
+    expect(appSrc).toContain("<LegacyStudioRedirect />");
     expect(appSrc).toContain('path="/stats"');
     expect(appSrc).toContain('params.set("mode", "hof")');
 
@@ -1104,12 +1112,14 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "common", "ASRFooter.tsx"),
       "utf-8",
     );
+    expect(footerSrc).not.toContain("/studio");
     expect(footerSrc).not.toContain("/admin/annotator");
 
     const courseDetailsSrc = fs.readFileSync(
       path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
       "utf-8",
     );
+    expect(courseDetailsSrc).not.toContain("/studio");
     expect(courseDetailsSrc).not.toContain("/admin/annotator");
   });
 
