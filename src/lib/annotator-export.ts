@@ -1,5 +1,4 @@
-import { ArrayBufferTarget, Muxer } from "mp4-muxer";
-import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from "mediabunny";
+import type { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import {
   type AnnotatorKeyframe,
   computeFreezeAnimState,
@@ -308,6 +307,7 @@ async function resolveAvcEncoderConfig(
 export async function probeVideoFile(
   file: File,
 ): Promise<ProbedVideoMeta | null> {
+  const { ALL_FORMATS, BlobSource, Input } = await import("mediabunny");
   const input = new Input({
     source: new BlobSource(file),
     formats: ALL_FORMATS,
@@ -832,6 +832,9 @@ async function exportWithSequentialDecoder(
     throw new Error("SEQUENTIAL_UNAVAILABLE");
   }
 
+  const [{ ALL_FORMATS, BlobSource, Input, VideoSampleSink }, { ArrayBufferTarget, Muxer }] =
+    await Promise.all([import("mediabunny"), import("mp4-muxer")]);
+
   const input = new Input({
     source: new BlobSource(sourceFile),
     formats: ALL_FORMATS,
@@ -1355,6 +1358,7 @@ async function exportWithSeekFallback(
 
   if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
 
+  const { ArrayBufferTarget, Muxer } = await import("mp4-muxer");
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
@@ -1917,3 +1921,53 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export function canShareMediaBlob(blob: Blob, filename: string): boolean {
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function" ||
+    typeof File === "undefined"
+  ) {
+    return false;
+  }
+  try {
+    const file = new File([blob], filename, {
+      type: blob.type || "video/mp4",
+    });
+    return navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+export async function shareMediaBlob(
+  blob: Blob,
+  filename: string,
+  title?: string,
+): Promise<"shared" | "cancelled" | "unsupported"> {
+  if (!canShareMediaBlob(blob, filename)) {
+    return "unsupported";
+  }
+  try {
+    const file = new File([blob], filename, {
+      type: blob.type || "video/mp4",
+    });
+    await navigator.share({
+      files: [file],
+      ...(title ? { title } : {}),
+    });
+    return "shared";
+  } catch (err) {
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "name" in err &&
+      (err as { name?: string }).name === "AbortError"
+    ) {
+      return "cancelled";
+    }
+    return "unsupported";
+  }
+}
+

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Plus,
   Eye,
@@ -6,12 +7,17 @@ import {
   ExternalLink,
   Copy,
   Check,
+  LocateFixed,
   MapPin,
+  Timer,
   X,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
+import { fetchCourseDetail } from "../../hooks/useASRData";
 import { ThemeContext } from "../../theme-context";
+import { consumeModalHistorySlotForNavigation } from "../../hooks/useModalBehavior";
+import { computeSimulatedPlacement } from "../../lib/asr-simulation";
 import {
   CONFIG,
   cn,
@@ -31,13 +37,19 @@ import { InspectorSegmentedControl } from "./ASRPrimitives";
 import type { CourseData } from "../../types";
 
 export function ASRSubmitModal() {
+  const navigate = useNavigate();
   const isOpen = useAppStore((s) => s.isSubmitModalOpen);
   const setIsOpen = useAppStore((s) => s.setIsSubmitModalOpen);
   const submitDraft = useAppStore((s) => s.submitDraft);
   const submitContext = useAppStore((s) => s.submitContext);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const atMet = useDataStore((s) => s.atMet);
+  const cMet = useDataStore((s) => s.cMet);
   const masterCourseList = useDataStore((s) => s.masterCourseList);
+  const courseRecords_M_AT = useDataStore((s) => s.courseRecords_M_AT);
+  const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
+  const snapshotKind = useDataStore((s) => s.snapshotKind);
+  const hydratedCourses = useDataStore((s) => s.hydratedCourses);
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
   const isDark = theme === "dark";
   const [submitMode, setSubmitMode] = useState<"run" | "course">("run");
@@ -59,6 +71,8 @@ export function ASRSubmitModal() {
   const [videoLinkInput, setVideoLinkInput] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [hasSubmittedOrCopied, setHasSubmittedOrCopied] = useState(false);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [gpsStatusMessage, setGpsStatusMessage] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   const pinnedAthleteProfile = useMemo(() => {
@@ -74,9 +88,24 @@ export function ASRSubmitModal() {
   useEffect(() => {
     if (isOpen) {
       setAthleteNameInput(pinnedAthleteName || "");
-      setRunDivision(pinnedAthleteProfile?.gender === "F" ? "F" : "M");
+      setRunDivision(
+        submitDraft?.division === "M" || submitDraft?.division === "F"
+          ? submitDraft.division
+          : pinnedAthleteProfile?.gender === "F"
+            ? "F"
+            : "M",
+      );
+      if (
+        typeof submitDraft?.runTimeSec === "number" &&
+        Number.isFinite(submitDraft.runTimeSec) &&
+        submitDraft.runTimeSec > 0
+      ) {
+        setRunTimeInput(submitDraft.runTimeSec.toFixed(2));
+      }
       setConfirmDiscard(false);
       setHasSubmittedOrCopied(false);
+      setIsLocatingGps(false);
+      setGpsStatusMessage(null);
     } else {
       setSubmitMode("run");
       setCourseQuery("");
@@ -92,8 +121,16 @@ export function ASRSubmitModal() {
       setVideoLinkInput("");
       setConfirmDiscard(false);
       setHasSubmittedOrCopied(false);
+      setIsLocatingGps(false);
+      setGpsStatusMessage(null);
     }
-  }, [isOpen, pinnedAthleteName, pinnedAthleteProfile?.gender]);
+  }, [
+    isOpen,
+    pinnedAthleteName,
+    pinnedAthleteProfile?.gender,
+    submitDraft?.division,
+    submitDraft?.runTimeSec,
+  ]);
 
   useEffect(() => {
     if (isOpen && (submitDraft || submitContext?.courseName)) {
@@ -130,7 +167,7 @@ export function ASRSubmitModal() {
 
   const bodyTextCls = isDark ? "text-zinc-400" : "text-zinc-600";
   const inputCls = cn(
-    "w-full min-h-[42px] px-3 rounded-xl border text-[16px] font-medium outline-none transition-colors focus:border-orange-500/70 placeholder:opacity-45",
+    "w-full min-h-[44px] px-3 rounded-xl border text-[16px] font-medium outline-none transition-colors focus:border-orange-500/70 placeholder:opacity-45",
     isDark
       ? "bg-zinc-900/90 border-white/[0.1] text-white"
       : "bg-zinc-50 border-black/[0.1] text-zinc-900",
@@ -162,6 +199,20 @@ export function ASRSubmitModal() {
   const resolvedLocation = contextLocation || pickedCourse?.location;
   const isCourseSetMode = submitMode === "course";
 
+  const matchedSelectedCourse = useMemo<CourseData | undefined>(() => {
+    if (!resolvedCourseName) return undefined;
+    const upper = resolvedCourseName.toUpperCase();
+    if (cMet?.[upper]) return cMet[upper];
+    if (matchedContextCourse) return matchedContextCourse;
+    const targetSlug = createSlug(resolvedCourseName);
+    return masterCourseList?.find(
+      (c) =>
+        c?.name &&
+        (c.name.toUpperCase() === upper ||
+          (targetSlug.length > 0 && createSlug(c.name) === targetSlug)),
+    );
+  }, [resolvedCourseName, cMet, matchedContextCourse, masterCourseList]);
+
   const matchingCourses = useMemo<CourseData[]>(() => {
     if (isCourseSetMode || contextCourseName || pickedCourse) return [];
     const term = normalizeForSearch(courseQuery.trim());
@@ -186,18 +237,91 @@ export function ASRSubmitModal() {
     return matches.slice(0, 5).map((m) => m.course);
   }, [isCourseSetMode, contextCourseName, pickedCourse, courseQuery, masterCourseList]);
 
+  useEffect(() => {
+    if (!isOpen || isCourseSetMode || !matchedSelectedCourse?.name) return;
+    const cKey = matchedSelectedCourse.name.toUpperCase();
+    if (snapshotKind !== "full" && !hydratedCourses[cKey]) {
+      void fetchCourseDetail(matchedSelectedCourse.name);
+    }
+  }, [
+    isOpen,
+    isCourseSetMode,
+    matchedSelectedCourse?.name,
+    snapshotKind,
+    hydratedCourses,
+  ]);
+
   const resolvedRunTimeSec = useMemo(() => {
+    const cleaned = runTimeInput.trim().replace(/s$/i, "");
+    if (cleaned) {
+      const parsed = Number(cleaned);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
     if (
       typeof submitDraft?.runTimeSec === "number" &&
-      Number.isFinite(submitDraft.runTimeSec)
+      Number.isFinite(submitDraft.runTimeSec) &&
+      submitDraft.runTimeSec > 0
     ) {
       return submitDraft.runTimeSec;
     }
-    const cleaned = runTimeInput.trim().replace(/s$/i, "");
-    if (!cleaned) return undefined;
-    const parsed = Number(cleaned);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    return undefined;
   }, [submitDraft?.runTimeSec, runTimeInput]);
+
+  const projectedRunPreview = useMemo(() => {
+    if (
+      isCourseSetMode ||
+      !matchedSelectedCourse?.name ||
+      !resolvedRunTimeSec ||
+      resolvedRunTimeSec <= 0
+    ) {
+      return null;
+    }
+    const cKey = matchedSelectedCourse.name.toUpperCase();
+    const records =
+      (runDivision === "F"
+        ? courseRecords_F_AT?.[cKey]
+        : courseRecords_M_AT?.[cKey]) || [];
+    const rawCr =
+      runDivision === "F"
+        ? matchedSelectedCourse.allTimeFRecord || matchedSelectedCourse.fRecord
+        : matchedSelectedCourse.allTimeMRecord || matchedSelectedCourse.mRecord;
+    const existingCr =
+      typeof rawCr === "number" && Number.isFinite(rawCr) && rawCr > 0
+        ? rawCr
+        : records[0]?.time && records[0].time > 0
+          ? records[0].time
+          : undefined;
+
+    const effectiveCr = existingCr
+      ? Math.min(existingCr, resolvedRunTimeSec)
+      : resolvedRunTimeSec;
+    const projectedLq = Math.min(100, (effectiveCr / resolvedRunTimeSec) * 100);
+    const beatsCr = !existingCr || resolvedRunTimeSec < existingCr;
+    const tiesCr =
+      Boolean(existingCr) &&
+      Math.abs(resolvedRunTimeSec - (existingCr as number)) < 0.0001;
+    const projectedRank =
+      records.length > 0
+        ? computeSimulatedPlacement(resolvedRunTimeSec, records, existingCr)
+        : beatsCr || tiesCr
+          ? 1
+          : null;
+
+    return {
+      projectedLq,
+      beatsCr,
+      tiesCr,
+      projectedRank,
+      divisionLabel: runDivision === "F" ? "Women's All-Time" : "Men's All-Time",
+    };
+  }, [
+    isCourseSetMode,
+    matchedSelectedCourse,
+    resolvedRunTimeSec,
+    runDivision,
+    courseRecords_F_AT,
+    courseRecords_M_AT,
+  ]);
 
   const effectivePersonName = athleteNameInput.trim() || pinnedAthleteName;
 
@@ -262,6 +386,46 @@ export function ASRSubmitModal() {
         copyTimerRef.current = null;
       }, 2000);
     }
+  };
+
+  const handleCaptureCurrentGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatusMessage("Geolocation unavailable on this device.");
+      return;
+    }
+    setIsLocatingGps(true);
+    setGpsStatusMessage(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const formatted = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
+        setNewCourseCoords(formatted);
+        setIsLocatingGps(false);
+        setGpsStatusMessage("Pinned exact start-block coordinates.");
+      },
+      (err) => {
+        setIsLocatingGps(false);
+        if (err.code === 1) {
+          setGpsStatusMessage("Location permission denied. Enter coordinates manually.");
+        } else {
+          setGpsStatusMessage("Could not lock GPS signal. Try outdoors or paste coordinates.");
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 30000,
+      },
+    );
+  };
+
+  const handleOpenInVideoLab = () => {
+    const targetLabUrl = resolvedCourseName
+      ? `/lab?tool=timer&course=${encodeURIComponent(resolvedCourseName)}`
+      : "/lab?tool=timer";
+    const replaceSlot = consumeModalHistorySlotForNavigation("shell");
+    setConfirmDiscard(false);
+    setIsOpen(false);
+    navigate(targetLabUrl, { replace: replaceSlot });
   };
 
   const defaultAthleteName = pinnedAthleteName || "";
@@ -350,7 +514,7 @@ export function ASRSubmitModal() {
                 type="button"
                 onClick={() => setConfirmDiscard(false)}
                 className={cn(
-                  "min-h-[40px] px-3 rounded-lg border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  "min-h-[44px] sm:min-h-[38px] px-3 rounded-lg border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   isDark
                     ? "bg-zinc-900 border-white/15 text-zinc-100 hover:bg-zinc-800"
                     : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100",
@@ -364,7 +528,7 @@ export function ASRSubmitModal() {
                   setConfirmDiscard(false);
                   setIsOpen(false);
                 }}
-                className="min-h-[40px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                className="min-h-[44px] sm:min-h-[38px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
                 Discard
               </button>
@@ -419,14 +583,45 @@ export function ASRSubmitModal() {
                 className={inputCls}
               />
             </div>
-            <input
-              type="text"
-              value={newCourseCoords}
-              onChange={(e) => setNewCourseCoords(e.target.value)}
-              placeholder="GPS coordinates (e.g. 39.7392, -104.9903)"
-              aria-label="GPS coordinates"
-              className={inputCls}
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newCourseCoords}
+                onChange={(e) => setNewCourseCoords(e.target.value)}
+                placeholder="GPS coordinates (e.g. 39.7392, -104.9903)"
+                aria-label="GPS coordinates"
+                className={cn(inputCls, "flex-1 min-w-0")}
+              />
+              <button
+                type="button"
+                disabled={isLocatingGps}
+                onClick={handleCaptureCurrentGps}
+                aria-label="Use current GPS coordinates"
+                className={cn(
+                  "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50",
+                  isDark
+                    ? "bg-zinc-900 border-white/[0.12] text-zinc-100 hover:bg-zinc-800"
+                    : "bg-zinc-100 border-black/[0.12] text-zinc-900 hover:bg-zinc-200",
+                )}
+              >
+                <LocateFixed
+                  size={13}
+                  className={cn(
+                    "shrink-0 text-orange-500",
+                    isLocatingGps && "animate-spin",
+                  )}
+                />
+                <span>{isLocatingGps ? "Locating" : "Use Current GPS"}</span>
+              </button>
+            </div>
+            {gpsStatusMessage && (
+              <p
+                role="status"
+                className={cn("text-[11px] leading-snug px-1", bodyTextCls)}
+              >
+                {gpsStatusMessage}
+              </p>
+            )}
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="text"
@@ -494,7 +689,7 @@ export function ASRSubmitModal() {
                   }}
                   aria-label="Clear selected course"
                   className={cn(
-                    "min-w-[44px] min-h-[44px] -mr-1.5 -my-1 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                    "min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     isDark
                       ? "text-zinc-400 hover:text-white hover:bg-white/10"
                       : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
@@ -565,7 +760,7 @@ export function ASRSubmitModal() {
                       setNewCourseName(courseQuery.trim());
                       setSubmitMode("course");
                     }}
-                    className="min-h-[36px] shrink-0 font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                    className="min-h-[44px] sm:min-h-[36px] px-2 shrink-0 font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
                   >
                     Set New Course →
                   </button>
@@ -601,26 +796,73 @@ export function ASRSubmitModal() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {!submitDraft && (
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={runTimeInput}
-                  onChange={(e) => setRunTimeInput(e.target.value)}
-                  placeholder="Time (e.g. 14.20)"
-                  aria-label="Run time in seconds"
-                  className={inputCls}
-                />
-              )}
+              <input
+                type="text"
+                inputMode="decimal"
+                value={runTimeInput}
+                onChange={(e) => setRunTimeInput(e.target.value)}
+                placeholder="Time (e.g. 14.20)"
+                aria-label="Run time in seconds"
+                className={inputCls}
+              />
               <input
                 type="url"
                 value={videoLinkInput}
                 onChange={(e) => setVideoLinkInput(e.target.value)}
                 placeholder="Drive / YouTube URL (optional)"
                 aria-label="Google Drive or raw video URL"
-                className={cn(inputCls, submitDraft && "sm:col-span-2")}
+                className={inputCls}
               />
             </div>
+
+            {projectedRunPreview && (
+              <div
+                role="status"
+                className={cn(
+                  "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 font-mono text-xs font-black tabular-nums",
+                  projectedRunPreview.beatsCr
+                    ? isDark
+                      ? "bg-amber-500/12 border-amber-500/35 text-amber-300"
+                      : "bg-amber-50 border-amber-300 text-amber-900"
+                    : isDark
+                      ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
+                      : "bg-emerald-50 border-emerald-200 text-emerald-900",
+                )}
+              >
+                <span className="truncate">
+                  {projectedRunPreview.beatsCr
+                    ? "Projected New Course Record"
+                    : projectedRunPreview.tiesCr
+                      ? "Projected Course Record Tie"
+                      : projectedRunPreview.projectedRank !== null
+                        ? `Projected #${projectedRunPreview.projectedRank} ${projectedRunPreview.divisionLabel}`
+                        : "Projected Run Score"}
+                </span>
+                <span className="shrink-0">
+                  {projectedRunPreview.projectedLq.toFixed(2)} LQ
+                </span>
+              </div>
+            )}
+
+            {!submitDraft && (
+              <button
+                type="button"
+                onClick={handleOpenInVideoLab}
+                className={cn(
+                  "w-full min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-between gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  isDark
+                    ? "bg-zinc-900/70 border-white/[0.08] text-zinc-200 hover:bg-zinc-900 hover:border-white/[0.16]"
+                    : "bg-zinc-100/80 border-black/[0.08] text-zinc-800 hover:bg-zinc-200/80",
+                )}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Timer size={13} className="text-orange-500 shrink-0" />
+                  <span className="truncate">Frame-time clip in Video Lab</span>
+                </span>
+                <span className="text-orange-500 shrink-0">→</span>
+              </button>
+            )}
+
             {isInstagramUrl(videoLinkInput) && (
               <p
                 role="status"
@@ -677,7 +919,7 @@ export function ASRSubmitModal() {
               onClick={handleCopyTemplate}
               aria-label="Copy audit template"
               className={cn(
-                "shrink-0 inline-flex items-center gap-1.5 min-h-[36px] -my-1 px-2.5 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                "shrink-0 inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 isDark
                   ? "bg-zinc-950 border-white/[0.12] text-zinc-100 hover:bg-zinc-800"
                   : "bg-white border-black/[0.12] text-zinc-900 hover:bg-zinc-100",

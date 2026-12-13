@@ -62,17 +62,26 @@
           }
           if (capturedUtm) {
             try {
-              var mergedUtm = capturedUtm;
-              if (!capturedUtm.utm_source) {
-                var prevRaw = sessionStorage.getItem(UTM_KEY);
-                if (prevRaw) {
-                  var prevParsed = JSON.parse(prevRaw);
-                  if (prevParsed && typeof prevParsed === "object") {
-                    mergedUtm = Object.assign({}, prevParsed, capturedUtm);
-                  }
+              var prevRaw = sessionStorage.getItem(UTM_KEY);
+              var prevParsed = null;
+              if (prevRaw) {
+                var parsedCandidate = JSON.parse(prevRaw);
+                if (parsedCandidate && typeof parsedCandidate === "object") {
+                  prevParsed = parsedCandidate;
                 }
               }
-              sessionStorage.setItem(UTM_KEY, JSON.stringify(mergedUtm));
+              var mergedUtm = null;
+              if (capturedUtm.utm_source) {
+                mergedUtm =
+                  prevParsed && prevParsed.utm_source === capturedUtm.utm_source
+                    ? Object.assign({}, prevParsed, capturedUtm)
+                    : capturedUtm;
+              } else if (prevParsed && prevParsed.utm_source) {
+                mergedUtm = Object.assign({}, prevParsed, capturedUtm);
+              }
+              if (mergedUtm) {
+                sessionStorage.setItem(UTM_KEY, JSON.stringify(mergedUtm));
+              }
             } catch (e) {}
           }
           var handoff = url.searchParams.get("theme");

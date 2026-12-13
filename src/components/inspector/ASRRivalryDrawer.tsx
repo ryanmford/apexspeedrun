@@ -27,7 +27,8 @@ import {
   normalizeName,
   rankSearchMatch,
 } from "../../lib/asr-utils";
-import { InspectorSegmentedControl } from "./InspectorComponents";
+import { InspectorSegmentedControl, StatHintPopout } from "./InspectorComponents";
+import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ModalStoryActionContext } from "../common/ASRBaseModal";
 import { shareOrDownloadRivalryStoryCard } from "../../lib/asr-story-card";
@@ -118,6 +119,35 @@ export const ASRCompareDrawer = React.memo(
     const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
     const atPerfs = useDataStore((s) => s.atPerfs);
     const season26Perfs = useDataStore((s) => s.season26Perfs);
+    const [pinnedMetricHint, setPinnedMetricHint] = useState<string | null>(null);
+    const [hoveredMetricHint, setHoveredMetricHint] = useState<string | null>(null);
+    const metricsRootRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+      if (!pinnedMetricHint) return;
+      const onDown = (e: PointerEvent) => {
+        if (
+          metricsRootRef.current &&
+          !metricsRootRef.current.contains(e.target as Node)
+        ) {
+          setPinnedMetricHint(null);
+        }
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setPinnedMetricHint(null);
+          setHoveredMetricHint(null);
+        }
+      };
+      document.addEventListener("pointerdown", onDown);
+      window.addEventListener("keydown", onKey, true);
+      return () => {
+        document.removeEventListener("pointerdown", onDown);
+        window.removeEventListener("keydown", onKey, true);
+      };
+    }, [pinnedMetricHint]);
     const setterMet = useDataStore((s) => s.setterMet);
     const cMet = useDataStore((s) => s.cMet);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
@@ -517,24 +547,32 @@ export const ASRCompareDrawer = React.memo(
           a: baseLQ,
           b: oppLQ,
           fmt: (v: number) => v.toFixed(2),
+          hintTitle: STAT_DEFINITIONS.lq.title,
+          hint: STAT_DEFINITIONS.lq.description,
         },
         {
           label: "Course Records",
           a: baseWRs,
           b: oppWRs,
           fmt: (v: number) => String(Math.round(v)),
+          hintTitle: STAT_DEFINITIONS.cr.title,
+          hint: STAT_DEFINITIONS.cr.description,
         },
         {
           label: "CR %",
           a: baseWRPct,
           b: oppWRPct,
           fmt: (v: number) => `${v.toFixed(2)}%`,
+          hintTitle: STAT_DEFINITIONS.crRate.title,
+          hint: STAT_DEFINITIONS.crRate.description,
         },
         {
           label: "Courses",
           a: baseCourses,
           b: oppCourses,
           fmt: (v: number) => String(Math.round(v)),
+          hintTitle: STAT_DEFINITIONS.courses.title,
+          hint: STAT_DEFINITIONS.courses.description,
         },
         ...(h2hMode === "all-time"
           ? [
@@ -543,6 +581,8 @@ export const ASRCompareDrawer = React.memo(
                 a: Number(baseSetter.impact || 0),
                 b: Number(oppSetter.impact || 0),
                 fmt: (v: number) => String(Math.round(v)),
+                hintTitle: STAT_DEFINITIONS.setterImpact.title,
+                hint: STAT_DEFINITIONS.setterImpact.description,
               },
             ]
           : []),
@@ -741,7 +781,7 @@ export const ASRCompareDrawer = React.memo(
                   type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="Clear rival search"
-                  className="min-w-[44px] min-h-[44px] -my-2 -mr-2 flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
+                  className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
                 >
                   <X size={15} />
                 </button>
@@ -988,7 +1028,7 @@ export const ASRCompareDrawer = React.memo(
                             onClick={() =>
                               openCourseInspector(comparison.closestLoss!.name)
                             }
-                            className="inline-flex items-center min-h-[44px] sm:min-h-0 -my-2.5 sm:my-0 px-0.5 font-bold underline decoration-orange-500/50 hover:text-orange-500 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                            className="inline-flex items-center min-h-[44px] sm:min-h-0 px-1 sm:px-0.5 font-bold underline decoration-orange-500/50 hover:text-orange-500 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                           >
                             {comparison.closestLoss.name}
                           </button>{" "}
@@ -1015,15 +1055,25 @@ export const ASRCompareDrawer = React.memo(
               </div>
 
               {/* Metric Comparison Bars */}
-              <div className="space-y-2.5">
+              <div
+                ref={metricsRootRef}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === "mouse") {
+                    setHoveredMetricHint(null);
+                  }
+                }}
+                className="space-y-2.5"
+              >
                 {comparison.metrics.map((m) => {
                   const maxVal = Math.max(m.a, m.b, 1);
                   const pctA = Math.min(100, (m.a / maxVal) * 100);
                   const pctB = Math.min(100, (m.b / maxVal) * 100);
                   const aWins = m.a > m.b;
                   const bWins = m.b > m.a;
+                  const activeMetric = pinnedMetricHint ?? hoveredMetricHint;
+                  const isHintOpen = activeMetric === m.label;
                   return (
-                    <div key={m.label} className="space-y-1">
+                    <div key={m.label} className="relative space-y-1">
                       <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
                         <span
                           className={cn(
@@ -1033,9 +1083,35 @@ export const ASRCompareDrawer = React.memo(
                         >
                           {m.fmt(m.a)}
                         </span>
-                        <span className="font-sans text-[10px] font-black uppercase tracking-widest opacity-50">
+                        <button
+                          type="button"
+                          aria-expanded={isHintOpen}
+                          onPointerEnter={(e) => {
+                            if (e.pointerType === "mouse") {
+                              setHoveredMetricHint(m.label);
+                            }
+                          }}
+                          onPointerLeave={(e) => {
+                            if (e.pointerType === "mouse") {
+                              setHoveredMetricHint((prev) =>
+                                prev === m.label ? null : prev,
+                              );
+                            }
+                          }}
+                          onClick={() =>
+                            setPinnedMetricHint((prev) =>
+                              prev === m.label ? null : m.label,
+                            )
+                          }
+                          className={cn(
+                            "font-sans text-[10px] font-black uppercase tracking-widest pb-0.5 border-b border-dotted transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-xs",
+                            theme === "dark"
+                              ? "text-zinc-400 border-zinc-600 hover:text-zinc-200 hover:border-zinc-400"
+                              : "text-zinc-500 border-zinc-400 hover:text-zinc-900 hover:border-zinc-600",
+                          )}
+                        >
                           {m.label}
-                        </span>
+                        </button>
                         <span
                           className={cn(
                             "font-black",
@@ -1045,6 +1121,20 @@ export const ASRCompareDrawer = React.memo(
                           {m.fmt(m.b)}
                         </span>
                       </div>
+                      {isHintOpen && (
+                        <StatHintPopout
+                          title={m.hintTitle}
+                          description={m.hint}
+                          theme={theme}
+                          align="center"
+                          widthClass="w-64 sm:w-72 max-w-full"
+                          interactive={Boolean(pinnedMetricHint)}
+                          onDismiss={() => {
+                            setPinnedMetricHint(null);
+                            setHoveredMetricHint(null);
+                          }}
+                        />
+                      )}
                       <div className="grid grid-cols-2 gap-1.5 h-1.5">
                         <div className="bg-current/10 rounded-full overflow-hidden flex justify-end">
                           <div

@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useId,
 } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -27,6 +28,7 @@ import {
   ArrowLeftRight,
   Map as MapIcon,
   Building2,
+  Video,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, type RecentSearchItem } from "../../store/useAppStore";
@@ -40,15 +42,16 @@ import {
 import {
   cn,
   createSlug,
+  formatLocation,
   normalizeForSearch,
   normalizeName,
   rankSearchMatch,
 } from "../../lib/asr-utils";
-import { getRequiredCoursesForDivision } from "../../lib/asr-data-compute";
+import { getRequiredCoursesForDivision } from "../../lib/asr-simulation";
+import { preloadRouteChunk } from "../../lib/route-preload";
 import { ASREmptyState } from "./ASREmptyState";
 import {
   useModalBehavior,
-  hasBlockingModalForSearch,
   consumeModalHistorySlotForNavigation,
 } from "../../hooks/useModalBehavior";
 import type {
@@ -68,6 +71,7 @@ interface CommandItem {
   onSelect: () => void;
   prefetchPlayerKey?: string;
   prefetchCourseName?: string;
+  prefetchRouteKey?: string;
   secondaryAction?: {
     label: string;
     icon: React.ReactNode;
@@ -94,6 +98,7 @@ export const ASRGlobalSearch = React.memo(
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const listboxId = useId();
 
+    const cMet = useDataStore((s) => s.cMet);
     const masterCourseList = useDataStore((s) => s.masterCourseList);
     const precomputedLocations = useDataStore((s) => s.searchLocations);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
@@ -157,46 +162,6 @@ export const ASRGlobalSearch = React.memo(
         vv.removeEventListener("scroll", updateViewportHeight);
       };
     }, [isSearchOpen]);
-
-    // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
-    useEffect(() => {
-      const onKeyDown = (e: KeyboardEvent) => {
-        const target = e.target as HTMLElement | null;
-        const isEditable = Boolean(
-          target &&
-            (target.tagName === "INPUT" ||
-              target.tagName === "TEXTAREA" ||
-              target.tagName === "SELECT" ||
-              target.isContentEditable),
-        );
-
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-          e.preventDefault();
-          if (isSearchOpen) {
-            handleClose();
-          } else if (!hasBlockingModalForSearch()) {
-            setIsSearchOpen(true);
-          }
-          return;
-        }
-
-        if (
-          e.key === "/" &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          !e.altKey &&
-          !isEditable &&
-          !isSearchOpen
-        ) {
-          if (!hasBlockingModalForSearch()) {
-            e.preventDefault();
-            setIsSearchOpen(true);
-          }
-        }
-      };
-      window.addEventListener("keydown", onKeyDown);
-      return () => window.removeEventListener("keydown", onKeyDown);
-    }, [isSearchOpen, setIsSearchOpen, handleClose]);
 
     useEffect(() => {
       if (isSearchOpen) {
@@ -423,17 +388,41 @@ export const ASRGlobalSearch = React.memo(
 
         // 2. Recent Searches
         recentSearchItems.forEach((recent, idx) => {
+          const isRecentCourse = recent.type === "course";
+          const recentCourseKey = isRecentCourse
+            ? (recent.name || "").trim().toUpperCase()
+            : "";
+          const foundRecentCourse = isRecentCourse
+            ? cMet[recentCourseKey] ||
+              masterCourseList.find(
+                (c: CourseData) =>
+                  c.name.trim().toUpperCase() === recentCourseKey,
+              )
+            : undefined;
+          const recentMeta = isRecentCourse
+            ? foundRecentCourse
+              ? formatLocation(foundRecentCourse)
+              : "COURSE"
+            : recent.type.toUpperCase();
+
           out.push({
             id: `recent-${idx}-${recent.type}-${recent.name}`,
             section: "Recent",
             label: recent.name,
-            meta: recent.type.toUpperCase(),
-            icon: <Clock size={15} className="opacity-55" />,
+            meta: recentMeta,
+            icon: isRecentCourse ? (
+              <MapPin
+                size={15}
+                className="opacity-75 group-hover:text-orange-500 transition-colors"
+              />
+            ) : (
+              <Clock size={15} className="opacity-55" />
+            ),
             prefetchPlayerKey:
               recent.type === "player" || recent.type === "setter"
                 ? normalizeName(recent.pKey || recent.name)
                 : undefined,
-            prefetchCourseName: recent.type === "course" ? recent.name : undefined,
+            prefetchCourseName: isRecentCourse ? recent.name : undefined,
             onSelect: () => {
               if (recent.type === "player") {
                 const found = allPlayers.find(
@@ -448,16 +437,12 @@ export const ASRGlobalSearch = React.memo(
                     pKey: recent.pKey,
                   }) as unknown as Record<string, unknown>,
                 );
-              } else if (recent.type === "course") {
-                const found = masterCourseList.find(
-                  (c: CourseData) => c.name === recent.name,
-                );
+              } else if (isRecentCourse) {
                 selectEntity(
                   "course",
-                  (found || { name: recent.name }) as unknown as Record<
-                    string,
-                    unknown
-                  >,
+                  (foundRecentCourse || {
+                    name: recent.name,
+                  }) as unknown as Record<string, unknown>,
                 );
               } else if (recent.type === "setter") {
                 const found = settersList.find(
@@ -508,6 +493,7 @@ export const ASRGlobalSearch = React.memo(
             label: "Home",
             meta: "Daily featured & live ticker",
             icon: <Home size={15} className="opacity-65" />,
+            prefetchRouteKey: "home",
             onSelect: () => {
               navigateFromSearch("/");
             },
@@ -518,6 +504,7 @@ export const ASRGlobalSearch = React.memo(
             label: "Course map",
             meta: `${courseCount} outdoor speed courses`,
             icon: <Compass size={15} className="opacity-65" />,
+            prefetchRouteKey: "courses",
             onSelect: () => {
               navigateFromSearch("/courses");
             },
@@ -528,6 +515,7 @@ export const ASRGlobalSearch = React.memo(
             label: "Stats",
             meta: "Players, setters, teams & Hall of Fame",
             icon: <Trophy size={15} className="opacity-65" />,
+            prefetchRouteKey: "rankings",
             onSelect: () => {
               navigateFromSearch("/rankings");
             },
@@ -538,6 +526,7 @@ export const ASRGlobalSearch = React.memo(
             label: "Course setters",
             meta: `${settersList.length} verified course setters`,
             icon: <Hammer size={15} className="text-amber-500" />,
+            prefetchRouteKey: "rankings",
             onSelect: () => {
               navigateFromSearch("/rankings?mode=setters");
             },
@@ -548,6 +537,7 @@ export const ASRGlobalSearch = React.memo(
             label: "Teams",
             meta: `${teamsAggregated?.teams?.allTime?.length || 0} teams · ${teamsAggregated?.gyms?.allTime?.length || 0} gyms ranked by points`,
             icon: <Users size={15} className="text-indigo-400" />,
+            prefetchRouteKey: "rankings",
             onSelect: () => {
               navigateFromSearch("/rankings?mode=teams");
             },
@@ -558,8 +548,20 @@ export const ASRGlobalSearch = React.memo(
             label: "Hall of Fame (HOF)",
             meta: "All-time milestones, streaks & country medals",
             icon: <Trophy size={15} className="text-orange-500" />,
+            prefetchRouteKey: "hof",
             onSelect: () => {
               navigateFromSearch("/rankings?mode=hof");
+            },
+          },
+          {
+            id: "jump-video-lab",
+            section: "Quick jumps",
+            label: "Apex Video Lab",
+            meta: "Stopwatch, run compare & checkpoint overlays",
+            icon: <Video size={15} className="text-emerald-500" />,
+            prefetchRouteKey: "lab",
+            onSelect: () => {
+              navigateFromSearch("/lab");
             },
           },
           {
@@ -568,6 +570,7 @@ export const ASRGlobalSearch = React.memo(
             label: "Submit a run or course",
             meta: "Raw video proof & Apex Skool audit",
             icon: <Plus size={15} className="text-zinc-800 dark:text-white" />,
+            prefetchRouteKey: "submit",
             onSelect: () => {
               handleClose();
               setIsSubmitModalOpen(true);
@@ -616,6 +619,34 @@ export const ASRGlobalSearch = React.memo(
           a.startsWith(q)
         );
       };
+
+      const videoLabSearchKey = normalizeForSearch(
+        "ASR Video Lab Apex Video Lab studio stopwatch timer run compare checkpoints overlays annotator",
+      );
+      const videoLabDirectTerms = normalizeForSearch(
+        "video lab studio stopwatch timer compare checkpoints overlays annotator",
+      );
+      const matchesVideoLab =
+        !isSingleChar &&
+        searchTerms.every((term) => videoLabSearchKey.includes(term));
+      const videoLabIsPrimaryIntent =
+        matchesVideoLab &&
+        searchTerms.some((term) => videoLabDirectTerms.includes(term));
+      const videoLabCommandItem: CommandItem = {
+        id: "jump-video-lab",
+        section: "Quick jumps",
+        label: "Apex Video Lab",
+        meta: "Stopwatch, run compare & checkpoint overlays",
+        icon: <Video size={15} className="text-emerald-500" />,
+        prefetchRouteKey: "lab",
+        onSelect: () => {
+          navigateFromSearch("/lab");
+        },
+      };
+
+      if (videoLabIsPrimaryIntent) {
+        out.push(videoLabCommandItem);
+      }
 
       // Locations (ranked by match tier, then course count)
       indexedLocations
@@ -888,6 +919,10 @@ export const ASRGlobalSearch = React.memo(
           });
         });
 
+      if (matchesVideoLab && !videoLabIsPrimaryIntent) {
+        out.push(videoLabCommandItem);
+      }
+
       return out;
     }, [
       deferredQuery,
@@ -896,6 +931,7 @@ export const ASRGlobalSearch = React.memo(
       activeSeason,
       recentSearchItems,
       allPlayers,
+      cMet,
       masterCourseList,
       settersList,
       teamsAggregated,
@@ -938,6 +974,9 @@ export const ASRGlobalSearch = React.memo(
       }
       if (currentItem?.prefetchCourseName) {
         prefetchCourseDetail(currentItem.prefetchCourseName);
+      }
+      if (currentItem?.prefetchRouteKey) {
+        preloadRouteChunk(currentItem.prefetchRouteKey);
       }
       if (lastNavWasKeyboardRef.current) {
         lastNavWasKeyboardRef.current = false;
@@ -983,7 +1022,7 @@ export const ASRGlobalSearch = React.memo(
 
     if (!isSearchOpen) return null;
 
-    return (
+    const searchDialog = (
       <div
         role="dialog"
         aria-modal="true"
@@ -1050,10 +1089,10 @@ export const ASRGlobalSearch = React.memo(
                 }}
                 aria-label="Clear search query"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  "min-w-[44px] min-h-[44px] -my-1 -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
-                    ? "text-zinc-400 hover:bg-white/10"
-                    : "text-zinc-500 hover:bg-black/5",
+                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
                 )}
               >
                 <X size={16} />
@@ -1064,13 +1103,20 @@ export const ASRGlobalSearch = React.memo(
                 onClick={handleClose}
                 aria-label="Close search"
                 className={cn(
-                  "px-2.5 min-h-[44px] sm:min-h-[36px] rounded-lg border text-[10px] font-mono uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  "min-w-[44px] min-h-[44px] -my-1 -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:[@media(pointer:fine)]:min-w-0 sm:[@media(pointer:fine)]:min-h-[36px] sm:[@media(pointer:fine)]:my-0 sm:[@media(pointer:fine)]:mr-0 sm:[@media(pointer:fine)]:px-2.5 sm:[@media(pointer:fine)]:rounded-lg sm:[@media(pointer:fine)]:border text-[10px] font-mono uppercase tracking-wider",
                   theme === "dark"
-                    ? "border-white/15 text-zinc-400 hover:text-white"
-                    : "border-black/10 text-zinc-500 hover:text-black",
+                    ? "text-zinc-500 hover:text-zinc-200 active:bg-white/10 sm:[@media(pointer:fine)]:border-white/15 sm:[@media(pointer:fine)]:text-zinc-400 sm:[@media(pointer:fine)]:hover:text-white sm:[@media(pointer:fine)]:hover:bg-white/5"
+                    : "text-zinc-400 hover:text-zinc-800 active:bg-black/5 sm:[@media(pointer:fine)]:border-black/10 sm:[@media(pointer:fine)]:text-zinc-500 sm:[@media(pointer:fine)]:hover:text-black sm:[@media(pointer:fine)]:hover:bg-black/5",
                 )}
               >
-                ESC
+                <X
+                  size={17}
+                  strokeWidth={2}
+                  className="sm:[@media(pointer:fine)]:hidden"
+                />
+                <span className="hidden sm:[@media(pointer:fine)]:inline">
+                  ESC
+                </span>
               </button>
             )}
           </div>
@@ -1120,6 +1166,9 @@ export const ASRGlobalSearch = React.memo(
                             if (item.prefetchCourseName) {
                               prefetchCourseDetail(item.prefetchCourseName);
                             }
+                            if (item.prefetchRouteKey) {
+                              preloadRouteChunk(item.prefetchRouteKey);
+                            }
                           }}
                           onMouseLeave={() => {
                             if (item.prefetchPlayerKey) {
@@ -1130,7 +1179,7 @@ export const ASRGlobalSearch = React.memo(
                             }
                           }}
                           className={cn(
-                            "w-full min-h-[44px] flex items-center gap-1 rounded-xl transition-colors cursor-pointer",
+                            "group w-full min-h-[44px] flex items-center gap-1 rounded-xl transition-colors cursor-pointer",
                             isActive
                               ? theme === "dark"
                                 ? "bg-orange-500/18 text-white"
@@ -1223,7 +1272,7 @@ export const ASRGlobalSearch = React.memo(
           {/* Footer Hints (Desktop) */}
           <div
             className={cn(
-              "hidden sm:flex items-center justify-between px-5 py-2.5 border-t text-[10px] font-mono uppercase tracking-wider opacity-60 shrink-0",
+              "hidden sm:[@media(pointer:fine)]:flex items-center justify-between px-5 py-2.5 border-t text-[10px] font-mono uppercase tracking-wider opacity-60 shrink-0",
               theme === "dark" ? "border-white/10" : "border-black/5",
             )}
           >
@@ -1233,5 +1282,9 @@ export const ASRGlobalSearch = React.memo(
         </div>
       </div>
     );
+
+    return typeof document !== "undefined"
+      ? createPortal(searchDialog, document.body)
+      : searchDialog;
   },
 );

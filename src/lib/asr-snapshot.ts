@@ -364,6 +364,90 @@ export function isDegradedSnapshotUpdate(
 }
 
 /**
+ * Guards CSV ingestion against HTTP 200 HTML login/CAPTCHA interstitials,
+ * gateway error pages, and empty/truncated sheet responses.
+ */
+export function validateSheetCsvPayload(
+  csvText: string | null | undefined,
+  label?: string,
+): { valid: boolean; reason?: string } {
+  const prefix = label ? `[${label}] ` : "";
+  const trimmed = typeof csvText === "string" ? csvText.trim() : "";
+  if (!trimmed) {
+    return { valid: false, reason: `${prefix}CSV payload is empty` };
+  }
+  const head = trimmed.slice(0, 512);
+  if (/<(?:!doctype\s+html|html|head|body)\b/i.test(head)) {
+    return {
+      valid: false,
+      reason: `${prefix}Received HTML interstitial instead of CSV`,
+    };
+  }
+  if (!trimmed.includes("\n")) {
+    return {
+      valid: false,
+      reason: `${prefix}CSV payload contains fewer than 2 lines`,
+    };
+  }
+  return { valid: true };
+}
+
+export interface PrerenderSnapshotThresholds {
+  minPlayers?: number;
+  minCourses?: number;
+  minRuns?: number;
+}
+
+/**
+ * Enforces minimum global entity counts and non-degraded deltas against any
+ * previous snapshot before CI prerender overwrites `dist/`.
+ */
+export function validatePrerenderSnapshot(
+  next: Partial<ComputedASRState> | null | undefined,
+  prev?: Partial<ComputedASRState> | null,
+  thresholds?: PrerenderSnapshotThresholds,
+): { valid: boolean; reason?: string } {
+  const minPlayers = thresholds?.minPlayers ?? 50;
+  const minCourses = thresholds?.minCourses ?? 50;
+  const minRuns = thresholds?.minRuns ?? 200;
+
+  const degradedGuard = isDegradedSnapshotUpdate(prev ?? null, next);
+  if (degradedGuard.degraded) {
+    return {
+      valid: false,
+      reason: degradedGuard.reason || "Snapshot failed degraded-update check",
+    };
+  }
+
+  const players = Array.isArray(next?.data) ? next.data.length : 0;
+  const courses = Array.isArray(next?.masterCourseList)
+    ? next.masterCourseList.length
+    : 0;
+  const runs = Number(next?.kpiStats?.runs ?? 0);
+
+  if (players < minPlayers) {
+    return {
+      valid: false,
+      reason: `Player count (${players}) is below minimum threshold (${minPlayers})`,
+    };
+  }
+  if (courses < minCourses) {
+    return {
+      valid: false,
+      reason: `Course count (${courses}) is below minimum threshold (${minCourses})`,
+    };
+  }
+  if (runs < minRuns) {
+    return {
+      valid: false,
+      reason: `Verified run count (${runs}) is below minimum threshold (${minRuns})`,
+    };
+  }
+
+  return { valid: true };
+}
+
+/**
  * Strips 100%-redundant derived arrays/maps and embedded recentFeed objects before
  * serializing `/api/snapshot` or saving to IndexedDB.
  */

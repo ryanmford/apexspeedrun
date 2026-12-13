@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
 import { cn } from "../../lib/asr-utils";
-import { computeSimulatedPlacement } from "../../lib/asr-data-compute";
+import { computeSimulatedPlacement } from "../../lib/asr-simulation";
 
 interface ASRGoalCalculatorProps {
   theme: "light" | "dark";

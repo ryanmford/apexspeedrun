@@ -25,7 +25,7 @@ import {
   computeActivityStreaks,
   normalizeName,
 } from "../../../lib/asr-utils";
-import { computePinnedAthleteCourseRadar } from "../../../lib/asr-data-compute";
+import { computePinnedAthleteCourseRadar } from "../../../lib/asr-simulation";
 import { computeDistanceKm } from "../../../lib/geo-utils";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
 import { HomePinPromptCard } from "./HomePinPromptCard";

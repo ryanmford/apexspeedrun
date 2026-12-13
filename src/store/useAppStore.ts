@@ -11,6 +11,7 @@ export interface SubmitDraft {
   courseName?: string;
   location?: string;
   runTimeSec?: number;
+  division?: "M" | "F";
   filename?: string;
   fps?: number;
   checkpointCount?: number;

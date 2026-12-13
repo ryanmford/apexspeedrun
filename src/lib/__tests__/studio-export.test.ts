@@ -14,8 +14,8 @@ import {
 } from "../studio-export";
 import { resolveStudioToolFromParams } from "../../components/views/ASRStudioView";
 
-describe("ASR Studio — Multi-Tool Routing, Stopwatch & Side-by-Side Compare Engine", () => {
-  it("routes /studio to clean Hub by default while preserving ?tool= and ?course= deep links", () => {
+describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare Engine", () => {
+  it("routes /lab to clean Hub by default while preserving ?tool= and ?course= deep links", () => {
     expect(resolveStudioToolFromParams(new URLSearchParams(""))).toBe("hub");
     expect(resolveStudioToolFromParams(new URLSearchParams("tool=timer"))).toBe(
       "timer",
@@ -236,9 +236,13 @@ describe("ASR Studio — Multi-Tool Routing, Stopwatch & Side-by-Side Compare En
     // 1. Redundant Overview & Stopwatch top nav tabs removed; mobile header protected against collision
     expect(studioHeaderSrc).not.toContain("Overview");
     expect(studioHeaderSrc).not.toContain("Stopwatch");
+    expect(studioHeaderSrc).toContain("ASR Video Lab");
+    expect(studioHeaderSrc).not.toContain("ASR Studio");
     expect(studioHeaderSrc).toContain("min-w-0 overflow-hidden");
     expect(annotatorTopBarSrc).not.toContain("Overview");
     expect(annotatorTopBarSrc).not.toContain("· Checkpoints");
+    expect(annotatorTopBarSrc).toContain("ASR Video Lab");
+    expect(annotatorTopBarSrc).not.toContain("ASR Studio");
     expect(annotatorTopBarSrc).toContain("min-w-0 overflow-hidden");
     expect(annotatorTopBarSrc).toContain("<span>Export</span>");
     expect(annotatorTopBarSrc).not.toContain("Export MP4");
@@ -268,6 +272,8 @@ describe("ASR Studio — Multi-Tool Routing, Stopwatch & Side-by-Side Compare En
 
     expect(hubSrc).toContain("onClick={() => onSelectTool(card.id)}");
     expect(hubSrc).not.toContain("body masks");
+    expect(hubSrc).not.toContain("APEX SPEED RUN");
+    expect(hubSrc).not.toContain("Local browser editing");
 
     // 4. Compare zero-flicker frame cache, unified arrival dropzone, and live -1f/+1f sync nudge
     expect(compareSrc).toContain("cellFrameCacheRef");
@@ -435,4 +441,93 @@ describe("ASR Studio — Multi-Tool Routing, Stopwatch & Side-by-Side Compare En
     expect(cmpFin.rectFills.some((r) => r.fillStyle === "#ef4444")).toBe(true);
     expect(cmpFin.textDraws.some((t) => t.text === "+0.38")).toBe(true);
   });
+
+  it("renders authentic athlete WebP + SVG canvas HUD previews and 1-tap sample run sandbox on /lab Hub", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const root = process.cwd();
+    const hubSrc = fs.readFileSync(
+      path.join(root, "src/components/views/studio/StudioHubLanding.tsx"),
+      "utf8",
+    );
+    const studioViewSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRStudioView.tsx"),
+      "utf8",
+    );
+
+    // 1. Pre-cached real athlete WebP frames + 2-decimal authentic SVG canvas HUD previews
+    expect(hubSrc).toContain("/posters/ben-tivoli.webp");
+    expect(hubSrc).toContain("/posters/joey-harbourfront1.webp");
+    expect(hubSrc).toContain("/posters/olof-c4c.webp");
+    expect(hubSrc).toContain("/posters/leon-iron-works.webp");
+    expect(hubSrc).toContain("04.82");
+    expect(hubSrc).toContain("05.14");
+    expect(hubSrc).toContain("05.38");
+    expect(hubSrc).toContain("SYNC 0.00");
+    expect(hubSrc).toContain("CP 1 · GO OVER");
+
+    // 2. Thumb-zone 1-tap sample run triggers + sessionClip continuity handoff
+    expect(hubSrc).toContain("Iron Works · Stopwatch");
+    expect(hubSrc).toContain("2-Run Race · Compare");
+    expect(hubSrc).toContain("Navfac · Checkpoints");
+    expect(studioViewSrc).toContain("onOpenSessionClipInTool");
+  });
+
+  it("shares speed-rate cycling, anti-suspension offscreen video decoder class, and exported attribution watermarks across Video Lab tools [SPEED-080]", async () => {
+    const {
+      OFFSCREEN_DECODER_VIDEO_CLASS,
+      STUDIO_SPEED_RATES,
+      cycleStudioSpeedRate,
+      renderStudioAttributionWatermark,
+    } = await import("../studio-shared");
+
+    expect(STUDIO_SPEED_RATES).toEqual([1, 0.5, 0.25, 1.5]);
+    expect(cycleStudioSpeedRate(1)).toBe(0.5);
+    expect(cycleStudioSpeedRate(0.5)).toBe(0.25);
+    expect(cycleStudioSpeedRate(0.25)).toBe(1.5);
+    expect(cycleStudioSpeedRate(1.5)).toBe(1);
+
+    expect(OFFSCREEN_DECODER_VIDEO_CLASS).toContain("w-16 h-16");
+    expect(OFFSCREEN_DECODER_VIDEO_CLASS).toContain("opacity-[0.01]");
+    expect(OFFSCREEN_DECODER_VIDEO_CLASS).not.toContain("w-px");
+    expect(OFFSCREEN_DECODER_VIDEO_CLASS).not.toContain("opacity-0");
+
+    const drawnTexts: { text: string; x: number; y: number }[] = [];
+    const mockCtx = {
+      font: "16px monospace",
+      fillStyle: "#000",
+      strokeStyle: "#000",
+      lineWidth: 1,
+      textBaseline: "middle" as CanvasTextBaseline,
+      textAlign: "left" as CanvasTextAlign,
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      arcTo: () => {},
+      arc: () => {},
+      closePath: () => {},
+      fill: () => {},
+      stroke: () => {},
+      measureText: (t: string) => ({ width: t.length * 9 }) as TextMetrics,
+      fillText: (text: string, x: number, y: number) => {
+        drawnTexts.push({ text, x, y });
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    renderStudioAttributionWatermark(mockCtx, 1080, 1920, { enabled: false });
+    expect(drawnTexts).toHaveLength(0);
+
+    renderStudioAttributionWatermark(mockCtx, 1080, 1920);
+    expect(drawnTexts[0]?.text).toBe("APEXSPEEDRUN.COM");
+    expect(drawnTexts[0]!.x).toBeGreaterThan(540);
+
+    renderStudioAttributionWatermark(mockCtx, 1080, 1920, {
+      courseName: "Tivoli Sprint",
+      avoidCorner: "bottom-right",
+    });
+    expect(drawnTexts[1]?.text).toBe("APEXSPEEDRUN.COM · TIVOLI SPRINT");
+    expect(drawnTexts[1]!.x).toBeLessThan(200);
+  });
 });
+

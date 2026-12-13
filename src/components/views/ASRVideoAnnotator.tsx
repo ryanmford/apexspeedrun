@@ -6,10 +6,10 @@ import {
   type AnnotatorKeyframe, type AnnotatorMask, type AnnotatorProjectV2,
   type AnnotatorShape, type AnnotatorShapeType, type AnnotatorToolId,
   type Point2D, type VertexHit, DEFAULT_FREEZE_DURATION,
-  SHAPE_PRESETS, TOOL_ORDER, TOOL_PRESETS, buildAxisAlignedQuad, clampPoint,
+  SHAPE_PRESETS, TOOL_PRESETS, buildAxisAlignedQuad, clampPoint,
   clientToNormalizedPoint, computeFreezeAnimState,
   computeLiveRunClock, evaluateRulesQa, findCrossedKeyframe, findNearbyKeyframe,
-  flipLaserShapeAndNote, getDefaultCaptionForTool, getShapeDisplayName,
+  flipLaserShapeAndNote, getDefaultCaptionForTool,
   hitTestArrowCurveMidpoint, hitTestKeyframeShapeBody, hitTestKeyframeVertex,
   hitTestPolygonEdgeForInsert, inferKeyframeLabel, insertShapeVertex,
   isBlueLaserColor, isNearFirstPoint, isOrangeLaserColor, makeId,
@@ -28,6 +28,7 @@ import {
   formatResolutionTag, isWebCodecsMp4Supported, playFreezeCuePreview,
   probeVideoFile, triggerBlobDownload,
 } from "../../lib/annotator-export";
+import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import {
   AnnotatorStageToolbar, ZOOM_LEVELS, type ZoomLevel, type AnnotatorDrawingState,
@@ -36,7 +37,12 @@ import { AnnotatorTransportBar } from "./annotator/AnnotatorTransportBar";
 import { AnnotatorSidebar } from "./annotator/AnnotatorSidebar";
 import { AnnotatorExportModal } from "./annotator/AnnotatorExportModal";
 import { AnnotatorTopBar } from "./annotator/AnnotatorTopBar";
+import { useAnnotatorHotkeys } from "./annotator/useAnnotatorHotkeys";
 import type { StudioSharedClip } from "../../lib/studio-export";
+import {
+  type StudioSpeedRate,
+  OFFSCREEN_DECODER_VIDEO_CLASS,
+} from "../../lib/studio-shared";
 
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
 const MAX_HISTORY = 35;
@@ -62,6 +68,8 @@ export function ASRVideoAnnotator(props: {
   onSessionClipChange?: (clip: StudioSharedClip | null) => void;
 }) {
   const cMet = useDataStore((s) => s.cMet);
+  const setSubmitDraft = useAppStore((s) => s.setSubmitDraft);
+  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const [searchParams] = useSearchParams();
   const initialCourseParam =
     props.initialCourseOverride?.trim() ||
@@ -93,7 +101,7 @@ export function ASRVideoAnnotator(props: {
   // Playback & trim state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState<0.25 | 0.5 | 1 | 1.5>(1);
+  const [playbackRate, setPlaybackRate] = useState<StudioSpeedRate>(1);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -284,12 +292,12 @@ export function ASRVideoAnnotator(props: {
     }
   }, [initialCourseParam, cMet, courseName]);
 
-  // Keep browser tab title synced with ASR Studio and active course
+  // Keep browser tab title synced with ASR Video Lab and active course
   useEffect(() => {
     const trimmed = courseName.trim();
     document.title = trimmed
-      ? `${trimmed} — ASR Studio`
-      : "ASR Studio — APEX SPEED RUN";
+      ? `${trimmed} — ASR Video Lab`
+      : "ASR Video Lab — APEX SPEED RUN";
   }, [courseName]);
 
   // Protect active loaded video + checkpoints from accidental tab close/reload
@@ -1680,201 +1688,27 @@ export function ASRVideoAnnotator(props: {
     showToast(`Queued next missing course: ${next.name}`);
   }, [missingCourses, courseName, keyframes.length, pushHistory, showToast]);
 
-  // Global keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.key === "?" && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        setShortcutsOpen((v) => !v);
-        return;
-      }
-
-      if (!videoSrc) return;
-
-      // Global Cmd/Ctrl + Z / Shift+Z / Y
-      if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) {
-        e.preventDefault();
-        if (e.shiftKey) {
-          handleGlobalRedo();
-        } else {
-          handleGlobalUndo();
-        }
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && (e.key === "y" || e.key === "Y")) {
-        e.preventDefault();
-        handleGlobalRedo();
-        return;
-      }
-
-      if (e.code === "Space") {
-        e.preventDefault();
-        if (e.shiftKey) {
-          handlePreviewCheckpointContext();
-        } else {
-          handlePlayPause();
-        }
-      } else if ((e.key === "p" || e.key === "P") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        handlePreviewCheckpointContext();
-      } else if ((e.key === "s" || e.key === "S") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        const order: Array<0.25 | 0.5 | 1 | 1.5> = [1, 0.5, 0.25, 1.5];
-        const nextSpd = order[(order.indexOf(playbackRate) + 1) % order.length];
-        setPlaybackRate(nextSpd);
-        showToast(`Playback speed ${nextSpd}x.`);
-      } else if ((e.key === "k" || e.key === "K") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        handlePlayPause();
-      } else if ((e.key === "j" || e.key === "J") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        stepFrames(-5);
-      } else if ((e.key === "l" || e.key === "L") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        stepFrames(5);
-      } else if ((e.key === "i" || e.key === "I") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        handleSetTrimIn();
-      } else if ((e.key === "o" || e.key === "O") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        handleSetTrimOut();
-      } else if ((e.key === "x" || e.key === "X") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        handleFlipSelectedLaser();
-      } else if ((e.key === "g" || e.key === "G") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        setLoupeEnabled((v) => !v);
-      } else if (e.key === "," && nearbyKeyframe) {
-        e.preventDefault();
-        slipKeyframeFrames(nearbyKeyframe.id, -1);
-      } else if (e.key === "." && nearbyKeyframe) {
-        e.preventDefault();
-        slipKeyframeFrames(nearbyKeyframe.id, 1);
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        stepFrames(e.shiftKey ? -5 : -1);
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        stepFrames(e.shiftKey ? 5 : 1);
-      } else if (e.key === "[") {
-        e.preventDefault();
-        if (eraserActive && eraserMode === "brush") {
-          setEraserRadiusScale((r) => Math.max(1, r - 1));
-        } else {
-          jumpRelativeKeyframe(-1);
-        }
-      } else if (e.key === "]") {
-        e.preventDefault();
-        if (eraserActive && eraserMode === "brush") {
-          setEraserRadiusScale((r) => Math.min(14, r + 1));
-        } else {
-          jumpRelativeKeyframe(1);
-        }
-      } else if (e.key === "=" || e.key === "+") {
-        e.preventDefault();
-        stepZoom(1);
-      } else if (e.key === "-") {
-        e.preventDefault();
-        stepZoom(-1);
-      } else if (e.key === "0") {
-        e.preventDefault();
-        changeZoom(1);
-      } else if ((e.key === "e" || e.key === "E") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        if (eraserActive) {
-          setEraserActive(false);
-          setDraftMaskPolyPoints([]);
-        } else {
-          startEraser();
-        }
-      } else if ((e.key === "v" || e.key === "V") && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        exitActiveMode();
-      } else if ((e.key === "m" || e.key === "M") && !e.metaKey && !e.ctrlKey) {
-        if (drawingState.active && drawingState.shapeType === "laser") {
-          e.preventDefault();
-          setFastTwoPointLaser((v) => !v);
-        } else if (
-          drawingState.active &&
-          SHAPE_PRESETS[drawingState.shapeType].isPolygon
-        ) {
-          e.preventDefault();
-          setFastFourPointQuad((v) => !v);
-        } else if (eraserActive) {
-          e.preventDefault();
-          setDraftMaskPolyPoints([]);
-          setEraserMode((m) => (m === "brush" ? "polygon" : "brush"));
-        }
-      } else if (
-        (e.key === "Delete" || e.key === "Backspace") &&
-        !drawingState.active &&
-        !eraserActive &&
-        nearbyKeyframe &&
-        selectedCanvasShape
-      ) {
-        e.preventDefault();
-        deleteShape(nearbyKeyframe.id, selectedCanvasShape.id);
-        showToast(`Deleted ${getShapeDisplayName(selectedCanvasShape)}.`);
-      } else if (e.key === "z" || e.key === "Z") {
-        if (drawingState.active && drawingState.points.length > 0) {
-          e.preventDefault();
-          undoLastPoint();
-        } else if (eraserActive && draftMaskPolyPoints.length > 0) {
-          e.preventDefault();
-          setDraftMaskPolyPoints((pts) => pts.slice(0, -1));
-        } else if (eraserActive && nearbyKeyframe?.masks?.length) {
-          e.preventDefault();
-          undoLastMask(nearbyKeyframe.id);
-        }
-      } else if (e.key === "Enter") {
-        if (drawingState.active) {
-          const minPts = SHAPE_PRESETS[drawingState.shapeType].minPoints;
-          if (drawingState.points.length >= minPts) {
-            e.preventDefault();
-            finalizeDraftShape();
-          }
-        } else if (
-          eraserActive &&
-          eraserMode === "polygon" &&
-          nearbyKeyframe &&
-          draftMaskPolyPoints.length >= 3
-        ) {
-          e.preventDefault();
-          commitPolygonMask(nearbyKeyframe.id, draftMaskPolyPoints, e.altKey);
-        }
-      } else if (e.key === "Escape") {
-        if (drawingState.active || eraserActive || panMode) {
-          e.preventDefault();
-          exitActiveMode();
-        } else if (selectedShapeId) {
-          e.preventDefault();
-          setSelectedShapeId(null);
-        }
-      } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-        const matchedTool = TOOL_ORDER.find(
-          (id) => TOOL_PRESETS[id].hotkey === e.key,
-        );
-        if (matchedTool) {
-          e.preventDefault();
-          startTool(matchedTool);
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
+  useAnnotatorHotkeys({
     videoSrc,
+    playbackRate,
+    setPlaybackRate,
+    setShortcutsOpen,
+    setLoupeEnabled,
+    setFastTwoPointLaser,
+    setFastFourPointQuad,
+    setEraserActive,
+    setEraserMode,
+    setEraserRadiusScale,
+    setDraftMaskPolyPoints,
+    setSelectedShapeId,
+    drawingState,
+    eraserActive,
+    eraserMode,
+    draftMaskPolyPoints,
+    panMode,
+    nearbyKeyframe,
+    selectedCanvasShape,
+    selectedShapeId,
     handleGlobalUndo,
     handleGlobalRedo,
     handlePlayPause,
@@ -1887,17 +1721,7 @@ export function ASRVideoAnnotator(props: {
     jumpRelativeKeyframe,
     stepZoom,
     changeZoom,
-    drawingState.active,
-    drawingState.points.length,
-    drawingState.shapeType,
-    eraserActive,
-    eraserMode,
-    draftMaskPolyPoints,
     commitPolygonMask,
-    panMode,
-    nearbyKeyframe,
-    selectedCanvasShape,
-    selectedShapeId,
     deleteShape,
     showToast,
     undoLastPoint,
@@ -1906,8 +1730,7 @@ export function ASRVideoAnnotator(props: {
     exitActiveMode,
     startTool,
     startEraser,
-    playbackRate,
-  ]);
+  });
 
   // Turn off pan mode automatically when returning to FIT (1x)
   useEffect(() => {
@@ -2929,6 +2752,35 @@ export function ASRVideoAnnotator(props: {
   const trimOutPct =
     duration > 0 ? Math.max(0, Math.min(100, (resolvedTrim.endSec / duration) * 100)) : 100;
 
+  const handleSubmitAnnotatedRun = useCallback(() => {
+    const sorted = sortKeyframes(keyframes);
+    const startKf = sorted.find((k) => k.label === "TIME START");
+    const stopKf = [...sorted].reverse().find((k) => k.label === "TIME STOP");
+    const runTimeSec =
+      startKf && stopKf && stopKf.time > startKf.time
+        ? Number((stopKf.time - startKf.time).toFixed(2))
+        : undefined;
+    const midCheckpointCount = sorted.filter(
+      (k) => k.label !== "TIME START" && k.label !== "TIME STOP",
+    ).length;
+
+    setSubmitDraft({
+      courseName: courseName.trim() || undefined,
+      runTimeSec,
+      filename: videoFilename || undefined,
+      fps,
+      checkpointCount: midCheckpointCount > 0 ? midCheckpointCount : undefined,
+    });
+    openSubmitModal(null);
+  }, [
+    keyframes,
+    courseName,
+    videoFilename,
+    fps,
+    setSubmitDraft,
+    openSubmitModal,
+  ]);
+
   return (
     <div className="w-full min-h-dvh lg:h-dvh overflow-x-hidden lg:overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
       <AnnotatorTopBar
@@ -2950,6 +2802,9 @@ export function ASRVideoAnnotator(props: {
         keyframesCount={keyframes.length}
         handleFileInputChange={handleFileInputChange}
         onOpenExportModal={() => setShowExportModal(true)}
+        onSubmitRun={
+          videoSrc && keyframes.length > 0 ? handleSubmitAnnotatedRun : null
+        }
         savedDraftAvailable={savedDraftAvailable}
         handleRestoreDraft={handleRestoreDraft}
         handleDismissDraft={handleDismissDraft}
@@ -3099,7 +2954,7 @@ export function ASRVideoAnnotator(props: {
               ref={videoRef}
               src={videoSrc || undefined}
               preload="auto"
-              className="absolute w-px h-px opacity-0 pointer-events-none"
+              className={OFFSCREEN_DECODER_VIDEO_CLASS}
               playsInline
               muted={isMuted}
               controls={false}

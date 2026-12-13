@@ -17,6 +17,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Share2,
   SlidersHorizontal,
   Timer,
   Trash2,
@@ -32,11 +33,13 @@ import {
   stepFrameTime,
 } from "../../../lib/annotator-utils";
 import {
+  canShareMediaBlob,
   type ExportQualityPreset,
   isWebCodecsMp4Supported,
   type Mp4ExportProgress,
   type Mp4ExportResult,
   probeVideoFile,
+  shareMediaBlob,
   triggerBlobDownload,
 } from "../../../lib/annotator-export";
 import {
@@ -55,6 +58,12 @@ import {
   renderCompareCellHud,
   type StudioSharedClip,
 } from "../../../lib/studio-export";
+import {
+  type StudioSpeedRate,
+  cycleStudioSpeedRate,
+  OFFSCREEN_DECODER_VIDEO_CLASS,
+  usePressHoldRepeat,
+} from "../../../lib/studio-shared";
 
 export interface ASRCompareToolProps {
   initialFiles?: File[] | null;
@@ -97,15 +106,6 @@ const ASPECT_OPTIONS: { id: CompareAspectPreset; label: string }[] = [
   { id: "16:9", label: "16:9" },
   { id: "1:1", label: "1:1" },
 ];
-
-type StudioSpeedRate = 0.25 | 0.5 | 1 | 1.5;
-
-function cycleSpeedRate(curr: StudioSpeedRate): StudioSpeedRate {
-  if (curr === 1) return 0.5;
-  if (curr === 0.5) return 0.25;
-  if (curr === 0.25) return 1.5;
-  return 1;
-}
 
 function getEffectiveDuration(
   slot: CompareClipSpec | undefined,
@@ -179,6 +179,7 @@ export function ASRCompareTool({
   const [trimInRelSec, setTrimInRelSec] = useState<number | null>(null);
   const [trimOutRelSec, setTrimOutRelSec] = useState<number | null>(null);
   const [showTimers, setShowTimers] = useState<boolean>(true);
+  const [showWatermark, setShowWatermark] = useState<boolean>(true);
   const [hudScale, setHudScale] = useState<number>(1);
   const [audioMode, setAudioMode] = useState<CompareAudioMode>("clip-0");
   const [isPreviewMuted, setIsPreviewMuted] = useState<boolean>(false);
@@ -1129,45 +1130,8 @@ export function ASRCompareTool({
     ],
   );
 
-  // Press-and-hold 1f stepping with smooth long-hold acceleration
-  const holdTimeoutRef = useRef<number | null>(null);
-  const holdIntervalRef = useRef<number | null>(null);
-  const holdStartedAtRef = useRef<number>(0);
-  const pointerSteppedRef = useRef(false);
-  const stepFramesRef = useRef(stepFrames);
-  stepFramesRef.current = stepFrames;
-
-  const stopHoldStep = useCallback(() => {
-    if (holdTimeoutRef.current !== null) {
-      window.clearTimeout(holdTimeoutRef.current);
-      holdTimeoutRef.current = null;
-    }
-    if (holdIntervalRef.current !== null) {
-      window.clearInterval(holdIntervalRef.current);
-      holdIntervalRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => stopHoldStep, [stopHoldStep]);
-
-  const startHoldStep = useCallback(
-    (dir: -1 | 1, e: React.PointerEvent<HTMLButtonElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      pointerSteppedRef.current = true;
-      stopHoldStep();
-      holdStartedAtRef.current = performance.now();
-      stepFramesRef.current(dir);
-      holdTimeoutRef.current = window.setTimeout(() => {
-        holdIntervalRef.current = window.setInterval(() => {
-          const heldMs = performance.now() - holdStartedAtRef.current;
-          const mult = heldMs > 1200 ? 3 : 1;
-          stepFramesRef.current(dir * mult);
-        }, 55);
-      }, 260);
-    },
-    [stopHoldStep],
-  );
+  const { startHoldPointerDown, stopHold, handleClickFallback } =
+    usePressHoldRepeat(stepFrames);
 
   const switchToEditSlotAt = useCallback(
     (slotIdx: number, targetSec: number) => {
@@ -1377,7 +1341,7 @@ export function ASRCompareTool({
         handleSetTrimOut();
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
-        setPlaybackRate(cycleSpeedRate);
+        setPlaybackRate(cycleStudioSpeedRate);
       } else if (e.key === "r" || e.key === "R") {
         e.preventDefault();
         toggleEditRaceMode();
@@ -1444,6 +1408,7 @@ export function ASRCompareTool({
           outRelSec: trimOutRelSec,
         },
         showTimers,
+        showWatermark,
         hudScale,
         audioMode,
         maxDimension: quality === "master" ? 3840 : 1920,
@@ -1480,6 +1445,7 @@ export function ASRCompareTool({
     trimInRelSec,
     trimOutRelSec,
     showTimers,
+    showWatermark,
     hudScale,
     audioMode,
     quality,
@@ -1750,7 +1716,7 @@ export function ASRCompareTool({
             preload="auto"
             playsInline
             controls={false}
-            className="fixed -left-[9999px] top-0 w-16 h-16 opacity-[0.01] pointer-events-none"
+            className={OFFSCREEN_DECODER_VIDEO_CLASS}
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               const dur = Number.isFinite(v.duration) ? v.duration : 0;
@@ -2185,17 +2151,11 @@ export function ASRCompareTool({
                     type="button"
                     aria-label="Back 1 frame"
                     title="Back 1 frame — hold to scrub (Left arrow)"
-                    onPointerDown={(e) => startHoldStep(-1, e)}
-                    onPointerUp={stopHoldStep}
-                    onPointerLeave={stopHoldStep}
-                    onPointerCancel={stopHoldStep}
-                    onClick={() => {
-                      if (pointerSteppedRef.current) {
-                        pointerSteppedRef.current = false;
-                        return;
-                      }
-                      stepFrames(-1);
-                    }}
+                    onPointerDown={(e) => startHoldPointerDown(-1, e)}
+                    onPointerUp={stopHold}
+                    onPointerLeave={stopHold}
+                    onPointerCancel={stopHold}
+                    onClick={() => handleClickFallback(-1)}
                     className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
                   >
                     <ChevronLeft size={14} />
@@ -2216,17 +2176,11 @@ export function ASRCompareTool({
                     type="button"
                     aria-label="Forward 1 frame"
                     title="Forward 1 frame — hold to scrub (Right arrow)"
-                    onPointerDown={(e) => startHoldStep(1, e)}
-                    onPointerUp={stopHoldStep}
-                    onPointerLeave={stopHoldStep}
-                    onPointerCancel={stopHoldStep}
-                    onClick={() => {
-                      if (pointerSteppedRef.current) {
-                        pointerSteppedRef.current = false;
-                        return;
-                      }
-                      stepFrames(1);
-                    }}
+                    onPointerDown={(e) => startHoldPointerDown(1, e)}
+                    onPointerUp={stopHold}
+                    onPointerLeave={stopHold}
+                    onPointerCancel={stopHold}
+                    onClick={() => handleClickFallback(1)}
                     className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
                   >
                     <span>1f</span>
@@ -2237,7 +2191,7 @@ export function ASRCompareTool({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setPlaybackRate(cycleSpeedRate)}
+                    onClick={() => setPlaybackRate(cycleStudioSpeedRate)}
                     title="Cycle speed (Key S)"
                     className="min-w-[42px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
@@ -2681,18 +2635,39 @@ export function ASRCompareTool({
                     {exportResult.width}×{exportResult.height} ·{" "}
                     {exportResult.durationSec.toFixed(2)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerBlobDownload(
-                        exportResult.blob,
-                        exportResult.filename,
-                      )
-                    }
-                    className="px-2.5 min-h-[32px] rounded-lg bg-white text-zinc-950 font-semibold cursor-pointer shrink-0"
-                  >
-                    Download
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {canShareMediaBlob(
+                      exportResult.blob,
+                      exportResult.filename,
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void shareMediaBlob(
+                            exportResult.blob,
+                            exportResult.filename,
+                            "APEX SPEED RUN Compare",
+                          );
+                        }}
+                        className="px-2.5 min-h-[32px] rounded-lg border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-100 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Share2 size={12} />
+                        <span>Share</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerBlobDownload(
+                          exportResult.blob,
+                          exportResult.filename,
+                        )
+                      }
+                      className="px-2.5 min-h-[32px] rounded-lg bg-white text-zinc-950 font-semibold cursor-pointer"
+                    >
+                      Download
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2844,6 +2819,19 @@ export function ASRCompareTool({
                   )}
                 >
                   {showTimers ? "Timers" : "No timers"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowWatermark((v) => !v)}
+                  className={cn(
+                    "h-9 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0",
+                    showWatermark
+                      ? "border-zinc-700 bg-zinc-900 text-white"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-500",
+                  )}
+                >
+                  {showWatermark ? "Watermark" : "No mark"}
                 </button>
               </div>
 

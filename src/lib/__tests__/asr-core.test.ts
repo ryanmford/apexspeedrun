@@ -226,7 +226,7 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
     expect(playerMeta.ogMapCoords).toEqual([40.015, -105.2705]);
 
     const s26Meta = resolvePageMeta(state, "/players/alice-alpha", new URLSearchParams("eventType=2026"));
-    expect(s26Meta.description).toContain("GYM: APEX DENVER");
+    expect(s26Meta.description).toContain("Gym: Apex Denver");
 
     const courseMeta = resolvePageMeta(state, "/courses/course-one", new URLSearchParams());
     expect(courseMeta.ogType).toBe("course");

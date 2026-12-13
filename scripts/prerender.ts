@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import zlib from "zlib";
@@ -17,13 +18,18 @@ import { injectStaticCspMeta } from "../src/lib/server-utils.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
 import {
   dehydrateSnapshot,
+  hydrateSnapshot,
   serializeDirectorySnapshot,
   buildPlayerDetailPayload,
   buildCourseDetailPayload,
+  validateSheetCsvPayload,
+  validatePrerenderSnapshot,
+  type CompactSnapshotWire,
 } from "../src/lib/asr-snapshot.ts";
 import {
   injectMetaTags,
   buildWebAppJsonLd,
+  buildVideoLabJsonLd,
   buildPersonJsonLd,
   buildCourseJsonLd,
   buildRobotsTxt,
@@ -62,12 +68,21 @@ const STATIC_CSP_OPTIONS = {
   apiOrigin: process.env.VITE_API_ORIGIN || null,
 };
 
-async function fetchWithRetry(url: string, retries = 2): Promise<string> {
+async function fetchWithRetry(
+  url: string,
+  label: string,
+  retries = 2,
+): Promise<string> {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const res = await fetch(url, { signal: createTimeoutSignal(15000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-      return await res.text();
+      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${label} (${url})`);
+      const csvText = await res.text();
+      const check = validateSheetCsvPayload(csvText, label);
+      if (!check.valid) {
+        throw new Error(check.reason || `Invalid CSV payload for ${label}`);
+      }
+      return csvText;
     } catch (err) {
       if (attempt === retries) throw err;
     }
@@ -80,10 +95,10 @@ async function fetchSheets(): Promise<ComputedASRState> {
     `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}`;
   console.log("[prerender] Fetching Google Sheets data...");
   const [mensCsv, womensCsv, liveCsv, setsCsv] = await Promise.all([
-    fetchWithRetry(getUrl(GIDS.MENS)),
-    fetchWithRetry(getUrl(GIDS.WOMENS)),
-    fetchWithRetry(getUrl(GIDS.LIVE)),
-    fetchWithRetry(getUrl(GIDS.SETS)),
+    fetchWithRetry(getUrl(GIDS.MENS), "MENS"),
+    fetchWithRetry(getUrl(GIDS.WOMENS), "WOMENS"),
+    fetchWithRetry(getUrl(GIDS.LIVE), "LIVE"),
+    fetchWithRetry(getUrl(GIDS.SETS), "SETS"),
   ]);
   return computeAllState({
     rM: mensCsv,
@@ -140,15 +155,75 @@ async function run() {
   const startTime = Date.now();
   console.log("[prerender] Starting static prerender & snapshot generation...");
 
+  const baseHtmlPath = path.join(DIST_DIR, "index.html");
+  const baseHtml = await fs.readFile(baseHtmlPath, "utf8");
+
+  const cachedBaselinePath = path.join(ROOT, ".cache", "last-healthy-snapshot.json");
+  const { prevSnapshot, baselineSource } = await (async (): Promise<{
+    prevSnapshot: ComputedASRState | null;
+    baselineSource: "dist" | "live" | "cache" | "none";
+  }> => {
+    // Tier 1: local dist/snapshot.json (present on incremental local reruns)
+    try {
+      const prevRaw = await fs.readFile(path.join(DIST_DIR, "snapshot.json"), "utf8");
+      return {
+        prevSnapshot: hydrateSnapshot(JSON.parse(prevRaw) as CompactSnapshotWire),
+        baselineSource: "dist",
+      };
+    } catch {
+      // Fall through to Tier 2
+    }
+
+    // Tier 2: live deployed production snapshot.json (survives `npm run clean` in CI)
+    try {
+      const liveRes = await fetch(`${BASE_URL}/snapshot.json`, {
+        headers: { Accept: "application/json" },
+        signal: createTimeoutSignal(6000),
+      });
+      if (liveRes.ok) {
+        const liveJson = (await liveRes.json()) as CompactSnapshotWire;
+        if (liveJson && typeof liveJson === "object") {
+          return {
+            prevSnapshot: hydrateSnapshot(liveJson),
+            baselineSource: "live",
+          };
+        }
+      }
+    } catch {
+      // Fall through to Tier 3
+    }
+
+    // Tier 3: cached .cache/last-healthy-snapshot.json (fallback if live origin is unreachable)
+    try {
+      const cachedRaw = await fs.readFile(cachedBaselinePath, "utf8");
+      return {
+        prevSnapshot: hydrateSnapshot(JSON.parse(cachedRaw) as CompactSnapshotWire),
+        baselineSource: "cache",
+      };
+    } catch {
+      return { prevSnapshot: null, baselineSource: "none" };
+    }
+  })();
+
+  if (prevSnapshot) {
+    console.log(
+      `[prerender] Loaded baseline snapshot from ${baselineSource} (${prevSnapshot.data?.length ?? 0} players, ${prevSnapshot.masterCourseList?.length ?? 0} courses).`,
+    );
+  }
+
+  const data = await fetchSheets();
+  const snapshotCheck = validatePrerenderSnapshot(data, prevSnapshot);
+  if (!snapshotCheck.valid) {
+    throw new Error(
+      `[prerender] Aborting build before modifying dist/ — ${snapshotCheck.reason}`,
+    );
+  }
+
   const fontData = await getOgFontData(ROOT);
   await fs.rm(path.join(DIST_DIR, "assets", "aistudio"), {
     recursive: true,
     force: true,
   });
-  const baseHtmlPath = path.join(DIST_DIR, "index.html");
-  const baseHtml = await fs.readFile(baseHtmlPath, "utf8");
-
-  const data = await fetchSheets();
   const ogDir = path.join(DIST_DIR, "og");
   const playersDataDir = path.join(DIST_DIR, "data", "players");
   const coursesDataDir = path.join(DIST_DIR, "data", "courses");
@@ -158,12 +233,15 @@ async function run() {
     fs.mkdir(coursesDataDir, { recursive: true }),
   ]);
 
-  // 1. Write static precomputed snapshots (.nojekyll + compact snapshot + lean directory snapshot + .br/.gz sidecars)
+  // 1. Write static precomputed snapshots (.nojekyll + compact snapshot + lean directory snapshot + .br/.gz sidecars + CI baseline cache)
   const compactSnapshot = dehydrateSnapshot(data);
+  const compactSnapshotJson = JSON.stringify(compactSnapshot);
   const directorySnapshot = serializeDirectorySnapshot(data);
+  await fs.mkdir(path.dirname(cachedBaselinePath), { recursive: true });
   await Promise.all([
     fs.writeFile(path.join(DIST_DIR, ".nojekyll"), "", "utf8"),
-    writeWithSidecars(path.join(DIST_DIR, "snapshot.json"), JSON.stringify(compactSnapshot)),
+    fs.writeFile(cachedBaselinePath, compactSnapshotJson, "utf8"),
+    writeWithSidecars(path.join(DIST_DIR, "snapshot.json"), compactSnapshotJson),
     writeWithSidecars(
       path.join(DIST_DIR, "snapshot-directory.json"),
       JSON.stringify(directorySnapshot),
@@ -214,7 +292,7 @@ async function run() {
       ogFile: "courses.png",
       ogTitle: "COURSE MAP & DIRECTORY",
       title: "COURSES & MAP — APEX SPEED RUN",
-      description: `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and world records.`,
+      description: `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and course records.`,
       canonicalUrl: `${BASE_URL}/courses`,
     },
   ];
@@ -365,20 +443,51 @@ async function run() {
     }),
   );
 
-  // Prerender ASR Studio at /studio (and legacy /admin/annotator) as noindex so direct loads return 200 without entering sitemap
-  const studioHtml = injectMetaTags(baseHtml, {
-    title: "ASR STUDIO — APEX SPEED RUN",
-    description:
-      "PRECISION FRAME TIMING AND COURSE OVERLAY STUDIO FOR APEX SPEED RUN.",
-    canonicalUrl: null,
-    ogImageUrl: `${BASE_URL}/og/home.png`,
+  // Prerender ASR Video Lab at /lab as an indexable first-class tool page (+ legacy /studio and /admin/annotator as noindex aliases)
+  const labDesc =
+    "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.";
+  const videoLabJsonLd = buildVideoLabJsonLd(BASE_URL);
+  const labOgBuffer = await generateOgPngBuffer({
+    title: "ASR VIDEO LAB",
+    desc: labDesc,
+    fontData,
+    stats: [
+      { value: "60FPS", label: "FRAME TIMER" },
+      { value: "4-UP", label: "RUN COMPARE" },
+    ],
+    flagCacheDir: ogFlagCacheDir,
+    onFlagCacheWrite,
+    renderedCacheDir: ogRenderedCacheDir,
+    activeRenderedFilenames,
+    onRenderedCacheHit,
+    onRenderedCacheWrite,
+  });
+  await fs.writeFile(path.join(ogDir, "lab.png"), labOgBuffer);
+
+  const labHtml = injectMetaTags(baseHtml, {
+    title: "ASR VIDEO LAB — APEX SPEED RUN",
+    description: labDesc,
+    canonicalUrl: `${BASE_URL}/lab`,
+    ogImageUrl: `${BASE_URL}/og/lab.png`,
+    ogImageWidth: MAPBOX_OG_WIDTH,
+    ogImageHeight: MAPBOX_OG_HEIGHT,
+    noIndex: false,
+    jsonLd: videoLabJsonLd,
+  });
+  await writeStaticPage(["lab"], labHtml);
+
+  const legacyStudioHtml = injectMetaTags(baseHtml, {
+    title: "ASR VIDEO LAB — APEX SPEED RUN",
+    description: labDesc,
+    canonicalUrl: `${BASE_URL}/lab`,
+    ogImageUrl: `${BASE_URL}/og/lab.png`,
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
     noIndex: true,
-    jsonLd: webAppJsonLd,
+    jsonLd: videoLabJsonLd,
   });
-  await writeStaticPage(["studio"], studioHtml);
-  await writeStaticPage(["admin", "annotator"], studioHtml);
+  await writeStaticPage(["studio"], legacyStudioHtml);
+  await writeStaticPage(["admin", "annotator"], legacyStudioHtml);
 
   // GitHub Pages SPA 404 fallback: keep noindex and omit canonical/og:url so crawlers never see
   // a self-contradictory canonical="/", while still emitting neutral live-count brand OG tags
@@ -430,6 +539,7 @@ async function run() {
     `${BASE_URL}/rankings`,
     `${BASE_URL}/setters`,
     `${BASE_URL}/courses`,
+    `${BASE_URL}/lab`,
   ];
 
   // 3. Pre-render Players (HTML + OG PNG + Per-Player Static JSON)
@@ -840,6 +950,29 @@ async function run() {
     ogRenderedCacheDir,
     activeRenderedFilenames,
   );
+
+  // Sync post-prerender dist/index.html MD5 revision into Workbox dist/sw.js so installed PWAs
+  // immediately detect hourly prerendered KPI/CSP/meta updates instead of keeping the pre-prerender hash.
+  try {
+    const swPath = path.join(DIST_DIR, "sw.js");
+    const [finalIndexBuf, swContent] = await Promise.all([
+      fs.readFile(baseHtmlPath),
+      fs.readFile(swPath, "utf8"),
+    ]);
+    const freshRevision = crypto
+      .createHash("md5")
+      .update(finalIndexBuf)
+      .digest("hex");
+    const updatedSw = swContent.replace(
+      /(\{\s*url:\s*["']index\.html["']\s*,\s*revision:\s*["'])[a-f0-9]+(["']\s*\})/i,
+      `$1${freshRevision}$2`,
+    );
+    if (updatedSw !== swContent) {
+      await fs.writeFile(swPath, updatedSw, "utf8");
+    }
+  } catch {
+    // dist/sw.js may be absent in custom non-PWA test invocations
+  }
 
   const ogAssetsDirty =
     backdropCacheDirty ||

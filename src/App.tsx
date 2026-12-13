@@ -11,7 +11,6 @@ import React, {
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
 import { ASRHeader } from "./components/common/ASRHeader";
-import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
 import { ASRNavDock } from "./components/common/ASRNavDock";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
@@ -68,6 +67,7 @@ function lazyWithRetry<T extends React.ComponentType<never>>(
 }
 
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
+const ASRGlobalSearch = lazyWithRetry(() => import("./components/common/ASRGlobalSearch").then(m => ({ default: m.ASRGlobalSearch })));
 const ASRVideoModal = lazyWithRetry(() => import("./components/common/ASRVideoModal").then(m => ({ default: m.ASRVideoModal })));
 const ASRSubmitModal = lazyWithRetry(() => import("./components/common/ASRSubmitModal").then(m => ({ default: m.ASRSubmitModal })));
 const StoryCardPreviewModal = lazyWithRetry(() => import("./components/common/StoryCardPreviewModal").then(m => ({ default: m.StoryCardPreviewModal })));
@@ -80,11 +80,14 @@ const InspectorBody = lazyWithRetry(() => import("./components/inspector/Inspect
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
+import { hasBlockingModalForSearch } from "./hooks/useModalBehavior";
+import { preloadRouteChunk } from "./lib/route-preload";
 
 import {
   CONFIG,
   cn,
   createSlug,
+  isSlowConnection,
   normalizeName,
   scrollToTopSmooth,
   trackPageview,
@@ -141,7 +144,7 @@ function LegacyStudioRedirect() {
   const location = useLocation();
   return (
     <Navigate
-      to={`/studio${location.search}${location.hash || ""}`}
+      to={`/lab${location.search}${location.hash || ""}`}
       replace
     />
   );
@@ -264,7 +267,74 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
+  const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+  const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const [hasOpenedSearch, setHasOpenedSearch] = useState(isSearchOpen);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      setHasOpenedSearch(true);
+    }
+  }, [isSearchOpen]);
+
+  // Warm ASRGlobalSearch chunk during browser idle time on fast connections
+  useEffect(() => {
+    if (typeof window === "undefined" || isSlowConnection()) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(
+        () => preloadRouteChunk("search"),
+        { timeout: 2500 },
+      );
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(() => preloadRouteChunk("search"), 1800);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable),
+      );
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (isSearchOpen) {
+          setIsSearchOpen(false);
+        } else if (!hasBlockingModalForSearch()) {
+          setIsSearchOpen(true);
+        }
+        return;
+      }
+
+      if (
+        e.key === "/" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !isEditable &&
+        !isSearchOpen
+      ) {
+        if (!hasBlockingModalForSearch()) {
+          e.preventDefault();
+          setIsSearchOpen(true);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isSearchOpen, setIsSearchOpen]);
 
   // Auto-hydrate pinned athlete's course runs when booting in lean directory mode
   useEffect(() => {
@@ -378,7 +448,11 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       : null;
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
-  const isStudioView = view === "studio" || view === "admin";
+  const isStudioView =
+    view === "lab" ||
+    view === "studio" ||
+    view === "annotator" ||
+    view === "admin";
 
   const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
   useEffect(() => {
@@ -387,7 +461,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       return;
     }
     if (!hasVisitedCourses) return;
-    // Immediately free Mapbox WebGL (~150-250MB) when entering ASR Studio
+    // Immediately free Mapbox WebGL (~150-250MB) when entering ASR Video Lab
     if (isStudioView) {
       setHasVisitedCourses(false);
       return;
@@ -635,11 +709,12 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 <Route path="/hof" element={<LegacyHofRedirect />} />
                 <Route path="/wof" element={<LegacyHofRedirect />} />
                 <Route path="/submit" element={<SubmitRouteRedirect />} />
-                <Route path="/studio" element={
+                <Route path="/lab" element={
                   <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
                     <ASRStudioView theme={theme} />
                   </div>
                 } />
+                <Route path="/studio" element={<LegacyStudioRedirect />} />
                 <Route path="/admin/annotator" element={<LegacyStudioRedirect />} />
                 <Route path="/annotator" element={<LegacyStudioRedirect />} />
                 <Route
@@ -665,7 +740,11 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       {!isStudioView && (
         <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
       )}
-      <ASRGlobalSearch theme={theme} />
+      {(isSearchOpen || hasOpenedSearch) && (
+        <React.Suspense fallback={null}>
+          <ASRGlobalSearch theme={theme} />
+        </React.Suspense>
+      )}
 
       {/* Details Modal */}
       <ASRBaseModal

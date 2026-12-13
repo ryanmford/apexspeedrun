@@ -35,6 +35,7 @@ import {
   escapeJsonLd,
   injectMetaTags,
   buildWebAppJsonLd,
+  buildVideoLabJsonLd,
   buildPersonJsonLd,
   buildCourseJsonLd,
   buildRobotsTxt,
@@ -61,6 +62,8 @@ import { computeAllState } from "../asr-data-compute";
 import {
   serializeDirectorySnapshot,
   hydrateDirectorySnapshot,
+  validateSheetCsvPayload,
+  validatePrerenderSnapshot,
 } from "../asr-snapshot";
 import { useDataStore } from "../../store/useDataStore";
 import {
@@ -290,12 +293,14 @@ describe("SEO meta injection & Schema.org JSON-LD helpers", () => {
       city: "Denver",
       country: "United States",
       mRecord: 14.234,
+      fRecord: 16.8,
       parsedCoords: [39.745, -105.005],
     });
     expect(course["@type"]).toBe("SportsActivityLocation");
     expect((course.geo as { latitude: number }).latitude).toBe(39.745);
     const props = course.additionalProperty as Array<{ name: string; value: string }>;
-    expect(props.find((p) => p.name === "Men's World Record")?.value).toBe("14.23");
+    expect(props.find((p) => p.name === "Men's Course Record")?.value).toBe("14.23");
+    expect(props.find((p) => p.name === "Women's Course Record")?.value).toBe("16.80");
   });
 });
 
@@ -431,13 +436,19 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
     const validRegion = resolvePageMeta(minimalState, "/regions/denver", new URLSearchParams());
     expect(validRegion.notFound).toBe(false);
 
+    const labMeta = resolvePageMeta(minimalState, "/lab", new URLSearchParams());
+    expect(labMeta.title).toBe("ASR VIDEO LAB — APEX SPEED RUN");
+    expect(labMeta.notFound).toBe(false);
+    expect(labMeta.noIndex).toBeFalsy();
+    expect(labMeta.jsonLd).toBeTruthy();
+
     const studioMeta = resolvePageMeta(minimalState, "/studio", new URLSearchParams());
-    expect(studioMeta.title).toBe("ASR STUDIO — APEX SPEED RUN");
+    expect(studioMeta.title).toBe("ASR VIDEO LAB — APEX SPEED RUN");
     expect(studioMeta.notFound).toBe(false);
     expect(studioMeta.noIndex).toBe(true);
 
     const legacyAnnotatorMeta = resolvePageMeta(minimalState, "/admin/annotator", new URLSearchParams());
-    expect(legacyAnnotatorMeta.title).toBe("ASR STUDIO — APEX SPEED RUN");
+    expect(legacyAnnotatorMeta.title).toBe("ASR VIDEO LAB — APEX SPEED RUN");
     expect(legacyAnnotatorMeta.notFound).toBe(false);
     expect(legacyAnnotatorMeta.noIndex).toBe(true);
   });
@@ -1081,6 +1092,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(agentsMd).toContain("Icon-Only Mobile Bottom Nav (`ASRNavDock`)");
 
     const appSrc = fs.readFileSync(path.join(root, "src", "App.tsx"), "utf-8");
+    expect(appSrc).toContain('path="/lab"');
     expect(appSrc).toContain('path="/studio"');
     expect(appSrc).toContain('path="/admin/annotator"');
     expect(appSrc).toContain("<LegacyStudioRedirect />");
@@ -1112,6 +1124,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "common", "ASRFooter.tsx"),
       "utf-8",
     );
+    expect(footerSrc).toContain("/lab");
     expect(footerSrc).not.toContain("/studio");
     expect(footerSrc).not.toContain("/admin/annotator");
 
@@ -1119,6 +1132,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
       "utf-8",
     );
+    expect(courseDetailsSrc).toContain("/lab");
     expect(courseDetailsSrc).not.toContain("/studio");
     expect(courseDetailsSrc).not.toContain("/admin/annotator");
   });
@@ -1558,8 +1572,13 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(searchSrc).toContain('label: "Course map"');
     expect(searchSrc).toContain('label: "Course setters"');
     expect(searchSrc).toContain('label: "Hall of Fame (HOF)"');
+    expect(searchSrc).toContain('label: "Apex Video Lab"');
+    expect(searchSrc).toContain('navigateFromSearch("/lab")');
     expect(searchSrc).toContain('label: "Submit a run or course"');
+    expect(searchSrc).toContain("formatLocation(foundRecentCourse)");
     expect(searchSrc).toContain("if (isSingleChar) return matchesSingleCharPrefix(t.name);");
+    expect(searchSrc).toContain('className="sm:[@media(pointer:fine)]:hidden"');
+    expect(searchSrc).toContain('className="hidden sm:[@media(pointer:fine)]:inline"');
 
     const mapSrc = fs.readFileSync(
       path.join(root, "src", "components", "views", "MapCoursesView.tsx"),
@@ -2107,8 +2126,147 @@ describe("SPEED-070 deep-link priming, cold-boot store preservation, feedOrder t
     expect(serverSrc).toContain('app.get(["/hof", "/wof"]');
     expect(serverSrc).toContain("res.redirect(301");
   });
+
+  it("uses single-emoji 🔥 and 🪙 stat labels and wires hover/tap StatHintPopout definitions across inspector views", () => {
+    const root = process.cwd();
+
+    const playerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "PlayerDetails.tsx"),
+      "utf-8",
+    );
+    expect(playerSrc).not.toContain('label: "Fire Runs (🔥)"');
+    expect(playerSrc).not.toContain('label: "Coins (🪙)"');
+    expect(playerSrc).not.toContain('label: "Coins"');
+    expect(playerSrc).toContain('label: "🔥"');
+    expect(playerSrc).toContain('label: "🪙"');
+    expect(playerSrc).toContain("STAT_DEFINITIONS.fires");
+    expect(playerSrc).toContain("STAT_DEFINITIONS.coins");
+
+    const primitivesSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRPrimitives.tsx"),
+      "utf-8",
+    );
+    expect(primitivesSrc).toContain("export const StatHintPopout");
+    expect(primitivesSrc).toContain('role="tooltip"');
+
+    const statDefsSrc = fs.readFileSync(
+      path.join(root, "src", "lib", "stat-definitions.ts"),
+      "utf-8",
+    );
+    expect(statDefsSrc).toContain("<9.00 (🔥), <8.00 (🔥🔥), <7.00 (🔥🔥🔥)");
+    expect(statDefsSrc).toContain("+0.10 per unique course completed");
+  });
+
+  it("guards CSV/prerender snapshots against HTML interstitials & empty counts, indexes /lab with WebApplication JSON-LD, and enforces SKILL-060 UTM rules [SPEED-080]", () => {
+    // 1. CSV payload validation rejects empty, 1-line, and HTML CAPTCHA/login responses
+    expect(validateSheetCsvPayload("").valid).toBe(false);
+    expect(validateSheetCsvPayload("Header1,Header2").valid).toBe(false);
+    expect(
+      validateSheetCsvPayload("<!DOCTYPE html>\n<html><body>Sign in</body></html>")
+        .valid,
+    ).toBe(false);
+    expect(
+      validateSheetCsvPayload("<html>\n<head><title>Captcha</title></head></html>")
+        .valid,
+    ).toBe(false);
+    expect(
+      validateSheetCsvPayload("Athlete,Course,Time\nJoey Adrian,Tivoli,12.34")
+        .valid,
+    ).toBe(true);
+
+    // 2. Prerender snapshot floor validation rejects under-threshold datasets
+    const underPlayers = {
+      data: Array.from({ length: 12 }, (_, i) => ({ name: `P${i}` })) as never,
+      masterCourseList: Array.from({ length: 60 }, (_, i) => ({
+        name: `C${i}`,
+      })) as never,
+      kpiStats: { runs: 500, players: 12, courses: 60, cities: 10, countries: 10 },
+    };
+    expect(validatePrerenderSnapshot(underPlayers).valid).toBe(false);
+
+    const healthySnapshot = {
+      data: Array.from({ length: 65 }, (_, i) => ({ name: `P${i}` })) as never,
+      masterCourseList: Array.from({ length: 55 }, (_, i) => ({
+        name: `C${i}`,
+      })) as never,
+      kpiStats: { runs: 420, players: 65, courses: 55, cities: 20, countries: 15 },
+    };
+    expect(validatePrerenderSnapshot(healthySnapshot).valid).toBe(true);
+
+    // 3. Video Lab JSON-LD & sitemap discovery
+    const labLd = buildVideoLabJsonLd("https://apexspeedrun.com");
+    expect(labLd["@type"]).toBe("WebApplication");
+    expect(labLd.url).toBe("https://apexspeedrun.com/lab");
+
+    const root = process.cwd();
+    const metaInjectorSrc = fs.readFileSync(
+      path.join(root, "src", "meta-injector.ts"),
+      "utf-8",
+    );
+    const prerenderSrc = fs.readFileSync(
+      path.join(root, "scripts", "prerender.ts"),
+      "utf-8",
+    );
+    expect(metaInjectorSrc).toContain("`${base}/lab`");
+    expect(prerenderSrc).toContain("`${BASE_URL}/lab`");
+
+    // 4. SKILL-060 UTM rules: orphan rejection, different-source replacement, Substack & path-scoped GitHub Pages
+    const store = new Map<string, string>();
+    const origSessionStorage = globalThis.sessionStorage;
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+        clear: () => store.clear(),
+      },
+    });
+
+    try {
+      // Orphan partial UTM without utm_source is ignored when session has no utm_source
+      expect(captureInboundUtms("?utm_campaign=orphan_campaign")).toBeNull();
+      expect(store.get(INBOUND_UTM_STORAGE_KEY)).toBeUndefined();
+
+      // Valid utm_source captures cleanly, and subsequent partial UTM merges
+      expect(
+        captureInboundUtms("?utm_source=instagram&utm_campaign=spring26"),
+      ).toEqual({
+        utm_source: "instagram",
+        utm_campaign: "spring26",
+      });
+      expect(captureInboundUtms("?utm_content=reel_cta")).toEqual({
+        utm_source: "instagram",
+        utm_campaign: "spring26",
+        utm_content: "reel_cta",
+      });
+
+      // Different incoming utm_source replaces stale campaign/content cleanly
+      expect(captureInboundUtms("?utm_source=youtube")).toEqual({
+        utm_source: "youtube",
+      });
+
+      // Substack and path-scoped /apexparkourworld on ryanmford.github.io forward UTMs; sibling GitHub repos do not
+      expect(
+        forwardStoredUtms("https://apexmovement.substack.com/p/speed-parkour"),
+      ).toContain("utm_source=youtube");
+      expect(
+        forwardStoredUtms(
+          "https://ryanmford.github.io/apexparkourworld/spots/tivoli",
+        ),
+      ).toContain("utm_source=youtube");
+      expect(
+        forwardStoredUtms("https://ryanmford.github.io/other-project/page"),
+      ).toBe("https://ryanmford.github.io/other-project/page");
+    } finally {
+      Object.defineProperty(globalThis, "sessionStorage", {
+        configurable: true,
+        value: origSessionStorage,
+      });
+    }
+  });
 });
-
-
-
-

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,6 +17,11 @@ import {
   formatAnnotatorTimer,
   getKeyframeAccentColor,
 } from "../../../lib/annotator-utils";
+import {
+  type StudioSpeedRate,
+  cycleStudioSpeedRate,
+  usePressHoldRepeat,
+} from "../../../lib/studio-shared";
 
 export interface AnnotatorTransportBarProps {
   scrubberTrackRef: React.RefObject<HTMLDivElement | null>;
@@ -52,17 +57,8 @@ export interface AnnotatorTransportBarProps {
   jumpRelativeKeyframe: (dir: -1 | 1) => void;
   isMuted: boolean;
   setIsMuted: React.Dispatch<React.SetStateAction<boolean>>;
-  playbackRate: 0.25 | 0.5 | 1 | 1.5;
-  setPlaybackRate: React.Dispatch<React.SetStateAction<0.25 | 0.5 | 1 | 1.5>>;
-}
-
-function cycleAnnotatorSpeed(
-  curr: 0.25 | 0.5 | 1 | 1.5,
-): 0.25 | 0.5 | 1 | 1.5 {
-  if (curr === 1) return 0.5;
-  if (curr === 0.5) return 0.25;
-  if (curr === 0.25) return 1.5;
-  return 1;
+  playbackRate: StudioSpeedRate;
+  setPlaybackRate: React.Dispatch<React.SetStateAction<StudioSpeedRate>>;
 }
 
 export const AnnotatorTransportBar = React.memo(
@@ -99,52 +95,8 @@ export const AnnotatorTransportBar = React.memo(
     playbackRate,
     setPlaybackRate,
   }: AnnotatorTransportBarProps) => {
-    const stepFramesRef = useRef(stepFrames);
-    stepFramesRef.current = stepFrames;
-
-    const holdTimeoutRef = useRef<number | null>(null);
-    const holdIntervalRef = useRef<number | null>(null);
-    const holdStartedAtRef = useRef<number>(0);
-    const pointerHandledRef = useRef(false);
-
-    const stopHoldStep = useCallback(() => {
-      if (holdTimeoutRef.current !== null) {
-        window.clearTimeout(holdTimeoutRef.current);
-        holdTimeoutRef.current = null;
-      }
-      if (holdIntervalRef.current !== null) {
-        window.clearInterval(holdIntervalRef.current);
-        holdIntervalRef.current = null;
-      }
-    }, []);
-
-    useEffect(() => stopHoldStep, [stopHoldStep]);
-
-    const startHoldStep = useCallback(
-      (dir: -1 | 1, e: React.PointerEvent<HTMLButtonElement>) => {
-        if (e.button !== 0) return;
-        stopHoldStep();
-        pointerHandledRef.current = true;
-        holdStartedAtRef.current = performance.now();
-        stepFramesRef.current(dir);
-        holdTimeoutRef.current = window.setTimeout(() => {
-          holdIntervalRef.current = window.setInterval(() => {
-            const heldMs = performance.now() - holdStartedAtRef.current;
-            const mult = heldMs > 1200 ? 3 : 1;
-            stepFramesRef.current(dir * mult);
-          }, 55);
-        }, 260);
-      },
-      [stopHoldStep],
-    );
-
-    const handleStepClickFallback = useCallback((delta: number) => {
-      if (pointerHandledRef.current) {
-        pointerHandledRef.current = false;
-        return;
-      }
-      stepFramesRef.current(delta);
-    }, []);
+    const { startHoldPointerDown, stopHold, handleClickFallback } =
+      usePressHoldRepeat(stepFrames);
 
     return (
       <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2 shrink-0 flex flex-col gap-1.5 text-zinc-100">
@@ -288,12 +240,12 @@ export const AnnotatorTransportBar = React.memo(
               type="button"
               aria-label="Previous frame"
               title="Back 1 frame — hold to scrub (Left arrow)"
-              onPointerDown={(e) => startHoldStep(-1, e)}
-              onPointerUp={stopHoldStep}
-              onPointerLeave={stopHoldStep}
-              onPointerCancel={stopHoldStep}
-              onClick={() => handleStepClickFallback(-1)}
-              className="min-w-[48px] h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+              onPointerDown={(e) => startHoldPointerDown(-1, e)}
+              onPointerUp={stopHold}
+              onPointerLeave={stopHold}
+              onPointerCancel={stopHold}
+              onClick={() => handleClickFallback(-1)}
+              className="min-w-[48px] h-11 sm:h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
             >
               <ChevronLeft size={14} />
               <span>1f</span>
@@ -304,7 +256,7 @@ export const AnnotatorTransportBar = React.memo(
               onClick={handlePlayPause}
               aria-label={isPlaying ? "Pause video" : "Play video"}
               title="Play / Pause (Space)"
-              className="min-w-[48px] h-9 px-3.5 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="min-w-[48px] h-11 sm:h-9 px-3.5 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               {isPlaying ? (
                 <Pause size={16} />
@@ -317,19 +269,19 @@ export const AnnotatorTransportBar = React.memo(
               type="button"
               aria-label="Next frame"
               title="Forward 1 frame — hold to scrub (Right arrow)"
-              onPointerDown={(e) => startHoldStep(1, e)}
-              onPointerUp={stopHoldStep}
-              onPointerLeave={stopHoldStep}
-              onPointerCancel={stopHoldStep}
-              onClick={() => handleStepClickFallback(1)}
-              className="min-w-[48px] h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+              onPointerDown={(e) => startHoldPointerDown(1, e)}
+              onPointerUp={stopHold}
+              onPointerLeave={stopHold}
+              onPointerCancel={stopHold}
+              onClick={() => handleClickFallback(1)}
+              className="min-w-[48px] h-11 sm:h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
             >
               <span>1f</span>
               <ChevronRight size={14} />
             </button>
 
             {/* Optional Custom Trim In / Out (defaults to untrimmed) */}
-            <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden h-9 text-xs font-medium shrink-0">
+            <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden h-11 sm:h-9 text-xs font-medium shrink-0">
               <button
                 type="button"
                 onClick={handleSetTrimIn}
@@ -397,9 +349,9 @@ export const AnnotatorTransportBar = React.memo(
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setPlaybackRate(cycleAnnotatorSpeed)}
+              onClick={() => setPlaybackRate(cycleStudioSpeedRate)}
               title="Cycle speed (Key S)"
-              className="min-w-[44px] h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
+              className="min-w-[44px] h-11 sm:h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
             >
               {playbackRate}x
             </button>
@@ -409,7 +361,7 @@ export const AnnotatorTransportBar = React.memo(
               onClick={() => setIsMuted((m) => !m)}
               aria-label={isMuted ? "Unmute audio" : "Mute audio"}
               title={isMuted ? "Unmute audio" : "Mute audio"}
-              className="w-9 h-9 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0"
+              className="w-11 sm:w-9 h-11 sm:h-9 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0"
             >
               {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
             </button>

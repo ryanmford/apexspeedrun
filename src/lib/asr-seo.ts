@@ -276,6 +276,37 @@ export function buildWebAppJsonLd(
   };
 }
 
+export function buildVideoLabJsonLd(origin: string): Record<string, unknown> {
+  const base = normalizeOrigin(origin);
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "ASR Video Lab",
+    alternateName: "Apex Speed Run Video Lab",
+    url: `${base}/lab`,
+    applicationCategory: "MultimediaApplication",
+    operatingSystem: "Any",
+    browserRequirements: "Requires HTML5 Video and Canvas support",
+    description:
+      "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.",
+    featureList: [
+      "Frame-by-frame centisecond run stopwatch",
+      "2-to-4 clip synchronized run comparison",
+      "Course checkpoint and rule overlay editor",
+    ],
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+    isPartOf: {
+      "@type": "WebApplication",
+      name: "Apex Speed Run",
+      url: `${base}/`,
+    },
+  };
+}
+
 export function buildPersonJsonLd(
   origin: string,
   person: {
@@ -377,7 +408,7 @@ export function buildCourseJsonLd(
   if (typeof course.mRecord === "number" && Number.isFinite(course.mRecord)) {
     additionalProperty.push({
       "@type": "PropertyValue",
-      name: "Men's World Record",
+      name: "Men's Course Record",
       value: course.mRecord.toFixed(2),
       unitCode: "SEC",
     });
@@ -385,7 +416,7 @@ export function buildCourseJsonLd(
   if (typeof course.fRecord === "number" && Number.isFinite(course.fRecord)) {
     additionalProperty.push({
       "@type": "PropertyValue",
-      name: "Women's World Record",
+      name: "Women's Course Record",
       value: course.fRecord.toFixed(2),
       unitCode: "SEC",
     });

@@ -6,6 +6,7 @@ import type { CourseData } from "../../types";
 
 export {
   CompactKpiStrip,
+  StatHintPopout,
   CompactPromoFooter,
   AdoptCourseStrip,
   SectionTitle,

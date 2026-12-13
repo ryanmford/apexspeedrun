@@ -1,13 +1,15 @@
 import React, { useContext, useState } from "react";
+import { Link as RouterLink } from "react-router-dom";
 import {
   Link,
   ArrowUpRight,
 } from "lucide-react";
 import { CONFIG, buildSisterAppUrl, cn } from "../../lib/asr-utils";
+import { preloadRouteChunk } from "../../lib/route-preload";
 import { ThemeContext } from "../../theme-context";
 import { useDataStore } from "../../store/useDataStore";
 import { ASRModalShell } from "./ASRModalShell";
-import { InstagramIcon, YoutubeIcon } from "./ASRPrimitives";
+import { InstagramIcon, YoutubeIcon } from "./SocialIcons";
 
 export const ASRFooter = React.memo(() => {
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
@@ -198,6 +200,14 @@ export const ASRFooter = React.memo(() => {
           </div>
 
           <div className="flex items-center justify-center gap-2 sm:gap-4 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase shrink-0 whitespace-nowrap">
+            <RouterLink
+              to="/lab"
+              onMouseEnter={() => preloadRouteChunk("lab")}
+              onFocus={() => preloadRouteChunk("lab")}
+              className="min-h-[44px] sm:min-h-[32px] px-2 inline-flex items-center rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            >
+              Video Lab
+            </RouterLink>
             <button
               type="button"
               onClick={() => setActiveModal("about")}

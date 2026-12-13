@@ -48,7 +48,9 @@ import {
   InspectorSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
+  type InspectorSpecItem,
 } from "./InspectorComponents";
+import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASRCompareDrawer } from "./ASRRivalryDrawer";
 import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -775,23 +777,68 @@ export const PlayerDetails = React.memo(
         ? `${((allTimeStats.wins / (allTimeStats.courses || allTimeStats.runs)) * 100).toFixed(2)}%`
         : "0.00%";
 
-    const careerSpecs = useMemo(() => {
-      const rows: Array<{ label: string; value: string }> = [
-        { label: "Total Points", value: allTimeStats.pts.toFixed(2) },
-        { label: "Verified Runs", value: String(allTimeStats.runs) },
-        { label: "CR %", value: allTimeWrPct },
-        { label: "Fire Runs (🔥)", value: String(allTimeStats.fires) },
+    const careerSpecs = useMemo<InspectorSpecItem[]>(() => {
+      const rows: InspectorSpecItem[] = [
+        {
+          label: "Total Points",
+          value: allTimeStats.pts.toFixed(2),
+          hintTitle: STAT_DEFINITIONS.totalPoints.title,
+          hint: STAT_DEFINITIONS.totalPoints.description,
+        },
+        {
+          label: "Verified Runs",
+          value: String(allTimeStats.runs),
+          hintTitle: STAT_DEFINITIONS.verifiedRuns.title,
+          hint: STAT_DEFINITIONS.verifiedRuns.description,
+        },
+        {
+          label: "CR %",
+          value: allTimeWrPct,
+          hintTitle: STAT_DEFINITIONS.crRate.title,
+          hint: STAT_DEFINITIONS.crRate.description,
+        },
+        {
+          label: "🔥",
+          value: String(allTimeStats.fires),
+          hintTitle: STAT_DEFINITIONS.fires.title,
+          hint: STAT_DEFINITIONS.fires.description,
+        },
       ];
       if (coursesSet.length > 0 || (meta.films || 0) > 0) {
         rows.push(
-          { label: "Lead / Assist Sets", value: `${leadCount} / ${assistCount}` },
-          { label: "Films", value: String(meta.films || 0) },
-          { label: "Avg Set Length", value: `${calculatedAvgLength.toFixed(2)}m` },
-          { label: "Coins (🪙)", value: (meta.contributionScore || 0).toFixed(2) },
+          {
+            label: "Lead / Assist Sets",
+            value: `${leadCount} / ${assistCount}`,
+            hintTitle: STAT_DEFINITIONS.leadAssistSets.title,
+            hint: STAT_DEFINITIONS.leadAssistSets.description,
+          },
+          {
+            label: "Films",
+            value: String(meta.films || 0),
+            hintTitle: STAT_DEFINITIONS.films.title,
+            hint: STAT_DEFINITIONS.films.description,
+          },
+          {
+            label: "Avg Set Length",
+            value: `${calculatedAvgLength.toFixed(2)}m`,
+            hintTitle: STAT_DEFINITIONS.avgSetLength.title,
+            hint: STAT_DEFINITIONS.avgSetLength.description,
+          },
+          {
+            label: "🪙",
+            value: (meta.contributionScore || 0).toFixed(2),
+            hintTitle: STAT_DEFINITIONS.coins.title,
+            hint: STAT_DEFINITIONS.coins.description,
+          },
         );
       }
       if (memberSince) {
-        rows.push({ label: "Joined", value: memberSince });
+        rows.push({
+          label: "Joined",
+          value: memberSince,
+          hintTitle: STAT_DEFINITIONS.joined.title,
+          hint: STAT_DEFINITIONS.joined.description,
+        });
       }
       return rows;
     }, [
@@ -1220,28 +1267,38 @@ export const PlayerDetails = React.memo(
                       {
                         label: "Rank",
                         value: stats.rank,
+                        hintTitle:
+                          String(stats.rank) === "UR"
+                            ? STAT_DEFINITIONS.rankUnqualified.title
+                            : contentMode === "2026"
+                              ? "2026 Division Rank"
+                              : STAT_DEFINITIONS.rank.title,
                         hint:
                           String(stats.rank) === "UR"
-                            ? "Unranked (UR) — run 8+ courses All-Time (4+ Women) or 5+ in 2026 (3+ Women) to unlock official rank"
-                            : undefined,
+                            ? STAT_DEFINITIONS.rankUnqualified.description
+                            : STAT_DEFINITIONS.rank.description,
                       },
                       {
                         label: "LQ",
                         value: stats.rating.toFixed(2),
-                        hint: "Locomotive Quotient = Points / Courses (100.00 = CR pace)",
+                        hintTitle: STAT_DEFINITIONS.lq.title,
+                        hint: STAT_DEFINITIONS.lq.description,
                         accentClass: "text-orange-500",
                       },
                       {
                         label: "CR",
                         value: stats.wins,
+                        hintTitle: STAT_DEFINITIONS.cr.title,
                         hint:
                           contentMode === "2026"
-                            ? `2026 course records held (${wrPct} CR rate)`
-                            : `All-time course records held (${wrPct} CR rate)`,
+                            ? `2026 course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`
+                            : `All-Time course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`,
                       },
                       {
                         label: "Courses",
                         value: stats.courses,
+                        hintTitle: STAT_DEFINITIONS.courses.title,
+                        hint: STAT_DEFINITIONS.courses.description,
                       },
                     ]}
                   />
@@ -1474,22 +1531,26 @@ export const PlayerDetails = React.memo(
                         ) : (
                           "—"
                         ),
-                        hint: "Certified setter level based on courses set & total impact",
+                        hintTitle: STAT_DEFINITIONS.setterLevel.title,
+                        hint: STAT_DEFINITIONS.setterLevel.description,
                       },
                       {
                         label: "Impact",
                         value: setterInfo?.impact || 0,
-                        hint: "Total verified runs logged across courses set by this athlete",
+                        hintTitle: STAT_DEFINITIONS.setterImpact.title,
+                        hint: STAT_DEFINITIONS.setterImpact.description,
                       },
                       {
                         label: "Sets",
                         value: coursesSet.length,
-                        hint: `${leadCount} lead sets · ${assistCount} assist sets`,
+                        hintTitle: STAT_DEFINITIONS.sets.title,
+                        hint: `${leadCount} lead sets · ${assistCount} assist sets. ${STAT_DEFINITIONS.sets.description}`,
                       },
                       {
-                        label: "Coins",
+                        label: "🪙",
                         value: (meta.contributionScore || 0).toFixed(2),
-                        hint: "Contribution coins earned from sets, courses, and course records",
+                        hintTitle: STAT_DEFINITIONS.coins.title,
+                        hint: STAT_DEFINITIONS.coins.description,
                       },
                     ]}
                   />

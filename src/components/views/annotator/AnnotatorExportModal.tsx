@@ -6,17 +6,20 @@ import {
   FileJson,
   Image as ImageIcon,
   RotateCcw,
+  Share2,
   Upload,
   X,
 } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import type { RulesQaSummary } from "../../../lib/annotator-utils";
 import {
+  canShareMediaBlob,
   type ExportMaxDimension,
   type ExportQualityPreset,
   type Mp4ExportProgress,
   type Mp4ExportResult,
   estimateMp4SizeMb,
+  shareMediaBlob,
 } from "../../../lib/annotator-export";
 
 export interface AnnotatorExportModalProps {
@@ -184,11 +187,31 @@ export const AnnotatorExportModal = React.memo(
                   <a
                     href={mp4Result.url}
                     download={mp4Result.result.filename}
-                    className="flex-1 min-w-[160px] h-10 px-4 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                    className="flex-1 min-w-[140px] h-10 px-4 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <Download size={14} />
                     <span>Download</span>
                   </a>
+
+                  {canShareMediaBlob(
+                    mp4Result.result.blob,
+                    mp4Result.result.filename,
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void shareMediaBlob(
+                          mp4Result.result.blob,
+                          mp4Result.result.filename,
+                          courseName.trim() || "APEX SPEED RUN Course",
+                        );
+                      }}
+                      className="h-10 px-3.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Share2 size={13} />
+                      <span>Share</span>
+                    </button>
+                  )}
 
                   {missingCoursesCount > 0 && (
                     <button

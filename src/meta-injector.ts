@@ -20,11 +20,13 @@ import {
   buildPlayerDetailPayload,
   buildCourseDetailPayload,
   isDegradedSnapshotUpdate,
+  validateSheetCsvPayload,
   type PlayerDetailPayload,
   type CourseDetailPayload,
 } from "./lib/asr-snapshot.ts";
 import {
   buildWebAppJsonLd,
+  buildVideoLabJsonLd,
   buildPersonJsonLd,
   buildCourseJsonLd,
   buildSitemapXml,
@@ -70,6 +72,7 @@ const KNOWN_STATIC_ROUTES = new Set([
   "submit",
   "hof",
   "wof",
+  "lab",
   "studio",
   "annotator",
   "players",
@@ -140,14 +143,19 @@ async function fetchSheets(): Promise<ComputedASRState> {
   const getProxyUrl = (gid: string) =>
     `https://docs.google.com/spreadsheets/d/${CONFIG.SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}`;
 
-  const fetchWithRetry = async (url: string) => {
+  const fetchWithRetry = async (url: string, label: string) => {
     for (let i = 0; i < 3; i++) {
       try {
         const res = await fetch(url, {
           headers: { "User-Agent": "Mozilla/5.0" },
           signal: createTimeoutSignal(15000),
         });
-        if (res.ok) return await res.text();
+        if (res.ok) {
+          const text = await res.text();
+          if (validateSheetCsvPayload(text, label).valid) {
+            return text;
+          }
+        }
       } catch {
         // retry
       }
@@ -156,10 +164,10 @@ async function fetchSheets(): Promise<ComputedASRState> {
   };
 
   const [mensCsv, womensCsv, liveCsv, setsCsv] = await Promise.all([
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.MENS)),
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.WOMENS)),
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.LIVE)),
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.SETS)),
+    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.MENS), "MENS"),
+    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.WOMENS), "WOMENS"),
+    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.LIVE), "LIVE"),
+    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.SETS), "SETS"),
   ]);
 
   const hasTotalError = !mensCsv && !womensCsv && !liveCsv;
@@ -266,6 +274,7 @@ export async function getDynamicSitemap(
     `${base}/rankings`,
     `${base}/setters`,
     `${base}/courses`,
+    `${base}/lab`,
   ];
 
   const seenPlayers = new Set<string>();
@@ -365,16 +374,31 @@ export function resolvePageMeta(
     const rawEvent = searchParams.get("eventType");
     const eventType: "all-time" | "2026" = rawEvent === "2026" ? "2026" : "all-time";
 
+    if (cleanedPath === "lab" || (parts.length === 1 && section === "lab")) {
+      return {
+        title: "ASR VIDEO LAB — APEX SPEED RUN",
+        description:
+          "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.",
+        ogStats: [
+          { value: "60FPS", label: "FRAME TIMER" },
+          { value: "4-UP", label: "RUN COMPARE" },
+        ],
+        jsonLd: buildVideoLabJsonLd(origin),
+        notFound: false,
+        noIndex: false,
+      };
+    }
+
     if (
       cleanedPath === "studio" ||
       cleanedPath === "admin/annotator" ||
       (parts.length === 1 && (section === "studio" || section === "annotator"))
     ) {
       return {
-        title: "ASR STUDIO — APEX SPEED RUN",
+        title: "ASR VIDEO LAB — APEX SPEED RUN",
         description:
-          "PRECISION FRAME TIMING AND COURSE OVERLAY STUDIO FOR APEX SPEED RUN.",
-        jsonLd: defaultJsonLd,
+          "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.",
+        jsonLd: buildVideoLabJsonLd(origin),
         notFound: false,
         noIndex: true,
       };
@@ -383,7 +407,7 @@ export function resolvePageMeta(
     if (!KNOWN_STATIC_ROUTES.has(section) || parts.length > 2) {
       return {
         title: "PAGE NOT FOUND — APEX SPEED RUN",
-        description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
+        description: "The requested page could not be found on Apex Speed Run.",
         jsonLd: defaultJsonLd,
         notFound: true,
         noIndex: true,
@@ -391,21 +415,46 @@ export function resolvePageMeta(
     }
 
     if (parts.length === 1) {
-      if (section === "rankings" || section === "stats") {
-        title = "STATS & RANKINGS — APEX SPEED RUN";
-        description = "GLOBAL SPEED PARKOUR LEADERBOARDS, LQ RATINGS, SETTERS, TEAMS & REGIONS.";
+      const kpi = state.kpiStats;
+      const totalPlayers = Number(kpi?.players ?? state.data?.length ?? 0);
+      const totalCourses = Number(kpi?.courses ?? state.masterCourseList?.length ?? 0);
+      const totalRuns = Number(kpi?.runs ?? 0);
+      const totalCountries = Number(kpi?.countries ?? 0);
+
+      if (section === "" || section === "home") {
+        if (totalCourses > 0 && totalPlayers > 0) {
+          description = `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`;
+        }
+      } else if (section === "rankings" || section === "stats") {
+        title = "GLOBAL RANKINGS — APEX SPEED RUN";
+        description =
+          totalPlayers > 0
+            ? `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`
+            : "Global speed parkour leaderboards, Locomotive Quotient (LQ) ratings, setters, teams, and regions.";
       } else if (section === "setters") {
         title = "COURSE SETTERS — APEX SPEED RUN";
-        description = "VERIFIED SPEED PARKOUR COURSE SETTERS RANKED BY COMMUNITY IMPACT & TOTAL SETS.";
+        description =
+          totalCourses > 0
+            ? `Official course setter leaderboard ranked by verified community impact and total sets across ${totalCourses} courses.`
+            : "Verified speed parkour course setters ranked by community impact and total sets.";
       } else if (section === "courses" || section === "map") {
         title = "COURSES & MAP — APEX SPEED RUN";
-        description = "EXPLORE VERIFIED URBAN SPEED PARKOUR COURSES WORLDWIDE.";
+        description =
+          totalCourses > 0
+            ? `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and course records.`
+            : "Explore verified outdoor speed parkour courses worldwide with GPS coordinates and course records.";
       } else if (section === "submit") {
-        title = "SUBMIT A RUN — APEX SPEED RUN";
-        description = "LOG A VERIFIED SPEED PARKOUR RUN OR SUBMIT A NEW OUTDOOR COURSE.";
+        title = "SUBMIT RUN OR COURSE — APEX SPEED RUN";
+        description =
+          totalCountries > 0
+            ? `Submit verified speed parkour run footage or new outdoor course landmarks across ${totalCountries} countries.`
+            : "Log a verified speed parkour run or submit a new outdoor course.";
       } else if (section === "hof" || section === "wof") {
         title = "HALL OF FAME — APEX SPEED RUN";
-        description = "ALL-TIME SPEED PARKOUR RECORDS, STREAKS & MILESTONES.";
+        description =
+          totalRuns > 0
+            ? `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`
+            : "All-time speed parkour records, country medal table, and streak leaders.";
       }
       return { title, description, ogType, ogStats, ogMapCoords, jsonLd, notFound };
     }
@@ -414,7 +463,7 @@ export function resolvePageMeta(
     if (!decodedSegment) {
       return {
         title: "PAGE NOT FOUND — APEX SPEED RUN",
-        description: "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.",
+        description: "The requested page could not be found on Apex Speed Run.",
         jsonLd: defaultJsonLd,
         notFound: true,
       };
@@ -440,7 +489,7 @@ export function resolvePageMeta(
       if (!player) {
         return {
           title: "PLAYER NOT FOUND — APEX SPEED RUN",
-          description: "THIS ATHLETE PROFILE COULD NOT BE FOUND ON APEX SPEED RUN.",
+          description: "This athlete profile could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
@@ -471,14 +520,14 @@ export function resolvePageMeta(
         ? player.allTimeFireCount || 0
         : player.season26FireCount || 0;
 
-      let newDesc = `COURSES: ${coursesCount} | RUNS: ${runsCount}`;
+      let newDesc = `Courses: ${coursesCount} | Runs: ${runsCount}`;
       if (winsCount > 0) newDesc += ` | CR: ${winsCount}`;
       if (firesCount > 0) newDesc += ` | 🔥 ${firesCount}`;
 
       if (isAllTime) {
-        description = newDesc.toUpperCase();
+        description = newDesc;
       } else {
-        description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
+        description = `2026 Season: ${rating} LQ | Rank: ${rank || "UR"} | Gym: ${gym}`;
       }
 
       const setterData = (state.settersWithImpact || []).find(
@@ -548,7 +597,7 @@ export function resolvePageMeta(
       if (!courseStr) {
         return {
           title: "COURSE NOT FOUND — APEX SPEED RUN",
-          description: "THIS SPEED RUN COURSE COULD NOT BE FOUND.",
+          description: "This speed parkour course could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
@@ -616,13 +665,13 @@ export function resolvePageMeta(
       if (!setter) {
         return {
           title: "SETTER NOT FOUND — APEX SPEED RUN",
-          description: "THIS COURSE SETTER PROFILE COULD NOT BE FOUND.",
+          description: "This course setter profile could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
       }
       title = `${setter.name.toUpperCase()} — COURSE SETTER`;
-      description = `SETS: ${setter.sets || 0} | IMPACT: ${setter.impact || 0} VERIFIED RUNS ON APEX SPEED RUN.`;
+      description = `Sets: ${setter.sets || 0} | Impact: ${setter.impact || 0} verified runs on Apex Speed Run.`;
       ogType = "player";
       ogStats = [
         { value: String(setter.sets || 0), label: "SETS" },
@@ -647,13 +696,13 @@ export function resolvePageMeta(
       if (!team) {
         return {
           title: "TEAM NOT FOUND — APEX SPEED RUN",
-          description: "THIS TEAM OR GYM COULD NOT BE FOUND ON APEX SPEED RUN.",
+          description: "This team or gym could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
       }
       title = `${team.name.toUpperCase()} — APEX SPEED RUN`;
-      description = `MEMBERS: ${team.playersCount || 0} | SCORE: ${(team.pts || 0).toFixed(2)} PTS.`;
+      description = `Members: ${team.playersCount || 0} | Score: ${(team.pts || 0).toFixed(2)} pts on Apex Speed Run.`;
     } else if (section === "regions") {
       const regionQuery = decodedSegment.replace(/-/g, " ").trim();
       const slugCountry = normalizeName(normalizeCountryName(regionQuery));
@@ -693,7 +742,7 @@ export function resolvePageMeta(
       if (!matchedCourse && !matchedPlayer) {
         return {
           title: "REGION NOT FOUND — APEX SPEED RUN",
-          description: "THIS REGION COULD NOT BE FOUND ON APEX SPEED RUN.",
+          description: "This region could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
@@ -711,11 +760,11 @@ export function resolvePageMeta(
         regionName = (canonical || fixed.name || matchedPlayer.countryName).trim();
       }
       title = `${regionName.toUpperCase()} — APEX SPEED RUN`;
-      description = `EXPLORE VERIFIED SPEED PARKOUR COURSES AND ATHLETES IN ${regionName.toUpperCase()}.`;
+      description = `Explore verified speed parkour courses and athletes in ${regionName} on Apex Speed Run.`;
     } else {
       notFound = true;
       title = "PAGE NOT FOUND — APEX SPEED RUN";
-      description = "THE REQUESTED PAGE COULD NOT BE FOUND ON APEX SPEED RUN.";
+      description = "The requested page could not be found on Apex Speed Run.";
     }
   } catch (e) {
     console.error("Meta evaluation error", e);
@@ -726,7 +775,13 @@ export function resolvePageMeta(
 
 function isStaticTopLevelPath(urlPath: string): boolean {
   const cleanedPath = urlPath.replace(/^\/+|\/+$/g, "");
-  if (cleanedPath === "studio" || cleanedPath === "admin/annotator") return true;
+  if (
+    cleanedPath === "lab" ||
+    cleanedPath === "studio" ||
+    cleanedPath === "admin/annotator"
+  ) {
+    return true;
+  }
   const parts = cleanedPath ? cleanedPath.split("/") : [""];
   return parts.length === 1;
 }

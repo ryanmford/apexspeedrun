@@ -27,62 +27,88 @@ import {
 } from "../../lib/promo-policy";
 import { useAppStore } from "../../store/useAppStore";
 
-export const InstagramIcon = ({
-  size = 16,
-  className,
-}: {
-  size?: number;
-  className?: string;
-}) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    aria-hidden="true"
-  >
-    <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
-    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
-  </svg>
-);
-
-export const YoutubeIcon = ({
-  size = 16,
-  className,
-}: {
-  size?: number;
-  className?: string;
-}) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    aria-hidden="true"
-  >
-    <path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17" />
-    <path d="m10 15 5-3-5-3z" />
-  </svg>
-);
+export { InstagramIcon, YoutubeIcon } from "./SocialIcons";
 
 export interface KpiStripItem {
   label: string;
   value: string | number | React.ReactNode;
   hint?: string;
+  hintTitle?: string;
   accentClass?: string;
   onClick?: () => void;
   active?: boolean;
+}
+
+export const StatHintPopout = React.memo(
+  ({
+    id,
+    title,
+    description,
+    theme,
+    align = "left",
+    openUpward = false,
+    widthClass = "w-64 sm:w-72 max-w-full",
+    interactive = false,
+    onDismiss,
+  }: {
+    id?: string;
+    title: string;
+    description: string;
+    theme: "light" | "dark";
+    align?: "left" | "center" | "right";
+    openUpward?: boolean;
+    widthClass?: string;
+    interactive?: boolean;
+    onDismiss?: () => void;
+  }) => {
+    const isDark = theme === "dark";
+    return (
+      <div
+        id={id}
+        role="tooltip"
+        onClick={
+          interactive && onDismiss
+            ? (e) => {
+                e.stopPropagation();
+                onDismiss();
+              }
+            : undefined
+        }
+        className={cn(
+          "absolute z-40 rounded-xl border px-3 py-2.5 text-left shadow-2xl asr-fade-in",
+          openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5",
+          align === "left"
+            ? "left-0"
+            : align === "right"
+              ? "right-0"
+              : "left-1/2 -translate-x-1/2",
+          widthClass,
+          interactive ? "pointer-events-auto cursor-pointer" : "pointer-events-none",
+          isDark
+            ? "bg-zinc-950 border-white/15 text-zinc-200"
+            : "bg-white border-black/15 text-zinc-800",
+        )}
+      >
+        <div className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-tight">
+          {title}
+        </div>
+        <div
+          className={cn(
+            "mt-1 text-[11px] font-medium normal-case tracking-normal leading-relaxed",
+            isDark ? "text-zinc-300" : "text-zinc-600",
+          )}
+        >
+          {description}
+        </div>
+      </div>
+    );
+  },
+);
+
+function shouldFlipPopoutUpward(el: HTMLElement | null): boolean {
+  if (!el || typeof window === "undefined") return false;
+  const rect = el.getBoundingClientRect();
+  return window.innerHeight - rect.bottom < 145 && rect.top > 155;
 }
 
 export const CompactKpiStrip = React.memo(
@@ -95,14 +121,58 @@ export const CompactKpiStrip = React.memo(
     theme: "light" | "dark";
     className?: string;
   }) => {
-    const [activeHint, setActiveHint] = useState<string | null>(null);
+    const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+    const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+    const [openUpward, setOpenUpward] = useState(false);
+    const rootRef = useRef<HTMLDivElement>(null);
     const isDark = theme === "dark";
-    const resolvedHint = activeHint
-      ? items.find((i) => i.label === activeHint && i.hint)?.hint || null
-      : null;
+
+    const activeKey = pinnedKey ?? hoveredKey;
+    const activeIndex = activeKey
+      ? items.findIndex((i) => i.label === activeKey && Boolean(i.hint))
+      : -1;
+    const activeItem = activeIndex >= 0 ? items[activeIndex] : null;
+
+    useEffect(() => {
+      if (!pinnedKey) return;
+      const handlePointerDown = (e: PointerEvent) => {
+        if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+          setPinnedKey(null);
+        }
+      };
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setPinnedKey(null);
+          setHoveredKey(null);
+        }
+      };
+      document.addEventListener("pointerdown", handlePointerDown);
+      window.addEventListener("keydown", handleKeyDown, true);
+      return () => {
+        document.removeEventListener("pointerdown", handlePointerDown);
+        window.removeEventListener("keydown", handleKeyDown, true);
+      };
+    }, [pinnedKey]);
+
+    const popoutAlign: "left" | "center" | "right" =
+      activeIndex <= 0
+        ? "left"
+        : activeIndex >= items.length - 1
+          ? "right"
+          : "center";
 
     return (
-      <div className={cn("flex flex-col", className)}>
+      <div
+        ref={rootRef}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") {
+            setHoveredKey(null);
+          }
+        }}
+        className={cn("relative flex flex-col", className)}
+      >
         <div
           className={cn(
             "grid border rounded-2xl overflow-hidden divide-x",
@@ -118,17 +188,23 @@ export const CompactKpiStrip = React.memo(
         >
           {items.map((item) => {
             const hasAction = Boolean(item.onClick);
-            const hasHintOnly = !hasAction && Boolean(item.hint);
-            const clickable = hasAction || hasHintOnly;
+            const hasHint = Boolean(item.hint);
+            const clickable = hasAction || hasHint;
+            const isHintOpen = activeItem?.label === item.label;
             const isSelected = hasAction
               ? Boolean(item.active)
-              : activeHint === item.label;
+              : pinnedKey === item.label;
+            const isEmojiOnly =
+              item.label.trim() === "🔥" || item.label.trim() === "🪙";
 
             const inner = (
               <>
                 <span
                   className={cn(
-                    "text-[10px] font-black uppercase tracking-[0.14em] leading-none truncate max-w-full transition-colors",
+                    isEmojiOnly
+                      ? "text-[13px] leading-none tracking-normal"
+                      : "text-[10px] font-black uppercase tracking-[0.14em] leading-none",
+                    "inline-flex items-center truncate max-w-full transition-colors",
                     item.active
                       ? "text-orange-500"
                       : hasAction
@@ -136,10 +212,14 @@ export const CompactKpiStrip = React.memo(
                           ? "text-zinc-400 group-hover:text-zinc-200 underline decoration-zinc-700 underline-offset-4"
                           : "text-zinc-600 group-hover:text-zinc-900 underline decoration-zinc-300 underline-offset-4"
                         : "text-zinc-500",
-                    hasHintOnly &&
-                      (isDark
-                        ? "underline decoration-dotted decoration-zinc-500 underline-offset-4"
-                        : "underline decoration-dotted decoration-zinc-400 underline-offset-4"),
+                    !hasAction &&
+                      hasHint &&
+                      cn(
+                        "pb-0.5 border-b border-dotted",
+                        isDark
+                          ? "border-zinc-600 group-hover:text-zinc-300 group-hover:border-zinc-400"
+                          : "border-zinc-400 group-hover:text-zinc-800 group-hover:border-zinc-600",
+                      ),
                   )}
                 >
                   {item.label}
@@ -167,27 +247,44 @@ export const CompactKpiStrip = React.memo(
                 <button
                   key={item.label}
                   type="button"
-                  title={item.hint}
+                  aria-label={
+                    isEmojiOnly && item.hintTitle
+                      ? `${item.hintTitle}: ${typeof item.value === "string" || typeof item.value === "number" ? item.value : ""}`
+                      : undefined
+                  }
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "mouse" && hasHint) {
+                      setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
+                      setHoveredKey(item.label);
+                    }
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType === "mouse") {
+                      setHoveredKey((prev) =>
+                        prev === item.label ? null : prev,
+                      );
+                    }
+                  }}
                   onClick={() => {
                     if (item.onClick) {
-                      if (item.active && item.hint) {
-                        setActiveHint((prev) =>
+                      if (item.active && hasHint) {
+                        setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
+                        setPinnedKey((prev) =>
                           prev === item.label ? null : item.label,
                         );
                       } else {
-                        setActiveHint(null);
+                        setPinnedKey(null);
                         item.onClick();
                       }
-                    } else if (item.hint) {
-                      setActiveHint((prev) =>
+                    } else if (hasHint) {
+                      setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
+                      setPinnedKey((prev) =>
                         prev === item.label ? null : item.label,
                       );
                     }
                   }}
                   aria-pressed={hasAction ? Boolean(item.active) : undefined}
-                  aria-expanded={
-                    item.hint ? activeHint === item.label : undefined
-                  }
+                  aria-expanded={hasHint ? isHintOpen : undefined}
                   className={cn(
                     "group relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
                     isSelected
@@ -207,7 +304,6 @@ export const CompactKpiStrip = React.memo(
             return (
               <div
                 key={item.label}
-                title={item.hint}
                 className="relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px]"
               >
                 {inner}
@@ -216,29 +312,19 @@ export const CompactKpiStrip = React.memo(
           })}
         </div>
 
-        {resolvedHint && activeHint && (
-          <div
-            className={cn(
-              "mt-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-between gap-2",
-              isDark
-                ? "bg-zinc-900/90 text-zinc-300 border border-white/[0.06]"
-                : "bg-zinc-100 text-zinc-700 border border-black/[0.06]",
-            )}
-          >
-            <span>
-              <strong className="uppercase tracking-wider mr-1.5">
-                {activeHint}:
-              </strong>
-              {resolvedHint}
-            </span>
-            <button
-              type="button"
-              onClick={() => setActiveHint(null)}
-              className="min-h-[44px] min-w-[44px] -my-2 -mr-2 flex items-center justify-center text-[10px] font-black uppercase tracking-wider opacity-60 hover:opacity-100 shrink-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-            >
-              OK
-            </button>
-          </div>
+        {activeItem?.hint && (
+          <StatHintPopout
+            title={activeItem.hintTitle || activeItem.label}
+            description={activeItem.hint}
+            theme={theme}
+            align={popoutAlign}
+            openUpward={openUpward}
+            interactive={Boolean(pinnedKey)}
+            onDismiss={() => {
+              setPinnedKey(null);
+              setHoveredKey(null);
+            }}
+          />
         )}
       </div>
     );
@@ -676,6 +762,8 @@ export interface InspectorSpecItem {
   label: string;
   value: React.ReactNode;
   fullWidth?: boolean;
+  hint?: string;
+  hintTitle?: string;
 }
 
 export const InspectorSpecGrid = React.memo(
@@ -688,16 +776,78 @@ export const InspectorSpecGrid = React.memo(
     theme: "light" | "dark";
     className?: string;
   }) => {
+    const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+    const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+    const [openUpward, setOpenUpward] = useState(false);
+    const rootRef = useRef<HTMLDivElement>(null);
     const isDark = theme === "dark";
+
+    const activeKey = pinnedKey ?? hoveredKey;
+
+    useEffect(() => {
+      if (!pinnedKey) return;
+      const handlePointerDown = (e: PointerEvent) => {
+        if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+          setPinnedKey(null);
+        }
+      };
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setPinnedKey(null);
+          setHoveredKey(null);
+        }
+      };
+      document.addEventListener("pointerdown", handlePointerDown);
+      window.addEventListener("keydown", handleKeyDown, true);
+      return () => {
+        document.removeEventListener("pointerdown", handlePointerDown);
+        window.removeEventListener("keydown", handleKeyDown, true);
+      };
+    }, [pinnedKey]);
+
     if (!items?.length) return null;
 
     const regular = items.filter((item) => !item.fullWidth);
     const wide = items.filter((item) => item.fullWidth);
 
+    const renderLabel = (item: InspectorSpecItem) => {
+      const isEmojiOnly =
+        item.label.trim() === "🔥" || item.label.trim() === "🪙";
+      return (
+        <span className="inline-flex items-center max-w-full">
+          <span
+            className={cn(
+              isEmojiOnly
+                ? "text-[13px] leading-none tracking-normal"
+                : "text-[10px] font-black uppercase tracking-[0.14em]",
+              "text-zinc-500 truncate transition-colors",
+              item.hint &&
+                cn(
+                  "pb-0.5 border-b border-dotted",
+                  isDark
+                    ? "border-zinc-600 group-hover:text-zinc-300 group-hover:border-zinc-400"
+                    : "border-zinc-400 group-hover:text-zinc-800 group-hover:border-zinc-600",
+                ),
+            )}
+          >
+            {item.label}
+          </span>
+        </span>
+      );
+    };
+
     return (
       <div
+        ref={rootRef}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") {
+            setHoveredKey(null);
+          }
+        }}
         className={cn(
-          "rounded-2xl border overflow-hidden",
+          "rounded-2xl border",
           isDark
             ? "bg-zinc-950/70 border-white/[0.08]"
             : "bg-zinc-50/80 border-black/[0.08]",
@@ -710,29 +860,130 @@ export const InspectorSpecGrid = React.memo(
               const isLeftCol = idx % 2 === 0;
               const isOddTotal = regular.length % 2 === 1;
               const isOrphanLast = isOddTotal && idx === regular.length - 1;
+              const isFirstRow = idx === 0 || (idx === 1 && !isOrphanLast);
               const isLastRow =
                 wide.length === 0 &&
                 (isOrphanLast || idx >= regular.length - (isOddTotal ? 1 : 2));
+              const isOpen = Boolean(item.hint && activeKey === item.label);
+              const isPinned = pinnedKey === item.label;
+              const isEmojiOnly =
+                item.label.trim() === "🔥" || item.label.trim() === "🪙";
+
+              const cornerRadiusCls = cn(
+                idx === 0 && isOrphanLast && "rounded-t-2xl",
+                idx === 0 && !isOrphanLast && "rounded-tl-2xl",
+                isFirstRow && idx === 1 && "rounded-tr-2xl",
+                isLastRow && isOrphanLast && "rounded-b-2xl",
+                isLastRow && !isOrphanLast && isLeftCol && "rounded-bl-2xl",
+                isLastRow && !isOrphanLast && !isLeftCol && "rounded-br-2xl",
+              );
+
+              const cellBorderCls = cn(
+                isOrphanLast && "col-span-2",
+                isLeftCol &&
+                  !isOrphanLast &&
+                  (isDark
+                    ? "border-r border-white/[0.06]"
+                    : "border-r border-black/[0.06]"),
+                (!isLastRow || wide.length > 0) &&
+                  (isDark
+                    ? "border-b border-white/[0.06]"
+                    : "border-b border-black/[0.06]"),
+              );
+
+              if (item.hint) {
+                return (
+                  <div
+                    key={item.label}
+                    className={cn("relative min-w-0", cellBorderCls)}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-label={
+                        isEmojiOnly && item.hintTitle
+                          ? `${item.hintTitle}: ${typeof item.value === "string" || typeof item.value === "number" ? item.value : ""}`
+                          : undefined
+                      }
+                      onPointerEnter={(e) => {
+                        if (e.pointerType === "mouse") {
+                          setOpenUpward(shouldFlipPopoutUpward(e.currentTarget));
+                          setHoveredKey(item.label);
+                        }
+                      }}
+                      onPointerLeave={(e) => {
+                        if (e.pointerType === "mouse") {
+                          setHoveredKey((prev) =>
+                            prev === item.label ? null : prev,
+                          );
+                        }
+                      }}
+                      onClick={(e) => {
+                        setOpenUpward(shouldFlipPopoutUpward(e.currentTarget));
+                        setPinnedKey((prev) =>
+                          prev === item.label ? null : item.label,
+                        );
+                      }}
+                      className={cn(
+                        "group w-full h-full px-3.5 py-2.5 flex flex-col items-start gap-0.5 min-w-0 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
+                        cornerRadiusCls,
+                        isPinned
+                          ? isDark
+                            ? "bg-white/[0.04]"
+                            : "bg-black/[0.03]"
+                          : isDark
+                            ? "hover:bg-white/[0.025]"
+                            : "hover:bg-black/[0.02]",
+                      )}
+                    >
+                      {renderLabel(item)}
+                      <span
+                        className={cn(
+                          "text-sm font-black uppercase tracking-tight tabular-nums break-words",
+                          isDark ? "text-zinc-100" : "text-zinc-900",
+                        )}
+                      >
+                        {item.value}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <StatHintPopout
+                        title={item.hintTitle || item.label}
+                        description={item.hint}
+                        theme={theme}
+                        align={
+                          isOrphanLast
+                            ? "left"
+                            : isLeftCol
+                              ? "left"
+                              : "right"
+                        }
+                        widthClass={
+                          isOrphanLast
+                            ? "w-64 sm:w-72 max-w-full"
+                            : "w-64 sm:w-72 max-w-[calc(200%-0.25rem)]"
+                        }
+                        openUpward={openUpward}
+                        interactive={Boolean(pinnedKey)}
+                        onDismiss={() => {
+                          setPinnedKey(null);
+                          setHoveredKey(null);
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              }
+
               return (
                 <div
                   key={item.label}
                   className={cn(
                     "px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0",
-                    isOrphanLast && "col-span-2",
-                    isLeftCol &&
-                      !isOrphanLast &&
-                      (isDark
-                        ? "border-r border-white/[0.06]"
-                        : "border-r border-black/[0.06]"),
-                    !isLastRow &&
-                      (isDark
-                        ? "border-b border-white/[0.06]"
-                        : "border-b border-black/[0.06]"),
+                    cellBorderCls,
                   )}
                 >
-                  <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 truncate">
-                    {item.label}
-                  </span>
+                  {renderLabel(item)}
                   <span
                     className={cn(
                       "text-sm font-black uppercase tracking-tight tabular-nums break-words",
@@ -753,24 +1004,99 @@ export const InspectorSpecGrid = React.memo(
               isDark ? "divide-white/[0.06]" : "divide-black/[0.06]",
             )}
           >
-            {wide.map((item) => (
-              <div
-                key={item.label}
-                className="px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0"
-              >
-                <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500">
-                  {item.label}
-                </span>
-                <span
-                  className={cn(
-                    "text-sm font-black uppercase tracking-tight break-words",
-                    isDark ? "text-zinc-100" : "text-zinc-900",
-                  )}
+            {wide.map((item, idx) => {
+              const isFirstWideOnly = regular.length === 0 && idx === 0;
+              const isLastWide = idx === wide.length - 1;
+              const isOpen = Boolean(item.hint && activeKey === item.label);
+              const isPinned = pinnedKey === item.label;
+              const cornerCls = cn(
+                isFirstWideOnly && "rounded-t-2xl",
+                isLastWide && "rounded-b-2xl",
+              );
+
+              if (item.hint) {
+                return (
+                  <div key={item.label} className="relative min-w-0">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onPointerEnter={(e) => {
+                        if (e.pointerType === "mouse") {
+                          setOpenUpward(shouldFlipPopoutUpward(e.currentTarget));
+                          setHoveredKey(item.label);
+                        }
+                      }}
+                      onPointerLeave={(e) => {
+                        if (e.pointerType === "mouse") {
+                          setHoveredKey((prev) =>
+                            prev === item.label ? null : prev,
+                          );
+                        }
+                      }}
+                      onClick={(e) => {
+                        setOpenUpward(shouldFlipPopoutUpward(e.currentTarget));
+                        setPinnedKey((prev) =>
+                          prev === item.label ? null : item.label,
+                        );
+                      }}
+                      className={cn(
+                        "group w-full px-3.5 py-2.5 flex flex-col items-start gap-0.5 min-w-0 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
+                        cornerCls,
+                        isPinned
+                          ? isDark
+                            ? "bg-white/[0.04]"
+                            : "bg-black/[0.03]"
+                          : isDark
+                            ? "hover:bg-white/[0.025]"
+                            : "hover:bg-black/[0.02]",
+                      )}
+                    >
+                      {renderLabel(item)}
+                      <span
+                        className={cn(
+                          "text-sm font-black uppercase tracking-tight break-words",
+                          isDark ? "text-zinc-100" : "text-zinc-900",
+                        )}
+                      >
+                        {item.value}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <StatHintPopout
+                        title={item.hintTitle || item.label}
+                        description={item.hint}
+                        theme={theme}
+                        align="left"
+                        widthClass="w-64 sm:w-72 max-w-full"
+                        openUpward={openUpward}
+                        interactive={Boolean(pinnedKey)}
+                        onDismiss={() => {
+                          setPinnedKey(null);
+                          setHoveredKey(null);
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={item.label}
+                  className="px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0"
                 >
-                  {item.value}
-                </span>
-              </div>
-            ))}
+                  {renderLabel(item)}
+                  <span
+                    className={cn(
+                      "text-sm font-black uppercase tracking-tight break-words",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    {item.value}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useLayoutEffect, useId } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import {
   Share,
@@ -268,7 +269,7 @@ export const ASRBaseModal = React.memo(
 
     const hasRootTitleNode = Boolean((!history || historyIndex <= 0) && title);
 
-    return (
+    const modalDialog = (
       <div
         role="dialog"
         aria-modal="true"
@@ -630,5 +631,9 @@ export const ASRBaseModal = React.memo(
         </div>
       </div>
     );
+
+    return typeof document !== "undefined"
+      ? createPortal(modalDialog, document.body)
+      : modalDialog;
   },
 );

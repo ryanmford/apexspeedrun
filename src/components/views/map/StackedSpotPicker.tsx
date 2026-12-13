@@ -12,7 +12,7 @@ import {
   Check,
 } from "lucide-react";
 import type { CourseData } from "../../../types";
-import type { CourseBoostTarget } from "../../../lib/asr-data-compute";
+import type { CourseBoostTarget } from "../../../lib/asr-simulation";
 import { cn, formatLocation, getCombinedFlags } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../../hooks/useSwipeSheet";

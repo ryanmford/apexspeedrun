@@ -41,6 +41,7 @@ export interface AnnotatorTopBarProps {
   keyframesCount: number;
   handleFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onOpenExportModal: () => void;
+  onSubmitRun?: (() => void) | null;
   savedDraftAvailable: AnnotatorProjectV2 | null;
   handleRestoreDraft: () => void;
   handleDismissDraft: () => void;
@@ -90,6 +91,7 @@ export function AnnotatorTopBar({
   keyframesCount,
   handleFileInputChange,
   onOpenExportModal,
+  onSubmitRun,
   savedDraftAvailable,
   handleRestoreDraft,
   handleDismissDraft,
@@ -270,12 +272,12 @@ export function AnnotatorTopBar({
         }}
         placeholder="Course name..."
         className={cn(
-          "w-full h-10 pl-3 text-base bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 outline-none transition-colors rounded-lg",
-          courseName ? "pr-14" : "pr-8",
+          "w-full h-11 sm:h-10 pl-3 text-base bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 outline-none transition-colors rounded-lg",
+          courseName ? "pr-24 sm:pr-14" : "pr-12 sm:pr-8",
         )}
       />
 
-      <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+      <div className="absolute right-0.5 sm:right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
         {courseName && (
           <button
             type="button"
@@ -288,7 +290,7 @@ export function AnnotatorTopBar({
               setCourseMenuOpen(true);
               courseInputRef.current?.focus();
             }}
-            className="w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 sm:w-7 sm:h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
           >
             <X size={13} />
           </button>
@@ -300,7 +302,7 @@ export function AnnotatorTopBar({
             setIsTypingQuery(false);
             setCourseMenuOpen((v) => !v);
           }}
-          className="w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+          className="w-11 h-11 sm:w-7 sm:h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
         >
           <ChevronDown
             size={13}
@@ -316,7 +318,7 @@ export function AnnotatorTopBar({
         <div
           id="asr-course-picker-listbox"
           role="listbox"
-          className="absolute left-0 top-11 z-50 w-full min-w-[260px] max-h-72 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-2xl divide-y divide-zinc-900"
+          className="absolute left-0 top-11 z-50 w-full min-w-[260px] max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-2xl divide-y divide-zinc-900"
         >
           {filteredCourses.length === 0 ? (
             <div className="px-3 py-2.5 text-xs text-zinc-400">
@@ -370,7 +372,7 @@ export function AnnotatorTopBar({
     <>
       <header
         ref={coursePickerRef}
-        className="border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0"
+        className="pt-[var(--safe-top)] border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0"
       >
         <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
@@ -378,9 +380,9 @@ export function AnnotatorTopBar({
               <button
                 type="button"
                 onClick={onBackToStudioHub}
-                title="Back to ASR Studio"
-                aria-label="Back to ASR Studio"
-                className="min-w-[42px] min-h-[44px] -ml-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                title="Back to ASR Video Lab"
+                aria-label="Back to ASR Video Lab"
+                className="min-w-[44px] min-h-[44px] -ml-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
                 <ArrowLeft size={18} />
               </button>
@@ -389,7 +391,7 @@ export function AnnotatorTopBar({
                 to="/"
                 title="Back to APEX SPEED RUN"
                 aria-label="Back to APEX SPEED RUN"
-                className="min-w-[42px] min-h-[44px] -ml-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0"
+                className="min-w-[44px] min-h-[44px] -ml-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0"
               >
                 <ArrowLeft size={18} />
               </Link>
@@ -403,7 +405,7 @@ export function AnnotatorTopBar({
               }}
               className="font-display text-sm sm:text-base font-bold tracking-tight text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
             >
-              ASR Studio
+              ASR Video Lab
             </button>
           </div>
 
@@ -434,14 +436,14 @@ export function AnnotatorTopBar({
             />
 
             {videoSrc && (
-              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-9">
+              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-11 sm:h-9">
                 <button
                   type="button"
                   disabled={!canUndo}
                   onClick={handleGlobalUndo}
                   title="Undo (Cmd/Ctrl+Z)"
                   aria-label="Undo"
-                  className="w-8 sm:w-9 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center transition-colors"
+                  className="w-11 sm:w-9 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center transition-colors"
                 >
                   <Undo2 size={14} />
                 </button>
@@ -451,7 +453,7 @@ export function AnnotatorTopBar({
                   onClick={handleGlobalRedo}
                   title="Redo (Cmd/Ctrl+Shift+Z)"
                   aria-label="Redo"
-                  className="w-8 sm:w-9 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center border-l border-zinc-800 transition-colors"
+                  className="w-11 sm:w-9 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center border-l border-zinc-800 transition-colors"
                 >
                   <Redo2 size={14} />
                 </button>
@@ -476,7 +478,7 @@ export function AnnotatorTopBar({
               </button>
 
               {shortcutsOpen && (
-                <div className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 shadow-2xl flex flex-col gap-2.5 text-xs text-zinc-200">
+                <div className="fixed left-3 right-3 top-[calc(3.5rem+var(--safe-top,0px)+0.25rem)] z-50 w-auto max-w-[20rem] ml-auto lg:absolute lg:left-auto lg:right-0 lg:top-11 lg:ml-0 lg:w-80 lg:max-w-none rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 shadow-2xl flex flex-col gap-2.5 text-xs text-zinc-200">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-white">Shortcuts</span>
                     <span className="font-mono text-zinc-500">?</span>
@@ -540,7 +542,7 @@ export function AnnotatorTopBar({
                   aria-label="Settings"
                   title="Settings"
                   className={cn(
-                    "inline-flex items-center justify-center gap-1.5 w-8 sm:w-auto sm:px-3 h-9 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                    "inline-flex items-center justify-center gap-1.5 w-11 sm:w-auto sm:px-3 h-11 sm:h-9 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
                     settingsOpen
                       ? "border-white bg-zinc-800 text-white"
                       : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
@@ -551,7 +553,7 @@ export function AnnotatorTopBar({
                 </button>
 
                 {settingsOpen && (
-                  <div className="absolute right-0 top-11 z-50 w-72 rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 shadow-2xl flex flex-col gap-3 text-xs text-zinc-200">
+                  <div className="fixed left-3 right-3 top-[calc(3.5rem+var(--safe-top,0px)+0.25rem)] z-50 w-auto max-w-[18rem] ml-auto lg:absolute lg:left-auto lg:right-0 lg:top-11 lg:ml-0 lg:w-72 lg:max-w-none rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 shadow-2xl flex flex-col gap-3 text-xs text-zinc-200">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-zinc-300">Labels</span>
                       <button
@@ -676,7 +678,7 @@ export function AnnotatorTopBar({
                 <label
                   title="Replace video"
                   aria-label="Replace video"
-                  className="inline-flex items-center justify-center gap-1.5 w-8 sm:w-auto sm:px-3 h-9 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200 hover:text-white hover:border-zinc-600 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 w-11 sm:w-auto sm:px-3 h-11 sm:h-9 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200 hover:text-white hover:border-zinc-600 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Video size={14} />
                   <span className="hidden sm:inline">Replace</span>
@@ -688,11 +690,22 @@ export function AnnotatorTopBar({
                   />
                 </label>
 
+                {onSubmitRun && (
+                  <button
+                    type="button"
+                    onClick={onSubmitRun}
+                    className="inline-flex items-center gap-1 px-2.5 sm:px-3 h-11 sm:h-9 rounded-lg border border-orange-500/50 bg-orange-500/15 hover:bg-orange-500/25 text-orange-300 hover:text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span className="sm:hidden">Submit →</span>
+                    <span className="hidden sm:inline">Submit Run →</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled={keyframesCount === 0}
                   onClick={onOpenExportModal}
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 h-9 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 h-11 sm:h-9 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download size={14} className="hidden sm:inline" />
                   <span>Export</span>

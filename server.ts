@@ -21,6 +21,7 @@ import {
   extractInlineScriptHashes,
 } from "./src/lib/server-utils.ts";
 import { createTimeoutSignal } from "./src/lib/asr-utils.ts";
+import { validateSheetCsvPayload } from "./src/lib/asr-snapshot.ts";
 import { injectMetaTags, buildRobotsTxt } from "./src/lib/asr-seo.ts";
 import {
   OgImageCache,
@@ -339,12 +340,35 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === "production";
 
+  const distPath = path.join(process.cwd(), "dist");
   let cachedIndexHtml = "";
   let productionCsp = "";
+  let indexHtmlPromise: Promise<string> | null = null;
+
+  const ensureProductionIndexHtml = (): Promise<string> => {
+    if (!isProd) return Promise.resolve("");
+    if (cachedIndexHtml) return Promise.resolve(cachedIndexHtml);
+    if (!indexHtmlPromise) {
+      indexHtmlPromise = fs
+        .readFile(path.join(distPath, "index.html"), "utf-8")
+        .then((html) => {
+          cachedIndexHtml = html;
+          productionCsp = buildProductionCsp(extractInlineScriptHashes(html));
+          return html;
+        })
+        .catch((err) => {
+          console.error("Failed to load dist/index.html:", err);
+          return "";
+        })
+        .finally(() => {
+          indexHtmlPromise = null;
+        });
+    }
+    return indexHtmlPromise;
+  };
+
   if (isProd) {
-    const distPath = path.join(process.cwd(), "dist");
-    cachedIndexHtml = await fs.readFile(path.join(distPath, "index.html"), "utf-8");
-    productionCsp = buildProductionCsp(extractInlineScriptHashes(cachedIndexHtml));
+    void ensureProductionIndexHtml();
   }
 
   app.use((req, res, next) => {
@@ -429,10 +453,10 @@ async function startServer() {
     return res.redirect(301, `${target}${search}`);
   });
 
-  app.get(["/admin/annotator", "/annotator"], (req, res) => {
+  app.get(["/studio", "/admin/annotator", "/annotator"], (req, res) => {
     const queryIdx = req.originalUrl.indexOf("?");
     const search = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : "";
-    return res.redirect(301, `/studio${search}`);
+    return res.redirect(301, `/lab${search}`);
   });
 
   // Dynamic robots.txt and sitemap.xml
@@ -609,6 +633,10 @@ async function startServer() {
           }
 
           const csv = await response.text();
+          const csvCheck = validateSheetCsvPayload(csv, `gid=${gid}`);
+          if (!csvCheck.valid) {
+            throw new Error(csvCheck.reason || "Invalid sheet CSV response");
+          }
           sheetProxyCache.set(gid, {
             csv,
             expiresAt: Date.now() + SHEET_PROXY_TTL_MS,
@@ -766,8 +794,6 @@ async function startServer() {
       }
     });
   } else {
-    const distPath = path.join(process.cwd(), "dist");
-
     app.use(createCompressedStaticMiddleware(distPath));
     app.use(
       "/assets",
@@ -792,6 +818,14 @@ async function startServer() {
         return res.status(404).end();
       }
       try {
+        const baseTemplate = cachedIndexHtml || (await ensureProductionIndexHtml());
+        if (!baseTemplate) {
+          return res.status(503).send("Application build temporarily unavailable");
+        }
+        if (productionCsp && !res.getHeader("Content-Security-Policy")) {
+          res.setHeader("Content-Security-Policy", productionCsp);
+        }
+
         const origin = getRequestOrigin(req);
         const searchParams = getRequestSearchParams(req.query);
         const canonQuery = buildCanonicalQueryString(searchParams);
@@ -806,7 +840,7 @@ async function startServer() {
             : `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
           const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
 
-          let html = injectMetaTags(cachedIndexHtml, {
+          let html = injectMetaTags(baseTemplate, {
             title: meta.title,
             description: meta.description,
             canonicalUrl,
@@ -842,6 +876,7 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    void ensureProductionIndexHtml();
     warmSnapshotCache();
   });
 }

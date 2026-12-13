@@ -18,6 +18,7 @@ import {
   TeamsAggregated,
   ASRDataContext,
 } from "../types";
+import { STAT_DEFINITIONS } from "../lib/stat-definitions";
 
 const EMPTY_MET: Record<string, PlayerProfile> = {};
 const EMPTY_CMET: Record<string, CourseData> = {};
@@ -459,8 +460,24 @@ export const useTeamDetailsData = (
       return {
         podium: { gold: 0, silver: 0, bronze: 0 },
         tokens: [
-          { id: "t4", title: "FIRE", count: 0, icon: "🔥", date: "Fire Streaks" },
-          { id: "t5", title: "COIN", count: "0.00", icon: "🪙", date: "Total Earned" },
+          {
+            id: "t4",
+            title: "🔥",
+            count: 0,
+            icon: "🔥",
+            date: "Fire Streaks",
+            hintTitle: STAT_DEFINITIONS.fires.title,
+            hint: STAT_DEFINITIONS.fires.description,
+          },
+          {
+            id: "t5",
+            title: "🪙",
+            count: "0.00",
+            icon: "🪙",
+            date: "Total Earned",
+            hintTitle: STAT_DEFINITIONS.coins.title,
+            hint: STAT_DEFINITIONS.coins.description,
+          },
         ],
       };
     }
@@ -529,17 +546,21 @@ export const useTeamDetailsData = (
       tokens: [
         {
           id: "t4",
-          title: "FIRE",
+          title: "🔥",
           count: fires,
           icon: "🔥",
           date: "Fire Streaks",
+          hintTitle: STAT_DEFINITIONS.fires.title,
+          hint: STAT_DEFINITIONS.fires.description,
         },
         {
           id: "t5",
-          title: "COIN",
+          title: "🪙",
           count: coins.toFixed(2),
           icon: "🪙",
           date: "Total Earned",
+          hintTitle: STAT_DEFINITIONS.coins.title,
+          hint: STAT_DEFINITIONS.coins.description,
         },
       ],
     };

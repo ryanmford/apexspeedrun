@@ -28,6 +28,7 @@ import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { TokenChip } from "./VaultComponents";
+import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { TeamProfile, ASRDataContext } from "../../types";
 import { useTeamDetailsData } from "../../hooks/useInspectorFormatting";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
@@ -445,14 +446,20 @@ export const TeamDetails = React.memo(
                     label: "Points",
                     value: playerStats.points.toFixed(2),
                     accentClass: "text-orange-500",
+                    hintTitle: STAT_DEFINITIONS.teamPoints.title,
+                    hint: STAT_DEFINITIONS.teamPoints.description,
                   },
                   {
                     label: "Runs",
                     value: playerStats.runs,
+                    hintTitle: STAT_DEFINITIONS.teamRuns.title,
+                    hint: STAT_DEFINITIONS.teamRuns.description,
                   },
                   {
                     label: "Players",
                     value: players.length,
+                    hintTitle: STAT_DEFINITIONS.teamPlayers.title,
+                    hint: STAT_DEFINITIONS.teamPlayers.description,
                   },
                 ]}
               />
@@ -495,15 +502,20 @@ export const TeamDetails = React.memo(
                   {
                     label: "Impact",
                     value: setterStats.impact,
-                    hint: "Total verified runs logged on courses set by team members",
+                    hintTitle: STAT_DEFINITIONS.teamImpact.title,
+                    hint: STAT_DEFINITIONS.teamImpact.description,
                   },
                   {
                     label: "Sets",
                     value: setterStats.sets,
+                    hintTitle: STAT_DEFINITIONS.sets.title,
+                    hint: STAT_DEFINITIONS.sets.description,
                   },
                   {
                     label: "Setters",
                     value: setters.length,
+                    hintTitle: STAT_DEFINITIONS.teamSetters.title,
+                    hint: STAT_DEFINITIONS.teamSetters.description,
                   },
                 ]}
               />
@@ -545,12 +557,29 @@ export const TeamDetails = React.memo(
                           },
                         ]
                       : []),
-                    { label: "Players", value: allTimePlayerStats.count },
-                    { label: "Setters", value: setters.length },
-                    { label: "Total Runs", value: allTimePlayerStats.runs },
+                    {
+                      label: "Players",
+                      value: allTimePlayerStats.count,
+                      hintTitle: STAT_DEFINITIONS.teamPlayers.title,
+                      hint: STAT_DEFINITIONS.teamPlayers.description,
+                    },
+                    {
+                      label: "Setters",
+                      value: setters.length,
+                      hintTitle: STAT_DEFINITIONS.teamSetters.title,
+                      hint: STAT_DEFINITIONS.teamSetters.description,
+                    },
+                    {
+                      label: "Total Runs",
+                      value: allTimePlayerStats.runs,
+                      hintTitle: STAT_DEFINITIONS.teamRuns.title,
+                      hint: STAT_DEFINITIONS.teamRuns.description,
+                    },
                     {
                       label: "Points",
                       value: allTimePlayerStats.points.toFixed(2),
+                      hintTitle: STAT_DEFINITIONS.teamPoints.title,
+                      hint: STAT_DEFINITIONS.teamPoints.description,
                     },
                   ]}
                 />
@@ -581,29 +610,41 @@ export const TeamDetails = React.memo(
                   <div className="grid grid-cols-3 gap-2.5">
                     <TokenChip
                       theme={theme}
+                      popoutAlign="left"
+                      popoutWidthClass="w-60 sm:w-64 max-w-[calc(300%+1.25rem)]"
                       token={{
                         id: "gold",
                         title: "GOLD",
                         count: vaultItems.podium.gold,
                         icon: "🥇",
+                        hintTitle: STAT_DEFINITIONS.medalGold.title,
+                        hint: STAT_DEFINITIONS.medalGold.description,
                       }}
                     />
                     <TokenChip
                       theme={theme}
+                      popoutAlign="center"
+                      popoutWidthClass="w-60 sm:w-64 max-w-[calc(300%+1.25rem)]"
                       token={{
                         id: "silver",
                         title: "SILVER",
                         count: vaultItems.podium.silver,
                         icon: "🥈",
+                        hintTitle: STAT_DEFINITIONS.medalSilver.title,
+                        hint: STAT_DEFINITIONS.medalSilver.description,
                       }}
                     />
                     <TokenChip
                       theme={theme}
+                      popoutAlign="right"
+                      popoutWidthClass="w-60 sm:w-64 max-w-[calc(300%+1.25rem)]"
                       token={{
                         id: "bronze",
                         title: "BRONZE",
                         count: vaultItems.podium.bronze,
                         icon: "🥉",
+                        hintTitle: STAT_DEFINITIONS.medalBronze.title,
+                        hint: STAT_DEFINITIONS.medalBronze.description,
                       }}
                     />
                   </div>
@@ -616,8 +657,14 @@ export const TeamDetails = React.memo(
                     Bonuses
                   </SectionTitle>
                   <div className="grid grid-cols-2 gap-2.5">
-                    {vaultItems.tokens.map((token) => (
-                      <TokenChip key={token.id} token={token} theme={theme} />
+                    {vaultItems.tokens.map((token, idx) => (
+                      <TokenChip
+                        key={token.id}
+                        token={token}
+                        theme={theme}
+                        popoutAlign={idx % 2 === 0 ? "left" : "right"}
+                        popoutWidthClass="w-64 sm:w-72 max-w-[calc(200%+0.5rem)]"
+                      />
                     ))}
                   </div>
                 </div>

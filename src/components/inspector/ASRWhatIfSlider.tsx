@@ -17,7 +17,7 @@ import {
   computeOriginalRanks,
   computeSimulatedGlobalImpactFromContext,
   computeLiveLadderWindow,
-} from "../../lib/asr-data-compute";
+} from "../../lib/asr-simulation";
 
 type SimulatedGlobalImpact = ReturnType<typeof computeSimulatedGlobalImpactFromContext>;
 

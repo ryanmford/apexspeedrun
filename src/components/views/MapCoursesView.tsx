@@ -25,7 +25,7 @@ import {
 import { computeDistanceKm } from "../../lib/geo-utils";
 import { ensureMapboxPreconnect } from "../../lib/route-preload";
 import { filterCoursesByLocationAndSetter } from "../../lib/asr-snapshot";
-import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
+import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
 import {
   prefetchPlayerDetail,
   cancelPrefetchPlayerDetail,

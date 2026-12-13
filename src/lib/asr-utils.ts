@@ -1994,7 +1994,6 @@ const UTM_FORWARD_HOSTS = new Set([
   "apexspeedrun.com",
   "apexskillrun.com",
   "apexparkourworld.com",
-  "ryanmford.github.io",
   "skool.com",
   "calendly.com",
   "substack.com",
@@ -2003,7 +2002,18 @@ const UTM_FORWARD_HOSTS = new Set([
 export const isUtmForwardHost = (rawUrl: string): boolean => {
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return false;
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "");
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "ryanmford.github.io") {
+      const cleanPath = parsed.pathname.replace(/\/+$/, "");
+      return (
+        cleanPath === "/apexparkourworld" ||
+        cleanPath.startsWith("/apexparkourworld/")
+      );
+    }
+    if (host === "substack.com" || host.endsWith(".substack.com")) {
+      return true;
+    }
     return UTM_FORWARD_HOSTS.has(host);
   } catch {
     return false;
@@ -2057,9 +2067,16 @@ export const captureInboundUtms = (
     }
     if (Object.keys(captured).length === 0) return null;
     const stored = getStoredInboundUtms();
-    const merged: Record<string, string> = captured.utm_source
-      ? { ...captured }
-      : { ...stored, ...captured };
+    let merged: Record<string, string>;
+    if (captured.utm_source) {
+      merged =
+        stored.utm_source === captured.utm_source
+          ? { ...stored, ...captured }
+          : { ...captured };
+    } else {
+      if (!stored.utm_source) return null;
+      merged = { ...stored, ...captured };
+    }
     if (typeof sessionStorage !== "undefined") {
       try {
         sessionStorage.setItem(INBOUND_UTM_STORAGE_KEY, JSON.stringify(merged));

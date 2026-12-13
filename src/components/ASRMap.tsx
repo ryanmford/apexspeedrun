@@ -47,7 +47,7 @@ import {
   type SessionRouteStop,
 } from "./views/map/map-utils";
 import type { CourseData } from "../types";
-import type { CourseBoostTarget } from "../lib/asr-data-compute";
+import type { CourseBoostTarget } from "../lib/asr-simulation";
 
 export interface ASRMapHandle {
   locateUser: () => void;

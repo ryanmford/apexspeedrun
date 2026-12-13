@@ -8,7 +8,7 @@ import {
   Plus,
 } from "lucide-react";
 import { cn, formatLocation } from "../../lib/asr-utils";
-import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
+import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import {

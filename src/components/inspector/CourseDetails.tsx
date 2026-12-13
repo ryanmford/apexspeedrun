@@ -13,6 +13,7 @@ import {
   Coins,
   Heart,
   Bookmark,
+  Video,
 } from "lucide-react";
 import {
   cn,
@@ -27,7 +28,8 @@ import {
   scrollToTopSmooth,
   copyTextWithFallback,
 } from "../../lib/asr-utils";
-import { computePinnedAthleteCourseRadar } from "../../lib/asr-data-compute";
+import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
+import { preloadRouteChunk } from "../../lib/route-preload";
 import { computeDistanceKm } from "../../lib/geo-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
@@ -47,6 +49,7 @@ import {
   InspectorSortMenu,
   type InspectorSpecItem,
 } from "./InspectorComponents";
+import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { CourseChampions } from "./CourseChampions";
@@ -618,11 +621,18 @@ export const CourseDetails = React.memo(
         items.push({
           label: "Difficulty",
           value: <span className="normal-case">{formattedDiff}</span>,
+          hintTitle: STAT_DEFINITIONS.courseDifficulty.title,
+          hint: STAT_DEFINITIONS.courseDifficulty.description,
         });
       }
       const parsedLength = parseMetricNum(meta.length);
       if (parsedLength !== null && parsedLength > 0) {
-        items.push({ label: "Length", value: formatMeters(parsedLength) });
+        items.push({
+          label: "Length",
+          value: formatMeters(parsedLength),
+          hintTitle: STAT_DEFINITIONS.courseLength.title,
+          hint: STAT_DEFINITIONS.courseLength.description,
+        });
       }
       const parsedElevation = parseMetricNum(meta.elevation);
       if (parsedElevation !== null) {
@@ -633,15 +643,72 @@ export const CourseDetails = React.memo(
         items.push({
           label: isSignedDelta ? "Elevation" : "Altitude",
           value: formatMeters(parsedElevation, hasExplicitPlus),
+          hintTitle: isSignedDelta
+            ? STAT_DEFINITIONS.courseElevation.title
+            : STAT_DEFINITIONS.courseAltitude.title,
+          hint: isSignedDelta
+            ? STAT_DEFINITIONS.courseElevation.description
+            : STAT_DEFINITIONS.courseAltitude.description,
         });
       }
-      if (meta.checkpoints) items.push({ label: "Checkpoints", value: String(meta.checkpoints) });
-      if (meta.type) items.push({ label: "Type", value: String(meta.type) });
-      if (meta.startType) items.push({ label: "Start", value: String(meta.startType) });
-      if (meta.shape) items.push({ label: "Shape", value: String(meta.shape) });
-      if (meta.dateSet) items.push({ label: "Date Set", value: String(meta.dateSet) });
-      if (meta.textures) items.push({ label: "Textures", value: String(meta.textures), fullWidth: true });
-      if (meta.interfaces) items.push({ label: "Interfaces", value: String(meta.interfaces), fullWidth: true });
+      if (meta.checkpoints) {
+        items.push({
+          label: "Checkpoints",
+          value: String(meta.checkpoints),
+          hintTitle: STAT_DEFINITIONS.courseCheckpoints.title,
+          hint: STAT_DEFINITIONS.courseCheckpoints.description,
+        });
+      }
+      if (meta.type) {
+        items.push({
+          label: "Type",
+          value: String(meta.type),
+          hintTitle: STAT_DEFINITIONS.courseType.title,
+          hint: STAT_DEFINITIONS.courseType.description,
+        });
+      }
+      if (meta.startType) {
+        items.push({
+          label: "Start",
+          value: String(meta.startType),
+          hintTitle: STAT_DEFINITIONS.courseStart.title,
+          hint: STAT_DEFINITIONS.courseStart.description,
+        });
+      }
+      if (meta.shape) {
+        items.push({
+          label: "Shape",
+          value: String(meta.shape),
+          hintTitle: STAT_DEFINITIONS.courseShape.title,
+          hint: STAT_DEFINITIONS.courseShape.description,
+        });
+      }
+      if (meta.dateSet) {
+        items.push({
+          label: "Date Set",
+          value: String(meta.dateSet),
+          hintTitle: STAT_DEFINITIONS.courseDateSet.title,
+          hint: STAT_DEFINITIONS.courseDateSet.description,
+        });
+      }
+      if (meta.textures) {
+        items.push({
+          label: "Textures",
+          value: String(meta.textures),
+          fullWidth: true,
+          hintTitle: STAT_DEFINITIONS.courseTextures.title,
+          hint: STAT_DEFINITIONS.courseTextures.description,
+        });
+      }
+      if (meta.interfaces) {
+        items.push({
+          label: "Interfaces",
+          value: String(meta.interfaces),
+          fullWidth: true,
+          hintTitle: STAT_DEFINITIONS.courseInterfaces.title,
+          hint: STAT_DEFINITIONS.courseInterfaces.description,
+        });
+      }
       if (destinationParam) {
         items.push({
           label: "Coordinates",
@@ -656,7 +723,7 @@ export const CourseDetails = React.memo(
                 onClick={handleCopyGps}
                 aria-label="Copy course GPS coordinates"
                 className={cn(
-                  "min-h-[44px] sm:min-h-[30px] -my-1.5 px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                  "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                   copiedGps
                     ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
                     : isDark
@@ -1017,6 +1084,14 @@ export const CourseDetails = React.memo(
       });
     };
 
+    const handleOpenVideoLab = () => {
+      const targetName = (meta.name || course.name || cName).trim();
+      const query = targetName
+        ? `?tool=timer&course=${encodeURIComponent(targetName)}`
+        : "?tool=timer";
+      navigate(`/lab${query}`);
+    };
+
     const exportStoryRef = useRef(handleExportCourseStory);
     exportStoryRef.current = handleExportCourseStory;
 
@@ -1083,7 +1158,7 @@ export const CourseDetails = React.memo(
 
     const showStandaloneRulesBtn = Boolean(rulesUrl && !activeShowcaseVideo);
     const actionCount =
-      1 + (showStandaloneRulesBtn ? 1 : 0) + (directionsUrl ? 1 : 0);
+      2 + (showStandaloneRulesBtn ? 1 : 0) + (directionsUrl ? 1 : 0);
 
     return (
       <div
@@ -1158,11 +1233,11 @@ export const CourseDetails = React.memo(
         <div
           className={cn(
             "px-4 pb-3 grid gap-2",
-            actionCount === 3
-              ? "grid-cols-3"
-              : actionCount === 2
-                ? "grid-cols-2"
-                : "grid-cols-1",
+            actionCount === 4
+              ? "grid-cols-2 sm:grid-cols-4"
+              : actionCount === 3
+                ? "grid-cols-3"
+                : "grid-cols-2",
           )}
         >
           <button
@@ -1172,6 +1247,22 @@ export const CourseDetails = React.memo(
           >
             <Plus size={14} strokeWidth={2.75} className="shrink-0" />
             <span className="truncate">Submit</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenVideoLab}
+            onMouseEnter={() => preloadRouteChunk("lab")}
+            onFocus={() => preloadRouteChunk("lab")}
+            className={cn(
+              "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+              isDark
+                ? "bg-zinc-900/90 border-white/12 text-zinc-100 hover:bg-zinc-800"
+                : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200",
+            )}
+          >
+            <Video size={14} strokeWidth={2.4} className="shrink-0 text-emerald-500" />
+            <span className="truncate">Video Lab</span>
           </button>
 
           {showStandaloneRulesBtn && rulesUrl && (
@@ -1295,7 +1386,7 @@ export const CourseDetails = React.memo(
                     href={safeBountyUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[36px] px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-400 shrink-0"
+                    className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-400 shrink-0"
                   >
                     <span>Bounty Pool</span>
                     <ArrowUpRight size={12} strokeWidth={2.5} />
@@ -1329,7 +1420,7 @@ export const CourseDetails = React.memo(
                         type="button"
                         onClick={() => setSelectedVideoId(vid.id)}
                         className={cn(
-                          "min-h-[36px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                          "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                           isSelected
                             ? "bg-orange-600 text-white"
                             : "text-zinc-400 hover:text-white hover:bg-white/[0.06]",

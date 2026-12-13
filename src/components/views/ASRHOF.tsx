@@ -3,7 +3,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
-import { calculateWofStats } from "../../lib/asr-data";
+import { calculateWofStats } from "../../lib/asr-simulation";
 import {
   cn,
   trackEvent,
@@ -692,7 +692,8 @@ export const ASRHOF = React.memo(
       },
       {
         l: "MOST 🪙",
-        subtitle: "CONTRIBUTION COINS FROM COURSES, COURSE RECORDS, & SETS",
+        subtitle:
+          "CONTRIBUTION COINS (+0.10 COURSE · +0.10 CR · +0.20 LEAD · +0.10 ASSIST)",
         k: "contributionScore",
       },
       {
@@ -700,10 +701,10 @@ export const ASRHOF = React.memo(
         subtitle: (
           <>
             <span className="block whitespace-nowrap">
-              M: &lt;9 🔥, &lt;8 🔥🔥, &lt;7 🔥🔥🔥
+              M: &lt;9.00 🔥, &lt;8.00 🔥🔥, &lt;7.00 🔥🔥🔥
             </span>
             <span className="block mt-0.5 whitespace-nowrap">
-              W: &lt;11 🔥, &lt;10 🔥🔥, &lt;9 🔥🔥🔥
+              W: &lt;11.00 🔥, &lt;10.00 🔥🔥, &lt;9.00 🔥🔥🔥
             </span>
           </>
         ),
@@ -732,18 +733,28 @@ export const ASRHOF = React.memo(
       recCat === "highlights" || recCat === "explorer" || recCat === "all";
 
     const tocLabelMap: Partial<Record<HOFStatKey, string>> = {
-      contributionScore: "COINS 🪙",
-      totalFireCount: "FIRES 🔥",
+      contributionScore: "🪙",
+      totalFireCount: "🔥",
       impact: "IMPACT",
       sets: "SETS",
       winPercentage: "CR %",
       wins: "COURSE RECORDS",
     };
 
-    const visibleTocItems = [
+    const tocAriaLabelMap: Partial<Record<HOFStatKey, string>> = {
+      contributionScore: "Jump to Most Contribution Coins (🪙)",
+      totalFireCount: "Jump to Most Fire Runs (🔥)",
+    };
+
+    const visibleTocItems: Array<{
+      l: string;
+      id: string;
+      ariaLabel?: string;
+    }> = [
       ...visibleSections.map((sec) => ({
         l: tocLabelMap[sec.k] || sec.l,
         id: `hof-${sec.k}`,
+        ariaLabel: tocAriaLabelMap[sec.k],
       })),
       ...(showActiveBoard ? [{ l: "MOST ACTIVE", id: "hof-active" }] : []),
       ...(showStreaksBoard ? [{ l: "STREAKS", id: "hof-streaks" }] : []),
@@ -860,9 +871,14 @@ export const ASRHOF = React.memo(
                   <button
                     key={item.id}
                     type="button"
+                    aria-label={item.ariaLabel}
+                    title={item.ariaLabel}
                     onClick={() => scrollToSection(item.id)}
                     className={cn(
-                      "shrink-0 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 border whitespace-nowrap",
+                      item.l === "🔥" || item.l === "🪙"
+                        ? "text-xs tracking-normal"
+                        : "text-[10px] font-black uppercase tracking-wider",
+                      "shrink-0 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg transition-colors select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 border whitespace-nowrap",
                       isDark
                         ? "bg-zinc-900/60 hover:bg-white/[0.08] text-zinc-300 hover:text-white border-white/[0.06]"
                         : "bg-zinc-50 hover:bg-zinc-100 text-zinc-600 hover:text-zinc-950 border-black/[0.06]",

@@ -1,6 +1,6 @@
 {
   "name": "Apex Speed Run",
-  "description": "Finding the fastest humans IRL 🌎 🌍 🌏",
+  "description": "Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified outdoor courses.",
   "requestFramePermissions": [
     "geolocation"
   ],

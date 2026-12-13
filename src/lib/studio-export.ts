@@ -1,11 +1,7 @@
-import { ArrayBufferTarget, Muxer } from "mp4-muxer";
-import {
-  ALL_FORMATS,
-  BlobSource,
-  Input,
-  type VideoSample,
-  VideoSampleSink,
-} from "mediabunny";
+import type { ArrayBufferTarget, Muxer } from "mp4-muxer";
+import type { VideoSample } from "mediabunny";
+import { renderStudioAttributionWatermark } from "./studio-shared";
+export { renderStudioAttributionWatermark } from "./studio-shared";
 import {
   formatAnnotatorTimer,
   slugifyFilenamePart,
@@ -729,6 +725,7 @@ export interface StopwatchMp4ExportOptions {
   hudScale: StopwatchHudScale;
   label?: string;
   verticalSafeHud?: boolean;
+  showWatermark?: boolean;
   maxDimension: ExportMaxDimension;
   quality: ExportQualityPreset;
   includeAudio: boolean;
@@ -777,6 +774,9 @@ async function exportStopwatchSequential(
   } = options;
 
   if (!sourceFile) throw new Error("NO_SOURCE_FILE");
+
+  const [{ ALL_FORMATS, BlobSource, Input, VideoSampleSink }, { ArrayBufferTarget, Muxer }] =
+    await Promise.all([import("mediabunny"), import("mp4-muxer")]);
 
   const input = new Input({
     source: new BlobSource(sourceFile),
@@ -946,6 +946,18 @@ async function exportStopwatchSequential(
               verticalSafeHud,
             },
           );
+          if (options.showWatermark !== false) {
+            renderStudioAttributionWatermark(
+              ctx,
+              targetDims.width,
+              targetDims.height,
+              {
+                courseName: label,
+                avoidCorner:
+                  hudPosition === "bottom-right" ? "bottom-right" : undefined,
+              },
+            );
+          }
 
           const sampleDurUs = Math.max(
             1000,
@@ -1115,6 +1127,7 @@ async function exportStopwatchSeekFallback(
     decodedAudio = await decodeFileAudioPcm(sourceFile);
   }
 
+  const { ArrayBufferTarget, Muxer } = await import("mp4-muxer");
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
@@ -1177,6 +1190,18 @@ async function exportStopwatchSeekFallback(
         label,
         verticalSafeHud,
       });
+      if (options.showWatermark !== false) {
+        renderStudioAttributionWatermark(
+          ctx,
+          targetDims.width,
+          targetDims.height,
+          {
+            courseName: label,
+            avoidCorner:
+              hudPosition === "bottom-right" ? "bottom-right" : undefined,
+          },
+        );
+      }
 
       const vf = new VideoFrame(canvas, {
         timestamp: i * frameDurationUs,
@@ -1758,6 +1783,7 @@ export interface CompareMp4ExportOptions {
   customTrim?: CompareCustomTrim;
   showTimers: boolean;
   hudScale?: number;
+  showWatermark?: boolean;
   audioMode: CompareAudioMode;
   maxDimension: ExportMaxDimension;
   quality: ExportQualityPreset;
@@ -1782,6 +1808,8 @@ async function createClipFrameProvider(
   clipTimestamps: number[],
 ): Promise<ClipFrameProvider> {
   if (clip.file) {
+    const { ALL_FORMATS, BlobSource, Input, VideoSampleSink } =
+      await import("mediabunny");
     const input = new Input({
       source: new BlobSource(clip.file),
       formats: ALL_FORMATS,
@@ -2049,6 +2077,7 @@ export async function exportCompareMp4(
 
     if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
 
+    const { ArrayBufferTarget, Muxer } = await import("mp4-muxer");
     const target = new ArrayBufferTarget();
     const muxer = new Muxer({
       target,
@@ -2139,6 +2168,10 @@ export async function exportCompareMp4(
             showTimer: showTimers,
             hudScale,
           });
+        }
+
+        if (options.showWatermark !== false) {
+          renderStudioAttributionWatermark(ctx, width, height);
         }
 
         const vf = new VideoFrame(canvas, {

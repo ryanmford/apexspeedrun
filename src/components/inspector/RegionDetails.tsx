@@ -21,6 +21,7 @@ import { ASRRankList } from "../list/ASRRankList";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { useDataStore } from "../../store/useDataStore";
+import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASRDataContext, CourseData, PlayerProfile } from "../../types";
 
 interface RegionDetailsProps {
@@ -606,22 +607,27 @@ export const RegionDetails = React.memo(
               {
                 label: "Players",
                 value: regionalPlayers.length,
+                hintTitle: "Regional Players",
                 hint:
                   rankedRegionalCount < regionalPlayers.length
-                    ? `${rankedRegionalCount} ranked · ${regionalPlayers.length - rankedRegionalCount} unranked (UR)`
-                    : "Athletes from or competing in this region",
+                    ? `${rankedRegionalCount} ranked · ${regionalPlayers.length - rankedRegionalCount} unranked (UR). Athletes from or competing on courses in this region.`
+                    : "Athletes from or competing on courses in this region.",
                 active: uiTab === "players",
                 onClick: () => handleTabChange("players"),
               },
               {
                 label: "Courses",
                 value: regionalCourses.length,
+                hintTitle: STAT_DEFINITIONS.regionCourses.title,
+                hint: STAT_DEFINITIONS.regionCourses.description,
                 active: uiTab === "courses",
                 onClick: () => handleTabChange("courses"),
               },
               {
                 label: "Runs",
                 value: totalRegionalRuns,
+                hintTitle: STAT_DEFINITIONS.regionRuns.title,
+                hint: STAT_DEFINITIONS.regionRuns.description,
               },
             ]}
           />

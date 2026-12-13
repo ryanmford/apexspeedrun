@@ -50,11 +50,12 @@ export function resolveInitialRouteKeys(
   if (firstSegment === "hof" || firstSegment === "wof") return ["rankings", "hof"];
   if (firstSegment === "submit") return ["home", "submit"];
   if (
+    firstSegment === "lab" ||
     firstSegment === "studio" ||
     firstSegment === "annotator" ||
     (firstSegment === "admin" && parts[1] === "annotator")
   ) {
-    return ["studio"];
+    return ["lab"];
   }
   return [];
 }
@@ -150,9 +151,13 @@ export function preloadRouteChunk(
     if (preloadedChunks.has("inspector")) return;
     preloadedChunks.add("inspector");
     void import("../components/inspector/InspectorBody");
-  } else if (itemId === "studio") {
-    if (preloadedChunks.has("studio")) return;
-    preloadedChunks.add("studio");
+  } else if (itemId === "lab" || itemId === "studio") {
+    if (preloadedChunks.has("lab")) return;
+    preloadedChunks.add("lab");
     void import("../components/views/ASRStudioView");
+  } else if (itemId === "search") {
+    if (preloadedChunks.has("search")) return;
+    preloadedChunks.add("search");
+    void import("../components/common/ASRGlobalSearch");
   }
 }

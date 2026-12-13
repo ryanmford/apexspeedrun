@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Check,
@@ -18,6 +19,7 @@ import {
   Flag,
   Pause,
   Play,
+  Share2,
   SlidersHorizontal,
   Timer,
   Upload,
@@ -25,13 +27,14 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { cn } from "../../../lib/asr-utils";
+import { cn, createSlug } from "../../../lib/asr-utils";
 import {
   formatAnnotatorTimer,
   matchCourseNameFromFilename,
   stepFrameTime,
 } from "../../../lib/annotator-utils";
 import {
+  canShareMediaBlob,
   type ExportMaxDimension,
   type ExportQualityPreset,
   formatResolutionTag,
@@ -40,6 +43,7 @@ import {
   type Mp4ExportResult,
   type ProbedVideoMeta,
   probeVideoFile,
+  shareMediaBlob,
   triggerBlobDownload,
 } from "../../../lib/annotator-export";
 import {
@@ -52,6 +56,14 @@ import {
   type StopwatchHudPosition,
   type StudioSharedClip,
 } from "../../../lib/studio-export";
+import {
+  computeStopwatchCourseBenchmark,
+  type StudioSpeedRate,
+  cycleStudioSpeedRate,
+  OFFSCREEN_DECODER_VIDEO_CLASS,
+  usePressHoldRepeat,
+} from "../../../lib/studio-shared";
+import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 
 export interface ASRStopwatchToolProps {
@@ -81,15 +93,6 @@ const HUD_SCALE_MIN = 0.55;
 const HUD_SCALE_MAX = 2.4;
 const HUD_SCALE_STEP = 0.05;
 
-type StudioSpeedRate = 0.25 | 0.5 | 1 | 1.5;
-
-function cycleSpeedRate(curr: StudioSpeedRate): StudioSpeedRate {
-  if (curr === 1) return 0.5;
-  if (curr === 0.5) return 0.25;
-  if (curr === 0.25) return 1.5;
-  return 1;
-}
-
 function clampHudScale(v: number): number {
   const stepped = Math.round(v / HUD_SCALE_STEP) * HUD_SCALE_STEP;
   return Math.max(
@@ -110,6 +113,25 @@ export function ASRStopwatchTool({
   onPromoteToCheckpoints,
 }: ASRStopwatchToolProps) {
   const cMet = useDataStore((s) => s.cMet);
+  const atMet = useDataStore((s) => s.atMet);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const gen = useAppStore((s) => s.gen);
+  const setSubmitDraft = useAppStore((s) => s.setSubmitDraft);
+  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+  const [searchParams] = useSearchParams();
+  const initialCourseParam = searchParams.get("course")?.trim() || "";
+  const [division, setDivision] = useState<"M" | "F">(() =>
+    pinnedPlayerKey && atMet?.[pinnedPlayerKey]?.gender === "F" ? "F" : gen,
+  );
+
+  useEffect(() => {
+    const pinnedGender = pinnedPlayerKey
+      ? atMet?.[pinnedPlayerKey]?.gender
+      : undefined;
+    if (pinnedGender === "M" || pinnedGender === "F") {
+      setDivision(pinnedGender);
+    }
+  }, [pinnedPlayerKey, atMet]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -152,7 +174,7 @@ export function ASRStopwatchTool({
 
   // Overlay & export options (top-center default + continuous seamless scaling)
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
-  const [labelText, setLabelText] = useState<string>("");
+  const [labelText, setLabelText] = useState<string>(initialCourseParam);
   const [showOverlayLabel, setShowOverlayLabel] = useState<boolean>(true);
   const [hudPosition, setHudPosition] =
     useState<StopwatchHudPosition>("top-center");
@@ -160,6 +182,7 @@ export function ASRStopwatchTool({
   const [isHoveringHud, setIsHoveringHud] = useState(false);
   const [verticalSafeHud, setVerticalSafeHud] = useState<boolean>(true);
   const [includeAudio, setIncludeAudio] = useState<boolean>(true);
+  const [showWatermark, setShowWatermark] = useState<boolean>(true);
   const [quality, setQuality] = useState<ExportQualityPreset>("standard");
   const [maxDimension, setMaxDimension] = useState<ExportMaxDimension>(3840);
 
@@ -177,22 +200,29 @@ export function ASRStopwatchTool({
   const matchedCourse = useMemo(() => {
     const q = labelText.trim().toLowerCase();
     if (!q) return null;
-    return courseList.find((c) => c.name.toLowerCase() === q) ?? null;
+    const qSlug = createSlug(q);
+    return (
+      courseList.find(
+        (c) =>
+          c.name.toLowerCase() === q ||
+          (qSlug.length > 0 && createSlug(c.name) === qSlug),
+      ) ?? null
+    );
   }, [labelText, courseList]);
 
-  const courseRecordSec = useMemo<number | null>(() => {
-    if (!matchedCourse) return null;
-    const candidates = [
-      matchedCourse.allTimeMRecord,
-      matchedCourse.allTimeFRecord,
-      matchedCourse.mRecord,
-      matchedCourse.fRecord,
-    ].filter(
-      (v): v is number =>
-        typeof v === "number" && Number.isFinite(v) && v > 0,
-    );
-    return candidates.length > 0 ? Math.min(...candidates) : null;
-  }, [matchedCourse]);
+  useEffect(() => {
+    if (!initialCourseParam || courseList.length === 0) return;
+    setLabelText((prev) => {
+      if (prev.trim() && prev.trim() !== initialCourseParam) return prev;
+      const paramSlug = createSlug(initialCourseParam);
+      const found = courseList.find(
+        (c) =>
+          c.name.toLowerCase() === initialCourseParam.toLowerCase() ||
+          (paramSlug.length > 0 && createSlug(c.name) === paramSlug),
+      );
+      return found ? found.name : prev || initialCourseParam;
+    });
+  }, [initialCourseParam, courseList]);
 
   const srcW = probedMeta?.width ?? videoDims?.width ?? 0;
   const srcH = probedMeta?.height ?? videoDims?.height ?? 0;
@@ -218,16 +248,15 @@ export function ASRStopwatchTool({
     [duration, resolvedTrim],
   );
 
-  const predictedLq = useMemo<number | null>(() => {
-    if (
-      courseRecordSec === null ||
-      clockState.finalSec === null ||
-      clockState.finalSec <= 0
-    ) {
-      return null;
-    }
-    return (courseRecordSec / clockState.finalSec) * 100;
-  }, [courseRecordSec, clockState.finalSec]);
+  const { courseRecordSec, predictedLq, beatsCr, crDeltaSec } = useMemo(
+    () =>
+      computeStopwatchCourseBenchmark(
+        matchedCourse,
+        division,
+        clockState.finalSec,
+      ),
+    [matchedCourse, division, clockState.finalSec],
+  );
 
   useEffect(() => {
     return () => {
@@ -272,7 +301,7 @@ export function ASRStopwatchTool({
 
       if (preset?.label) {
         setLabelText(preset.label);
-      } else if (courseList.length > 0) {
+      } else if (!initialCourseParam && courseList.length > 0) {
         const autoCourse = matchCourseNameFromFilename(
           file.name,
           courseList.map((c) => c.name),
@@ -290,7 +319,7 @@ export function ASRStopwatchTool({
         setVerticalSafeHud(meta.height > meta.width);
       });
     },
-    [courseList],
+    [courseList, initialCourseParam],
   );
 
   useEffect(() => {
@@ -599,45 +628,8 @@ export function ASRStopwatchTool({
     }
   };
 
-  // Press-and-hold 1f stepping with smooth long-hold acceleration
-  const holdTimeoutRef = useRef<number | null>(null);
-  const holdIntervalRef = useRef<number | null>(null);
-  const holdStartedAtRef = useRef<number>(0);
-  const pointerSteppedRef = useRef(false);
-  const stepFramesRef = useRef(stepFrames);
-  stepFramesRef.current = stepFrames;
-
-  const stopHoldStep = useCallback(() => {
-    if (holdTimeoutRef.current !== null) {
-      window.clearTimeout(holdTimeoutRef.current);
-      holdTimeoutRef.current = null;
-    }
-    if (holdIntervalRef.current !== null) {
-      window.clearInterval(holdIntervalRef.current);
-      holdIntervalRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => stopHoldStep, [stopHoldStep]);
-
-  const startHoldStep = useCallback(
-    (dir: -1 | 1, e: React.PointerEvent<HTMLButtonElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      pointerSteppedRef.current = true;
-      stopHoldStep();
-      holdStartedAtRef.current = performance.now();
-      stepFramesRef.current(dir);
-      holdTimeoutRef.current = window.setTimeout(() => {
-        holdIntervalRef.current = window.setInterval(() => {
-          const heldMs = performance.now() - holdStartedAtRef.current;
-          const mult = heldMs > 1200 ? 3 : 1;
-          stepFramesRef.current(dir * mult);
-        }, 55);
-      }, 260);
-    },
-    [stopHoldStep],
-  );
+  const { startHoldPointerDown, stopHold, handleClickFallback } =
+    usePressHoldRepeat(stepFrames);
 
   const handleMarkStart = useCallback(() => {
     if (!videoUrl) return;
@@ -714,7 +706,7 @@ export function ASRStopwatchTool({
         handleSetTrimOut();
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
-        setPlaybackRate(cycleSpeedRate);
+        setPlaybackRate(cycleStudioSpeedRate);
       } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
         setHudScale((prev) => clampHudScale(prev + 0.1));
@@ -769,6 +761,7 @@ export function ASRStopwatchTool({
         hudPosition,
         hudScale,
         label: showOverlayLabel ? labelText : undefined,
+        showWatermark,
         verticalSafeHud,
         maxDimension: quality === "standard" ? 1920 : maxDimension,
         quality,
@@ -803,12 +796,34 @@ export function ASRStopwatchTool({
     hudScale,
     showOverlayLabel,
     labelText,
+    showWatermark,
     verticalSafeHud,
     maxDimension,
     quality,
     includeAudio,
     fps,
     isExporting,
+  ]);
+
+  const handleSubmitTimedRun = useCallback(() => {
+    if (clockState.finalSec === null || clockState.finalSec <= 0) return;
+    setSubmitDraft({
+      courseName: matchedCourse?.name || labelText.trim() || undefined,
+      runTimeSec: Number(clockState.finalSec.toFixed(2)),
+      division,
+      filename,
+      fps,
+    });
+    openSubmitModal(null);
+  }, [
+    clockState.finalSec,
+    matchedCourse,
+    labelText,
+    division,
+    filename,
+    fps,
+    setSubmitDraft,
+    openSubmitModal,
   ]);
 
   // Keep header primary export button synced
@@ -977,7 +992,7 @@ export function ASRStopwatchTool({
             playsInline
             muted={isMuted}
             controls={false}
-            className="fixed -left-[9999px] top-0 w-16 h-16 opacity-[0.01] pointer-events-none"
+            className={OFFSCREEN_DECODER_VIDEO_CLASS}
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               const dur = Number.isFinite(v.duration) ? v.duration : 0;
@@ -1106,17 +1121,11 @@ export function ASRStopwatchTool({
                 type="button"
                 aria-label="Back 1 frame"
                 title="Back 1 frame — hold to scrub (Left arrow)"
-                onPointerDown={(e) => startHoldStep(-1, e)}
-                onPointerUp={stopHoldStep}
-                onPointerLeave={stopHoldStep}
-                onPointerCancel={stopHoldStep}
-                onClick={() => {
-                  if (pointerSteppedRef.current) {
-                    pointerSteppedRef.current = false;
-                    return;
-                  }
-                  stepFrames(-1);
-                }}
+                onPointerDown={(e) => startHoldPointerDown(-1, e)}
+                onPointerUp={stopHold}
+                onPointerLeave={stopHold}
+                onPointerCancel={stopHold}
+                onClick={() => handleClickFallback(-1)}
                 className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
               >
                 <ChevronLeft size={14} />
@@ -1137,17 +1146,11 @@ export function ASRStopwatchTool({
                 type="button"
                 aria-label="Forward 1 frame"
                 title="Forward 1 frame — hold to scrub (Right arrow)"
-                onPointerDown={(e) => startHoldStep(1, e)}
-                onPointerUp={stopHoldStep}
-                onPointerLeave={stopHoldStep}
-                onPointerCancel={stopHoldStep}
-                onClick={() => {
-                  if (pointerSteppedRef.current) {
-                    pointerSteppedRef.current = false;
-                    return;
-                  }
-                  stepFrames(1);
-                }}
+                onPointerDown={(e) => startHoldPointerDown(1, e)}
+                onPointerUp={stopHold}
+                onPointerLeave={stopHold}
+                onPointerCancel={stopHold}
+                onClick={() => handleClickFallback(1)}
                 className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
               >
                 <span>1f</span>
@@ -1199,7 +1202,7 @@ export function ASRStopwatchTool({
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => setPlaybackRate(cycleSpeedRate)}
+                onClick={() => setPlaybackRate(cycleStudioSpeedRate)}
                 title="Cycle speed (S)"
                 className="min-w-[42px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
@@ -1272,7 +1275,52 @@ export function ASRStopwatchTool({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+              {matchedCourse && (
+                <div
+                  role="group"
+                  aria-label="Course record division"
+                  className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-8 font-mono text-[11px] font-semibold"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDivision("M")}
+                    aria-pressed={division === "M"}
+                    title={
+                      division === "M" && courseRecordSec !== null
+                        ? `Men's CR: ${courseRecordSec.toFixed(2)}s`
+                        : "Grade against Men's Course Record"
+                    }
+                    className={cn(
+                      "px-2 h-full cursor-pointer transition-colors",
+                      division === "M"
+                        ? "bg-white text-zinc-950"
+                        : "text-zinc-400 hover:text-white",
+                    )}
+                  >
+                    M
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDivision("F")}
+                    aria-pressed={division === "F"}
+                    title={
+                      division === "F" && courseRecordSec !== null
+                        ? `Women's CR: ${courseRecordSec.toFixed(2)}s`
+                        : "Grade against Women's Course Record"
+                    }
+                    className={cn(
+                      "px-2 h-full border-l border-zinc-800 cursor-pointer transition-colors",
+                      division === "F"
+                        ? "bg-white text-zinc-950"
+                        : "text-zinc-400 hover:text-white",
+                    )}
+                  >
+                    F
+                  </button>
+                </div>
+              )}
+
               {clockState.finalSec !== null && (
                 <button
                   type="button"
@@ -1289,9 +1337,19 @@ export function ASRStopwatchTool({
                 </button>
               )}
 
-              {predictedLq !== null && courseRecordSec !== null ? (
-                <span className="font-mono tabular-nums text-xs font-semibold text-emerald-400 shrink-0">
+              {predictedLq !== null ? (
+                <span
+                  className={cn(
+                    "font-mono tabular-nums text-xs font-semibold shrink-0",
+                    beatsCr ? "text-amber-300" : "text-emerald-400",
+                  )}
+                >
                   {predictedLq.toFixed(2)} LQ
+                  {beatsCr
+                    ? crDeltaSec !== null
+                      ? ` · NEW CR (${crDeltaSec.toFixed(2)}s)`
+                      : " · NEW CR"
+                    : ""}
                 </span>
               ) : (
                 clockState.finalSec === null &&
@@ -1475,6 +1533,17 @@ export function ASRStopwatchTool({
             </button>
           )}
 
+          {clockState.finalSec !== null && clockState.finalSec > 0 && (
+            <button
+              type="button"
+              onClick={handleSubmitTimedRun}
+              className="w-full min-h-[44px] px-4 rounded-xl border border-orange-500/50 bg-orange-500/15 hover:bg-orange-500/25 text-orange-300 hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Flag size={14} />
+              <span>Submit Run ({clockState.finalSec.toFixed(2)}s) →</span>
+            </button>
+          )}
+
           {exportError && (
             <p className="text-xs text-red-400 leading-relaxed">{exportError}</p>
           )}
@@ -1485,15 +1554,41 @@ export function ASRStopwatchTool({
                 {exportResult.width}×{exportResult.height} ·{" "}
                 {exportResult.durationSec.toFixed(2)}
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  triggerBlobDownload(exportResult.blob, exportResult.filename)
-                }
-                className="px-2.5 min-h-[32px] rounded-lg bg-white text-zinc-950 font-semibold cursor-pointer shrink-0"
-              >
-                Download
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {canShareMediaBlob(
+                  exportResult.blob,
+                  exportResult.filename,
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void shareMediaBlob(
+                        exportResult.blob,
+                        exportResult.filename,
+                        matchedCourse?.name ||
+                          labelText.trim() ||
+                          "APEX SPEED RUN",
+                      );
+                    }}
+                    className="px-2.5 min-h-[32px] rounded-lg border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-100 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Share2 size={12} />
+                    <span>Share</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerBlobDownload(
+                      exportResult.blob,
+                      exportResult.filename,
+                    )
+                  }
+                  className="px-2.5 min-h-[32px] rounded-lg bg-white text-zinc-950 font-semibold cursor-pointer"
+                >
+                  Download
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1602,6 +1697,19 @@ export function ASRStopwatchTool({
               )}
             >
               {includeAudio ? "Audio" : "Muted"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowWatermark((v) => !v)}
+              className={cn(
+                "flex-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                showWatermark
+                  ? "border-zinc-700 bg-zinc-900 text-white"
+                  : "border-zinc-800 bg-zinc-950 text-zinc-500",
+              )}
+            >
+              {showWatermark ? "Watermark" : "No mark"}
             </button>
 
             {isPortrait && (

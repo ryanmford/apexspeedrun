@@ -50,11 +50,26 @@ export default defineConfig(({ mode }) => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           globIgnores: [
+            '**/assets/aistudio/**',
             '**/posters/**',
             '**/*.mp4',
             '**/og/**',
             '**/data/**',
             '**/map-vendor-*.js',
+            '**/video-encoder-vendor-*.js',
+            '**/ASRStudioView-*.js',
+            '**/StudioHubLanding-*.js',
+            '**/ASRStopwatchTool-*.js',
+            '**/ASRCompareTool-*.js',
+            '**/ASRVideoAnnotator-*.js',
+            '**/Annotator*-*.js',
+            '**/useAnnotatorHotkeys-*.js',
+            '**/*studio-export*.js',
+            '**/*studio-shared*.js',
+            '**/*annotator-export*.js',
+            '**/*annotator-utils*.js',
+            '**/*mediabunny*.js',
+            '**/*mp4-muxer*.js',
             '**/404.html',
             '**/snapshot.json',
             '**/snapshot-directory.json',
@@ -66,10 +81,14 @@ export default defineConfig(({ mode }) => {
             'regions/**',
             'rankings/**',
             'hof/**',
+            'wof/**',
             'home/**',
             'stats/**',
             'map/**',
             'submit/**',
+            'lab/**',
+            'studio/**',
+            'admin/**',
           ],
           navigateFallbackDenylist: [
             /^\/api\//,
@@ -136,11 +155,35 @@ export default defineConfig(({ mode }) => {
       target: 'es2022',
       rollupOptions: {
         output: {
-          manualChunks: {
-            'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-            'ui-vendor': ['lucide-react'],
-            'state-vendor': ['zustand'],
-            'map-vendor': ['mapbox-gl'],
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            const norm = id.replace(/\\/g, '/');
+            if (
+              norm.includes('/node_modules/mediabunny/') ||
+              norm.includes('/node_modules/mp4-muxer/')
+            ) {
+              return 'video-encoder-vendor';
+            }
+            if (norm.includes('/node_modules/mapbox-gl/')) {
+              return 'map-vendor';
+            }
+            if (
+              norm.includes('/node_modules/react/') ||
+              norm.includes('/node_modules/react-dom/') ||
+              norm.includes('/node_modules/scheduler/') ||
+              norm.includes('/node_modules/react-router/') ||
+              norm.includes('/node_modules/react-router-dom/') ||
+              norm.includes('/node_modules/@remix-run/router/')
+            ) {
+              return 'react-vendor';
+            }
+            if (norm.includes('/node_modules/lucide-react/')) {
+              return 'ui-vendor';
+            }
+            if (norm.includes('/node_modules/zustand/')) {
+              return 'state-vendor';
+            }
+            return undefined;
           },
         },
       },
