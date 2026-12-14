@@ -8,7 +8,11 @@ import React, {
 import { Trophy, ArrowRight, X } from "lucide-react";
 import { cn, normalizeForSearch } from "../../lib/asr-utils";
 import { PlayerProfile, ASRDataContext } from "../../types";
-import { getDataWorker } from "../../hooks/useASRData";
+import {
+  getDataWorker,
+  retainDataWorker,
+  releaseDataWorker,
+} from "../../hooks/useASRData";
 import { useDataStore } from "../../store/useDataStore";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import {
@@ -289,7 +293,15 @@ export const ASRWhatIfSlider = ({
     simContextKeyCache.set(simContextPayload, simContextKey);
   }
 
-  const worker = useMemo(() => getDataWorker(), []);
+  const [worker] = useState<Worker | null>(() => getDataWorker());
+
+  useEffect(() => {
+    if (!worker) return;
+    retainDataWorker();
+    return () => {
+      releaseDataWorker();
+    };
+  }, [worker]);
 
   const localSimContext = useMemo(() => {
     if (worker) return null;

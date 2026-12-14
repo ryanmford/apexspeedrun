@@ -20,6 +20,7 @@ import {
   createSlug,
   formatCourseDifficulty,
   formatLocation,
+  formatYYYYMMDD,
   getCombinedFlags,
   isSafeHttpUrl,
   parseCalendarDate,
@@ -68,6 +69,98 @@ interface CourseDetailsProps {
   dataContext: ASRDataContext;
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
+}
+
+export interface PioneerVideoRunCandidate {
+  pKey?: string;
+  name?: string;
+  athlete?: string;
+  gender?: string;
+  time?: number | string;
+  num?: number | string;
+  videoUrl?: string;
+  date?: string | number | Date | null;
+  isInterim?: boolean;
+  feedOrder?: number;
+}
+
+export interface ResolvedPioneerVideoRun {
+  pKey?: string;
+  athleteName: string;
+  timeSec: number;
+  videoUrl: string;
+  dateStr: string;
+  isTrueFirstRun: boolean;
+  kindLabel: "1st Run" | "1st Video";
+}
+
+export function resolveCoursePioneerVideoRun(
+  runs: PioneerVideoRunCandidate[],
+  atMet: Record<string, { name?: string }> = {},
+): ResolvedPioneerVideoRun | null {
+  const verified = (runs || [])
+    .filter((r) => {
+      if (!r || r.isInterim) return false;
+      const rawTime = Number(r.time ?? r.num ?? 0);
+      return Number.isFinite(rawTime) && rawTime > 0;
+    })
+    .map((r) => {
+      const timeSec = Number(r.time ?? r.num ?? 0);
+      const parsedDate = parseCalendarDate(r.date ?? undefined);
+      return {
+        raw: r,
+        timeSec,
+        parsedDate,
+        dateMs: parsedDate ? parsedDate.getTime() : null,
+      };
+    });
+
+  if (verified.length === 0) return null;
+
+  const hasUndatedRun = verified.some((entry) => entry.dateMs === null);
+  const datedRuns = verified
+    .filter((entry): entry is typeof entry & { parsedDate: Date; dateMs: number } =>
+      entry.dateMs !== null && entry.parsedDate !== null,
+    )
+    .sort((a, b) => {
+      if (a.dateMs !== b.dateMs) return a.dateMs - b.dateMs;
+      const aOrder = typeof a.raw.feedOrder === "number" ? a.raw.feedOrder : -1;
+      const bOrder = typeof b.raw.feedOrder === "number" ? b.raw.feedOrder : -1;
+      if (aOrder >= 0 && bOrder >= 0 && aOrder !== bOrder) {
+        return bOrder - aOrder;
+      }
+      return b.timeSec - a.timeSec;
+    });
+
+  if (datedRuns.length === 0) return null;
+
+  const earliestDated = datedRuns[0];
+  const earliestWithVideo = datedRuns.find((entry) =>
+    isSafeHttpUrl(entry.raw.videoUrl),
+  );
+  if (!earliestWithVideo || !earliestWithVideo.raw.videoUrl) return null;
+
+  const cleanUrl = earliestWithVideo.raw.videoUrl.trim();
+  const pKey = earliestWithVideo.raw.pKey;
+  const athleteName =
+    String(
+      (pKey && atMet[pKey]?.name) ||
+        earliestWithVideo.raw.name ||
+        earliestWithVideo.raw.athlete ||
+        pKey ||
+        "Pioneer Run",
+    ).trim() || "Pioneer Run";
+  const isTrueFirstRun = !hasUndatedRun && earliestDated === earliestWithVideo;
+
+  return {
+    pKey,
+    athleteName,
+    timeSec: earliestWithVideo.timeSec,
+    videoUrl: cleanUrl,
+    dateStr: formatYYYYMMDD(earliestWithVideo.parsedDate),
+    isTrueFirstRun,
+    kindLabel: isTrueFirstRun ? "1st Run" : "1st Video",
+  };
 }
 
 export const CourseDetails = React.memo(
@@ -860,6 +953,28 @@ export const CourseDetails = React.memo(
         }
       }
 
+      const historyPool: PioneerVideoRunCandidate[] =
+        Array.isArray(courseRunsHistory[cName]) && courseRunsHistory[cName].length > 0
+          ? courseRunsHistory[cName]
+          : [...nonInterimRecordsM, ...nonInterimRecordsF];
+      const pioneerRun = resolveCoursePioneerVideoRun(historyPool, atMet);
+      if (pioneerRun && !seenUrls.has(pioneerRun.videoUrl)) {
+        seenUrls.add(pioneerRun.videoUrl);
+        const timeStr = pioneerRun.timeSec.toFixed(2);
+        items.push({
+          id: "pioneer-run",
+          tabLabel: `${pioneerRun.kindLabel} · ${timeStr}`,
+          title: `${pioneerRun.athleteName} · ${timeStr}`,
+          nameLabel: pioneerRun.athleteName,
+          scoreLabel: timeStr,
+          subtitle: [pioneerRun.kindLabel, pioneerRun.dateStr]
+            .filter(Boolean)
+            .join(" · "),
+          url: pioneerRun.videoUrl,
+          modalTitle: `${pioneerRun.athleteName} · ${cName} (${pioneerRun.kindLabel} · ${timeStr})`,
+        });
+      }
+
       return items;
     }, [
       rulesUrl,
@@ -867,6 +982,7 @@ export const CourseDetails = React.memo(
       meta.checkpoints,
       locationLabel,
       cName,
+      courseRunsHistory,
       nonInterimRecordsM,
       nonInterimRecordsF,
       atMet,

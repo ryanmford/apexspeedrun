@@ -5,6 +5,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   escapeHtml,
   getSafeHostFromHeaders,
+  isTrustedRequestHost,
+  resolveTrustedRequestOrigin,
   isValidSheetGid,
 } from "../server-utils";
 import {
@@ -23,6 +25,10 @@ import {
   computeOgRenderCacheFilename,
   resolveSafeRenderedOgCacheFilePath,
   pruneOrphanRenderedOgPngs,
+  OG_SAFE_ZONE_MAX_Y,
+  OG_IMAGE_CACHE_BUST,
+  getOgImageSvg,
+  clampOgText,
 } from "../asr-og";
 import { computePinnedAthleteCourseRadar } from "../asr-data-compute";
 import type { PlayerPerformance, PlayerProfile } from "../../types";
@@ -57,8 +63,57 @@ describe("server-utils", () => {
     expect(isValidSheetGid("0")).toBe(true);
     expect(isValidSheetGid("")).toBe(false);
     expect(isValidSheetGid("123&output=html")).toBe(false);
-    expect(isValidSheetGid(12345)).toBe(false);
+    expect(isValidSheetSheetGidHelperCheck()).toBe(false);
     expect(isValidSheetGid(null)).toBe(false);
+  });
+
+  function isValidSheetSheetGidHelperCheck() {
+    return isValidSheetGid(12345);
+  }
+
+  it("enforces an explicit trusted host allowlist for SSR canonical and OG origin resolution", () => {
+    expect(isTrustedRequestHost("apexspeedrun.com")).toBe(true);
+    expect(isTrustedRequestHost("www.apexspeedrun.com")).toBe(true);
+    expect(isTrustedRequestHost("localhost:3000")).toBe(true);
+    expect(isTrustedRequestHost("127.0.0.1:3000")).toBe(true);
+    expect(isTrustedRequestHost("asr-prod-abc123.a.run.app")).toBe(true);
+    expect(isTrustedRequestHost("asr-preview.onrender.com")).toBe(true);
+    expect(isTrustedRequestHost("evil.attacker.tld")).toBe(false);
+    expect(isTrustedRequestHost("apexspeedrun.com.attacker.tld")).toBe(false);
+
+    // Untrusted X-Forwarded-Host must never poison canonical/OG origins
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: "evil.attacker.tld",
+        host: "evil.attacker.tld",
+        envOrigin: "https://apexspeedrun.com",
+      }),
+    ).toBe("https://apexspeedrun.com");
+
+    // Spoofed X-Forwarded-Host falls back to trusted Host header or configured envOrigin
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: "phishing.example.org",
+        host: "www.apexspeedrun.com",
+      }),
+    ).toBe("https://www.apexspeedrun.com");
+
+    // Localhost preserves http scheme + port
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: undefined,
+        host: "localhost:3000",
+      }),
+    ).toBe("http://localhost:3000");
+
+    // Custom staging envOrigin host is automatically trusted
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: "staging.custom-apex.org",
+        host: "staging.custom-apex.org",
+        envOrigin: "https://staging.custom-apex.org/",
+      }),
+    ).toBe("https://staging.custom-apex.org");
   });
 });
 
@@ -334,6 +389,47 @@ describe("asr-og persistent disk cache, path confinement & circuit breaker", () 
     expect(pruned).toBe(1);
     const remaining = await fs.readdir(tmpDir);
     expect(remaining).toEqual([fileB]);
+
+    // Eyebrow changes invalidate the rendered PNG cache filename
+    const fileWithEyebrow = computeOgRenderCacheFilename({
+      title: "IRON WORKS",
+      desc: "Boulder, CO, USA",
+      type: "course",
+      eyebrow: "2026 COURSE",
+      stats: [{ value: "10.00", label: "MEN'S CR" }],
+    });
+    expect(fileWithEyebrow).not.toBe(fileA);
+  });
+
+  it("constrains OG layout inside the y <= 474px safe zone with Flame Orange eyebrows and v4 cache-busting", () => {
+    expect(OG_SAFE_ZONE_MAX_Y).toBe(474);
+    expect(OG_IMAGE_CACHE_BUST).toBe("v4");
+
+    const tree = getOgImageSvg(
+      "🇺🇸 JOEY ADRIAN",
+      "Courses: 18 | Runs: 42 | CR: 9",
+      "player",
+      [
+        { value: "99.12", label: "LQ" },
+        { value: "#1", label: "RANK" },
+      ],
+      null,
+      { eyebrow: "ATHLETE PROFILE" },
+    ) as { props: { children: Array<{ props?: { style?: Record<string, unknown> } }> } };
+
+    const serialized = JSON.stringify(tree);
+    expect(serialized).toContain('"height":"474px"');
+    expect(serialized).toContain("ATHLETE PROFILE");
+    expect(serialized).toContain("#f4792f");
+    expect(serialized).toContain("#f99b52");
+    expect(serialized).toContain("rgba(244, 121, 47, 0.24)");
+
+    const clamped = clampOgText(
+      "EXTREMELY LONG SPEED PARKOUR COURSE TITLE THAT WOULD OTHERWISE OVERFLOW SAFE ZONE",
+      40,
+    );
+    expect(clamped.endsWith("…")).toBe(true);
+    expect(clamped.length).toBeLessThanOrEqual(41);
   });
 });
 

@@ -31,6 +31,9 @@ import {
   buildCourseJsonLd,
   buildSitemapXml,
   normalizeOrigin,
+  buildEntityBackdropLookup,
+  computeTieAwareTeamRanks,
+  type EntityBackdropLookup,
 } from "./lib/asr-seo.ts";
 import type { ComputedASRState, CourseData, PlayerProfile } from "./types.ts";
 
@@ -39,6 +42,10 @@ const brotliAsync = promisify(zlib.brotliCompress);
 
 export interface MetaData {
   title: string;
+  ogTitle?: string;
+  ogHeadline?: string;
+  ogSubline?: string;
+  ogEyebrow?: string;
   description: string;
   ogType?: "player" | "course";
   ogStats?: { value: string; label: string }[];
@@ -345,6 +352,17 @@ export async function getCourseDetailBySlug(slug: string): Promise<CourseDetailP
   return buildCourseDetailPayload(data, slug);
 }
 
+const backdropLookupCache = new WeakMap<ComputedASRState, EntityBackdropLookup>();
+
+function getBackdropLookup(state: ComputedASRState): EntityBackdropLookup {
+  let cached = backdropLookupCache.get(state);
+  if (!cached) {
+    cached = buildEntityBackdropLookup(state);
+    backdropLookupCache.set(state, cached);
+  }
+  return cached;
+}
+
 export function resolvePageMeta(
   state: ComputedASRState | null,
   urlPath: string,
@@ -356,10 +374,22 @@ export function resolvePageMeta(
   const defaultJsonLd = buildWebAppJsonLd(origin, state?.kpiStats ?? null);
 
   if (!state) {
-    return { title: baseTitle, description: baseDesc, jsonLd: defaultJsonLd };
+    return {
+      title: baseTitle,
+      ogTitle: baseTitle,
+      ogHeadline: baseTitle,
+      ogSubline: "SPEED PARKOUR LEADERBOARDS & COURSE MAP",
+      ogEyebrow: "GLOBAL LEAGUE",
+      description: baseDesc,
+      jsonLd: defaultJsonLd,
+    };
   }
 
   let title = baseTitle;
+  let ogTitle: string | undefined;
+  let ogHeadline: string | undefined;
+  let ogSubline: string | undefined;
+  let ogEyebrow: string | undefined;
   let description = baseDesc;
   let ogType: "player" | "course" | undefined;
   let ogStats: { value: string; label: string }[] | undefined;
@@ -368,6 +398,7 @@ export function resolvePageMeta(
   let notFound = false;
 
   try {
+    const backdropLookup = getBackdropLookup(state);
     const cleanedPath = urlPath.replace(/^\/+|\/+$/g, "");
     const parts = cleanedPath ? cleanedPath.split("/") : [""];
     const section = parts[0] || "";
@@ -377,6 +408,10 @@ export function resolvePageMeta(
     if (cleanedPath === "lab" || (parts.length === 1 && section === "lab")) {
       return {
         title: "ASR VIDEO LAB — APEX SPEED RUN",
+        ogTitle: "ASR VIDEO LAB",
+        ogHeadline: "ASR VIDEO LAB",
+        ogSubline: "STOPWATCH · MULTI-CLIP COMPARE · CHECKPOINTS",
+        ogEyebrow: "VIDEO LAB",
         description:
           "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.",
         ogStats: [
@@ -396,6 +431,10 @@ export function resolvePageMeta(
     ) {
       return {
         title: "ASR VIDEO LAB — APEX SPEED RUN",
+        ogTitle: "ASR VIDEO LAB",
+        ogHeadline: "ASR VIDEO LAB",
+        ogSubline: "STOPWATCH · MULTI-CLIP COMPARE · CHECKPOINTS",
+        ogEyebrow: "VIDEO LAB",
         description:
           "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.",
         jsonLd: buildVideoLabJsonLd(origin),
@@ -407,6 +446,9 @@ export function resolvePageMeta(
     if (!KNOWN_STATIC_ROUTES.has(section) || parts.length > 2) {
       return {
         title: "PAGE NOT FOUND — APEX SPEED RUN",
+        ogTitle: "PAGE NOT FOUND",
+        ogHeadline: "PAGE NOT FOUND",
+        ogSubline: "APEX SPEED RUN",
         description: "The requested page could not be found on Apex Speed Run.",
         jsonLd: defaultJsonLd,
         notFound: true,
@@ -420,49 +462,108 @@ export function resolvePageMeta(
       const totalCourses = Number(kpi?.courses ?? state.masterCourseList?.length ?? 0);
       const totalRuns = Number(kpi?.runs ?? 0);
       const totalCountries = Number(kpi?.countries ?? 0);
+      const globalOgStats =
+        totalCourses > 0 || totalPlayers > 0
+          ? [
+              { value: String(totalCourses), label: "COURSES" },
+              { value: String(totalPlayers), label: "PLAYERS" },
+              { value: String(totalRuns), label: "RUNS" },
+              { value: String(totalCountries), label: "COUNTRIES" },
+            ]
+          : undefined;
 
       if (section === "" || section === "home") {
+        ogTitle = "APEX SPEED RUN";
+        ogHeadline = "APEX SPEED RUN";
+        ogEyebrow = "GLOBAL LEAGUE";
+        ogSubline =
+          totalCourses > 0 && totalPlayers > 0
+            ? `${totalCourses} COURSES · ${totalPlayers} PLAYERS · ${totalCountries} COUNTRIES`
+            : "SPEED PARKOUR LEADERBOARDS & COURSE MAP";
+        ogStats = globalOgStats;
         if (totalCourses > 0 && totalPlayers > 0) {
           description = `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`;
         }
       } else if (section === "rankings" || section === "stats") {
         title = "GLOBAL RANKINGS — APEX SPEED RUN";
+        ogTitle = "GLOBAL RANKINGS";
+        ogHeadline = "GLOBAL RANKINGS";
+        ogEyebrow = "LEADERBOARDS";
+        ogSubline = "ATHLETES · SETTERS · GYMS · TEAMS";
+        ogStats = globalOgStats;
         description =
           totalPlayers > 0
             ? `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`
             : "Global speed parkour leaderboards, Locomotive Quotient (LQ) ratings, setters, teams, and regions.";
       } else if (section === "setters") {
         title = "COURSE SETTERS — APEX SPEED RUN";
+        ogTitle = "COURSE SETTERS";
+        ogHeadline = "COURSE SETTERS";
+        ogEyebrow = "COURSE ARCHITECTS";
+        ogSubline = "RANKED BY COMMUNITY IMPACT & VERIFIED SETS";
+        ogStats = globalOgStats;
         description =
           totalCourses > 0
             ? `Official course setter leaderboard ranked by verified community impact and total sets across ${totalCourses} courses.`
             : "Verified speed parkour course setters ranked by community impact and total sets.";
       } else if (section === "courses" || section === "map") {
         title = "COURSES & MAP — APEX SPEED RUN";
+        ogTitle = "COURSES & MAP";
+        ogHeadline = "COURSE MAP & DIRECTORY";
+        ogEyebrow = "GLOBAL DIRECTORY";
+        ogSubline =
+          totalCourses > 0
+            ? `${totalCourses} VERIFIED OUTDOOR COURSES · ${totalCountries} COUNTRIES`
+            : "VERIFIED OUTDOOR SPEED PARKOUR COURSES";
+        ogStats = globalOgStats;
         description =
           totalCourses > 0
             ? `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and course records.`
             : "Explore verified outdoor speed parkour courses worldwide with GPS coordinates and course records.";
       } else if (section === "submit") {
         title = "SUBMIT RUN OR COURSE — APEX SPEED RUN";
+        ogTitle = "SUBMIT RUN OR COURSE";
+        ogHeadline = "SUBMIT RUN OR COURSE";
+        ogEyebrow = "PUBLIC AUDIT";
+        ogSubline = "VERIFIED VIDEO PROOF · OPEN GLOBAL AUDIT";
+        ogStats = globalOgStats;
         description =
           totalCountries > 0
             ? `Submit verified speed parkour run footage or new outdoor course landmarks across ${totalCountries} countries.`
             : "Log a verified speed parkour run or submit a new outdoor course.";
       } else if (section === "hof" || section === "wof") {
         title = "HALL OF FAME — APEX SPEED RUN";
+        ogTitle = "HALL OF FAME";
+        ogHeadline = "HALL OF FAME";
+        ogEyebrow = "ALL-TIME RECORDS";
+        ogSubline = "ALL-TIME RECORDS · MEDAL TABLE · STREAK LEADERS";
+        ogStats = globalOgStats;
         description =
           totalRuns > 0
             ? `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`
             : "All-time speed parkour records, country medal table, and streak leaders.";
       }
-      return { title, description, ogType, ogStats, ogMapCoords, jsonLd, notFound };
+      return {
+        title,
+        ogTitle,
+        ogHeadline,
+        ogSubline,
+        ogEyebrow,
+        description,
+        ogType,
+        ogStats,
+        ogMapCoords,
+        jsonLd,
+        notFound,
+      };
     }
 
     const decodedSegment = safeDecodeSegment(parts[1]);
     if (!decodedSegment) {
       return {
         title: "PAGE NOT FOUND — APEX SPEED RUN",
+        ogTitle: "PAGE NOT FOUND",
+        ogHeadline: "PAGE NOT FOUND",
         description: "The requested page could not be found on Apex Speed Run.",
         jsonLd: defaultJsonLd,
         notFound: true,
@@ -489,6 +590,8 @@ export function resolvePageMeta(
       if (!player) {
         return {
           title: "PLAYER NOT FOUND — APEX SPEED RUN",
+          ogTitle: "PLAYER NOT FOUND",
+          ogHeadline: "PLAYER NOT FOUND",
           description: "This athlete profile could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
@@ -498,6 +601,10 @@ export function resolvePageMeta(
       const flags = getCombinedFlags(player).trim();
       const titlePrefix = flags ? `${flags} ` : "";
       title = `${titlePrefix}${player.name.toUpperCase()}`;
+      ogTitle = title;
+      ogHeadline = title;
+      ogEyebrow = isAllTime ? "ATHLETE PROFILE" : "2026 SEASON";
+
       const leaderboards = isAllTime
         ? state.playerLB_AT
         : state.playerLB_2026;
@@ -529,6 +636,7 @@ export function resolvePageMeta(
       } else {
         description = `2026 Season: ${rating} LQ | Rank: ${rank || "UR"} | Gym: ${gym}`;
       }
+      ogSubline = description;
 
       const setterData = (state.settersWithImpact || []).find(
         (s) => normalizeName(s.name) === slug,
@@ -549,27 +657,9 @@ export function resolvePageMeta(
         ogStats.push({ value: impactCount.toString(), label: "IMPACT" });
       }
 
-      const completedCourses: string[] = [];
-      const allCourses = Object.keys(state.cMet || {});
-      for (const c of allCourses) {
-        if (
-          state.lbAT?.M?.[c]?.[pKey] ||
-          state.lbAT?.F?.[c]?.[pKey] ||
-          state.lbSeason26?.M?.[c]?.[pKey] ||
-          state.lbSeason26?.F?.[c]?.[pKey]
-        ) {
-          completedCourses.push(c);
-        }
-      }
-      const coursesWithCoords = completedCourses.filter(
-        (c) => state.cMet?.[c]?.parsedCoords,
-      );
-      const pool = coursesWithCoords.length > 0 ? coursesWithCoords : completedCourses;
-      const selectedCourse = pool.length > 0 ? pool[0] : null;
       ogMapCoords =
-        selectedCourse && state.cMet?.[selectedCourse]
-          ? state.cMet[selectedCourse].parsedCoords || null
-          : null;
+        backdropLookup.getPlayerCoords(pKey) ||
+        backdropLookup.getPlayerCoords(player.name);
 
       jsonLd = buildPersonJsonLd(origin, {
         name: player.name,
@@ -597,6 +687,8 @@ export function resolvePageMeta(
       if (!courseStr) {
         return {
           title: "COURSE NOT FOUND — APEX SPEED RUN",
+          ogTitle: "COURSE NOT FOUND",
+          ogHeadline: "COURSE NOT FOUND",
           description: "This speed parkour course could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
@@ -611,9 +703,13 @@ export function resolvePageMeta(
       };
       const flags = getCombinedFlags(courseInfo).trim();
       const titlePrefix = flags ? `${flags} ` : "";
-      title = `${titlePrefix}${courseStr.toUpperCase()} SPEED RUN`;
+      const pureCourseTitle = `${titlePrefix}${courseStr.toUpperCase()}`;
+      title = `${pureCourseTitle} SPEED RUN`;
+      ogTitle = pureCourseTitle;
+      ogHeadline = pureCourseTitle;
 
       const isAllTime = eventType === "all-time";
+      ogEyebrow = isAllTime ? "SPEED COURSE" : "2026 COURSE";
       const leaderboards = isAllTime ? state.lbAT : state.lbSeason26;
 
       let mBest = Infinity;
@@ -632,6 +728,7 @@ export function resolvePageMeta(
 
       const locStr = formatOgLocation(courseInfo);
       description = `📍 ${locStr}`;
+      ogSubline = description;
       ogType = "course";
       const mLabel = isAllTime ? "MEN'S CR" : "2026 (M)";
       const fLabel = isAllTime ? "WOMEN'S CR" : "2026 (W)";
@@ -665,44 +762,90 @@ export function resolvePageMeta(
       if (!setter) {
         return {
           title: "SETTER NOT FOUND — APEX SPEED RUN",
+          ogTitle: "SETTER NOT FOUND",
+          ogHeadline: "SETTER NOT FOUND",
           description: "This course setter profile could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
       }
+      const setterFlags = getCombinedFlags(setter).trim();
+      const pureSetterTitle = `${setterFlags ? `${setterFlags} ` : ""}${setter.name.toUpperCase()}`;
+      const setsCount = Math.round(Number(setter.sets || 0));
+      const impactCount = Math.round(Number(setter.impact || 0));
+      const leadsCount = Math.round(Number(setter.leads || 0));
       title = `${setter.name.toUpperCase()} — COURSE SETTER`;
-      description = `Sets: ${setter.sets || 0} | Impact: ${setter.impact || 0} verified runs on Apex Speed Run.`;
+      ogTitle = pureSetterTitle;
+      ogHeadline = pureSetterTitle;
+      ogEyebrow = "COURSE SETTER";
+      ogSubline = `SETS: ${setsCount} · IMPACT: ${impactCount} · LEADS: ${leadsCount}`;
+      description = `Sets: ${setsCount} | Impact: ${impactCount} verified runs on Apex Speed Run.`;
       ogType = "player";
       ogStats = [
-        { value: String(setter.sets || 0), label: "SETS" },
-        { value: String(setter.impact || 0), label: "IMPACT" },
+        { value: String(setsCount), label: "SETS" },
+        { value: String(impactCount), label: "IMPACT" },
       ];
+      ogMapCoords = backdropLookup.getSetterCoords(setter.name);
       jsonLd = buildPersonJsonLd(origin, {
         name: setter.name,
         slug: createSlug(setter.name),
         role: "setter",
+        countryName: setter.countryName,
+        homeGym: setter.homeGym,
+        igHandle: setter.igHandle,
         description,
       });
     } else if (section === "teams" || section === "gyms") {
-      const teamPool = [
-        ...(state.teamList_teams_AT || []),
-        ...(state.teamList_gyms_AT || []),
-      ];
-      const team = teamPool.find(
-        (t) =>
-          normalizeName(t.name || "") === slug ||
-          (Boolean(rawSlug) && createSlug(t.name || "") === rawSlug),
-      );
+      const gymsList =
+        state.teamsAggregated?.gyms?.allTime || state.teamList_gyms_AT || [];
+      const teamsList =
+        state.teamsAggregated?.teams?.allTime || state.teamList_teams_AT || [];
+      const matchTeam = (t: { name?: string }) =>
+        normalizeName(t.name || "") === slug ||
+        (Boolean(rawSlug) && createSlug(t.name || "") === rawSlug);
+
+      const primaryList = section === "gyms" ? gymsList : teamsList;
+      const secondaryList = section === "gyms" ? teamsList : gymsList;
+      let activeList = primaryList;
+      let matchedIdx = primaryList.findIndex(matchTeam);
+      let isGym = section === "gyms";
+      if (matchedIdx < 0) {
+        matchedIdx = secondaryList.findIndex(matchTeam);
+        activeList = secondaryList;
+        isGym = section !== "gyms";
+      }
+      const team = matchedIdx >= 0 ? activeList[matchedIdx] : undefined;
       if (!team) {
         return {
           title: "TEAM NOT FOUND — APEX SPEED RUN",
+          ogTitle: "TEAM NOT FOUND",
+          ogHeadline: "TEAM NOT FOUND",
           description: "This team or gym could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
       }
+      const tieRanks = computeTieAwareTeamRanks(activeList);
+      const teamRank = tieRanks[matchedIdx] || matchedIdx + 1;
+      const teamFlag = String(team.flag || "").trim();
+      const pureTeamTitle = `${teamFlag && teamFlag !== "🏳️" ? `${teamFlag} ` : ""}${team.name.toUpperCase()}`;
+      const ptsStr = Number(team.pts || 0).toFixed(2);
+      const membersCount = Math.round(
+        Number(team.playersCount || team.players?.length || 0),
+      );
+      const runsCount = Math.round(Number(team.runsCount || 0));
+
       title = `${team.name.toUpperCase()} — APEX SPEED RUN`;
-      description = `Members: ${team.playersCount || 0} | Score: ${(team.pts || 0).toFixed(2)} pts on Apex Speed Run.`;
+      ogTitle = pureTeamTitle;
+      ogHeadline = pureTeamTitle;
+      ogEyebrow = isGym ? "GYM STANDINGS" : "TEAM STANDINGS";
+      ogSubline = `MEMBERS: ${membersCount}${runsCount > 0 ? ` · RUNS: ${runsCount}` : ""}${team.location ? ` · ${String(team.location).toUpperCase()}` : ""}`;
+      description = `Members: ${membersCount} | Score: ${ptsStr} pts on Apex Speed Run.`;
+      ogStats = [
+        { value: ptsStr, label: "SCORE" },
+        { value: `#${teamRank}`, label: "RANK" },
+      ];
+      ogMapCoords = backdropLookup.getTeamCoords(team);
     } else if (section === "regions") {
       const regionQuery = decodedSegment.replace(/-/g, " ").trim();
       const slugCountry = normalizeName(normalizeCountryName(regionQuery));
@@ -716,7 +859,7 @@ export function resolvePageMeta(
           (Boolean(slugCountry) && normalizeName(canonicalCountry) === slugCountry)
         );
       };
-      const matchedCourse = (state.masterCourseList || []).find((c) => {
+      const matchingCourses = (state.masterCourseList || []).filter((c) => {
         const rawCountry = String(c.country || "").trim();
         return (
           matchesCountry(rawCountry, c.flag) ||
@@ -728,6 +871,7 @@ export function resolvePageMeta(
             ))
         );
       });
+      const matchedCourse = matchingCourses[0];
       const matchedPlayer = (state.data || []).find((p) => {
         const rawCountry = String(p.countryName || "").trim();
         return (
@@ -742,35 +886,81 @@ export function resolvePageMeta(
       if (!matchedCourse && !matchedPlayer) {
         return {
           title: "REGION NOT FOUND — APEX SPEED RUN",
+          ogTitle: "REGION NOT FOUND",
+          ogHeadline: "REGION NOT FOUND",
           description: "This region could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
       }
       let regionName = decodedSegment;
+      let isCityMatch = false;
+      let regionFlag = "";
       if (matchedCourse && normalizeName(matchedCourse.city || "") === slug && matchedCourse.city) {
         regionName = matchedCourse.city;
+        isCityMatch = true;
+        const fixed = fixCountryEntity(matchedCourse.country || "", matchedCourse.flag || "");
+        regionFlag = fixed.flag && fixed.flag !== "🏳️" ? fixed.flag : "";
       } else if (matchedCourse?.country) {
         const canonical = normalizeCountryName(matchedCourse.country);
         const fixed = fixCountryEntity(matchedCourse.country, matchedCourse.flag || "");
         regionName = (canonical || fixed.name || matchedCourse.country).trim();
+        regionFlag = fixed.flag && fixed.flag !== "🏳️" ? fixed.flag : "";
       } else if (matchedPlayer?.countryName) {
         const canonical = normalizeCountryName(matchedPlayer.countryName);
         const fixed = fixCountryEntity(matchedPlayer.countryName, matchedPlayer.flag || "");
         regionName = (canonical || fixed.name || matchedPlayer.countryName).trim();
+        regionFlag = fixed.flag && fixed.flag !== "🏳️" ? fixed.flag : "";
       }
+      const regionCoursesCount = matchingCourses.length;
+      const regionRunsCount = matchingCourses.reduce(
+        (sum, c) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
+        0,
+      );
+      const pureRegionTitle = `${regionFlag ? `${regionFlag} ` : ""}${regionName.toUpperCase()}`;
       title = `${regionName.toUpperCase()} — APEX SPEED RUN`;
+      ogTitle = pureRegionTitle;
+      ogHeadline = pureRegionTitle;
+      ogEyebrow = isCityMatch ? "CITY DIRECTORY" : "REGION";
+      ogSubline =
+        regionCoursesCount > 0
+          ? `COURSES: ${regionCoursesCount} · VERIFIED RUNS: ${Math.round(regionRunsCount)}`
+          : "VERIFIED SPEED PARKOUR REGION";
       description = `Explore verified speed parkour courses and athletes in ${regionName} on Apex Speed Run.`;
+      if (regionCoursesCount > 0) {
+        ogStats = [
+          { value: String(regionCoursesCount), label: "COURSES" },
+          { value: String(Math.round(regionRunsCount)), label: "RUNS" },
+        ];
+      }
+      ogMapCoords =
+        backdropLookup.getCountryCoords(regionName) ||
+        matchedCourse?.parsedCoords ||
+        null;
     } else {
       notFound = true;
       title = "PAGE NOT FOUND — APEX SPEED RUN";
+      ogTitle = "PAGE NOT FOUND";
+      ogHeadline = "PAGE NOT FOUND";
       description = "The requested page could not be found on Apex Speed Run.";
     }
   } catch (e) {
     console.error("Meta evaluation error", e);
   }
 
-  return { title, description, ogType, ogStats, ogMapCoords, jsonLd, notFound };
+  return {
+    title,
+    ogTitle,
+    ogHeadline,
+    ogSubline,
+    ogEyebrow,
+    description,
+    ogType,
+    ogStats,
+    ogMapCoords,
+    jsonLd,
+    notFound,
+  };
 }
 
 function isStaticTopLevelPath(urlPath: string): boolean {

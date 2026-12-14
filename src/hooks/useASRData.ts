@@ -16,21 +16,67 @@ import {
 import { useDataStore, type ASRDataState } from "../store/useDataStore";
 import type { ComputedASRState } from "../types";
 
+export const WORKER_IDLE_TERMINATE_MS = 30_000;
 let dataWorkerInstance: Worker | null = null;
 let dataWorkerUnsupported = false;
+let activeWorkerLeases = 0;
+let workerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearWorkerIdleTimer(): void {
+  if (workerIdleTimer !== null) {
+    clearTimeout(workerIdleTimer);
+    workerIdleTimer = null;
+  }
+}
+
+function scheduleWorkerIdleTermination(): void {
+  clearWorkerIdleTimer();
+  if (!dataWorkerInstance || activeWorkerLeases > 0) return;
+  workerIdleTimer = setTimeout(() => {
+    workerIdleTimer = null;
+    if (activeWorkerLeases === 0 && dataWorkerInstance) {
+      dataWorkerInstance.terminate();
+      dataWorkerInstance = null;
+    }
+  }, WORKER_IDLE_TERMINATE_MS);
+}
 
 export function getDataWorker(): Worker | null {
-  if (dataWorkerInstance) return dataWorkerInstance;
+  clearWorkerIdleTimer();
+  if (dataWorkerInstance) {
+    if (activeWorkerLeases === 0) {
+      scheduleWorkerIdleTermination();
+    }
+    return dataWorkerInstance;
+  }
   if (dataWorkerUnsupported || typeof Worker === "undefined") return null;
   try {
     dataWorkerInstance = new Worker(
       new URL("../workers/dataWorker", import.meta.url),
       { type: "module" },
     );
+    if (activeWorkerLeases === 0) {
+      scheduleWorkerIdleTermination();
+    }
     return dataWorkerInstance;
   } catch {
     dataWorkerUnsupported = true;
     return null;
+  }
+}
+
+export function retainDataWorker(): Worker | null {
+  const worker = getDataWorker();
+  if (!worker) return null;
+  activeWorkerLeases += 1;
+  clearWorkerIdleTimer();
+  return worker;
+}
+
+export function releaseDataWorker(): void {
+  activeWorkerLeases = Math.max(0, activeWorkerLeases - 1);
+  if (activeWorkerLeases === 0) {
+    scheduleWorkerIdleTermination();
   }
 }
 
@@ -138,7 +184,7 @@ function runComputeInWorker(
   },
   timeoutMs = 15000,
 ): Promise<Partial<ASRDataState>> {
-  const worker = getDataWorker();
+  const worker = retainDataWorker();
   if (!worker) {
     return import("../lib/asr-data-compute").then(
       ({ computeAllState }) =>
@@ -149,11 +195,16 @@ function runComputeInWorker(
   const requestId = ++workerRequestSeq;
   return new Promise<Partial<ASRDataState>>((resolve, reject) => {
     let settled = false;
+    let leaseReleased = false;
 
     const cleanup = () => {
       clearTimeout(timer);
       worker.removeEventListener("message", handleMessage);
       worker.removeEventListener("error", handleError);
+      if (!leaseReleased) {
+        leaseReleased = true;
+        releaseDataWorker();
+      }
     };
 
     const handleMessage = (e: MessageEvent) => {

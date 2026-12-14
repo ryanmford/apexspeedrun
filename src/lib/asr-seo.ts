@@ -1,8 +1,17 @@
-import { resolvePlayerCountries } from "./asr-utils.ts";
+import {
+  createSlug,
+  fixCountryEntity,
+  normalizeCountryName,
+  normalizeName,
+  resolvePlayerCountries,
+} from "./asr-utils.ts";
+import type { ComputedASRState, CourseData, TeamProfile } from "../types.ts";
 
 export interface SeoInjectionOptions {
   title: string;
+  ogTitle?: string;
   description: string;
+  ogDescription?: string;
   canonicalUrl?: string | null;
   ogImageUrl: string;
   ogType?: string;
@@ -51,12 +60,14 @@ export function injectMetaTags(
   opts: SeoInjectionOptions,
 ): string {
   const safeTitle = escapeHtml(opts.title);
+  const safeOgTitle = escapeHtml(opts.ogTitle || opts.title);
   const safeDesc = escapeHtml(opts.description);
+  const safeOgDesc = escapeHtml(opts.ogDescription || opts.description);
   const rawCanonical = typeof opts.canonicalUrl === "string" ? opts.canonicalUrl.trim() : "";
   const safeCanonical = rawCanonical ? escapeHtml(rawCanonical) : "";
   const safeOgImage = escapeHtml(opts.ogImageUrl);
   const safeOgType = escapeHtml(opts.ogType || "website");
-  const safeImageAlt = escapeHtml(opts.ogImageAlt || opts.title);
+  const safeImageAlt = escapeHtml(opts.ogImageAlt || opts.ogTitle || opts.title);
   const width = opts.ogImageWidth ?? 1200;
   const height = opts.ogImageHeight ?? 630;
 
@@ -94,12 +105,12 @@ export function injectMetaTags(
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+property="og:title"[^>]*>/i,
-    `<meta property="og:title" content="${safeTitle}">`,
+    `<meta property="og:title" content="${safeOgTitle}">`,
   );
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+property="og:description"[^>]*>/i,
-    `<meta property="og:description" content="${safeDesc}">`,
+    `<meta property="og:description" content="${safeOgDesc}">`,
   );
   if (safeCanonical) {
     out = replaceOrInjectHeadTag(
@@ -147,12 +158,12 @@ export function injectMetaTags(
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+(?:name|property)="twitter:title"[^>]*>/i,
-    `<meta name="twitter:title" content="${safeTitle}">`,
+    `<meta name="twitter:title" content="${safeOgTitle}">`,
   );
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+(?:name|property)="twitter:description"[^>]*>/i,
-    `<meta name="twitter:description" content="${safeDesc}">`,
+    `<meta name="twitter:description" content="${safeOgDesc}">`,
   );
   out = replaceOrInjectHeadTag(
     out,
@@ -183,6 +194,250 @@ export function injectMetaTags(
   }
 
   return out;
+}
+
+/**
+ * Injects the `/` Home Hero LCP WebP poster `<link rel="preload" data-asr-hero-preload="1">`
+ * BEFORE the inline session-rotation `<script>` in `index.html`, so repeat session visits
+ * (`idx = 1..4`) mutate the preload `href` in place rather than downloading two posters.
+ */
+export function injectHomeHeroPreload(
+  html: string,
+  posterHref = "/posters/ben-tivoli.webp",
+): string {
+  const preloadTag = `<link rel="preload" href="${escapeHtml(posterHref)}" as="image" type="image/webp" data-asr-hero-preload="1">`;
+  if (/<link\b[^>]*\bdata-asr-hero-preload\b[^>]*>/i.test(html)) {
+    return html.replace(
+      /<link\b[^>]*\bdata-asr-hero-preload\b[^>]*>/i,
+      () => preloadTag,
+    );
+  }
+  const commentMarker = /(\n[ \t]*<!--\s*Route-scoped\b)/i;
+  if (commentMarker.test(html)) {
+    return html.replace(commentMarker, `\n    ${preloadTag}$1`);
+  }
+  const scriptMarker = /(\n[ \t]*<script>\s*\(function\s*\(\)\s*\{[\s\S]*?asr_hero_video_index)/i;
+  if (scriptMarker.test(html)) {
+    return html.replace(scriptMarker, `\n    ${preloadTag}$1`);
+  }
+  return html.replace(/<\/head>/i, () => `    ${preloadTag}\n  </head>`);
+}
+
+export function computeTieAwareTeamRanks(
+  list: Array<Pick<TeamProfile, "pts">>,
+): number[] {
+  const ranks: number[] = [];
+  let prevCents = NaN;
+  let prevRank = 1;
+  for (let idx = 0; idx < list.length; idx++) {
+    const cents = Math.round(Number(list[idx]?.pts || 0) * 100);
+    const rank = idx > 0 && cents === prevCents ? prevRank : idx + 1;
+    ranks.push(rank);
+    prevCents = cents;
+    prevRank = rank;
+  }
+  return ranks;
+}
+
+export interface EntityBackdropLookup {
+  getPlayerCoords: (nameOrKey: string) => [number, number] | null;
+  getSetterCoords: (nameOrSlug: string) => [number, number] | null;
+  getTeamCoords: (team: Partial<TeamProfile> | null | undefined) => [number, number] | null;
+  getCountryCoords: (countryOrCity: string) => [number, number] | null;
+}
+
+function isValidMapboxCoords(coords: unknown): coords is [number, number] {
+  return (
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    typeof coords[0] === "number" &&
+    typeof coords[1] === "number" &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1]) &&
+    Math.abs(coords[0]) <= 85.0511 &&
+    Math.abs(coords[1]) <= 180
+  );
+}
+
+function extractSetterTokens(course: CourseData): string[] {
+  const tokens: string[] = [];
+  const pushRaw = (val: unknown) => {
+    if (!val) return;
+    if (Array.isArray(val)) {
+      for (const item of val) pushRaw(item);
+      return;
+    }
+    if (typeof val === "string") {
+      for (const part of val.split(/[,&/]+/)) {
+        const trimmed = part.trim();
+        if (trimmed) tokens.push(trimmed);
+      }
+    }
+  };
+  pushRaw(course.leadSettersNormalized);
+  pushRaw(course.assistantSettersNormalized);
+  pushRaw(course.leadSetters);
+  pushRaw(course.assistantsetters);
+  pushRaw(course.setter);
+  return tokens;
+}
+
+/**
+ * Pre-indexes representative Mapbox `[lat, lon]` coordinates for Players, Setters,
+ * Teams/Gyms, and Countries/Cities in `O(N)` over already-parsed course coordinates,
+ * reusing existing `.cache/og-backdrops` tiles with zero extra Mapbox Static API calls.
+ */
+export function buildEntityBackdropLookup(
+  state: Partial<ComputedASRState> | null | undefined,
+): EntityBackdropLookup {
+  const playerCoords = new Map<string, [number, number]>();
+  const setterCoords = new Map<string, [number, number]>();
+  const regionCoords = new Map<string, [number, number]>();
+
+  const setFirst = (map: Map<string, [number, number]>, rawKey: string, coords: [number, number]) => {
+    const trimmed = String(rawKey || "").trim();
+    if (!trimmed) return;
+    const norm = normalizeName(trimmed);
+    if (norm && !map.has(norm)) map.set(norm, coords);
+    const slug = createSlug(trimmed);
+    if (slug && !map.has(slug)) map.set(slug, coords);
+  };
+
+  if (state) {
+    const mergedCourses = new Map<string, { course: CourseData; orderIdx: number }>();
+    let nextOrderIdx = 0;
+    for (const [rawName, cInfo] of Object.entries(state.cMet || {})) {
+      const key = String(cInfo?.name || rawName || "").trim().toUpperCase();
+      if (!key) continue;
+      const existing = mergedCourses.get(key);
+      mergedCourses.set(key, {
+        course: { ...(existing?.course || {}), ...cInfo, name: cInfo?.name || rawName },
+        orderIdx: existing ? existing.orderIdx : nextOrderIdx++,
+      });
+    }
+    for (const cInfo of state.masterCourseList || []) {
+      const key = String(cInfo?.name || "").trim().toUpperCase();
+      if (!key) continue;
+      const existing = mergedCourses.get(key);
+      mergedCourses.set(key, {
+        course: {
+          ...(existing?.course || {}),
+          ...cInfo,
+          name: cInfo.name || existing?.course?.name || key,
+        },
+        orderIdx: existing ? existing.orderIdx : nextOrderIdx++,
+      });
+    }
+
+    const sortedValidCourses = Array.from(mergedCourses.entries())
+      .filter(([, entry]) => isValidMapboxCoords(entry.course.parsedCoords))
+      .sort((a, b) => {
+        const runsA = Number(a[1].course.totalAllTimeRuns ?? a[1].course.totalRuns ?? 0);
+        const runsB = Number(b[1].course.totalAllTimeRuns ?? b[1].course.totalRuns ?? 0);
+        if (runsB !== runsA) return runsB - runsA;
+        return a[1].orderIdx - b[1].orderIdx;
+      });
+
+    for (const [courseKey, { course }] of sortedValidCourses) {
+      const coords = course.parsedCoords as [number, number];
+
+      const boardBuckets = [
+        state.lbAT?.M?.[courseKey],
+        state.lbAT?.F?.[courseKey],
+        state.lbSeason26?.M?.[courseKey],
+        state.lbSeason26?.F?.[courseKey],
+      ];
+      for (const bucket of boardBuckets) {
+        if (!bucket) continue;
+        for (const pKey of Object.keys(bucket)) {
+          setFirst(playerCoords, pKey, coords);
+          const displayName = state.atMet?.[pKey]?.name || state.dnMap?.[pKey];
+          if (displayName) setFirst(playerCoords, displayName, coords);
+        }
+      }
+
+      for (const setterToken of extractSetterTokens(course)) {
+        setFirst(setterCoords, setterToken, coords);
+      }
+
+      const rawCountry = String(course.country || "").trim();
+      if (rawCountry && rawCountry.toUpperCase() !== "UNKNOWN") {
+        setFirst(regionCoords, rawCountry, coords);
+        const fixed = fixCountryEntity(rawCountry, course.flag || "");
+        if (fixed.name) setFirst(regionCoords, fixed.name, coords);
+        const canonical = normalizeCountryName(rawCountry);
+        if (canonical) setFirst(regionCoords, canonical, coords);
+      }
+
+      const rawCity = String(course.city || "").trim();
+      if (rawCity) {
+        setFirst(regionCoords, rawCity, coords);
+        if (course.stateProv && rawCountry) {
+          setFirst(regionCoords, `${rawCity} ${course.stateProv} ${rawCountry}`, coords);
+        }
+      }
+    }
+  }
+
+  const lookupMap = (map: Map<string, [number, number]>, raw: string): [number, number] | null => {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return null;
+    const norm = normalizeName(trimmed);
+    if (norm && map.has(norm)) return map.get(norm)!;
+    const slug = createSlug(trimmed);
+    if (slug && map.has(slug)) return map.get(slug)!;
+    return null;
+  };
+
+  const getPlayerCoords = (nameOrKey: string): [number, number] | null =>
+    lookupMap(playerCoords, nameOrKey);
+
+  const getSetterCoords = (nameOrSlug: string): [number, number] | null =>
+    lookupMap(setterCoords, nameOrSlug) || getPlayerCoords(nameOrSlug);
+
+  const getTeamCoords = (
+    team: Partial<TeamProfile> | null | undefined,
+  ): [number, number] | null => {
+    if (!team) return null;
+    const roster = [...(team.bestPlayers || []), ...(team.players || [])].sort(
+      (a, b) => Number(b?.rating || 0) - Number(a?.rating || 0),
+    );
+    for (const member of roster) {
+      if (!member) continue;
+      const hit =
+        (member.pKey ? getPlayerCoords(member.pKey) : null) ||
+        (member.name ? getPlayerCoords(member.name) : null);
+      if (hit) return hit;
+    }
+    if (team.location) {
+      const locHit = getCountryCoords(team.location);
+      if (locHit) return locHit;
+    }
+    return null;
+  };
+
+  const getCountryCoords = (countryOrCity: string): [number, number] | null => {
+    const direct = lookupMap(regionCoords, countryOrCity);
+    if (direct) return direct;
+    const canonical = normalizeCountryName(String(countryOrCity || "").trim());
+    if (canonical) {
+      const canonHit = lookupMap(regionCoords, canonical);
+      if (canonHit) return canonHit;
+    }
+    const fixed = fixCountryEntity(String(countryOrCity || "").trim(), "");
+    if (fixed.name) {
+      const fixedHit = lookupMap(regionCoords, fixed.name);
+      if (fixedHit) return fixedHit;
+    }
+    return null;
+  };
+
+  return {
+    getPlayerCoords,
+    getSetterCoords,
+    getTeamCoords,
+    getCountryCoords,
+  };
 }
 
 export function normalizeOrigin(origin: string): string {

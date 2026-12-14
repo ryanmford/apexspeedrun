@@ -5,9 +5,18 @@ import { THEME } from "../asr-utils";
 import { computeStopwatchCourseBenchmark } from "../video-lab-shared";
 import { canShareMediaBlob, shareMediaBlob } from "../annotator-export";
 import { validatePrerenderSnapshot } from "../asr-snapshot";
+import {
+  injectMetaTags,
+  injectHomeHeroPreload,
+  computeTieAwareTeamRanks,
+  buildEntityBackdropLookup,
+} from "../asr-seo";
+import { resolvePageMeta } from "../../meta-injector";
+import { WORKER_IDLE_TERMINATE_MS } from "../../hooks/useASRData";
 import { useDataStore } from "../../store/useDataStore";
 import { resolveVideoLabToolFromParams } from "../../components/views/ASRVideoLabView";
-import type { CourseData, PlayerProfile } from "../../types";
+import { resolveCoursePioneerVideoRun } from "../../components/inspector/CourseDetails";
+import type { ComputedASRState, CourseData, PlayerProfile } from "../../types";
 
 describe("Stopwatch LQ benchmark math & division Course Record resolution", () => {
   const sampleCourse = {
@@ -360,4 +369,321 @@ describe("Light/dark theme inheritance, portal text contrast & color-scheme guar
     }
   });
 });
+
+describe("[SPEED-090] Server hardening, crash-screen contrast, hero preload deduplication, idle worker release, entity OG backdrops & Pioneer 1st Run showcase", () => {
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const readRepoFile = (relPath: string) =>
+    fs.readFileSync(path.join(repoRoot, relPath), "utf8");
+
+  it("enforces workspace hygiene, single-hop trust proxy, canonical-route /api/og.png, and mutually exclusive GlobalErrorBoundary theme classes", () => {
+    expect(fs.existsSync(path.join(repoRoot, "bun.lock"))).toBe(false);
+    expect(fs.existsSync(path.join(repoRoot, "bun.lockb"))).toBe(false);
+    expect(fs.existsSync(path.join(repoRoot, "public", "assets", "aistudio"))).toBe(
+      false,
+    );
+
+    const serverSrc = readRepoFile("server.ts");
+    expect(serverSrc).toContain('app.set("trust proxy", 1)');
+    expect(serverSrc).not.toContain('app.set("trust proxy", true)');
+    expect(serverSrc).toContain("resolveTrustedRequestOrigin(");
+    expect(serverSrc).not.toContain("req.query.title");
+    expect(serverSrc).not.toContain("req.query.desc");
+
+    const boundarySrc = readRepoFile(
+      "src/components/common/GlobalErrorBoundary.tsx",
+    );
+    expect(boundarySrc).toContain("bg-zinc-50 text-zinc-900");
+    expect(boundarySrc).toContain("bg-black text-zinc-100");
+    expect(boundarySrc).not.toContain(
+      '"min-h-dvh bg-black text-white flex flex-col items-center justify-center p-6 text-center select-none"',
+    );
+  });
+
+  it("injects the Home Hero LCP preload tag BEFORE the inline session-rotation script without duplication and sets 30s idle worker release", () => {
+    expect(WORKER_IDLE_TERMINATE_MS).toBe(30_000);
+
+    const indexHtml = readRepoFile("index.html");
+    const injectedOnce = injectHomeHeroPreload(indexHtml);
+    const injectedTwice = injectHomeHeroPreload(injectedOnce);
+
+    const preloadMatches = injectedTwice.match(
+      /<link\b[^>]*\bdata-asr-hero-preload="1"[^>]*>/gi,
+    );
+    expect(preloadMatches).toHaveLength(1);
+
+    const preloadIdx = injectedTwice.indexOf('data-asr-hero-preload="1"');
+    const scriptIdx = injectedTwice.indexOf("asr_hero_video_index");
+    expect(preloadIdx).toBeGreaterThan(-1);
+    expect(scriptIdx).toBeGreaterThan(-1);
+    expect(preloadIdx).toBeLessThan(scriptIdx);
+  });
+
+  it("decouples pure-entity ogTitle from <title>, computes tie-aware Gym/Team ranks, and resolves O(N) entity Mapbox coordinates", () => {
+    const html = injectMetaTags(
+      '<!doctype html><html><head><title>OLD</title><meta name="title" content="OLD"><meta property="og:title" content="OLD"><meta name="twitter:title" content="OLD"></head><body></body></html>',
+      {
+        title: "TIVOLI SPEED RUN",
+        ogTitle: "🇺🇸 TIVOLI",
+        description: "📍 Denver, CO, USA",
+        canonicalUrl: "https://apexspeedrun.com/courses/tivoli",
+        ogImageUrl: "https://apexspeedrun.com/og/course-tivoli.png?v=v4",
+      },
+    );
+    expect(html).toContain("<title>TIVOLI SPEED RUN</title>");
+    expect(html).toContain('<meta name="title" content="TIVOLI SPEED RUN">');
+    expect(html).toContain('<meta property="og:title" content="🇺🇸 TIVOLI">');
+    expect(html).toContain('<meta name="twitter:title" content="🇺🇸 TIVOLI">');
+    expect(html).toContain('<meta property="og:image:alt" content="🇺🇸 TIVOLI">');
+
+    expect(
+      computeTieAwareTeamRanks([
+        { pts: 410.25 },
+        { pts: 355.5 },
+        { pts: 355.5 },
+        { pts: 290.0 },
+      ]),
+    ).toEqual([1, 2, 2, 4]);
+
+    const denverCoords: [number, number] = [39.7452, -105.0059];
+    const boulderCoords: [number, number] = [40.015, -105.2705];
+    const stockholmCoords: [number, number] = [59.3293, 18.0686];
+
+    const state: Partial<ComputedASRState> = {
+      data: [
+        {
+          pKey: "benmelick",
+          name: "Ben Melick",
+          gender: "M",
+          rating: 99.4,
+          runs: 30,
+          countryName: "USA",
+        } as PlayerProfile,
+      ],
+      atMet: {
+        benmelick: {
+          pKey: "benmelick",
+          name: "Ben Melick",
+          gender: "M",
+          rating: 99.4,
+          runs: 30,
+          countryName: "USA",
+        } as PlayerProfile,
+      },
+      playerLB_AT: {
+        M: {
+          benmelick: { rank: 1 } as unknown as PlayerProfile,
+        },
+        F: {},
+      },
+      masterCourseList: [
+        {
+          name: "TIVOLI",
+          city: "Denver",
+          stateProv: "CO",
+          country: "USA",
+          flag: "🇺🇸",
+          parsedCoords: denverCoords,
+          totalAllTimeRuns: 85,
+          leadSetters: ["Ryan Ford"],
+        },
+        {
+          name: "IRON WORKS",
+          city: "Boulder",
+          stateProv: "CO",
+          country: "USA",
+          flag: "🇺🇸",
+          parsedCoords: boulderCoords,
+          totalAllTimeRuns: 24,
+          leadSetters: ["Ben Melick"],
+        },
+        {
+          name: "C4C",
+          city: "Stockholm",
+          country: "Sweden",
+          flag: "🇸🇪",
+          parsedCoords: stockholmCoords,
+          totalAllTimeRuns: 40,
+          leadSetters: ["Olof Wood"],
+        },
+      ],
+      cMet: {
+        TIVOLI: {
+          name: "TIVOLI",
+          city: "Denver",
+          stateProv: "CO",
+          country: "USA",
+          flag: "🇺🇸",
+          parsedCoords: denverCoords,
+          totalAllTimeRuns: 85,
+          leadSetters: ["Ryan Ford"],
+        },
+        "IRON WORKS": {
+          name: "IRON WORKS",
+          city: "Boulder",
+          stateProv: "CO",
+          country: "USA",
+          flag: "🇺🇸",
+          parsedCoords: boulderCoords,
+          totalAllTimeRuns: 24,
+          leadSetters: ["Ben Melick"],
+        },
+        C4C: {
+          name: "C4C",
+          city: "Stockholm",
+          country: "Sweden",
+          flag: "🇸🇪",
+          parsedCoords: stockholmCoords,
+          totalAllTimeRuns: 40,
+          leadSetters: ["Olof Wood"],
+        },
+      },
+      lbAT: {
+        M: {
+          TIVOLI: { benmelick: 13.85 },
+          "IRON WORKS": { benmelick: 11.4 },
+        },
+        F: {},
+      },
+      settersWithImpact: [
+        { name: "Ryan Ford", sets: 14, impact: 310, leads: 12, assists: 2 },
+      ],
+      teamsAggregated: {
+        gyms: {
+          allTime: [
+            {
+              name: "Apex Denver",
+              flag: "🇺🇸",
+              pts: 500,
+              playersCount: 12,
+              runsCount: 140,
+              players: [],
+              bestPlayers: [
+                {
+                  pKey: "benmelick",
+                  name: "Ben Melick",
+                  gender: "M",
+                  rating: 99.4,
+                  runs: 30,
+                } as PlayerProfile,
+              ],
+            },
+            {
+              name: "Apex Boulder",
+              flag: "🇺🇸",
+              pts: 500,
+              playersCount: 9,
+              runsCount: 95,
+              players: [],
+              bestPlayers: [],
+              location: "Boulder",
+            },
+          ],
+          season26: [],
+        },
+        teams: { allTime: [], season26: [] },
+      },
+    };
+
+    const lookup = buildEntityBackdropLookup(state);
+    // Player selects highest-traffic completed course (Tivoli 85 runs > Iron Works 24 runs)
+    expect(lookup.getPlayerCoords("benmelick")).toEqual(denverCoords);
+    expect(lookup.getSetterCoords("Ryan Ford")).toEqual(denverCoords);
+    expect(lookup.getSetterCoords("Olof Wood")).toEqual(stockholmCoords);
+    expect(lookup.getCountryCoords("United States")).toEqual(denverCoords);
+    expect(lookup.getCountryCoords("Boulder")).toEqual(boulderCoords);
+
+    const setterMeta = resolvePageMeta(
+      state as ComputedASRState,
+      "/setters/ryan-ford",
+      new URLSearchParams(),
+    );
+    expect(setterMeta.ogTitle).toBe("RYAN FORD");
+    expect(setterMeta.ogEyebrow).toBe("COURSE SETTER");
+    expect(setterMeta.ogMapCoords).toEqual(denverCoords);
+
+    const tiedGymMeta = resolvePageMeta(
+      state as ComputedASRState,
+      "/gyms/apex-boulder",
+      new URLSearchParams(),
+    );
+    expect(tiedGymMeta.ogTitle).toBe("🇺🇸 APEX BOULDER");
+    expect(tiedGymMeta.ogEyebrow).toBe("GYM STANDINGS");
+    expect(tiedGymMeta.ogStats).toEqual([
+      { value: "500.00", label: "SCORE" },
+      { value: "#1", label: "RANK" },
+    ]);
+    expect(tiedGymMeta.ogMapCoords).toEqual(boulderCoords);
+
+    const regionMeta = resolvePageMeta(
+      state as ComputedASRState,
+      "/regions/sweden",
+      new URLSearchParams(),
+    );
+    expect(regionMeta.title).toBe("SWEDEN — APEX SPEED RUN");
+    expect(regionMeta.ogTitle).toBe("🇸🇪 SWEDEN");
+    expect(regionMeta.ogEyebrow).toBe("REGION");
+    expect(regionMeta.ogMapCoords).toEqual(stockholmCoords);
+  });
+
+  it("resolves Pioneer 1st Run vs 1st Video accurately with same-day feedOrder tie-breaking", () => {
+    const cleanFirst = resolveCoursePioneerVideoRun(
+      [
+        {
+          pKey: "later",
+          athlete: "Later Fast Runner",
+          time: 12.1,
+          date: "2025-07-10",
+          videoUrl: "https://youtu.be/laterFast123",
+          feedOrder: 2,
+        },
+        {
+          pKey: "sameDaySecond",
+          athlete: "Same Day Second",
+          time: 15.2,
+          date: "2024-06-01",
+          videoUrl: "https://youtu.be/secondRun456",
+          feedOrder: 10,
+        },
+        {
+          pKey: "pioneer",
+          athlete: "True Pioneer",
+          time: 16.45,
+          date: "2024-06-01",
+          videoUrl: "https://youtu.be/pioneerRun789",
+          feedOrder: 25, // larger feedOrder = further down newest-first LIVE sheet = earlier run
+        },
+      ],
+      { pioneer: { name: "Ryan Ford" } },
+    );
+    expect(cleanFirst).toMatchObject({
+      athleteName: "Ryan Ford",
+      timeSec: 16.45,
+      videoUrl: "https://youtu.be/pioneerRun789",
+      dateStr: "2024-06-01",
+      isTrueFirstRun: true,
+      kindLabel: "1st Run",
+    });
+
+    // When an older undated legacy run exists, downgrade label to "1st Video" so we never overclaim "1st Run"
+    const withLegacyUndated = resolveCoursePioneerVideoRun([
+      {
+        pKey: "legacy",
+        athlete: "Legacy Undated",
+        time: 18.0,
+        date: null,
+        videoUrl: "",
+      },
+      {
+        pKey: "dated",
+        athlete: "First Filmed",
+        time: 15.5,
+        date: "2025-04-12",
+        videoUrl: "https://youtu.be/firstFilmed11",
+      },
+    ]);
+    expect(withLegacyUndated?.isTrueFirstRun).toBe(false);
+    expect(withLegacyUndated?.kindLabel).toBe("1st Video");
+  });
+});
+
 

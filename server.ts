@@ -14,7 +14,7 @@ import {
   getCourseDetailBySlug,
 } from "./src/meta-injector.ts";
 import {
-  getSafeHostFromHeaders,
+  resolveTrustedRequestOrigin,
   isValidSheetGid,
   buildCanonicalQueryString,
   buildProductionCsp,
@@ -22,12 +22,18 @@ import {
 } from "./src/lib/server-utils.ts";
 import { createTimeoutSignal } from "./src/lib/asr-utils.ts";
 import { validateSheetCsvPayload } from "./src/lib/asr-snapshot.ts";
-import { injectMetaTags, buildRobotsTxt } from "./src/lib/asr-seo.ts";
+import {
+  injectMetaTags,
+  injectHomeHeroPreload,
+  buildRobotsTxt,
+} from "./src/lib/asr-seo.ts";
 import {
   OgImageCache,
   getOgFontData,
   getMapBackground,
   generateOgPngBuffer,
+  OG_IMAGE_CACHE_BUST,
+  OG_RENDER_TEMPLATE_VERSION,
   MAPBOX_OG_WIDTH,
   MAPBOX_OG_HEIGHT,
 } from "./src/lib/asr-og.ts";
@@ -99,22 +105,13 @@ function getRequestSearchParams(
   return params;
 }
 
-function getSafeHost(req: express.Request): string {
-  return getSafeHostFromHeaders(req.headers["x-forwarded-host"], req.headers.host);
-}
-
 function getRequestOrigin(req: express.Request): string {
-  const envOrigin = (process.env.SITE_ORIGIN || process.env.APP_URL || "")
-    .trim()
-    .replace(/\/+$/, "");
-  const hostHeader = getSafeHost(req);
-  if (hostHeader.includes("localhost") || hostHeader.startsWith("127.0.0.1")) {
-    return "http://localhost:3000";
-  }
-  if (hostHeader) {
-    return `https://${hostHeader}`;
-  }
-  return envOrigin || "https://apexspeedrun.com";
+  return resolveTrustedRequestOrigin({
+    forwardedHost: req.headers["x-forwarded-host"],
+    host: req.headers.host,
+    envOrigin: process.env.SITE_ORIGIN || process.env.APP_URL,
+    fallbackOrigin: "https://apexspeedrun.com",
+  });
 }
 
 function etagMatches(req: express.Request, etag: string): boolean {
@@ -336,7 +333,7 @@ function createCompressedStaticMiddleware(distPath: string) {
 async function startServer() {
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", true);
+  app.set("trust proxy", 1);
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === "production";
 
@@ -662,49 +659,47 @@ async function startServer() {
     }
   });
 
-  // Generate Dynamic OG Images (rate-limited + byte-bounded LRU keyed by snapshot ETag)
+  // Generate Dynamic OG Images (locked to canonical routes + rate-limited + byte-bounded LRU)
   app.get("/api/og.png", ogRateLimit, async (req, res) => {
     try {
-      let title =
-        (typeof req.query.title === "string" && req.query.title.slice(0, 120)) ||
-        "Apex Speed Run";
-      let desc =
-        (typeof req.query.desc === "string" && req.query.desc.slice(0, 220)) ||
-        "Global Parkour Leaderboards and Course Directory";
-
       const rawPath = typeof req.query.path === "string" ? req.query.path.trim() : "";
-      const reqPath =
-        rawPath.startsWith("/") && rawPath.length <= 240 ? rawPath : "";
+      const targetPath =
+        rawPath.startsWith("/") && rawPath.length <= 240 ? rawPath : "/";
       const reqQuery =
         typeof req.query.query === "string" ? req.query.query.slice(0, 240) : "";
 
-      let type: "player" | "course" | undefined;
-      let stats: { value: string; label: string }[] | undefined;
+      const cleanQuery = buildCanonicalQueryString(new URLSearchParams(reqQuery));
+      const searchParams = new URLSearchParams(cleanQuery);
+      const meta = await getPageMeta(targetPath, searchParams, getRequestOrigin(req));
+
+      const title = (
+        meta.ogHeadline ||
+        meta.ogTitle ||
+        meta.title ||
+        "APEX SPEED RUN"
+      ).toUpperCase();
+      const desc =
+        meta.ogSubline ??
+        meta.description ??
+        "Global Parkour Leaderboards and Course Directory";
+      const type = meta.ogType;
+      const eyebrow = meta.ogEyebrow;
+      const stats = meta.ogStats?.map((s) => ({
+        value: String(s.value || "").toUpperCase(),
+        label: String(s.label || "").toUpperCase(),
+      }));
       let mapCoords: [number, number] | null = null;
       let mapImageDataUri: string | null = null;
-
-      if (reqPath) {
-        const cleanQuery = buildCanonicalQueryString(new URLSearchParams(reqQuery));
-        const searchParams = new URLSearchParams(cleanQuery);
-        const meta = await getPageMeta(reqPath, searchParams, getRequestOrigin(req));
-        title = meta.title?.toUpperCase() || title;
-        desc = meta.description || desc;
-        type = meta.ogType;
-        stats = meta.ogStats?.map((s) => ({
-          value: s.value?.toUpperCase(),
-          label: s.label?.toUpperCase(),
-        }));
-        if (meta.ogMapCoords) {
-          mapCoords = meta.ogMapCoords;
-          mapImageDataUri = await getMapBackground(meta.ogMapCoords);
-        }
+      if (meta.ogMapCoords) {
+        mapCoords = meta.ogMapCoords;
+        mapImageDataUri = await getMapBackground(meta.ogMapCoords);
       }
 
       const snapshotTag = getSnapshotHealth().etag || "cold";
       const coordsKey = mapCoords
         ? `${mapCoords[0].toFixed(4)},${mapCoords[1].toFixed(4)}`
         : "none";
-      const cacheKeyDesc = `${snapshotTag}|${desc}${JSON.stringify(stats || [])}${coordsKey}:${mapImageDataUri ? "1" : "0"}`;
+      const cacheKeyDesc = `${OG_RENDER_TEMPLATE_VERSION}|${snapshotTag}|${eyebrow || ""}|${desc}|${JSON.stringify(stats || [])}|${coordsKey}:${mapImageDataUri ? "1" : "0"}`;
       const cachedBuffer = ogCache.get(title, cacheKeyDesc);
       if (cachedBuffer) {
         res.setHeader("Content-Type", "image/png");
@@ -718,6 +713,7 @@ async function startServer() {
         desc,
         fontData,
         type,
+        eyebrow,
         stats,
         mapImageDataUri,
       });
@@ -772,10 +768,11 @@ async function startServer() {
         const canonicalUrl = meta.notFound
           ? null
           : `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
-        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
+        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}&v=${OG_IMAGE_CACHE_BUST}`;
 
         template = injectMetaTags(template, {
           title: meta.title,
+          ogTitle: meta.ogTitle,
           description: meta.description,
           canonicalUrl,
           ogImageUrl,
@@ -784,6 +781,9 @@ async function startServer() {
           noIndex: Boolean(meta.notFound || meta.noIndex),
           jsonLd: meta.jsonLd || null,
         });
+        if (req.path === "/") {
+          template = injectHomeHeroPreload(template);
+        }
         return res
           .status(meta.notFound ? 404 : 200)
           .set({ "Content-Type": "text/html", "Cache-Control": "no-cache" })
@@ -830,7 +830,7 @@ async function startServer() {
         const searchParams = getRequestSearchParams(req.query);
         const canonQuery = buildCanonicalQueryString(searchParams);
         const snapTag = getSnapshotHealth().etag || "cold";
-        const ssrKey = `${origin}|${req.path}|${canonQuery}`;
+        const ssrKey = `${OG_IMAGE_CACHE_BUST}|${origin}|${req.path}|${canonQuery}`;
 
         const cachedSsr = await getOrBuildSsrHtml(snapTag, ssrKey, async () => {
           const canonicalParams = new URLSearchParams(canonQuery);
@@ -838,10 +838,11 @@ async function startServer() {
           const canonicalUrl = meta.notFound
             ? null
             : `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
-          const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}`;
+          const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}&v=${OG_IMAGE_CACHE_BUST}`;
 
           let html = injectMetaTags(baseTemplate, {
             title: meta.title,
+            ogTitle: meta.ogTitle,
             description: meta.description,
             canonicalUrl,
             ogImageUrl,
@@ -851,10 +852,7 @@ async function startServer() {
             jsonLd: meta.jsonLd || null,
           });
           if (req.path === "/") {
-            html = html.replace(
-              "</head>",
-              '    <link rel="preload" href="/posters/ben-tivoli.webp" as="image" type="image/webp" data-asr-hero-preload="1">\n  </head>',
-            );
+            html = injectHomeHeroPreload(html);
           }
           return { html, statusCode: meta.notFound ? 404 : 200 };
         });

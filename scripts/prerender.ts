@@ -28,6 +28,9 @@ import {
 } from "../src/lib/asr-snapshot.ts";
 import {
   injectMetaTags,
+  injectHomeHeroPreload,
+  buildEntityBackdropLookup,
+  computeTieAwareTeamRanks,
   buildWebAppJsonLd,
   buildVideoLabJsonLd,
   buildPersonJsonLd,
@@ -42,6 +45,7 @@ import {
   pruneOrphanOgBackdrops,
   pruneOrphanRenderedOgPngs,
   generateOgPngBuffer,
+  OG_IMAGE_CACHE_BUST,
   MAPBOX_OG_WIDTH,
   MAPBOX_OG_HEIGHT,
 } from "../src/lib/asr-og.ts";
@@ -266,7 +270,10 @@ async function run() {
     {
       segments: [] as string[],
       ogFile: "home.png",
+      ogHeadline: "APEX SPEED RUN",
       ogTitle: "APEX SPEED RUN",
+      ogSubline: `${totalCourses} COURSES · ${totalPlayers} PLAYERS · ${totalCountries} COUNTRIES`,
+      ogEyebrow: "GLOBAL LEAGUE",
       title: "APEX SPEED RUN",
       description: `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`,
       canonicalUrl: `${BASE_URL}/`,
@@ -274,7 +281,10 @@ async function run() {
     {
       segments: ["rankings"],
       ogFile: "rankings.png",
+      ogHeadline: "GLOBAL RANKINGS",
       ogTitle: "GLOBAL RANKINGS",
+      ogSubline: "ATHLETES · SETTERS · GYMS · TEAMS",
+      ogEyebrow: "LEADERBOARDS",
       title: "GLOBAL RANKINGS — APEX SPEED RUN",
       description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
       canonicalUrl: `${BASE_URL}/rankings`,
@@ -282,7 +292,10 @@ async function run() {
     {
       segments: ["setters"],
       ogFile: "setters.png",
+      ogHeadline: "COURSE SETTERS",
       ogTitle: "COURSE SETTERS",
+      ogSubline: "RANKED BY COMMUNITY IMPACT & VERIFIED SETS",
+      ogEyebrow: "COURSE ARCHITECTS",
       title: "COURSE SETTERS — APEX SPEED RUN",
       description: `Official course setter leaderboard ranked by verified community impact and total sets across ${totalCourses} courses.`,
       canonicalUrl: `${BASE_URL}/setters`,
@@ -290,7 +303,10 @@ async function run() {
     {
       segments: ["courses"],
       ogFile: "courses.png",
-      ogTitle: "COURSE MAP & DIRECTORY",
+      ogHeadline: "COURSE MAP & DIRECTORY",
+      ogTitle: "COURSES & MAP",
+      ogSubline: `${totalCourses} VERIFIED OUTDOOR COURSES · ${totalCountries} COUNTRIES`,
+      ogEyebrow: "GLOBAL DIRECTORY",
       title: "COURSES & MAP — APEX SPEED RUN",
       description: `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and course records.`,
       canonicalUrl: `${BASE_URL}/courses`,
@@ -318,8 +334,9 @@ async function run() {
   await Promise.all(
     topLevelRoutes.map(async (route) => {
       const pngBuffer = await generateOgPngBuffer({
-        title: route.ogTitle,
-        desc: route.description,
+        title: route.ogHeadline,
+        desc: route.ogSubline,
+        eyebrow: route.ogEyebrow,
         fontData,
         stats: globalStats,
         flagCacheDir: ogFlagCacheDir,
@@ -332,18 +349,16 @@ async function run() {
       await fs.writeFile(path.join(ogDir, route.ogFile), pngBuffer);
       const html = injectMetaTags(baseHtml, {
         title: route.title,
+        ogTitle: route.ogTitle,
         description: route.description,
         canonicalUrl: route.canonicalUrl,
-        ogImageUrl: `${BASE_URL}/og/${route.ogFile}`,
+        ogImageUrl: `${BASE_URL}/og/${route.ogFile}?v=${OG_IMAGE_CACHE_BUST}`,
         ogImageWidth: MAPBOX_OG_WIDTH,
         ogImageHeight: MAPBOX_OG_HEIGHT,
         jsonLd: webAppJsonLd,
       });
       if (route.segments.length === 0) {
-        const homeHtml = html.replace(
-          "</head>",
-          '    <link rel="preload" href="/posters/ben-tivoli.webp" as="image" type="image/webp" data-asr-hero-preload="1">\n  </head>',
-        );
+        const homeHtml = injectHomeHeroPreload(html);
         await fs.writeFile(
           baseHtmlPath,
           injectStaticCspMeta(homeHtml, STATIC_CSP_OPTIONS),
@@ -355,11 +370,28 @@ async function run() {
     }),
   );
 
+  // Dedicated OG card for /submit
+  const submitOgBuffer = await generateOgPngBuffer({
+    title: "SUBMIT RUN OR COURSE",
+    desc: "VERIFIED VIDEO PROOF · OPEN GLOBAL AUDIT",
+    eyebrow: "PUBLIC AUDIT",
+    fontData,
+    stats: globalStats,
+    flagCacheDir: ogFlagCacheDir,
+    onFlagCacheWrite,
+    renderedCacheDir: ogRenderedCacheDir,
+    activeRenderedFilenames,
+    onRenderedCacheHit,
+    onRenderedCacheWrite,
+  });
+  await fs.writeFile(path.join(ogDir, "submit.png"), submitOgBuffer);
+
   // Static alias & index stub pages so GitHub Pages static deploys return HTTP 200 with canonical meta + top-of-head CSP
   const staticAliasRoutes = [
     {
       segments: ["home"],
       title: "APEX SPEED RUN",
+      ogTitle: "APEX SPEED RUN",
       description: `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`,
       canonicalUrl: `${BASE_URL}/`,
       ogFile: "home.png",
@@ -367,6 +399,7 @@ async function run() {
     {
       segments: ["stats"],
       title: "GLOBAL RANKINGS — APEX SPEED RUN",
+      ogTitle: "GLOBAL RANKINGS",
       description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
@@ -374,6 +407,7 @@ async function run() {
     {
       segments: ["map"],
       title: "COURSES & MAP — APEX SPEED RUN",
+      ogTitle: "COURSES & MAP",
       description: `Explore ${totalCourses} verified outdoor speed parkour courses across ${totalCountries} countries with GPS coordinates and course records.`,
       canonicalUrl: `${BASE_URL}/courses`,
       ogFile: "courses.png",
@@ -381,13 +415,15 @@ async function run() {
     {
       segments: ["submit"],
       title: "SUBMIT RUN OR COURSE — APEX SPEED RUN",
+      ogTitle: "SUBMIT RUN OR COURSE",
       description: `Submit verified speed parkour run footage or new outdoor course landmarks across ${totalCountries} countries.`,
       canonicalUrl: `${BASE_URL}/`,
-      ogFile: "home.png",
+      ogFile: "submit.png",
     },
     {
       segments: ["teams"],
       title: "TEAMS & GYMS — APEX SPEED RUN",
+      ogTitle: "TEAMS & GYMS",
       description: `Official speed parkour team and gym standings across ${totalPlayers} athletes and ${totalCourses} verified courses.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
@@ -395,6 +431,7 @@ async function run() {
     {
       segments: ["gyms"],
       title: "GYMS — APEX SPEED RUN",
+      ogTitle: "GYMS",
       description: `Official speed parkour gym standings across ${totalPlayers} athletes and ${totalCourses} verified courses.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
@@ -402,6 +439,7 @@ async function run() {
     {
       segments: ["players"],
       title: "GLOBAL RANKINGS — APEX SPEED RUN",
+      ogTitle: "GLOBAL RANKINGS",
       description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
@@ -409,6 +447,7 @@ async function run() {
     {
       segments: ["regions"],
       title: "REGIONS — APEX SPEED RUN",
+      ogTitle: "REGIONS",
       description: `Verified speed parkour courses and athletes across ${totalCountries} countries.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
@@ -416,6 +455,7 @@ async function run() {
     {
       segments: ["hof"],
       title: "HALL OF FAME — APEX SPEED RUN",
+      ogTitle: "HALL OF FAME",
       description: `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
@@ -423,6 +463,7 @@ async function run() {
     {
       segments: ["wof"],
       title: "HALL OF FAME — APEX SPEED RUN",
+      ogTitle: "HALL OF FAME",
       description: `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
@@ -432,9 +473,10 @@ async function run() {
     staticAliasRoutes.map(async (alias) => {
       const aliasHtml = injectMetaTags(baseHtml, {
         title: alias.title,
+        ogTitle: alias.ogTitle,
         description: alias.description,
         canonicalUrl: alias.canonicalUrl,
-        ogImageUrl: `${BASE_URL}/og/${alias.ogFile}`,
+        ogImageUrl: `${BASE_URL}/og/${alias.ogFile}?v=${OG_IMAGE_CACHE_BUST}`,
         ogImageWidth: MAPBOX_OG_WIDTH,
         ogImageHeight: MAPBOX_OG_HEIGHT,
         jsonLd: webAppJsonLd,
@@ -449,7 +491,8 @@ async function run() {
   const videoLabJsonLd = buildVideoLabJsonLd(BASE_URL);
   const labOgBuffer = await generateOgPngBuffer({
     title: "ASR VIDEO LAB",
-    desc: labDesc,
+    desc: "STOPWATCH · MULTI-CLIP COMPARE · CHECKPOINTS",
+    eyebrow: "VIDEO LAB",
     fontData,
     stats: [
       { value: "60FPS", label: "FRAME TIMER" },
@@ -466,9 +509,10 @@ async function run() {
 
   const labHtml = injectMetaTags(baseHtml, {
     title: "ASR VIDEO LAB — APEX SPEED RUN",
+    ogTitle: "ASR VIDEO LAB",
     description: labDesc,
     canonicalUrl: `${BASE_URL}/lab`,
-    ogImageUrl: `${BASE_URL}/og/lab.png`,
+    ogImageUrl: `${BASE_URL}/og/lab.png?v=${OG_IMAGE_CACHE_BUST}`,
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
     noIndex: false,
@@ -478,9 +522,10 @@ async function run() {
 
   const legacyVideoLabHtml = injectMetaTags(baseHtml, {
     title: "ASR VIDEO LAB — APEX SPEED RUN",
+    ogTitle: "ASR VIDEO LAB",
     description: labDesc,
     canonicalUrl: `${BASE_URL}/lab`,
-    ogImageUrl: `${BASE_URL}/og/lab.png`,
+    ogImageUrl: `${BASE_URL}/og/lab.png?v=${OG_IMAGE_CACHE_BUST}`,
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
     noIndex: true,
@@ -495,9 +540,10 @@ async function run() {
   const homeRoute = topLevelRoutes[0];
   const notFoundHtml = injectMetaTags(baseHtml, {
     title: homeRoute.title,
+    ogTitle: homeRoute.ogTitle,
     description: homeRoute.description,
     canonicalUrl: null,
-    ogImageUrl: `${BASE_URL}/og/home.png`,
+    ogImageUrl: `${BASE_URL}/og/home.png?v=${OG_IMAGE_CACHE_BUST}`,
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
     noIndex: true,
@@ -534,6 +580,7 @@ async function run() {
     `[prerender] Mapbox OG backdrops: ${backdropDiskHits} disk hits, ${backdropNetworkFetches} fetched, ${prunedBackdrops} pruned${backdropAuthBlocked > 0 ? `, ${backdropAuthBlocked} skipped (auth-blocked)` : ""}.`,
   );
 
+  const backdropLookup = buildEntityBackdropLookup(data);
   const sitemapUrls: string[] = [
     `${BASE_URL}/`,
     `${BASE_URL}/rankings`,
@@ -586,30 +633,17 @@ async function run() {
     ];
 
     const pKey = player.pKey || normalizeName(player.name);
-    const completedCourses: string[] = [];
-    for (const c of allCourses) {
-      if (
-        data.lbAT?.M?.[c]?.[pKey] ||
-        data.lbAT?.F?.[c]?.[pKey] ||
-        data.lbSeason26?.M?.[c]?.[pKey] ||
-        data.lbSeason26?.F?.[c]?.[pKey]
-      ) {
-        completedCourses.push(c);
-      }
-    }
-    const representativeCourse =
-      completedCourses.find((c) => data.cMet?.[c]?.parsedCoords) ||
-      (completedCourses.length > 0 ? completedCourses[0] : null);
-    const mapImageDataUri = await getMapBackground(
-      representativeCourse && data.cMet?.[representativeCourse]
-        ? data.cMet[representativeCourse].parsedCoords || null
-        : null,
-      { cacheDir: ogBackdropCacheDir },
-    );
+    const playerCoords =
+      backdropLookup.getPlayerCoords(pKey) ||
+      backdropLookup.getPlayerCoords(player.name);
+    const mapImageDataUri = await getMapBackground(playerCoords, {
+      cacheDir: ogBackdropCacheDir,
+    });
 
     const pngBuffer = await generateOgPngBuffer({
       title,
       desc,
+      eyebrow: "ATHLETE PROFILE",
       fontData,
       type: "player",
       stats,
@@ -634,12 +668,13 @@ async function run() {
       writtenPlayerSlugs.add(slug);
     }
 
-    const ogImageUrl = `${BASE_URL}/og/${ogFileName}`;
+    const ogImageUrl = `${BASE_URL}/og/${ogFileName}?v=${OG_IMAGE_CACHE_BUST}`;
     const pageUrl = `${BASE_URL}/players/${slug}`;
     sitemapUrls.push(pageUrl);
 
     const pageHtml = injectMetaTags(baseHtml, {
       title,
+      ogTitle: title,
       description: desc,
       canonicalUrl: pageUrl,
       ogImageUrl,
@@ -669,7 +704,8 @@ async function run() {
     const courseInfo: CourseData = data.cMet?.[courseStr] || { name: courseStr };
     const flags = getCombinedFlags(courseInfo).trim();
     const titlePrefix = flags ? `${flags} ` : "";
-    const title = `${titlePrefix}${courseStr.toUpperCase()} SPEED RUN`;
+    const pureCourseTitle = `${titlePrefix}${courseStr.toUpperCase()}`;
+    const title = `${pureCourseTitle} SPEED RUN`;
 
     let mBest = Infinity;
     let fBest = Infinity;
@@ -697,8 +733,9 @@ async function run() {
     });
 
     const pngBuffer = await generateOgPngBuffer({
-      title,
+      title: pureCourseTitle,
       desc,
+      eyebrow: "SPEED COURSE",
       fontData,
       type: "course",
       stats,
@@ -722,12 +759,13 @@ async function run() {
       writtenCourseDetails++;
     }
 
-    const ogImageUrl = `${BASE_URL}/og/${ogFileName}`;
+    const ogImageUrl = `${BASE_URL}/og/${ogFileName}?v=${OG_IMAGE_CACHE_BUST}`;
     const pageUrl = `${BASE_URL}/courses/${slug}`;
     sitemapUrls.push(pageUrl);
 
     const pageHtml = injectMetaTags(baseHtml, {
       title,
+      ogTitle: pureCourseTitle,
       description: desc,
       canonicalUrl: pageUrl,
       ogImageUrl,
@@ -764,22 +802,31 @@ async function run() {
   console.log(`[prerender] Pre-rendering ${setterEntries.length} setters...`);
   await runWithConcurrency(setterEntries, 12, async ([slug, setter]) => {
     const flags = getCombinedFlags(setter).trim();
-    const title = `${flags ? `${flags} ` : ""}${setter.name.toUpperCase()} — SETTER`;
+    const pureSetterTitle = `${flags ? `${flags} ` : ""}${setter.name.toUpperCase()}`;
+    const title = `${pureSetterTitle} — COURSE SETTER`;
     const impact = Math.round(Number(setter.impact || 0));
     const sets = Math.round(Number(setter.sets || 0));
     const leads = Math.round(Number(setter.leads || 0));
-    const desc = `IMPACT: ${impact} | SETS: ${sets} | LEADS: ${leads} | APEX SPEED RUN`;
+    const ogSubline = `SETS: ${sets} · IMPACT: ${impact} · LEADS: ${leads}`;
+    const desc = `Sets: ${sets} | Impact: ${impact} verified runs on Apex Speed Run.`;
+
+    const mapImageDataUri = await getMapBackground(
+      backdropLookup.getSetterCoords(setter.name),
+      { cacheDir: ogBackdropCacheDir },
+    );
 
     const ogFileName = `setter-${slug}.png`;
     const pngBuffer = await generateOgPngBuffer({
-      title,
-      desc,
+      title: pureSetterTitle,
+      desc: ogSubline,
+      eyebrow: "COURSE SETTER",
       fontData,
       type: "player",
       stats: [
-        { value: String(impact), label: "IMPACT" },
         { value: String(sets), label: "SETS" },
+        { value: String(impact), label: "IMPACT" },
       ],
+      mapImageDataUri,
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
       renderedCacheDir: ogRenderedCacheDir,
@@ -806,9 +853,10 @@ async function run() {
     sitemapUrls.push(pageUrl);
     const pageHtml = injectMetaTags(baseHtml, {
       title,
+      ogTitle: pureSetterTitle,
       description: desc,
       canonicalUrl: pageUrl,
-      ogImageUrl: `${BASE_URL}/og/${ogFileName}`,
+      ogImageUrl: `${BASE_URL}/og/${ogFileName}?v=${OG_IMAGE_CACHE_BUST}`,
       ogType: "profile",
       ogImageWidth: MAPBOX_OG_WIDTH,
       ogImageHeight: MAPBOX_OG_HEIGHT,
@@ -829,12 +877,13 @@ async function run() {
   const teamJobs: Array<{ cat: "gyms" | "teams"; slug: string; entity: TeamProfile; rank: number }> = [];
   for (const cat of ["gyms", "teams"] as const) {
     const list = data.teamsAggregated?.[cat]?.allTime || [];
+    const tieRanks = computeTieAwareTeamRanks(list);
     const seen = new Set<string>();
     list.forEach((entity, idx) => {
       const slug = createSlug(entity.name || "");
       if (!slug || seen.has(slug)) return;
       seen.add(slug);
-      teamJobs.push({ cat, slug, entity, rank: idx + 1 });
+      teamJobs.push({ cat, slug, entity, rank: tieRanks[idx] || idx + 1 });
     });
   }
   console.log(`[prerender] Pre-rendering ${teamJobs.length} gyms & teams...`);
@@ -843,18 +892,28 @@ async function run() {
     const pts = Number(entity.pts || 0).toFixed(2);
     const playersCount = Math.round(Number(entity.playersCount || entity.players?.length || 0));
     const runsCount = Math.round(Number(entity.runsCount || 0));
+    const teamFlag = String(entity.flag || "").trim();
+    const pureTeamTitle = `${teamFlag && teamFlag !== "🏳️" ? `${teamFlag} ` : ""}${entity.name.toUpperCase()}`;
     const title = `${entity.name.toUpperCase()} — ${label}`;
-    const desc = `${label} | SCORE: ${pts} | MEMBERS: ${playersCount} | RUNS: ${runsCount}`;
+    const ogSubline = `MEMBERS: ${playersCount}${runsCount > 0 ? ` · RUNS: ${runsCount}` : ""}${entity.location ? ` · ${String(entity.location).toUpperCase()}` : ""}`;
+    const desc = `Members: ${playersCount} | Score: ${pts} pts on Apex Speed Run.`;
+
+    const mapImageDataUri = await getMapBackground(
+      backdropLookup.getTeamCoords(entity),
+      { cacheDir: ogBackdropCacheDir },
+    );
 
     const ogFileName = `${cat}-${slug}.png`;
     const pngBuffer = await generateOgPngBuffer({
-      title,
-      desc,
+      title: pureTeamTitle,
+      desc: ogSubline,
+      eyebrow: cat === "gyms" ? "GYM STANDINGS" : "TEAM STANDINGS",
       fontData,
       stats: [
         { value: pts, label: "SCORE" },
         { value: `#${rank}`, label: "RANK" },
       ],
+      mapImageDataUri,
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
       renderedCacheDir: ogRenderedCacheDir,
@@ -868,9 +927,10 @@ async function run() {
     sitemapUrls.push(pageUrl);
     const pageHtml = injectMetaTags(baseHtml, {
       title,
+      ogTitle: pureTeamTitle,
       description: desc,
       canonicalUrl: pageUrl,
-      ogImageUrl: `${BASE_URL}/og/${ogFileName}`,
+      ogImageUrl: `${BASE_URL}/og/${ogFileName}?v=${OG_IMAGE_CACHE_BUST}`,
       ogType: "website",
       ogImageWidth: MAPBOX_OG_WIDTH,
       ogImageHeight: MAPBOX_OG_HEIGHT,
@@ -901,17 +961,26 @@ async function run() {
   const regionEntries = Array.from(regionMap.entries());
   console.log(`[prerender] Pre-rendering ${regionEntries.length} regions...`);
   await runWithConcurrency(regionEntries, 12, async ([slug, reg]) => {
-    const title = `${reg.flag ? `${reg.flag} ` : ""}${reg.name.toUpperCase()} — APEX SPEED RUN`;
-    const desc = `COURSES: ${reg.courses} | RUNS: ${Math.round(reg.runs)} | APEX SPEED RUN`;
+    const pureRegionTitle = `${reg.flag ? `${reg.flag} ` : ""}${reg.name.toUpperCase()}`;
+    const title = `${pureRegionTitle} — APEX SPEED RUN`;
+    const ogSubline = `COURSES: ${reg.courses} · VERIFIED RUNS: ${Math.round(reg.runs)}`;
+    const desc = `Explore verified speed parkour courses and athletes in ${reg.name} on Apex Speed Run.`;
+    const mapImageDataUri = await getMapBackground(
+      backdropLookup.getCountryCoords(reg.name),
+      { cacheDir: ogBackdropCacheDir },
+    );
+
     const ogFileName = `region-${slug}.png`;
     const pngBuffer = await generateOgPngBuffer({
-      title,
-      desc,
+      title: pureRegionTitle,
+      desc: ogSubline,
+      eyebrow: "REGION",
       fontData,
       stats: [
         { value: String(reg.courses), label: "COURSES" },
         { value: String(Math.round(reg.runs)), label: "RUNS" },
       ],
+      mapImageDataUri,
       flagCacheDir: ogFlagCacheDir,
       onFlagCacheWrite,
       renderedCacheDir: ogRenderedCacheDir,
@@ -925,9 +994,10 @@ async function run() {
     sitemapUrls.push(pageUrl);
     const pageHtml = injectMetaTags(baseHtml, {
       title,
+      ogTitle: pureRegionTitle,
       description: desc,
       canonicalUrl: pageUrl,
-      ogImageUrl: `${BASE_URL}/og/${ogFileName}`,
+      ogImageUrl: `${BASE_URL}/og/${ogFileName}?v=${OG_IMAGE_CACHE_BUST}`,
       ogType: "website",
       ogImageWidth: MAPBOX_OG_WIDTH,
       ogImageHeight: MAPBOX_OG_HEIGHT,

@@ -537,13 +537,111 @@ export async function getMapBackground(
   return result.dataUri;
 }
 
+export interface OgStat {
+  value: string;
+  label: string;
+}
+
+export interface OgCardVisualOptions {
+  eyebrow?: string;
+  accentHex?: string;
+  accentLightHex?: string;
+}
+
+/**
+ * Maximum Y coordinate (`474px` out of `630px`, leaving `156px` bottom clearance)
+ * so iOS iMessage (`LPLinkView`) and Instagram DM link-preview footer bars never
+ * occlude headlines, sublines, or stat strips.
+ */
+export const OG_SAFE_ZONE_MAX_Y = 474;
+export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v4-safezone-1xn-orange";
+export const OG_IMAGE_CACHE_BUST = "v4";
+
+export function estimateVisualCharLength(raw: string): number {
+  const str = String(raw || "").trim();
+  if (!str) return 0;
+  const withoutFlags = str.replace(/(?:[\uD83C][\uDDE6-\uDDFF]){2}/g, "@@");
+  const withoutEmoji = withoutFlags.replace(
+    /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/gu,
+    "@@",
+  );
+  return withoutEmoji.length;
+}
+
+export function clampOgText(raw: string, maxVisualChars: number): string {
+  const trimmed = String(raw || "").replace(/\s+/g, " ").trim();
+  if (estimateVisualCharLength(trimmed) <= maxVisualChars) return trimmed;
+  const tokens = Array.from(trimmed);
+  let out = "";
+  let count = 0;
+  for (const ch of tokens) {
+    if (count + 1 > maxVisualChars - 1) break;
+    out += ch;
+    count += 1;
+  }
+  const wordBoundary = out.lastIndexOf(" ");
+  if (wordBoundary >= Math.floor(out.length * 0.65)) {
+    out = out.slice(0, wordBoundary);
+  }
+  return `${out.replace(/[\s·|—–-]+$/g, "")}…`;
+}
+
 export function getOgImageSvg(
   title: string,
   desc: string,
-  _type?: "player" | "course",
-  stats?: { value: string; label: string }[],
+  type?: "player" | "course",
+  stats?: OgStat[],
   mapImageDataUri?: string | null,
+  visualOpts?: OgCardVisualOptions,
 ) {
+  const cleanStats = (stats || [])
+    .filter(
+      (s) => s && String(s.value || "").trim() && String(s.label || "").trim(),
+    )
+    .slice(0, 4);
+  const hasStats = cleanStats.length > 0;
+  const statCount = cleanStats.length;
+
+  const accentHex = visualOpts?.accentHex || "#f4792f";
+  const accentLightHex = visualOpts?.accentLightHex || "#f99b52";
+  const defaultEyebrow =
+    type === "course" ? "SPEED COURSE" : type === "player" ? "ATHLETE PROFILE" : "";
+  const eyebrowText = String(visualOpts?.eyebrow ?? defaultEyebrow).trim();
+
+  const safeTitle = clampOgText(title, 54);
+  const safeDesc = clampOgText(desc, 72);
+  const titleVisLen = estimateVisualCharLength(safeTitle);
+  const descVisLen = estimateVisualCharLength(safeDesc);
+
+  const headlineFontSize = hasStats
+    ? titleVisLen <= 18
+      ? 78
+      : titleVisLen <= 24
+        ? 66
+        : titleVisLen <= 34
+          ? 54
+          : 46
+    : titleVisLen <= 20
+      ? 84
+      : titleVisLen <= 30
+        ? 68
+        : 56;
+
+  const maxStatValLen = cleanStats.reduce(
+    (max, s) => Math.max(max, String(s.value || "").length),
+    0,
+  );
+  const statValueFontSize =
+    statCount <= 2
+      ? maxStatValLen >= 8
+        ? 52
+        : 62
+      : maxStatValLen >= 8
+        ? 42
+        : maxStatValLen >= 7
+          ? 46
+          : 54;
+
   return {
     type: "div",
     props: {
@@ -555,8 +653,6 @@ export function getOgImageSvg(
         backgroundColor: "#09090b",
         color: "#ffffff",
         fontFamily: "Inter",
-        padding: "60px 80px",
-        border: "12px solid #27272a",
         position: "relative",
         overflow: "hidden",
       },
@@ -564,35 +660,20 @@ export function getOgImageSvg(
         ...(mapImageDataUri
           ? [
               {
-                type: "div",
+                type: "img",
                 props: {
+                  src: mapImageDataUri,
+                  width: MAPBOX_OG_WIDTH,
+                  height: MAPBOX_OG_HEIGHT,
                   style: {
                     position: "absolute",
-                    top: 0,
                     left: 0,
-                    width: "100%",
-                    height: "100%",
-                    display: "flex",
-                    opacity: 0.9,
+                    top: 0,
+                    width: MAPBOX_OG_WIDTH,
+                    height: MAPBOX_OG_HEIGHT,
+                    objectFit: "cover",
+                    opacity: 0.66,
                   },
-                  children: [
-                    {
-                      type: "img",
-                      props: {
-                        src: mapImageDataUri,
-                        width: MAPBOX_OG_WIDTH,
-                        height: MAPBOX_OG_HEIGHT,
-                        style: {
-                          position: "absolute",
-                          left: 0,
-                          top: 0,
-                          width: "100%",
-                          height: "100%",
-                          objectFit: "cover",
-                        },
-                      },
-                    },
-                  ],
                 },
               },
               {
@@ -602,10 +683,10 @@ export function getOgImageSvg(
                     position: "absolute",
                     top: 0,
                     left: 0,
-                    width: "100%",
-                    height: "100%",
+                    width: MAPBOX_OG_WIDTH,
+                    height: MAPBOX_OG_HEIGHT,
                     backgroundImage:
-                      "linear-gradient(to right, rgba(9, 9, 11, 0.94) 0%, rgba(9, 9, 11, 0.62) 44%, rgba(9, 9, 11, 0.28) 72%, rgba(9, 9, 11, 0.68) 100%)",
+                      "linear-gradient(to right, rgba(9, 9, 11, 0.90) 0%, rgba(9, 9, 11, 0.54) 55%, rgba(9, 9, 11, 0.30) 100%)",
                   },
                 },
               },
@@ -616,10 +697,10 @@ export function getOgImageSvg(
                     position: "absolute",
                     top: 0,
                     left: 0,
-                    width: "100%",
-                    height: "100%",
+                    width: MAPBOX_OG_WIDTH,
+                    height: MAPBOX_OG_HEIGHT,
                     backgroundImage:
-                      "linear-gradient(to bottom, rgba(9, 9, 11, 0.35) 0%, rgba(9, 9, 11, 0) 30%, rgba(9, 9, 11, 0) 65%, rgba(9, 9, 11, 0.55) 100%)",
+                      "linear-gradient(to bottom, rgba(9, 9, 11, 0.72) 0%, rgba(9, 9, 11, 0.28) 48%, rgba(9, 9, 11, 0.88) 100%)",
                   },
                 },
               },
@@ -628,26 +709,71 @@ export function getOgImageSvg(
                 props: {
                   style: {
                     position: "absolute",
-                    bottom: 16,
-                    right: 24,
+                    bottom: 14,
+                    right: 26,
                     fontSize: 13,
                     fontWeight: 700,
-                    color: "rgba(161, 161, 170, 0.55)",
+                    color: "rgba(255, 255, 255, 0.42)",
                     letterSpacing: "0.02em",
                   },
                   children: "© Mapbox © OpenStreetMap",
                 },
               },
             ]
-          : []),
+          : [
+              {
+                type: "div",
+                props: {
+                  style: {
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: MAPBOX_OG_WIDTH,
+                    height: MAPBOX_OG_HEIGHT,
+                    backgroundImage:
+                      "radial-gradient(circle at 86% 20%, rgba(244, 121, 47, 0.24) 0%, rgba(9, 9, 11, 0) 58%)",
+                  },
+                },
+              },
+              {
+                type: "div",
+                props: {
+                  style: {
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: MAPBOX_OG_WIDTH,
+                    height: MAPBOX_OG_HEIGHT,
+                    backgroundImage:
+                      "radial-gradient(circle at 12% 84%, rgba(244, 121, 47, 0.12) 0%, rgba(9, 9, 11, 0) 52%)",
+                  },
+                },
+              },
+            ]),
         {
           type: "div",
           props: {
             style: {
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: MAPBOX_OG_WIDTH,
+              height: 4,
+              backgroundColor: accentHex,
+            },
+          },
+        },
+        {
+          type: "div",
+          props: {
+            style: {
+              position: "relative",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              height: "100%",
+              width: "100%",
+              height: `${OG_SAFE_ZONE_MAX_Y}px`,
+              padding: "46px 72px 0px 72px",
             },
             children: [
               {
@@ -655,47 +781,9 @@ export function getOgImageSvg(
                 props: {
                   style: {
                     display: "flex",
-                    alignItems: "center",
-                    gap: "16px",
-                  },
-                  children: [
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          width: "14px",
-                          height: "36px",
-                          backgroundColor: "#f4792f",
-                          borderRadius: "4px",
-                        },
-                      },
-                    },
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          fontFamily: "Space Grotesk",
-                          fontSize: 36,
-                          fontWeight: 700,
-                          color: "#ffffff",
-                          letterSpacing: "0.05em",
-                          textTransform: "uppercase",
-                        },
-                        children: "APEX SPEED RUN",
-                      },
-                    },
-                  ],
-                },
-              },
-              {
-                type: "div",
-                props: {
-                  style: {
-                    display: "flex",
                     flexDirection: "row",
+                    alignItems: "center",
                     justifyContent: "space-between",
-                    alignItems: "flex-end",
-                    gap: "32px",
                     width: "100%",
                   },
                   children: [
@@ -704,121 +792,181 @@ export function getOgImageSvg(
                       props: {
                         style: {
                           display: "flex",
-                          flexDirection: "column",
-                          maxWidth:
-                            stats && stats.length > 2
-                              ? "580px"
-                              : stats && stats.length > 0
-                                ? "680px"
-                                : "1050px",
+                          alignItems: "center",
+                          gap: "14px",
                         },
                         children: [
                           {
                             type: "div",
                             props: {
                               style: {
-                                fontFamily: "Space Grotesk",
-                                fontSize: stats && stats.length > 0 ? 72 : 96,
-                                fontWeight: 700,
-                                marginBottom: "24px",
-                                lineHeight: 1.08,
-                                color: "#ffffff",
-                                letterSpacing: "-0.04em",
-                                textTransform: "uppercase",
+                                width: 12,
+                                height: 28,
+                                borderRadius: 4,
+                                backgroundColor: accentHex,
                               },
-                              children: title,
                             },
                           },
                           {
                             type: "div",
                             props: {
                               style: {
-                                display: "flex",
-                                alignItems: "center",
+                                fontFamily: "Space Grotesk",
+                                fontSize: 28,
+                                fontWeight: 700,
+                                color: "#ffffff",
+                                letterSpacing: "0.08em",
+                                textTransform: "uppercase",
                               },
-                              children: [
-                                {
-                                  type: "div",
-                                  props: {
-                                    style: {
-                                      fontSize: stats && stats.length > 0 ? 32 : 40,
-                                      color: "#d4d4d8",
-                                      lineHeight: 1.2,
-                                      letterSpacing: "-0.02em",
-                                      fontWeight: 700,
-                                    },
-                                    children: desc,
-                                  },
-                                },
-                              ],
+                              children: "APEX SPEED RUN",
                             },
                           },
                         ],
                       },
                     },
-                    stats && stats.length > 0
-                      ? {
+                    ...(eyebrowText
+                      ? [
+                          {
+                            type: "div",
+                            props: {
+                              style: {
+                                display: "flex",
+                                alignItems: "center",
+                                padding: "7px 16px",
+                                borderRadius: 10,
+                                backgroundColor: "rgba(9, 9, 11, 0.76)",
+                                border: "1px solid rgba(255, 255, 255, 0.14)",
+                                fontFamily: "Space Grotesk",
+                                fontSize: 17,
+                                fontWeight: 700,
+                                color: accentLightHex,
+                                letterSpacing: "0.08em",
+                                textTransform: "uppercase",
+                              },
+                              children: eyebrowText,
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              },
+              {
+                type: "div",
+                props: {
+                  style: {
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "center",
+                    flex: 1,
+                    width: "100%",
+                    paddingTop: "10px",
+                    paddingBottom: "10px",
+                  },
+                  children: [
+                    {
+                      type: "div",
+                      props: {
+                        style: {
+                          fontFamily: "Space Grotesk",
+                          fontSize: headlineFontSize,
+                          fontWeight: 700,
+                          lineHeight: 1.06,
+                          color: "#ffffff",
+                          letterSpacing: "-0.035em",
+                          textTransform: "uppercase",
+                        },
+                        children: safeTitle,
+                      },
+                    },
+                    ...(safeDesc
+                      ? [
+                          {
+                            type: "div",
+                            props: {
+                              style: {
+                                marginTop: "14px",
+                                fontSize: hasStats
+                                  ? descVisLen > 52
+                                    ? 23
+                                    : 26
+                                  : 32,
+                                color: "#d4d4d8",
+                                lineHeight: 1.25,
+                                letterSpacing: "0.01em",
+                                fontWeight: 700,
+                                textTransform: "uppercase",
+                              },
+                              children: safeDesc,
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              },
+              ...(hasStats
+                ? [
+                    {
+                      type: "div",
+                      props: {
+                        style: {
+                          display: "flex",
+                          flexDirection: "row",
+                          alignItems: "stretch",
+                          gap: "18px",
+                          width: "100%",
+                        },
+                        children: cleanStats.map((stat) => ({
                           type: "div",
                           props: {
                             style: {
                               display: "flex",
-                              flexDirection: stats.length > 2 ? "row" : "column",
-                              flexWrap: stats.length > 2 ? "wrap" : "nowrap",
-                              alignItems: "flex-end",
-                              justifyContent: "flex-end",
-                              gap: stats.length > 2 ? "0px" : "40px",
-                              width: stats.length > 2 ? "400px" : "auto",
+                              flexDirection: "column",
+                              justifyContent: "center",
+                              flex: 1,
+                              padding: "16px 22px",
+                              borderRadius: 16,
+                              backgroundColor: "rgba(9, 9, 11, 0.78)",
+                              border: "1px solid rgba(255, 255, 255, 0.12)",
                             },
-                            children: stats.map((stat, i) => ({
-                              type: "div",
-                              props: {
-                                style: {
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  alignItems: stats.length > 2 ? "flex-start" : "flex-end",
-                                  textAlign: stats.length > 2 ? "left" : "right",
-                                  width: stats.length > 2 ? "50%" : "auto",
-                                  marginBottom: stats.length > 2 && i < 2 ? "32px" : "0px",
+                            children: [
+                              {
+                                type: "div",
+                                props: {
+                                  style: {
+                                    fontFamily: "JetBrains Mono",
+                                    fontSize: statValueFontSize,
+                                    fontWeight: 700,
+                                    color: "#ffffff",
+                                    lineHeight: 1.0,
+                                    letterSpacing: "-0.04em",
+                                  },
+                                  children: stat.value,
                                 },
-                                children: [
-                                  {
-                                    type: "div",
-                                    props: {
-                                      style: {
-                                        fontFamily: "JetBrains Mono",
-                                        fontSize: stats.length > 2 ? 64 : 100,
-                                        fontWeight: 700,
-                                        color: "#ffffff",
-                                        lineHeight: 1,
-                                        letterSpacing: "-0.05em",
-                                      },
-                                      children: stat.value,
-                                    },
-                                  },
-                                  {
-                                    type: "div",
-                                    props: {
-                                      style: {
-                                        fontFamily: "Space Grotesk",
-                                        fontSize: stats.length > 2 ? 20 : 24,
-                                        fontWeight: 700,
-                                        color: "#d4d4d8",
-                                        textTransform: "uppercase",
-                                        letterSpacing: "0.05em",
-                                        marginTop: stats.length > 2 ? "8px" : "16px",
-                                      },
-                                      children: stat.label,
-                                    },
-                                  },
-                                ],
                               },
-                            })),
+                              {
+                                type: "div",
+                                props: {
+                                  style: {
+                                    fontFamily: "Space Grotesk",
+                                    fontSize: 17,
+                                    fontWeight: 700,
+                                    color: accentLightHex,
+                                    textTransform: "uppercase",
+                                    letterSpacing: "0.08em",
+                                    marginTop: "8px",
+                                  },
+                                  children: stat.label,
+                                },
+                              },
+                            ],
                           },
-                        }
-                      : null,
-                  ].filter(Boolean),
-                },
-              },
+                        })),
+                      },
+                    },
+                  ]
+                : []),
             ],
           },
         },
@@ -827,7 +975,6 @@ export function getOgImageSvg(
   } as Parameters<typeof satoriType>[0];
 }
 
-export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v3-sg-jbm";
 const SAFE_RENDERED_OG_FILENAME = /^[a-f0-9]{32}\.png$/;
 
 export function resolveSafeRenderedOgCacheFilePath(
@@ -850,7 +997,9 @@ export function computeOgRenderCacheFilename(opts: {
   title: string;
   desc: string;
   type?: "player" | "course";
-  stats?: { value: string; label: string }[];
+  eyebrow?: string;
+  accentHex?: string;
+  stats?: OgStat[];
   mapImageDataUri?: string | null;
 }): string {
   const hash = crypto.createHash("sha256");
@@ -861,6 +1010,10 @@ export function computeOgRenderCacheFilename(opts: {
   hash.update(opts.desc);
   hash.update("\0");
   hash.update(opts.type || "");
+  hash.update("\0");
+  hash.update(opts.eyebrow || "");
+  hash.update("\0");
+  hash.update(opts.accentHex || "");
   hash.update("\0");
   hash.update(JSON.stringify(opts.stats || []));
   hash.update("\0");
@@ -905,7 +1058,10 @@ export async function generateOgPngBuffer(opts: {
   desc: string;
   fontData?: Buffer;
   type?: "player" | "course";
-  stats?: { value: string; label: string }[];
+  eyebrow?: string;
+  accentHex?: string;
+  accentLightHex?: string;
+  stats?: OgStat[];
   mapImageDataUri?: string | null;
   flagCacheDir?: string;
   onFlagCacheWrite?: () => void;
@@ -943,7 +1099,11 @@ export async function generateOgPngBuffer(opts: {
     getJetBrainsMonoFontData(),
   ]);
   const svg = await satori(
-    getOgImageSvg(opts.title, opts.desc, opts.type, opts.stats, opts.mapImageDataUri),
+    getOgImageSvg(opts.title, opts.desc, opts.type, opts.stats, opts.mapImageDataUri, {
+      eyebrow: opts.eyebrow,
+      accentHex: opts.accentHex,
+      accentLightHex: opts.accentLightHex,
+    }),
     {
       width: MAPBOX_OG_WIDTH,
       height: MAPBOX_OG_HEIGHT,
@@ -1000,4 +1160,5 @@ export async function generateOgPngBuffer(opts: {
 
   return pngBuffer;
 }
+
 

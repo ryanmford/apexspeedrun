@@ -22,6 +22,93 @@ export function getSafeHostFromHeaders(
   return /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(cleaned) ? cleaned : fallback;
 }
 
+const TRUSTED_EXACT_HOSTNAMES = new Set([
+  "apexspeedrun.com",
+  "www.apexspeedrun.com",
+  "ryanmford.github.io",
+  "localhost",
+  "127.0.0.1",
+]);
+
+const TRUSTED_HOST_SUFFIXES = [".run.app", ".onrender.com"];
+
+export function isTrustedRequestHost(
+  hostWithOptionalPort: string,
+  configuredOrigin?: string | null,
+): boolean {
+  const cleaned = String(hostWithOptionalPort || "").trim().toLowerCase();
+  if (!/^[a-z0-9.-]+(?::\d{1,5})?$/.test(cleaned)) return false;
+  const hostname = cleaned.split(":")[0];
+  if (!hostname) return false;
+  if (TRUSTED_EXACT_HOSTNAMES.has(hostname)) return true;
+  if (
+    TRUSTED_HOST_SUFFIXES.some(
+      (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
+    )
+  ) {
+    return true;
+  }
+  if (configuredOrigin) {
+    try {
+      const parsed = new URL(configuredOrigin);
+      if (parsed.hostname.toLowerCase() === hostname) return true;
+    } catch {
+      // Ignore malformed configured origin
+    }
+  }
+  return false;
+}
+
+export function resolveTrustedRequestOrigin(opts: {
+  forwardedHost?: string | string[];
+  host?: string | string[];
+  envOrigin?: string | null;
+  fallbackOrigin?: string;
+}): string {
+  const fallback =
+    String(opts.fallbackOrigin || "https://apexspeedrun.com")
+      .trim()
+      .replace(/\/+$/, "") || "https://apexspeedrun.com";
+  const cleanEnv = String(opts.envOrigin || "")
+    .trim()
+    .replace(/\/+$/, "");
+  let validEnvOrigin = "";
+  if (cleanEnv) {
+    try {
+      const parsed = new URL(cleanEnv);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        validEnvOrigin = parsed.origin;
+      }
+    } catch {
+      validEnvOrigin = "";
+    }
+  }
+
+  const toTrustedOrigin = (rawHeader?: string | string[]): string | null => {
+    const first = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    const candidate = String(first || "")
+      .split(",")[0]
+      .trim();
+    if (!candidate || !isTrustedRequestHost(candidate, validEnvOrigin)) {
+      return null;
+    }
+    const lower = candidate.toLowerCase();
+    const hostname = lower.split(":")[0];
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      const port = lower.includes(":") ? lower.split(":")[1] : "3000";
+      return `http://${hostname}:${port}`;
+    }
+    return `https://${lower}`;
+  };
+
+  return (
+    toTrustedOrigin(opts.forwardedHost) ||
+    toTrustedOrigin(opts.host) ||
+    validEnvOrigin ||
+    fallback
+  );
+}
+
 export function isValidSheetGid(gid: unknown): gid is string {
   return typeof gid === "string" && /^\d+$/.test(gid);
 }
