@@ -316,6 +316,9 @@ async function run() {
   const ogBackdropCacheDir = path.join(ROOT, ".cache", "og-backdrops");
   const ogFlagCacheDir = path.join(ROOT, ".cache", "og-flags");
   const ogRenderedCacheDir = path.join(ROOT, ".cache", "og-rendered");
+  const ogBackdropsDirtyFile = path.join(ROOT, ".cache", "og-backdrops.dirty");
+  const ogFlagsDirtyFile = path.join(ROOT, ".cache", "og-flags.dirty");
+  const ogRenderedDirtyFile = path.join(ROOT, ".cache", "og-rendered.dirty");
   const ogAssetsDirtyFile = path.join(ROOT, ".cache", "og-assets.dirty");
   const activeRenderedFilenames = new Set<string>();
   let flagNetworkWrites = 0;
@@ -1044,17 +1047,24 @@ async function run() {
     // dist/sw.js may be absent in custom non-PWA test invocations
   }
 
-  const ogAssetsDirty =
-    backdropCacheDirty ||
-    flagNetworkWrites > 0 ||
-    ogRenderedWrites > 0 ||
-    prunedRenderedPngs > 0;
-  if (ogAssetsDirty) {
-    await fs.mkdir(path.dirname(ogAssetsDirtyFile), { recursive: true });
-    await fs.writeFile(ogAssetsDirtyFile, `${Date.now()}\n`, "utf8");
-  } else {
-    await fs.unlink(ogAssetsDirtyFile).catch(() => {});
-  }
+  const renderedDirty = ogRenderedWrites > 0 || prunedRenderedPngs > 0;
+  const flagsDirty = flagNetworkWrites > 0;
+  const ogAssetsDirty = backdropCacheDirty || flagsDirty || renderedDirty;
+
+  await fs.mkdir(path.join(ROOT, ".cache"), { recursive: true });
+  const syncDirtyMarker = async (filePath: string, isDirty: boolean) => {
+    if (isDirty) {
+      await fs.writeFile(filePath, `${Date.now()}\n`, "utf8");
+    } else {
+      await fs.unlink(filePath).catch(() => {});
+    }
+  };
+  await Promise.all([
+    syncDirtyMarker(ogBackdropsDirtyFile, backdropCacheDirty),
+    syncDirtyMarker(ogFlagsDirtyFile, flagsDirty),
+    syncDirtyMarker(ogRenderedDirtyFile, renderedDirty),
+    syncDirtyMarker(ogAssetsDirtyFile, ogAssetsDirty),
+  ]);
 
   console.log(
     `[prerender] Done in ${((Date.now() - startTime) / 1000).toFixed(2)}s! Generated ${playerEntries.length} players (${writtenPlayerDetails} JSONs), ${allCourses.length} courses (${writtenCourseDetails} JSONs), ${setterEntries.length} setters, ${teamJobs.length} gyms/teams, ${regionEntries.length} regions, ${topLevelRoutes.length} top-level routes, OG PNG cache (${ogRenderedHits} hits, ${ogRenderedWrites} rendered, ${prunedRenderedPngs} pruned), ${flagNetworkWrites} new OG flags cached, snapshot.json (+br/gz), snapshot-directory.json (+br/gz), robots.txt, and sitemap.xml (${uniqueUrls.length} URLs).`,

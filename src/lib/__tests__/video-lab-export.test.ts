@@ -537,14 +537,14 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       "public/posters/lab-stopwatch.webp",
       "public/posters/lab-compare-a.webp",
       "public/posters/lab-compare-b.webp",
-      "public/posters/leon-iron-works.webp",
+      "public/posters/lab-checkpoints.webp",
     ]) {
       expect(fs.existsSync(path.join(root, rel))).toBe(true);
     }
     expect(hubSrc).toContain("/posters/lab-stopwatch.webp");
     expect(hubSrc).toContain("/posters/lab-compare-a.webp");
     expect(hubSrc).toContain("/posters/lab-compare-b.webp");
-    expect(hubSrc).toContain("/posters/leon-iron-works.webp");
+    expect(hubSrc).toContain("/posters/lab-checkpoints.webp");
     expect(hubSrc).toContain("gap-[4px] sm:gap-[5px] lg:gap-[7px] bg-black");
     expect(hubSrc).toContain("04.82");
     expect(hubSrc).not.toContain("05.14");

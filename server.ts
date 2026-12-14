@@ -19,6 +19,7 @@ import {
   buildCanonicalQueryString,
   buildProductionCsp,
   extractInlineScriptHashes,
+  shouldIncludeFrameAncestorsForHost,
 } from "./src/lib/server-utils.ts";
 import { createTimeoutSignal } from "./src/lib/asr-utils.ts";
 import { validateSheetCsvPayload } from "./src/lib/asr-snapshot.ts";
@@ -340,7 +341,16 @@ async function startServer() {
   const distPath = path.join(process.cwd(), "dist");
   let cachedIndexHtml = "";
   let productionCsp = "";
+  let productionFrameLockedCsp = "";
   let indexHtmlPromise: Promise<string> | null = null;
+
+  const resolveRequestProductionCsp = (req: express.Request): string => {
+    if (!productionCsp) return "";
+    const hostHeader = req.headers["x-forwarded-host"] || req.headers.host;
+    return shouldIncludeFrameAncestorsForHost(hostHeader)
+      ? productionFrameLockedCsp || productionCsp
+      : productionCsp;
+  };
 
   const ensureProductionIndexHtml = (): Promise<string> => {
     if (!isProd) return Promise.resolve("");
@@ -350,7 +360,13 @@ async function startServer() {
         .readFile(path.join(distPath, "index.html"), "utf-8")
         .then((html) => {
           cachedIndexHtml = html;
-          productionCsp = buildProductionCsp(extractInlineScriptHashes(html));
+          const hashes = extractInlineScriptHashes(html);
+          productionCsp = buildProductionCsp(hashes, {
+            includeFrameAncestors: false,
+          });
+          productionFrameLockedCsp = buildProductionCsp(hashes, {
+            includeFrameAncestors: true,
+          });
           return html;
         })
         .catch((err) => {
@@ -375,8 +391,9 @@ async function startServer() {
       "Permissions-Policy",
       "camera=(), microphone=(), geolocation=(self), payment=()",
     );
-    if (isProd && productionCsp) {
-      res.setHeader("Content-Security-Policy", productionCsp);
+    const activeCsp = isProd ? resolveRequestProductionCsp(req) : "";
+    if (activeCsp) {
+      res.setHeader("Content-Security-Policy", activeCsp);
     }
     if (isProd && (req.secure || req.headers["x-forwarded-proto"] === "https")) {
       res.setHeader(
@@ -822,8 +839,9 @@ async function startServer() {
         if (!baseTemplate) {
           return res.status(503).send("Application build temporarily unavailable");
         }
-        if (productionCsp && !res.getHeader("Content-Security-Policy")) {
-          res.setHeader("Content-Security-Policy", productionCsp);
+        const activeCsp = resolveRequestProductionCsp(req);
+        if (activeCsp && !res.getHeader("Content-Security-Policy")) {
+          res.setHeader("Content-Security-Policy", activeCsp);
         }
 
         const origin = getRequestOrigin(req);

@@ -203,7 +203,7 @@ export function injectMetaTags(
  */
 export function injectHomeHeroPreload(
   html: string,
-  posterHref = "/posters/ben-tivoli.webp",
+  posterHref = "/posters/ben-tivoli.webp?v=2",
 ): string {
   const preloadTag = `<link rel="preload" href="${escapeHtml(posterHref)}" as="image" type="image/webp" data-asr-hero-preload="1">`;
   if (/<link\b[^>]*\bdata-asr-hero-preload\b[^>]*>/i.test(html)) {

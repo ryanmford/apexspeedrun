@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Copy,
   Check,
-  LocateFixed,
   MapPin,
   Timer,
   X,
@@ -34,6 +33,12 @@ import {
 import { ASRModalShell } from "./ASRModalShell";
 import { ASRSearchInput } from "./ASRSearchInput";
 import { InspectorSegmentedControl } from "./ASRPrimitives";
+import { PersonAutocompleteInput } from "./submit/PersonAutocompleteInput";
+import { CoursePinPicker } from "./submit/CoursePinPicker";
+import {
+  buildPersonSuggestions,
+  extractCoursePins,
+} from "../../lib/submit-geo";
 import type { CourseData } from "../../types";
 
 export function ASRSubmitModal() {
@@ -44,6 +49,7 @@ export function ASRSubmitModal() {
   const submitContext = useAppStore((s) => s.submitContext);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const atMet = useDataStore((s) => s.atMet);
+  const setterMet = useDataStore((s) => s.setterMet);
   const cMet = useDataStore((s) => s.cMet);
   const masterCourseList = useDataStore((s) => s.masterCourseList);
   const courseRecords_M_AT = useDataStore((s) => s.courseRecords_M_AT);
@@ -71,8 +77,6 @@ export function ASRSubmitModal() {
   const [videoLinkInput, setVideoLinkInput] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [hasSubmittedOrCopied, setHasSubmittedOrCopied] = useState(false);
-  const [isLocatingGps, setIsLocatingGps] = useState(false);
-  const [gpsStatusMessage, setGpsStatusMessage] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   const pinnedAthleteProfile = useMemo(() => {
@@ -104,8 +108,6 @@ export function ASRSubmitModal() {
       }
       setConfirmDiscard(false);
       setHasSubmittedOrCopied(false);
-      setIsLocatingGps(false);
-      setGpsStatusMessage(null);
     } else {
       setSubmitMode("run");
       setCourseQuery("");
@@ -121,8 +123,6 @@ export function ASRSubmitModal() {
       setVideoLinkInput("");
       setConfirmDiscard(false);
       setHasSubmittedOrCopied(false);
-      setIsLocatingGps(false);
-      setGpsStatusMessage(null);
     }
   }, [
     isOpen,
@@ -198,6 +198,21 @@ export function ASRSubmitModal() {
   const resolvedCourseName = contextCourseName || pickedCourse?.name;
   const resolvedLocation = contextLocation || pickedCourse?.location;
   const isCourseSetMode = submitMode === "course";
+
+  const personSuggestions = useMemo(
+    () =>
+      buildPersonSuggestions(
+        atMet,
+        setterMet,
+        isCourseSetMode ? "course" : "run",
+      ),
+    [atMet, setterMet, isCourseSetMode],
+  );
+
+  const existingCoursePins = useMemo(
+    () => extractCoursePins(masterCourseList),
+    [masterCourseList],
+  );
 
   const matchedSelectedCourse = useMemo<CourseData | undefined>(() => {
     if (!resolvedCourseName) return undefined;
@@ -388,36 +403,6 @@ export function ASRSubmitModal() {
     }
   };
 
-  const handleCaptureCurrentGps = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsStatusMessage("Geolocation unavailable on this device.");
-      return;
-    }
-    setIsLocatingGps(true);
-    setGpsStatusMessage(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const formatted = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
-        setNewCourseCoords(formatted);
-        setIsLocatingGps(false);
-        setGpsStatusMessage("Pinned exact start-block coordinates.");
-      },
-      (err) => {
-        setIsLocatingGps(false);
-        if (err.code === 1) {
-          setGpsStatusMessage("Location permission denied. Enter coordinates manually.");
-        } else {
-          setGpsStatusMessage("Could not lock GPS signal. Try outdoors or paste coordinates.");
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 30000,
-      },
-    );
-  };
-
   const handleOpenInVideoLab = () => {
     const targetLabUrl = resolvedCourseName
       ? `/lab?tool=timer&course=${encodeURIComponent(resolvedCourseName)}`
@@ -557,15 +542,17 @@ export function ASRSubmitModal() {
 
         {isCourseSetMode ? (
           <div className="space-y-2">
-            <input
-              type="text"
-              value={athleteNameInput}
-              onChange={(e) => setAthleteNameInput(e.target.value)}
-              placeholder="Lead setter name"
-              aria-label="Lead setter name"
-              className={inputCls}
-            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <PersonAutocompleteInput
+                id="asr-submit-lead-setter"
+                value={athleteNameInput}
+                onChange={setAthleteNameInput}
+                people={personSuggestions}
+                placeholder="Lead setter name"
+                ariaLabel="Lead setter name"
+                isDark={isDark}
+                inputCls={inputCls}
+              />
               <input
                 type="text"
                 value={newCourseName}
@@ -574,54 +561,17 @@ export function ASRSubmitModal() {
                 aria-label="New course name"
                 className={inputCls}
               />
-              <input
-                type="text"
-                value={newCourseLocation}
-                onChange={(e) => setNewCourseLocation(e.target.value)}
-                placeholder="City, Country"
-                aria-label="City and country"
-                className={inputCls}
-              />
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newCourseCoords}
-                onChange={(e) => setNewCourseCoords(e.target.value)}
-                placeholder="GPS coordinates (e.g. 39.7392, -104.9903)"
-                aria-label="GPS coordinates"
-                className={cn(inputCls, "flex-1 min-w-0")}
-              />
-              <button
-                type="button"
-                disabled={isLocatingGps}
-                onClick={handleCaptureCurrentGps}
-                aria-label="Use current GPS coordinates"
-                className={cn(
-                  "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50",
-                  isDark
-                    ? "bg-zinc-900 border-white/[0.12] text-zinc-100 hover:bg-zinc-800"
-                    : "bg-zinc-100 border-black/[0.12] text-zinc-900 hover:bg-zinc-200",
-                )}
-              >
-                <LocateFixed
-                  size={13}
-                  className={cn(
-                    "shrink-0 text-orange-500",
-                    isLocatingGps && "animate-spin",
-                  )}
-                />
-                <span>{isLocatingGps ? "Locating" : "Use Current GPS"}</span>
-              </button>
-            </div>
-            {gpsStatusMessage && (
-              <p
-                role="status"
-                className={cn("text-[11px] leading-snug px-1", bodyTextCls)}
-              >
-                {gpsStatusMessage}
-              </p>
-            )}
+            <CoursePinPicker
+              coordsInput={newCourseCoords}
+              onCoordsChange={setNewCourseCoords}
+              locationInput={newCourseLocation}
+              onLocationChange={setNewCourseLocation}
+              existingCoursePins={existingCoursePins}
+              isDark={isDark}
+              inputCls={inputCls}
+              bodyTextCls={bodyTextCls}
+            />
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="text"
@@ -773,13 +723,21 @@ export function ASRSubmitModal() {
         {!isCourseSetMode && (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <input
-                type="text"
+              <PersonAutocompleteInput
+                id="asr-submit-athlete"
                 value={athleteNameInput}
-                onChange={(e) => setAthleteNameInput(e.target.value)}
+                onChange={setAthleteNameInput}
+                onSelectPerson={(person) => {
+                  if (person.gender === "M" || person.gender === "F") {
+                    setRunDivision(person.gender);
+                  }
+                }}
+                people={personSuggestions}
                 placeholder="Athlete name"
-                aria-label="Athlete name"
-                className={cn(inputCls, "flex-1 min-w-0")}
+                ariaLabel="Athlete name"
+                isDark={isDark}
+                inputCls={inputCls}
+                className="flex-1 min-w-0"
               />
               <InspectorSegmentedControl<"M" | "F">
                 ariaLabel="Division"

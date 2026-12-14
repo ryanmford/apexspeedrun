@@ -12,7 +12,24 @@ import {
   buildEntityBackdropLookup,
 } from "../asr-seo";
 import { resolvePageMeta } from "../../meta-injector";
-import { WORKER_IDLE_TERMINATE_MS } from "../../hooks/useASRData";
+import {
+  WORKER_IDLE_TERMINATE_MS,
+  STATIC_SNAPSHOT_FRESH_MS,
+  LIVE_CSV_COOLDOWN_MS,
+} from "../../hooks/useASRData";
+import {
+  buildProductionCsp,
+  injectStaticCspMeta,
+  shouldIncludeFrameAncestorsForHost,
+} from "../server-utils";
+import {
+  parseAndFormatCoordinates,
+  extractCoordsFromMapsUrl,
+  parseMapboxReverseFeatures,
+  extractCoursePins,
+  findClosestCourseWithinMeters,
+  buildPersonSuggestions,
+} from "../submit-geo";
 import { useDataStore } from "../../store/useDataStore";
 import { resolveVideoLabToolFromParams } from "../../components/views/ASRVideoLabView";
 import { resolveCoursePioneerVideoRun } from "../../components/inspector/CourseDetails";
@@ -685,5 +702,186 @@ describe("[SPEED-090] Server hardening, crash-screen contrast, hero preload dedu
     expect(withLegacyUndated?.kindLabel).toBe("1st Video");
   });
 });
+
+describe("[SPEED-091] Cross-ecosystem audit parity: frame-ancestors HTTP CSP, 5m live sync, weekly chart blue theme & inline readout, split CI OG caches, CoursePinPicker + PersonAutocompleteInput, and Frame-0 hero posters", () => {
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const readRepoFile = (relPath: string) =>
+    fs.readFileSync(path.join(repoRoot, relPath), "utf8");
+
+  it("emits frame-ancestors 'self' only on production custom-domain HTTP headers and never inside <meta> CSP or preview iframe hosts", () => {
+    expect(shouldIncludeFrameAncestorsForHost("apexspeedrun.com")).toBe(true);
+    expect(shouldIncludeFrameAncestorsForHost("www.apexspeedrun.com")).toBe(true);
+    expect(shouldIncludeFrameAncestorsForHost("localhost:3000")).toBe(false);
+    expect(shouldIncludeFrameAncestorsForHost("127.0.0.1:3000")).toBe(false);
+    expect(shouldIncludeFrameAncestorsForHost("ais-dev-demo.us-west2.run.app")).toBe(false);
+    expect(shouldIncludeFrameAncestorsForHost("preview.googleusercontent.com")).toBe(false);
+    expect(shouldIncludeFrameAncestorsForHost("")).toBe(false);
+
+    const lockedHeaderCsp = buildProductionCsp(["'sha256-abc='"], {
+      includeFrameAncestors: true,
+    });
+    const previewHeaderCsp = buildProductionCsp(["'sha256-abc='"], {
+      includeFrameAncestors: false,
+    });
+    expect(lockedHeaderCsp).toContain("frame-ancestors 'self'");
+    expect(previewHeaderCsp).not.toContain("frame-ancestors");
+
+    const staticHtml = injectStaticCspMeta(
+      "<!doctype html><html><head><meta charset=\"UTF-8\" /><script>window.__x=1;</script></head><body></body></html>",
+      { includeFrameAncestors: true },
+    );
+    expect(staticHtml).toContain('http-equiv="Content-Security-Policy"');
+    expect(staticHtml).not.toContain("frame-ancestors");
+  });
+
+  it("aligns static snapshot freshness and live CSV delta cooldown to 5 minutes", () => {
+    expect(STATIC_SNAPSHOT_FRESH_MS).toBe(5 * 60 * 1000);
+    expect(LIVE_CSV_COOLDOWN_MS).toBe(5 * 60 * 1000);
+  });
+
+  it("uses true blue Tailwind tokens in ASRWeeklyActivityChart and zero-shift inline h-5 header readout", () => {
+    const chartSrc = readRepoFile(
+      "src/components/inspector/ASRWeeklyActivityChart.tsx",
+    );
+    const blueBranchMatch = chartSrc.match(/blue:\s*\{[\s\S]*?\}/);
+    expect(blueBranchMatch).not.toBeNull();
+    expect(blueBranchMatch![0]).toContain("bg-blue-500");
+    expect(blueBranchMatch![0]).toContain("text-blue-500");
+    expect(blueBranchMatch![0]).toContain("ring-blue-500");
+    expect(blueBranchMatch![0]).not.toContain("orange");
+    expect(chartSrc).not.toContain("getBoundingClientRect");
+    expect(chartSrc).toContain("pinnedIdx");
+  });
+
+  it("gates deploy.yml with fail-fast typecheck/lint/test and splits OG cache keys with per-bucket .dirty markers", () => {
+    const deployYml = readRepoFile(".github/workflows/deploy.yml");
+    const qualityIdx = deployYml.indexOf("npm run typecheck");
+    const buildIdx = deployYml.indexOf("npm run build");
+    expect(qualityIdx).toBeGreaterThan(-1);
+    expect(buildIdx).toBeGreaterThan(-1);
+    expect(qualityIdx).toBeLessThan(buildIdx);
+    expect(deployYml).toContain("asr-og-backdrops-");
+    expect(deployYml).toContain("asr-og-flags-");
+    expect(deployYml).toContain("asr-og-rendered-");
+
+    const prerenderSrc = readRepoFile("scripts/prerender.ts");
+    expect(prerenderSrc).toContain("og-backdrops.dirty");
+    expect(prerenderSrc).toContain("og-flags.dirty");
+    expect(prerenderSrc).toContain("og-rendered.dirty");
+  });
+
+  it("parses coordinates, Google Maps URLs, reverse-geocode hierarchies, 25m course duplicates, and canonical athlete/setter autocomplete suggestions cleanly", () => {
+    expect(parseAndFormatCoordinates("39.7452, -105.0059")).toEqual({
+      lat: 39.7452,
+      lng: -105.0059,
+      formatted: "39.745200, -105.005900",
+    });
+    expect(parseAndFormatCoordinates("95.0, -105.0")).toBeNull();
+
+    // Prefers !3d!4d pin over @lat,lng viewport center
+    const gmaps = extractCoordsFromMapsUrl(
+      "https://www.google.com/maps/place/Tivoli/@39.740000,-105.010000,17z/data=!4m5!3m4!1s0x0:0x0!8m2!3d39.745218!4d-105.005891",
+    );
+    expect(gmaps?.formatted).toBe("39.745218, -105.005891");
+
+    const qUrl = extractCoordsFromMapsUrl(
+      "https://maps.google.com/?q=40.015,-105.2705",
+    );
+    expect(qUrl?.formatted).toBe("40.015000, -105.270500");
+
+    const rev = parseMapboxReverseFeatures([
+      {
+        place_type: ["locality"],
+        text: "LoDo",
+        context: [
+          { id: "place.1", text: "Denver" },
+          { id: "region.1", text: "Colorado" },
+          { id: "country.1", text: "United States" },
+        ],
+      },
+    ]);
+    expect(rev).toEqual({
+      city: "Denver",
+      state: "Colorado",
+      country: "USA",
+      formatted: "Denver, Colorado, USA",
+    });
+
+    const pins = extractCoursePins([
+      {
+        name: "TIVOLI",
+        parsedCoords: [39.7452, -105.0059],
+        length: "62m",
+      } as CourseData,
+    ]);
+    expect(pins).toHaveLength(1);
+    const dup = findClosestCourseWithinMeters(39.74525, -105.0059, pins, 25);
+    expect(dup?.name).toBe("TIVOLI");
+    expect(dup?.meters).toBeLessThanOrEqual(25);
+    expect(
+      findClosestCourseWithinMeters(39.747, -105.0059, pins, 25),
+    ).toBeNull();
+
+    const suggestions = buildPersonSuggestions(
+      {
+        taylor: {
+          pKey: "taylor",
+          name: "Taylor Carpenter",
+          gender: "F",
+          runs: 18,
+          townFlag: "🇺🇸",
+          countryName: "USA",
+        } as PlayerProfile,
+      },
+      {
+        ryan: {
+          name: "Ryan Ford",
+          sets: 14,
+          leads: 12,
+          assists: 2,
+          impact: 310,
+          townFlag: "🇺🇸",
+          countryName: "USA",
+        },
+      },
+      "course",
+    );
+    expect(suggestions.map((s) => s.name)).toEqual(
+      expect.arrayContaining(["Taylor Carpenter", "Ryan Ford"]),
+    );
+    expect(
+      suggestions.find((s) => s.name === "Taylor Carpenter")?.gender,
+    ).toBe("F");
+
+    // Verify Low-Lift submission boundary: no in-app video upload endpoints in ASRSubmitModal
+    const submitSrc = readRepoFile("src/components/common/ASRSubmitModal.tsx");
+    expect(submitSrc).toContain("CoursePinPicker");
+    expect(submitSrc).toContain("PersonAutocompleteInput");
+    expect(submitSrc).not.toContain("/api/submit");
+  });
+
+  it("synchronizes ?v=2 Frame-0 hero poster URLs across HomeHero, index.html, and injectHomeHeroPreload", () => {
+    const heroSrc = readRepoFile("src/components/views/home/HomeHero.tsx");
+    const indexHtml = readRepoFile("index.html");
+    expect(heroSrc).toContain("posterSrc: `/posters/${slug}.webp?v=2`");
+    expect(indexHtml).toContain("'.webp?v=2'");
+    expect(injectHomeHeroPreload(indexHtml)).toContain(
+      'href="/posters/ben-tivoli.webp?v=2"',
+    );
+    for (const slug of [
+      "ben-tivoli",
+      "joey-harbourfront1",
+      "leon-iron-works",
+      "olof-c4c",
+      "taylor-navfac",
+      "lab-checkpoints",
+    ]) {
+      const p = path.join(repoRoot, "public", "posters", `${slug}.webp`);
+      expect(fs.existsSync(p)).toBe(true);
+      expect(fs.statSync(p).size).toBeGreaterThan(10_000);
+    }
+  });
+});
+
 
 

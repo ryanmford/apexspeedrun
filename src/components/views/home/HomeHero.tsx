@@ -23,7 +23,7 @@ const HERO_VIDEO_ENTRIES: HeroVideoEntry[] = [
 ].map((slug) => ({
   localSrc: `/${slug}.mp4`,
   fallbackSrc: `${RAW_HERO_BASE}/${slug}.mp4`,
-  posterSrc: `/posters/${slug}.webp`,
+  posterSrc: `/posters/${slug}.webp?v=2`,
 }));
 
 const HERO_CROSSFADE_MS = 320;

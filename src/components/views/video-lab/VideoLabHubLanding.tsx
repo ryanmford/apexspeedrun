@@ -215,7 +215,7 @@ function ToolStagePreview({
   return (
     <div className="relative w-[108px] h-[74px] sm:w-[148px] sm:h-[92px] lg:w-full lg:h-auto lg:aspect-video rounded-xl overflow-hidden bg-zinc-950 shrink-0 select-none">
       <ResilientPosterImage
-        src="/posters/leon-iron-works.webp"
+        src="/posters/lab-checkpoints.webp"
         alt="Iron Works left handrail corner marked with vertical red ON YOUR RIGHT laser checkpoint"
         className="absolute inset-0 w-full h-full object-cover object-center opacity-90 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
       />

@@ -162,6 +162,38 @@ export function normalizeCspConnectOrigin(raw?: string | null): string | null {
 
 export interface StaticCspOptions {
   apiOrigin?: string | null;
+  /**
+   * Only valid in HTTP `Content-Security-Policy` response headers.
+   * Always omit (`false`) inside `<meta http-equiv="Content-Security-Policy">`.
+   */
+  includeFrameAncestors?: boolean;
+}
+
+const PREVIEW_IFRAME_HOST_SUFFIXES = [".run.app", ".googleusercontent.com"];
+
+/**
+ * Emits `frame-ancestors 'self'` on production custom-domain origins (e.g. apexspeedrun.com)
+ * while allowing framing on local dev and cloud preview hosts (e.g. AI Studio `.run.app` preview iframe).
+ */
+export function shouldIncludeFrameAncestorsForHost(
+  rawHost?: string | string[] | null,
+): boolean {
+  const first = Array.isArray(rawHost) ? rawHost[0] : rawHost;
+  const candidate = String(first || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const hostname = candidate.split(":")[0];
+  if (!hostname) return false;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return false;
+  if (
+    PREVIEW_IFRAME_HOST_SUFFIXES.some(
+      (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
+    )
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function buildProductionCsp(
@@ -202,6 +234,7 @@ export function buildProductionCsp(
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
+    ...(options?.includeFrameAncestors ? ["frame-ancestors 'self'"] : []),
     `script-src ${scriptTokens}`,
     "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline' https://api.mapbox.com",
@@ -226,7 +259,10 @@ export function injectStaticCspMeta(
     "",
   );
   const hashes = extractInlineScriptHashes(stripped);
-  const csp = buildProductionCsp(hashes, options);
+  const csp = buildProductionCsp(hashes, {
+    ...options,
+    includeFrameAncestors: false,
+  });
   const metaTag = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">`;
   if (/<meta\s+charset=["']UTF-8["']\s*\/?>/i.test(stripped)) {
     return stripped.replace(

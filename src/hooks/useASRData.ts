@@ -97,10 +97,10 @@ function waitForIdleSlot(timeoutMs = 1200): Promise<void> {
   });
 }
 
-// Static deploys rebuild snapshots hourly; keep instant static snapshots authoritative
-// for 35m and throttle direct 4-CSV Google Sheets syncs to 20m unless manually forced.
-const STATIC_SNAPSHOT_FRESH_MS = 35 * 60 * 1000;
-const LIVE_CSV_COOLDOWN_MS = 20 * 60 * 1000;
+// Keep instant static snapshots authoritative for 5m (matching SKILL-039/045 & APW-030)
+// before running an idle-deferred 4-CSV Google Sheets delta check.
+export const STATIC_SNAPSHOT_FRESH_MS = 5 * 60 * 1000;
+export const LIVE_CSV_COOLDOWN_MS = 5 * 60 * 1000;
 const LIVE_SYNC_STAMP_KEY = `${CONFIG.SNAPSHOT_KEY}_live_sync_ts`;
 const RAW_CSV_HASH_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csv_hash_v1`;
 

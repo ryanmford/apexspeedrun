@@ -19,51 +19,42 @@ export const ASRWeeklyActivityChart = ({
   hideWhenEmpty = false,
 }: ActivityChartProps) => {
   const theme = useContext(ThemeContext);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const [hoverData, setHoverData] = useState<{
-    count: number;
-    weekIdx: number;
-    dateStr: string;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  const hasHover = Boolean(hoverData);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
 
   React.useEffect(() => {
-    if (!hasHover) return;
-    const handleGlobalClick = (e: PointerEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        setHoverData(null);
+    if (pinnedIdx === null) return;
+    const handleGlobalPointerDown = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setPinnedIdx(null);
       }
     };
-
-    document.addEventListener("pointerdown", handleGlobalClick);
-
+    document.addEventListener("pointerdown", handleGlobalPointerDown);
     return () => {
-      document.removeEventListener("pointerdown", handleGlobalClick);
+      document.removeEventListener("pointerdown", handleGlobalPointerDown);
     };
-  }, [hasHover]);
+  }, [pinnedIdx]);
 
   const { weeks, totalRuns, t1, t2 } = useMemo(() => {
     const today = new Date();
-    // Reset today to midnight for precise math
     today.setHours(0, 0, 0, 0);
 
     const finalTotalWeeks = 52;
 
     const weekCounts = new Array(finalTotalWeeks).fill(0).map((_, i) => {
-      const diffWeeks = (finalTotalWeeks - 1) - i;
+      const diffWeeks = finalTotalWeeks - 1 - i;
       const wStart = new Date(today);
       wStart.setDate(today.getDate() - today.getDay() - diffWeeks * 7);
+      const formattedStart = wStart.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
       return {
         count: 0,
-        dateStr: `week of ${wStart.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`,
+        shortDateStr: formattedStart,
+        dateStr: `week of ${formattedStart}`,
       };
     });
 
@@ -89,18 +80,21 @@ export const ASRWeeklyActivityChart = ({
         if (diffWeeks >= 0 && diffWeeks < finalTotalWeeks) {
           const weight =
             typeof r.count === "number" && r.count > 0 ? r.count : 1;
-          weekCounts[(finalTotalWeeks - 1) - diffWeeks].count += weight;
+          weekCounts[finalTotalWeeks - 1 - diffWeeks].count += weight;
           runCount += weight;
         }
       }
     });
 
-    const nonZero = weekCounts.map((w) => w.count).filter((c) => c > 0).sort((a, b) => a - b);
-    let t1Val = 1, t2Val = 2;
+    const nonZero = weekCounts
+      .map((w) => w.count)
+      .filter((c) => c > 0)
+      .sort((a, b) => a - b);
+    let t1Val = 1;
+    let t2Val = 2;
     if (nonZero.length > 0) {
       t1Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.25) - 1)];
       t2Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.5) - 1)];
-      
       if (t2Val <= t1Val) t2Val = t1Val + 1;
     }
 
@@ -129,40 +123,75 @@ export const ASRWeeklyActivityChart = ({
 
   const cssColors = {
     orange: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-orange-900/60", "bg-orange-700/80", "bg-orange-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-orange-200", "bg-orange-400", "bg-orange-500"],
+      dark: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-orange-900/60",
+        "bg-orange-700/80",
+        "bg-orange-500",
+      ],
+      light: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-orange-200",
+        "bg-orange-400",
+        "bg-orange-500",
+      ],
       text: "text-orange-500",
       ring: "ring-orange-500",
-      hoverRing: "md:hover:ring-orange-500"
+      hoverRing: "md:hover:ring-orange-500",
     },
     blue: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-orange-900/60", "bg-orange-700/80", "bg-orange-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-orange-200", "bg-orange-400", "bg-orange-500"],
-      text: "text-orange-500",
-      ring: "ring-orange-500",
-      hoverRing: "md:hover:ring-orange-500"
+      dark: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-blue-900/60",
+        "bg-blue-700/80",
+        "bg-blue-500",
+      ],
+      light: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-blue-200",
+        "bg-blue-400",
+        "bg-blue-500",
+      ],
+      text: "text-blue-500",
+      ring: "ring-blue-500",
+      hoverRing: "md:hover:ring-blue-500",
     },
     emerald: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-emerald-900/60", "bg-emerald-700/80", "bg-emerald-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-emerald-200", "bg-emerald-400", "bg-emerald-500"],
+      dark: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-emerald-900/60",
+        "bg-emerald-700/80",
+        "bg-emerald-500",
+      ],
+      light: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-emerald-200",
+        "bg-emerald-400",
+        "bg-emerald-500",
+      ],
       text: "text-emerald-500",
       ring: "ring-emerald-500",
-      hoverRing: "md:hover:ring-emerald-500"
-    }
+      hoverRing: "md:hover:ring-emerald-500",
+    },
   };
 
   const currentColors = cssColors[themeColor] || cssColors.orange;
-  const activeColorSet = theme === "dark" ? currentColors.dark : currentColors.light;
+  const activeColorSet =
+    theme === "dark" ? currentColors.dark : currentColors.light;
+
+  const activeWeekIdx = hoveredIdx !== null ? hoveredIdx : pinnedIdx;
+  const activeWeek =
+    activeWeekIdx !== null && weeks[activeWeekIdx]
+      ? weeks[activeWeekIdx]
+      : null;
 
   if (isLoading) {
     return (
       <div className="flex flex-col gap-2 relative">
-        <div className="flex justify-between items-end mb-1">
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1">
-              52-WEEK ACTIVITY
-            </span>
-          </div>
+        <div className="flex justify-between items-center h-5">
+          <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1">
+            52-WEEK ACTIVITY
+          </span>
           <div className="w-16 h-3 bg-black/10 dark:bg-white/10 rounded animate-pulse" />
         </div>
         <div className="w-full relative pb-1">
@@ -187,7 +216,7 @@ export const ASRWeeklyActivityChart = ({
     if (streaks.activeMonths > 0) {
       return (
         <div className="flex flex-col gap-2">
-          <div className="flex justify-between items-end">
+          <div className="flex justify-between items-center h-5">
             <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1">
               CAREER ACTIVITY
             </span>
@@ -250,30 +279,39 @@ export const ASRWeeklyActivityChart = ({
   }
 
   return (
-    <div ref={wrapperRef} className="flex flex-col gap-2 relative">
-      <div className="flex justify-between items-end mb-1">
-        <div className="flex items-center gap-3">
-          <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1">
-            52-WEEK ACTIVITY
-          </span>
+    <div ref={rootRef} className="flex flex-col gap-2 relative">
+      {/* Zero-shift single-line header (SKILL-056 / APW-032 parity) */}
+      <div className="flex items-center justify-between gap-2 h-5 min-w-0">
+        <div className="flex items-center min-w-0 pl-1">
+          {activeWeek ? (
+            <span className="text-[10px] font-mono font-bold tabular-nums truncate">
+              <span className={currentColors.text}>
+                {activeWeek.count} {activeWeek.count === 1 ? unit : unitPlural}
+              </span>
+              <span className="text-zinc-500 dark:text-zinc-400">
+                {" "}
+                · wk of {activeWeek.shortDateStr}
+              </span>
+            </span>
+          ) : (
+            <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest truncate">
+              52-WEEK ACTIVITY
+            </span>
+          )}
         </div>
-        <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+        <span className="text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0 whitespace-nowrap">
           {totalRuns} {totalRuns === 1 ? unit : unitPlural}
         </span>
       </div>
 
-      <div 
-        ref={scrollContainerRef}
-        className="w-full relative pb-1 no-scrollbar"
-      >
+      <div className="w-full relative pb-1 no-scrollbar">
         <div
-          ref={containerRef}
           className="grid gap-[2px] sm:gap-1 relative w-full"
           style={{
             gridTemplateColumns: `repeat(13, minmax(0, 1fr))`,
           }}
           onPointerLeave={(e) => {
-            if (e.pointerType === "mouse") setHoverData(null);
+            if (e.pointerType === "mouse") setHoveredIdx(null);
           }}
         >
           {weeks.map((week, i) => {
@@ -282,42 +320,33 @@ export const ASRWeeklyActivityChart = ({
             else if (week.count > t1 && week.count <= t2) levelIdx = 2;
             else if (week.count > t2) levelIdx = 3;
 
-            const showTooltip = (el: HTMLButtonElement) => {
-              if (!wrapperRef.current) return;
-              const outerRect = wrapperRef.current.getBoundingClientRect();
-              const rect = el.getBoundingClientRect();
-              const rawX = rect.left - outerRect.left + rect.width / 2;
-              const clampedX = Math.max(
-                75,
-                Math.min(outerRect.width - 75, rawX),
-              );
-              setHoverData({
-                count: week.count,
-                weekIdx: i,
-                dateStr: week.dateStr,
-                x: clampedX,
-                y: rect.top - outerRect.top - 8,
-              });
-            };
+            const isActive = activeWeekIdx === i;
+            const isPinned = pinnedIdx === i;
 
             return (
               <button
                 key={i}
                 type="button"
                 aria-label={`${week.count} ${week.count === 1 ? unit : unitPlural}, ${week.dateStr}`}
+                title={`${week.count} ${week.count === 1 ? unit : unitPlural} (${week.dateStr})`}
                 className={cn(
-                  "w-full aspect-square rounded-[2px] transition-all duration-200 cursor-crosshair z-10 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:z-20",
-                  "md:hover:ring-2 md:hover:ring-opacity-50 md:hover:scale-125 md:hover:z-20",
+                  "w-full aspect-square rounded-[2px] transition-all duration-150 cursor-pointer z-10 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:z-20",
+                  "md:hover:ring-2 md:hover:ring-opacity-60 md:hover:scale-125 md:hover:z-20",
                   currentColors.hoverRing,
-                  hoverData?.weekIdx === i && `ring-2 ring-opacity-50 scale-125 z-20 ${currentColors.ring}`,
+                  isActive &&
+                    `ring-2 ring-opacity-80 scale-125 z-20 ${currentColors.ring}`,
+                  isPinned && "ring-offset-1 ring-offset-transparent",
                   activeColorSet[levelIdx],
                 )}
-                onClick={(e) => showTooltip(e.currentTarget)}
-                onFocus={(e) => showTooltip(e.currentTarget)}
-                onBlur={() => setHoverData(null)}
+                onClick={() => {
+                  setPinnedIdx((prev) => (prev === i ? null : i));
+                }}
+                onFocus={() => setHoveredIdx(i)}
+                onBlur={() => setHoveredIdx(null)}
                 onPointerEnter={(e) => {
-                  if (e.pointerType !== "mouse") return;
-                  showTooltip(e.currentTarget);
+                  if (e.pointerType === "mouse") {
+                    setHoveredIdx(i);
+                  }
                 }}
               />
             );
@@ -352,7 +381,12 @@ export const ASRWeeklyActivityChart = ({
             <span className="text-[10px] font-black uppercase tracking-wider opacity-50">
               STREAK
             </span>
-            <span className={cn("font-mono text-xs font-black tabular-nums", streaks.currentMonthStreak > 0 && currentColors.text)}>
+            <span
+              className={cn(
+                "font-mono text-xs font-black tabular-nums",
+                streaks.currentMonthStreak > 0 && currentColors.text,
+              )}
+            >
               {streaks.currentMonthStreak}m
             </span>
           </div>
@@ -363,31 +397,6 @@ export const ASRWeeklyActivityChart = ({
             <span className="font-mono text-xs font-black tabular-nums">
               {streaks.bestMonthStreak}m
             </span>
-          </div>
-        </div>
-      )}
-
-      {hoverData && (
-        <div
-          className={cn(
-            "absolute z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full px-2.5 py-1.5 rounded-lg text-xs shadow-xl border asr-fade-in",
-            theme === "dark"
-              ? "bg-zinc-950 border-white/[0.12] text-zinc-100"
-              : "bg-white border-black/[0.12] text-zinc-900",
-          )}
-          style={{
-            left: hoverData.x,
-            top: hoverData.y,
-            minWidth: "max-content",
-          }}
-        >
-          <div className="font-bold flex items-center gap-1.5 leading-none mb-1">
-            <span className={currentColors.text}>
-              {hoverData.count} {hoverData.count === 1 ? unit : unitPlural}
-            </span>
-          </div>
-          <div className={cn("text-[10px] leading-none", "theme-text-muted")}>
-            {hoverData.dateStr}
           </div>
         </div>
       )}
