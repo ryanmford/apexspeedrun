@@ -53,14 +53,14 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
     [searchParams],
   );
 
-  // Header primary action registered by active tool (Stopwatch or Compare)
-  const [headerPrimaryAction, setHeaderPrimaryAction] = useState<{
+  // Contextual utility action registered by Stopwatch (e.g., Replace clip)
+  const [headerSecondaryAction, setHeaderSecondaryAction] = useState<{
     label: string;
-    disabled: boolean;
+    disabled?: boolean;
     onClick: () => void;
   } | null>(null);
 
-  // Zero-reupload clip handoff buffers across Hub, Stopwatch, Compare, and Checkpoints
+  // Zero-reupload clip handoff buffers from Hub into Stopwatch, Compare, and Checkpoints
   const [pendingTimerFile, setPendingTimerFile] = useState<File | null>(null);
   const [promotedTimerClip, setPromotedTimerClip] =
     useState<StudioSharedClip | null>(null);
@@ -75,12 +75,12 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
     string | undefined
   >(undefined);
 
-  // Session clip memory so switching tabs via header lets you reuse your loaded clip in 1 tap
+  // Session clip memory so returning to Hub lets you reuse a loaded clip in 1 tap
   const [sessionClip, setSessionClip] = useState<StudioSharedClip | null>(null);
 
   const handleSelectTool = useCallback(
     (nextTool: StudioToolId) => {
-      setHeaderPrimaryAction(null);
+      setHeaderSecondaryAction(null);
       const next = new URLSearchParams(searchParams);
       if (nextTool === "hub") {
         next.delete("tool");
@@ -126,17 +126,11 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
   }
 
   return (
-    <div
-      className={
-        activeTool === "hub"
-          ? "w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100"
-          : "w-full min-h-dvh lg:h-dvh overflow-x-hidden lg:overflow-hidden flex flex-col bg-zinc-950 text-zinc-100"
-      }
-    >
+    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
       <StudioHeader
         activeTool={activeTool}
         onSelectTool={handleSelectTool}
-        primaryAction={activeTool === "hub" ? null : headerPrimaryAction}
+        secondaryAction={activeTool === "timer" ? headerSecondaryAction : null}
       />
 
       {activeTool === "hub" && (
@@ -180,18 +174,7 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
             onConsumePromotedClip={() => setPromotedTimerClip(null)}
             sessionClip={sessionClip}
             onSessionClipChange={setSessionClip}
-            onRegisterExportTrigger={setHeaderPrimaryAction}
-            onPromoteToCompare={(clip) => {
-              setSessionClip(clip);
-              setPromotedCompareClip(clip);
-              handleSelectTool("compare");
-            }}
-            onPromoteToCheckpoints={(clip) => {
-              setSessionClip(clip);
-              setPendingCheckpointFile(clip.file);
-              setPendingCheckpointCourse(clip.courseName);
-              handleSelectTool("checkpoints");
-            }}
+            onRegisterReplaceTrigger={setHeaderSecondaryAction}
           />
         </React.Suspense>
       )}
@@ -205,17 +188,6 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
             onConsumePromotedClip={() => setPromotedCompareClip(null)}
             sessionClip={sessionClip}
             onSessionClipChange={setSessionClip}
-            onPromoteToTimer={(clip) => {
-              setSessionClip(clip);
-              setPromotedTimerClip(clip);
-              handleSelectTool("timer");
-            }}
-            onPromoteToCheckpoints={(file, label) => {
-              setPendingCheckpointFile(file);
-              setPendingCheckpointCourse(label);
-              handleSelectTool("checkpoints");
-            }}
-            onRegisterExportTrigger={setHeaderPrimaryAction}
           />
         </React.Suspense>
       )}

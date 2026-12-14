@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import {
@@ -466,6 +466,35 @@ export function StudioHubLanding({
     null,
   );
   const [sampleError, setSampleError] = useState<string | null>(null);
+  const timerInputRef = useRef<HTMLInputElement>(null);
+  const compareInputRef = useRef<HTMLInputElement>(null);
+  const checkpointsInputRef = useRef<HTMLInputElement>(null);
+
+  const handleLaunchToolPicker = useCallback(
+    (toolId: Exclude<StudioToolId, "hub">) => {
+      if (toolId === "timer") {
+        void import("./ASRStopwatchTool");
+        if (timerInputRef.current) {
+          timerInputRef.current.click();
+          return;
+        }
+      } else if (toolId === "compare") {
+        void import("./ASRCompareTool");
+        if (compareInputRef.current) {
+          compareInputRef.current.click();
+          return;
+        }
+      } else {
+        void import("../ASRVideoAnnotator");
+        if (checkpointsInputRef.current) {
+          checkpointsInputRef.current.click();
+          return;
+        }
+      }
+      onSelectTool(toolId);
+    },
+    [onSelectTool],
+  );
 
   const savedCheckpointDraft = useMemo<AnnotatorProjectV2 | null>(() => {
     try {
@@ -562,6 +591,48 @@ export function StudioHubLanding({
 
   return (
     <main className="flex-1 min-h-0 overflow-y-auto bg-zinc-950 text-zinc-100 flex flex-col">
+      {/* Hidden sr-only native file pickers triggered synchronously on 1st Hub card tap */}
+      <input
+        ref={timerInputRef}
+        type="file"
+        tabIndex={-1}
+        aria-hidden="true"
+        accept="video/mp4,video/quicktime,video/webm,video/*"
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onQuickLoadStopwatchFile(f);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={compareInputRef}
+        type="file"
+        multiple
+        tabIndex={-1}
+        aria-hidden="true"
+        accept="video/mp4,video/quicktime,video/webm,video/*"
+        className="sr-only"
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []).slice(0, 4);
+          if (files.length > 0) onQuickLoadCompareFiles(files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={checkpointsInputRef}
+        type="file"
+        tabIndex={-1}
+        aria-hidden="true"
+        accept="video/mp4,video/quicktime,video/webm,video/*"
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onQuickLoadCheckpointFile(f);
+          e.target.value = "";
+        }}
+      />
+
       <div className="w-full max-w-6xl mx-auto my-auto px-4 sm:px-8 py-4 sm:py-8 flex flex-col justify-start gap-4 sm:gap-6 lg:gap-7">
         {/* Compact left-aligned header */}
         <section className="max-w-2xl space-y-1 sm:space-y-1.5 text-left shrink-0">
@@ -584,7 +655,7 @@ export function StudioHubLanding({
               <button
                 key={card.id}
                 type="button"
-                onClick={() => onSelectTool(card.id)}
+                onClick={() => handleLaunchToolPicker(card.id)}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setDragTarget(card.id);
@@ -642,7 +713,9 @@ export function StudioHubLanding({
                 </div>
 
                 <div className="shrink-0 lg:pt-3 lg:border-t lg:border-zinc-800/80 flex items-center justify-between text-xs sm:text-sm font-semibold text-zinc-300 group-hover:text-white transition-colors">
-                  <span className="hidden lg:inline">Open tool</span>
+                  <span className="hidden lg:inline">
+                    {card.id === "compare" ? "Load videos" : "Load video"}
+                  </span>
                   <ArrowRight
                     size={17}
                     className="text-zinc-500 group-hover:text-white group-hover:translate-x-0.5 transition-all duration-150 shrink-0"

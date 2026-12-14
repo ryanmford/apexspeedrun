@@ -2,25 +2,19 @@ import React from "react";
 import {
   ArrowRight,
   ChevronDown,
-  Download,
   FileJson,
   Image as ImageIcon,
-  RotateCcw,
-  Share2,
   Upload,
-  X,
 } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import type { RulesQaSummary } from "../../../lib/annotator-utils";
-import {
-  canShareMediaBlob,
-  type ExportMaxDimension,
-  type ExportQualityPreset,
-  type Mp4ExportProgress,
-  type Mp4ExportResult,
-  estimateMp4SizeMb,
-  shareMediaBlob,
+import type {
+  ExportMaxDimension,
+  ExportQualityPreset,
+  Mp4ExportProgress,
+  Mp4ExportResult,
 } from "../../../lib/annotator-export";
+import { StudioExportModal } from "../studio/StudioExportModal";
 
 export interface AnnotatorExportModalProps {
   exportTargetTag: string;
@@ -43,6 +37,8 @@ export interface AnnotatorExportModalProps {
   freezeSfx: boolean;
   setFreezeSfx: React.Dispatch<React.SetStateAction<boolean>>;
   fps: 24 | 30 | 60;
+  setFps: React.Dispatch<React.SetStateAction<24 | 30 | 60>>;
+  nativeFps?: 24 | 30 | 60 | null;
   mp4Progress: Mp4ExportProgress | null;
   mp4Error: string | null;
   mp4Result: { result: Mp4ExportResult; url: string } | null;
@@ -70,8 +66,6 @@ export const AnnotatorExportModal = React.memo(
     qa,
     isTrimmed,
     webCodecsSupported,
-    isSourceAbove1080p,
-    sourceResTag,
     sourceWidth,
     sourceHeight,
     exportMaxDim,
@@ -83,6 +77,8 @@ export const AnnotatorExportModal = React.memo(
     freezeSfx,
     setFreezeSfx,
     fps,
+    setFps,
+    nativeFps,
     mp4Progress,
     mp4Error,
     mp4Result,
@@ -101,369 +97,136 @@ export const AnnotatorExportModal = React.memo(
     onExportProjectJson,
     onTriggerLoadJson,
   }: AnnotatorExportModalProps) => {
-    const standardMb = estimateMp4SizeMb(
-      sourceWidth,
-      sourceHeight,
-      exportMaxDim,
-      fps,
-      qa.outputDurationSec,
-      "standard",
-    );
-    const masterMb = estimateMp4SizeMb(
-      sourceWidth,
-      sourceHeight,
-      exportMaxDim,
-      fps,
-      qa.outputDurationSec,
-      "master",
-    );
+    const qaWarnings = [
+      !qa.hasStartBlock ? "No TIME START" : null,
+      !qa.hasStopBlock ? "No TIME STOP" : null,
+      qa.checkpointMismatch && qa.expectedCheckpoints
+        ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP marked`
+        : null,
+      qa.outsideTrimCount > 0 ? `${qa.outsideTrimCount} outside trim` : null,
+    ].filter(Boolean);
 
-    const isFinished = Boolean(mp4Result && !mp4Progress);
+    const subtitle = `${courseName.trim() || videoFilename} · ${keyframesCount} CP · ${qa.outputDurationSec.toFixed(2)}s${
+      isTrimmed ? " (trimmed)" : ""
+    }`;
 
     return (
-      <div
-        className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4"
-        onClick={() => {
-          if (!mp4Progress) onClose();
-        }}
-      >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-lg max-h-[90dvh] overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col"
-        >
-          {/* Pinned Non-Scrolling Header */}
-          <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between shrink-0 bg-zinc-950">
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-                {isFinished ? "Ready" : "Export"}
-              </h2>
-              <p className="text-xs mt-0.5 font-mono tabular-nums text-zinc-400 truncate">
-                {courseName.trim() || videoFilename} · {keyframesCount} CP ·{" "}
-                {qa.outputDurationSec.toFixed(2)}
-                {isTrimmed ? " (trimmed)" : ""}
-              </p>
+      <StudioExportModal
+        subtitle={subtitle}
+        shareTitle={courseName.trim() || "APEX SPEED RUN Course"}
+        webCodecsSupported={webCodecsSupported}
+        canvasWidth={sourceWidth}
+        canvasHeight={sourceHeight}
+        outputDurationSec={qa.outputDurationSec}
+        nativeFps={nativeFps}
+        maxDimension={exportMaxDim}
+        onChangeMaxDimension={(dim) => setExportMaxDim(dim)}
+        fps={fps}
+        onChangeFps={(nextFps) => setFps(nextFps)}
+        quality={exportQuality}
+        onChangeQuality={(q) => setExportQuality(q)}
+        toggles={[
+          {
+            id: "checkpoints-audio",
+            label: "Audio",
+            checked: exportIncludeAudio,
+            onChange: (next) => setExportIncludeAudio(next),
+          },
+          {
+            id: "checkpoints-freeze-sfx",
+            label: "Freeze sound",
+            checked: freezeSfx,
+            onChange: (next) => setFreezeSfx(next),
+          },
+        ]}
+        noticeBanner={
+          qaWarnings.length > 0 ? (
+            <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 leading-relaxed">
+              <span className="font-semibold text-amber-300">Note: </span>
+              {qaWarnings.join(" · ")}
             </div>
+          ) : null
+        }
+        progress={mp4Progress}
+        error={mp4Error}
+        result={mp4Result}
+        onClearResult={onClearMp4Result}
+        onStartExport={onStartMp4Export}
+        onCancelExport={onCancelMp4Export}
+        onClose={onClose}
+        extraFinishedAction={
+          missingCoursesCount > 0 ? (
             <button
               type="button"
-              disabled={Boolean(mp4Progress)}
-              onClick={onClose}
-              aria-label="Close export modal"
-              className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 disabled:opacity-30 inline-flex items-center justify-center cursor-pointer shrink-0"
+              onClick={onNextMissingAfterExport}
+              className="min-h-[44px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <X size={16} />
+              <span>Next course</span>
+              <ArrowRight size={13} />
             </button>
-          </div>
-
-          {/* Independently Scrollable Modal Body */}
-          <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-4">
-            {!webCodecsSupported && (
-              <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200">
-                Video export requires Chrome, Edge, or Safari 16.4+.
-              </div>
-            )}
-
-            {isFinished && mp4Result ? (
-              <div className="flex flex-col gap-3.5">
-                {mp4Result.result.didFallbackTo1080p && (
-                  <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200">
-                    Browser capped export at 1080p.
-                  </div>
+          ) : null
+        }
+        footerSlot={
+          <div className="pt-2 border-t border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setShowMoreExportOptions((v) => !v)}
+              className="w-full flex items-center justify-between py-1 text-xs font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            >
+              <span>More</span>
+              <ChevronDown
+                size={14}
+                className={cn(
+                  "transition-transform",
+                  showMoreExportOptions && "rotate-180",
                 )}
+              />
+            </button>
 
-                <video
-                  src={mp4Result.url}
-                  controls
-                  playsInline
-                  className="w-full max-h-[38dvh] object-contain rounded-lg bg-black border border-zinc-800"
-                />
-
-                <p className="text-xs font-mono tabular-nums text-zinc-400">
-                  {mp4Result.result.width}×{mp4Result.result.height} ·{" "}
-                  {mp4Result.result.durationSec.toFixed(2)} ·{" "}
-                  {(mp4Result.result.blob.size / (1024 * 1024)).toFixed(2)} MB
-                </p>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={mp4Result.url}
-                    download={mp4Result.result.filename}
-                    className="flex-1 min-w-[140px] h-10 px-4 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Download size={14} />
-                    <span>Download</span>
-                  </a>
-
-                  {canShareMediaBlob(
-                    mp4Result.result.blob,
-                    mp4Result.result.filename,
-                  ) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void shareMediaBlob(
-                          mp4Result.result.blob,
-                          mp4Result.result.filename,
-                          courseName.trim() || "APEX SPEED RUN Course",
-                        );
-                      }}
-                      className="h-10 px-3.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                    >
-                      <Share2 size={13} />
-                      <span>Share</span>
-                    </button>
-                  )}
-
-                  {missingCoursesCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={onNextMissingAfterExport}
-                      className="h-10 px-3.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                    >
-                      <span>Next course</span>
-                      <ArrowRight size={13} />
-                    </button>
-                  )}
-                </div>
+            {showMoreExportOptions && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isExportingCover}
+                  onClick={() => void onExportCoverPng()}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
+                >
+                  <ImageIcon size={13} />
+                  <span>{isExportingCover ? "Saving..." : "Cover"}</span>
+                </button>
 
                 <button
                   type="button"
-                  onClick={onClearMp4Result}
-                  className="self-start inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                  disabled={isExportingGuide}
+                  onClick={() => void onExportGuideSheet()}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
                 >
-                  <RotateCcw size={12} />
-                  <span>Edit settings</span>
+                  <ImageIcon size={13} />
+                  <span>{isExportingGuide ? "Saving..." : "Guide sheet"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onExportProjectJson}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
+                >
+                  <FileJson size={13} />
+                  <span>Save draft</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onTriggerLoadJson}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
+                >
+                  <Upload size={13} />
+                  <span>Load draft</span>
                 </button>
               </div>
-            ) : (
-              <>
-                {(!qa.hasStartBlock ||
-                  !qa.hasStopBlock ||
-                  qa.checkpointMismatch ||
-                  qa.outsideTrimCount > 0) && (
-                  <div className="p-3 rounded-lg border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 leading-relaxed">
-                    <span className="font-semibold text-amber-300">Note: </span>
-                    {[
-                      !qa.hasStartBlock ? "No TIME START" : null,
-                      !qa.hasStopBlock ? "No TIME STOP" : null,
-                      qa.checkpointMismatch && qa.expectedCheckpoints
-                        ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP marked`
-                        : null,
-                      qa.outsideTrimCount > 0
-                        ? `${qa.outsideTrimCount} outside trim`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                )}
-
-                {/* Quality, Resolution & Audio */}
-                <div className="flex flex-col gap-3 text-xs">
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-zinc-400 font-medium">Quality</span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={Boolean(mp4Progress)}
-                        onClick={() => setExportQuality("standard")}
-                        className={cn(
-                          "px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer flex flex-col gap-0.5",
-                          exportQuality === "standard"
-                            ? "border-white bg-zinc-900 text-white"
-                            : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200",
-                        )}
-                      >
-                        <span className="font-semibold text-zinc-100">
-                          Standard
-                        </span>
-                        <span className="font-mono tabular-nums text-zinc-400">
-                          {standardMb > 0 ? `~${standardMb} MB` : "Fast share"}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={Boolean(mp4Progress)}
-                        onClick={() => setExportQuality("master")}
-                        className={cn(
-                          "px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer flex flex-col gap-0.5",
-                          exportQuality === "master"
-                            ? "border-white bg-zinc-900 text-white"
-                            : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200",
-                        )}
-                      >
-                        <span className="font-semibold text-zinc-100">Max</span>
-                        <span className="font-mono tabular-nums text-zinc-400">
-                          {masterMb > 0 ? `~${masterMb} MB` : "Full quality"}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {isSourceAbove1080p && (
-                    <div className="flex items-center justify-between gap-3 pt-0.5">
-                      <span className="text-zinc-400 font-medium">Size</span>
-                      <div className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-8 font-mono tabular-nums">
-                        <button
-                          type="button"
-                          disabled={Boolean(mp4Progress)}
-                          onClick={() => setExportMaxDim(3840)}
-                          className={cn(
-                            "px-3 h-full cursor-pointer transition-colors",
-                            exportMaxDim === 3840
-                              ? "bg-white text-zinc-950 font-semibold"
-                              : "text-zinc-400 hover:text-white",
-                          )}
-                        >
-                          {sourceResTag}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={Boolean(mp4Progress)}
-                          onClick={() => setExportMaxDim(1920)}
-                          className={cn(
-                            "px-3 h-full border-l border-zinc-800 cursor-pointer transition-colors",
-                            exportMaxDim === 1920
-                              ? "bg-white text-zinc-950 font-semibold"
-                              : "text-zinc-400 hover:text-white",
-                          )}
-                        >
-                          1080p
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2.5 pt-1 text-zinc-300">
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        disabled={Boolean(mp4Progress)}
-                        checked={exportIncludeAudio}
-                        onChange={(e) =>
-                          setExportIncludeAudio(e.target.checked)
-                        }
-                        className="w-4 h-4 accent-white rounded"
-                      />
-                      <span>Audio</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        disabled={Boolean(mp4Progress)}
-                        checked={freezeSfx}
-                        onChange={(e) => setFreezeSfx(e.target.checked)}
-                        className="w-4 h-4 accent-white rounded"
-                      />
-                      <span>Freeze sound</span>
-                    </label>
-                  </div>
-                </div>
-
-                {mp4Progress ? (
-                  <div className="flex flex-col gap-2.5 p-3.5 rounded-lg border border-zinc-800 bg-zinc-900">
-                    <div className="flex items-center justify-between text-xs font-mono tabular-nums text-zinc-200">
-                      <span className="truncate">{mp4Progress.detail}</span>
-                      <span className="font-semibold shrink-0 ml-2">
-                        {mp4Progress.percent}%
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-                      <div
-                        className="h-full bg-white transition-all duration-150"
-                        style={{ width: `${mp4Progress.percent}%` }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onCancelMp4Export}
-                      className="self-end px-3 h-8 rounded-lg border border-zinc-700 text-zinc-300 hover:text-white text-xs font-medium cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!webCodecsSupported}
-                    onClick={() => void onStartMp4Export()}
-                    className="w-full h-10 px-4 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Download size={15} />
-                    <span>Export</span>
-                  </button>
-                )}
-
-                {mp4Error && (
-                  <p className="text-xs text-red-400 leading-relaxed">
-                    {mp4Error}
-                  </p>
-                )}
-              </>
             )}
-
-            {/* Collapsed-by-default Secondary Utilities */}
-            <div className="pt-2 border-t border-zinc-800">
-              <button
-                type="button"
-                onClick={() => setShowMoreExportOptions((v) => !v)}
-                className="w-full flex items-center justify-between py-1 text-xs font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer"
-              >
-                <span>More</span>
-                <ChevronDown
-                  size={14}
-                  className={cn(
-                    "transition-transform",
-                    showMoreExportOptions && "rotate-180",
-                  )}
-                />
-              </button>
-
-              {showMoreExportOptions && (
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={isExportingCover}
-                    onClick={() => void onExportCoverPng()}
-                    className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
-                  >
-                    <ImageIcon size={13} />
-                    <span>{isExportingCover ? "Saving..." : "Cover"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isExportingGuide}
-                    onClick={() => void onExportGuideSheet()}
-                    className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
-                  >
-                    <ImageIcon size={13} />
-                    <span>{isExportingGuide ? "Saving..." : "Guide sheet"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onExportProjectJson}
-                    className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
-                  >
-                    <FileJson size={13} />
-                    <span>Save draft</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onTriggerLoadJson}
-                    className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 text-xs font-medium cursor-pointer"
-                  >
-                    <Upload size={13} />
-                    <span>Load draft</span>
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
     );
   },
 );

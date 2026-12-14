@@ -187,9 +187,9 @@ export const AnnotatorSidebar = React.memo(
           : null;
 
     return (
-      <aside className="w-full lg:w-[390px] xl:w-[410px] shrink-0 flex flex-col min-h-0 border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100">
+      <aside className="w-full flex-1 lg:flex-none lg:w-[390px] xl:w-[410px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100">
         {/* Tool Palette — 2-Column Spatial Pairing */}
-        <div className="p-3.5 flex flex-col gap-2.5 shrink-0 border-b border-zinc-800">
+        <div className="p-2.5 lg:p-3.5 flex flex-col gap-2 shrink-0 border-b border-zinc-800">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold text-zinc-200">
               {nearbyKeyframe
@@ -203,8 +203,8 @@ export const AnnotatorSidebar = React.memo(
               )}
             >
               {nearbyKeyframe
-                ? `Same pause · ${nearbyKeyframe.time.toFixed(2)}`
-                : `New pause · ${currentTime.toFixed(2)}`}
+                ? nearbyKeyframe.time.toFixed(2)
+                : currentTime.toFixed(2)}
             </span>
           </div>
 
@@ -228,7 +228,7 @@ export const AnnotatorSidebar = React.memo(
                   onClick={() => startTool(toolId)}
                   title={`${preset.fullLabel} (Key ${preset.hotkey})`}
                   className={cn(
-                    "px-2.5 h-10 rounded-lg border text-xs font-semibold tracking-tight transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-35 cursor-pointer",
+                    "px-2.5 h-9 lg:h-10 rounded-lg border text-xs font-semibold tracking-tight transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-35 cursor-pointer",
                     isActive
                       ? "bg-zinc-800 border-white text-white"
                       : isSuggestedNext
@@ -296,41 +296,9 @@ export const AnnotatorSidebar = React.memo(
 
           <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70">
             {keyframes.length === 0 ? (
-              <div className="p-4 space-y-2.5 text-left text-zinc-400">
-                <p className="text-xs font-semibold text-zinc-200">
-                  3-step workflow
-                </p>
-                <ol className="text-xs space-y-2 leading-relaxed list-decimal list-inside">
-                  <li>
-                    <span className="font-semibold text-zinc-200">
-                      TIME START:
-                    </span>{" "}
-                    Pause on first contact, press{" "}
-                    <span className="font-mono text-zinc-200">1</span>, and
-                    click 4 corners (or drag a box).
-                  </li>
-                  <li>
-                    <span className="font-semibold text-zinc-200">
-                      Checkpoints:
-                    </span>{" "}
-                    Draw <span className="text-zinc-200">ON YOUR LEFT</span> (
-                    <span className="font-mono">3</span>),{" "}
-                    <span className="text-zinc-200">ON YOUR RIGHT</span> (
-                    <span className="font-mono">4</span>),{" "}
-                    <span className="text-zinc-200">GO OVER</span> (
-                    <span className="font-mono">7</span>), or{" "}
-                    <span className="text-zinc-200">GO UNDER</span> (
-                    <span className="font-mono">8</span>). Combine on one pause
-                    for gates.
-                  </li>
-                  <li>
-                    <span className="font-semibold text-zinc-200">
-                      TIME STOP:
-                    </span>{" "}
-                    Mark final contact (<span className="font-mono">2</span>),
-                    then hit Export.
-                  </li>
-                </ol>
+              <div className="p-4 text-left text-xs text-zinc-400 leading-relaxed">
+                No checkpoints yet. Scrub to first contact and choose TIME
+                START, add mid-course checkpoints, then mark TIME STOP.
               </div>
             ) : (
               keyframes.map((kf) => {
@@ -357,7 +325,7 @@ export const AnnotatorSidebar = React.memo(
                       key={kf.id}
                       onClick={() => {
                         setSelectedKeyframeId(kf.id);
-                        seekToTime(kf.time, true);
+                        seekToTime(kf.time, false);
                       }}
                       className="px-3.5 py-2 flex items-center gap-2.5 hover:bg-zinc-900/60 transition-colors cursor-pointer"
                     >
@@ -398,7 +366,7 @@ export const AnnotatorSidebar = React.memo(
                           e.stopPropagation();
                           deleteKeyframe(kf.id);
                         }}
-                        className="p-1 rounded-md text-zinc-500 hover:text-red-400 hover:bg-zinc-800 cursor-pointer shrink-0"
+                        className="w-8 h-8 inline-flex items-center justify-center rounded-md text-zinc-500 hover:text-red-400 hover:bg-zinc-800 cursor-pointer shrink-0 -mr-1.5"
                       >
                         <Trash2 size={13} />
                       </button>
@@ -433,7 +401,7 @@ export const AnnotatorSidebar = React.memo(
                     key={kf.id}
                     onClick={() => {
                       setSelectedKeyframeId(kf.id);
-                      seekToTime(kf.time, true);
+                      seekToTime(kf.time, false);
                     }}
                     className="p-3 flex flex-col gap-2 bg-zinc-900/75 transition-colors cursor-pointer"
                   >
@@ -734,52 +702,38 @@ export const AnnotatorSidebar = React.memo(
           </div>
         </div>
 
-        {/* Pre-Flight QA + Single Preview Full Edit Footer (Export lives solely in top-right header) */}
-        <div className="px-3.5 py-3 border-t border-zinc-800 bg-zinc-950 shrink-0 flex flex-col gap-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2.5 font-medium">
-              <span
-                className={
-                  qa.hasStartBlock ? "text-zinc-100" : "text-zinc-500"
-                }
-              >
-                {qa.hasStartBlock ? "✓" : "○"} TIME START
-              </span>
-              <span
-                className={qa.hasStopBlock ? "text-zinc-100" : "text-zinc-500"}
-              >
-                {qa.hasStopBlock ? "✓" : "○"} TIME STOP
-              </span>
-              <span
-                className={cn(
-                  "font-mono tabular-nums",
-                  qa.checkpointMismatch
-                    ? "text-amber-300 font-semibold"
-                    : "text-zinc-400",
-                )}
-                title={
-                  qa.expectedCheckpoints
-                    ? `Course database lists ${qa.expectedCheckpoints} checkpoints`
-                    : undefined
-                }
-              >
-                {qa.expectedCheckpoints
-                  ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP`
-                  : `${qa.checkpointCount} CP`}
-              </span>
-              {qa.outsideTrimCount > 0 && (
-                <span className="text-amber-300">
-                  {qa.outsideTrimCount} outside trim
-                </span>
+        {/* Single-Row Pre-Flight QA + Preview Footer */}
+        <div className="px-3 py-2 border-t border-zinc-800 bg-zinc-950 shrink-0 flex items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 font-medium min-w-0">
+            <span
+              className={qa.hasStartBlock ? "text-zinc-100" : "text-zinc-500"}
+            >
+              {qa.hasStartBlock ? "✓" : "○"} TIME START
+            </span>
+            <span
+              className={qa.hasStopBlock ? "text-zinc-100" : "text-zinc-500"}
+            >
+              {qa.hasStopBlock ? "✓" : "○"} TIME STOP
+            </span>
+            <span
+              className={cn(
+                "font-mono tabular-nums",
+                qa.checkpointMismatch
+                  ? "text-amber-300 font-semibold"
+                  : "text-zinc-400",
               )}
-              {qa.shortFreezes.length > 0 && (
-                <span className="text-amber-300">
-                  {qa.shortFreezes.length} pause &lt;0.30
-                </span>
-              )}
-            </div>
-            <span className="font-mono tabular-nums text-zinc-400">
-              Length {qa.outputDurationSec.toFixed(2)}
+              title={
+                qa.expectedCheckpoints
+                  ? `Course database lists ${qa.expectedCheckpoints} checkpoints`
+                  : undefined
+              }
+            >
+              {qa.expectedCheckpoints
+                ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP`
+                : `${qa.checkpointCount} CP`}
+            </span>
+            <span className="font-mono tabular-nums text-zinc-500">
+              {qa.outputDurationSec.toFixed(2)}s
             </span>
           </div>
 
@@ -788,9 +742,9 @@ export const AnnotatorSidebar = React.memo(
               type="button"
               onClick={onPlayFullPreview}
               title="Preview full edit with checkpoint pauses"
-              className="w-full h-9 px-3 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Play size={12} />
+              <Play size={11} />
               <span>Preview</span>
             </button>
           )}

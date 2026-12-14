@@ -1,12 +1,12 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Video } from "lucide-react";
 import type { StudioToolId } from "../../../lib/studio-export";
 
 export interface StudioHeaderProps {
   activeTool: StudioToolId;
   onSelectTool: (tool: StudioToolId) => void;
-  primaryAction?: {
+  secondaryAction?: {
     label: string;
     disabled?: boolean;
     onClick: () => void;
@@ -16,7 +16,7 @@ export interface StudioHeaderProps {
 export function StudioHeader({
   activeTool,
   onSelectTool,
-  primaryAction,
+  secondaryAction,
 }: StudioHeaderProps) {
   return (
     <header className="pt-[var(--safe-top)] border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0">
@@ -53,17 +53,19 @@ export function StudioHeader({
           </button>
         </div>
 
-        {/* Zone 2: Single contextual primary action */}
+        {/* Zone 2: Single contextual utility action (e.g., Replace clip) */}
         <div className="flex items-center justify-end shrink-0">
-          {primaryAction ? (
+          {secondaryAction ? (
             <button
               type="button"
-              disabled={primaryAction.disabled}
-              onClick={primaryAction.onClick}
-              className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] sm:min-h-[40px] rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              disabled={secondaryAction.disabled}
+              onClick={secondaryAction.onClick}
+              aria-label={secondaryAction.label}
+              title={secondaryAction.label}
+              className="inline-flex items-center justify-center gap-1.5 min-w-[44px] sm:w-auto px-3 min-h-[44px] sm:min-h-[36px] rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-200 hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Download size={14} />
-              <span>{primaryAction.label}</span>
+              <Video size={14} />
+              <span>{secondaryAction.label}</span>
             </button>
           ) : null}
         </div>

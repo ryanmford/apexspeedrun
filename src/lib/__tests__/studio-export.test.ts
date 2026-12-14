@@ -228,6 +228,18 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       path.join(root, "src/components/views/annotator/AnnotatorExportModal.tsx"),
       "utf8",
     );
+    const studioExportModalSrc = fs.readFileSync(
+      path.join(root, "src/components/views/studio/StudioExportModal.tsx"),
+      "utf8",
+    );
+    const studioViewSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRStudioView.tsx"),
+      "utf8",
+    );
+    const annotatorViewSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
+      "utf8",
+    );
     const hubSrc = fs.readFileSync(
       path.join(root, "src/components/views/studio/StudioHubLanding.tsx"),
       "utf8",
@@ -259,18 +271,42 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       expect(src).toContain("flex-nowrap");
     }
 
-    // 3. Simplified Export CTAs free of MP4 jargon
+    // 3. Unified Export popout modal across all 3 tools with 4K + native FPS defaults & zero buried Options drawers [SPEED-084]
     expect(stopwatchSrc).toContain("<span>Export</span>");
+    expect(stopwatchSrc).toContain("StudioExportModal");
+    expect(stopwatchSrc).toContain("useState<ExportMaxDimension>(3840)");
+    expect(stopwatchSrc).toContain('useState<ExportQualityPreset>("master")');
+    expect(stopwatchSrc).not.toContain("mobileOptionsOpen");
+    expect(stopwatchSrc).not.toContain("Options ·");
     expect(stopwatchSrc).not.toContain("Export MP4");
     expect(stopwatchSrc).not.toContain("Export Timed MP4");
+
     expect(compareSrc).toContain("<span>Export</span>");
+    expect(compareSrc).toContain("StudioExportModal");
+    expect(compareSrc).toContain("useState<ExportMaxDimension>(3840)");
+    expect(compareSrc).toContain('useState<ExportQualityPreset>("master")');
+    expect(compareSrc).not.toContain("mobileOptionsOpen");
+    expect(compareSrc).not.toContain("Options ·");
     expect(compareSrc).not.toContain("Export MP4");
     expect(compareSrc).not.toContain("Compare MP4");
-    expect(exportModalSrc).toContain("<span>Export</span>");
-    expect(exportModalSrc).not.toContain("Render &amp; download");
-    expect(exportModalSrc).not.toContain("Download MP4");
 
-    expect(hubSrc).toContain("onClick={() => onSelectTool(card.id)}");
+    expect(exportModalSrc).toContain("StudioExportModal");
+    expect(studioExportModalSrc).toContain("<span>Export</span>");
+    expect(studioExportModalSrc).toContain("([24, 30, 60] as const)");
+    expect(studioExportModalSrc).not.toContain("Render &amp; download");
+    expect(studioExportModalSrc).not.toContain("Download MP4");
+
+    expect(studioViewSrc).toContain("w-full h-dvh overflow-hidden");
+    expect(studioViewSrc).not.toContain("min-h-dvh lg:h-dvh");
+    expect(annotatorViewSrc).toContain("w-full h-dvh overflow-hidden");
+    expect(annotatorViewSrc).toContain("useState<ExportMaxDimension>(3840)");
+    expect(annotatorViewSrc).toContain('useState<ExportQualityPreset>("master")');
+    expect(annotatorViewSrc).not.toContain("min-h-dvh lg:h-dvh");
+
+    expect(hubSrc).toContain("onClick={() => handleLaunchToolPicker(card.id)}");
+    expect(hubSrc).toContain("timerInputRef");
+    expect(hubSrc).toContain("compareInputRef");
+    expect(hubSrc).toContain("checkpointsInputRef");
     expect(hubSrc).not.toContain("body masks");
     expect(hubSrc).not.toContain("APEX SPEED RUN");
     expect(hubSrc).not.toContain("Local browser editing");
@@ -281,6 +317,47 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(compareSrc).toContain("-1f");
     expect(compareSrc).toContain("+1f");
     expect(compareSrc).not.toContain("Loading ${slot.label}...");
+
+    // 5. Decluttered timing cards, marks & single-CTA focus across Stopwatch, Compare & Checkpoints [SPEED-082 / SPEED-083]
+    expect(stopwatchSrc).not.toContain("handleCopyFinalTime");
+    expect(stopwatchSrc).not.toContain('"Stopped"');
+    expect(stopwatchSrc).not.toContain("1 · Start");
+    expect(stopwatchSrc).not.toContain("2 · Stop");
+    expect(stopwatchSrc).not.toContain("@{formatAnnotatorTimer");
+    expect(stopwatchSrc).not.toContain("Submit Run");
+    expect(stopwatchSrc).not.toContain("onPromoteToCompare");
+    expect(stopwatchSrc).not.toContain("onPromoteToCheckpoints");
+    expect(stopwatchSrc).not.toContain("SlidersHorizontal");
+    expect(studioHeaderSrc).not.toContain("<span>Export</span>");
+
+    expect(compareSrc).not.toContain("@0.00");
+    expect(compareSrc).not.toContain("@{formatAnnotatorTimer");
+    expect(compareSrc).not.toContain("@${formatAnnotatorTimer");
+    expect(compareSrc).not.toContain("1 · Start");
+    expect(compareSrc).not.toContain("2 · Stop");
+    expect(compareSrc).not.toContain("onPromoteToTimer");
+    expect(compareSrc).not.toContain("onPromoteToCheckpoints");
+    expect(compareSrc).not.toContain("SlidersHorizontal");
+
+    expect(annotatorTopBarSrc).not.toContain("Submit Run");
+    expect(annotatorTopBarSrc).not.toContain("onSubmitRun");
+    expect(annotatorTopBarSrc).toContain(
+      '{videoSrc && (\n          <div className="md:hidden px-3 pb-2.5">',
+    );
+
+    // 6. Seamless trim-aware looping playback + non-pausing live timeline scrubbing across all 3 tools [SPEED-085 / SPEED-086]
+    expect(stopwatchSrc).toContain("const loopStart = isTrimmed ? resolvedTrim.startSec : 0;");
+    expect(stopwatchSrc).not.toContain("onEnded={() => setIsPlaying(false)}");
+    expect(stopwatchSrc).toContain("seekTo(pct * duration, false)");
+    expect(compareSrc).toContain("const loopRel = win.minRelSec;");
+    expect(compareSrc).toContain("seekEpochRef");
+    expect(compareSrc).toContain("if (dur > 0) seekActiveClipLocal(pct * dur, false);");
+    expect(compareSrc).toContain("seekMasterRel(targetRel, false);");
+    expect(annotatorViewSrc).toContain("const loopStart = resolvedTrim.startSec;");
+    expect(annotatorViewSrc).toContain("if (maxEnd > 0 && crossed.time >= maxEnd - 0.025)");
+    expect(checkpointsTransportSrc).toContain(
+      "onChange={(e) => seekToTime(parseFloat(e.target.value), false)}",
+    );
   });
 
   it("defaults Stopwatch HUD to top-center, scales seamlessly with edge clamping, and renders White -> Green -> Red traffic-light highlights", async () => {

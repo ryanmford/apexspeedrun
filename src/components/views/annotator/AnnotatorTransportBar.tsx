@@ -47,6 +47,7 @@ export interface AnnotatorTransportBarProps {
   pushHistory: () => void;
   onStartDragTrim: (handle: "in" | "out") => void;
   onStartDragMarker: (kfId: string, time: number) => void;
+  onScrubStateChange?: (scrubbing: boolean) => void;
   keyframes: AnnotatorKeyframe[];
   selectedKeyframeId: string | null;
   seekToTime: (time: number, pauseIfPlaying?: boolean) => void;
@@ -69,8 +70,6 @@ export const AnnotatorTransportBar = React.memo(
     currentTime,
     duration,
     fps,
-    sourceWidth,
-    sourceResTag,
     isTrimmed,
     resolvedTrim,
     trimInPct,
@@ -82,6 +81,7 @@ export const AnnotatorTransportBar = React.memo(
     pushHistory,
     onStartDragTrim,
     onStartDragMarker,
+    onScrubStateChange,
     keyframes,
     selectedKeyframeId,
     seekToTime,
@@ -100,29 +100,11 @@ export const AnnotatorTransportBar = React.memo(
 
     return (
       <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2 shrink-0 flex flex-col gap-1.5 text-zinc-100">
-        {/* Compact Timeline Scrubber Row */}
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-zinc-300">
-            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-              <span className="text-zinc-100">
-                {formatAnnotatorTimer(currentTime)}
-              </span>
-              <span className="text-zinc-500">/</span>
-              <span className="text-zinc-400">
-                {formatAnnotatorTimer(duration)}
-              </span>
-              {sourceWidth > 0 && (
-                <span className="hidden sm:inline text-zinc-500">
-                  · {sourceResTag} · {fps}fps
-                </span>
-              )}
-            </span>
-            <span className="text-zinc-400 shrink-0">
-              {isTrimmed
-                ? `${formatAnnotatorTimer(resolvedTrim.startSec)}–${formatAnnotatorTimer(resolvedTrim.endSec)} · ${formatAnnotatorTimer(qa.outputDurationSec)}`
-                : formatAnnotatorTimer(qa.outputDurationSec)}
-            </span>
-          </div>
+        {/* Single-Line Timeline Scrubber Row (matching Stopwatch & Compare) */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">
+            {formatAnnotatorTimer(currentTime)}
+          </span>
 
           <div
             ref={scrubberTrackRef}
@@ -140,7 +122,7 @@ export const AnnotatorTransportBar = React.memo(
               setScrubberHoverTime(res);
             }}
             onPointerLeave={() => setScrubberHoverTime(null)}
-            className="relative flex items-center h-6 select-none"
+            className="relative flex-1 flex items-center h-6 select-none min-w-0"
           >
             {scrubberHoverTime && (
               <div
@@ -227,10 +209,24 @@ export const AnnotatorTransportBar = React.memo(
               max={duration || 0}
               step={Number((1 / fps).toFixed(4))}
               value={currentTime}
-              onChange={(e) => seekToTime(parseFloat(e.target.value), true)}
+              onPointerDown={() => onScrubStateChange?.(true)}
+              onPointerUp={() => onScrubStateChange?.(false)}
+              onPointerCancel={() => onScrubStateChange?.(false)}
+              onChange={(e) => seekToTime(parseFloat(e.target.value), false)}
               className="w-full mt-2 h-1.5 cursor-pointer appearance-none bg-zinc-800 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10 text-base"
             />
           </div>
+
+          <span
+            title={
+              isTrimmed
+                ? `Trimmed: ${formatAnnotatorTimer(resolvedTrim.startSec)}–${formatAnnotatorTimer(resolvedTrim.endSec)}`
+                : undefined
+            }
+            className="font-mono tabular-nums text-xs text-zinc-500 w-11 text-right shrink-0"
+          >
+            {formatAnnotatorTimer(qa.outputDurationSec)}
+          </span>
         </div>
 
         {/* Strictly Single-Line Unified 1f Transport Row (zero multi-row wrapping on mobile) */}

@@ -7,18 +7,14 @@ import React, {
 } from "react";
 import {
   AlertTriangle,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Columns2,
-  Crosshair,
   Download,
   Flag,
   Pause,
   Play,
   RotateCcw,
-  Share2,
-  SlidersHorizontal,
   Timer,
   Trash2,
   Upload,
@@ -33,14 +29,12 @@ import {
   stepFrameTime,
 } from "../../../lib/annotator-utils";
 import {
-  canShareMediaBlob,
+  type ExportMaxDimension,
   type ExportQualityPreset,
   isWebCodecsMp4Supported,
   type Mp4ExportProgress,
   type Mp4ExportResult,
   probeVideoFile,
-  shareMediaBlob,
-  triggerBlobDownload,
 } from "../../../lib/annotator-export";
 import {
   type CompareAspectPreset,
@@ -56,6 +50,7 @@ import {
   isLayoutValidForCount,
   mapRelTimeToClipTime,
   renderCompareCellHud,
+  resolveCompareCanvasDimensions,
   type StudioSharedClip,
 } from "../../../lib/studio-export";
 import {
@@ -64,6 +59,7 @@ import {
   OFFSCREEN_DECODER_VIDEO_CLASS,
   usePressHoldRepeat,
 } from "../../../lib/studio-shared";
+import { StudioExportModal } from "./StudioExportModal";
 
 export interface ASRCompareToolProps {
   initialFiles?: File[] | null;
@@ -72,11 +68,6 @@ export interface ASRCompareToolProps {
   onConsumePromotedClip?: () => void;
   sessionClip?: StudioSharedClip | null;
   onSessionClipChange?: (clip: StudioSharedClip | null) => void;
-  onPromoteToTimer?: (clip: StudioSharedClip) => void;
-  onPromoteToCheckpoints?: (file: File, label?: string) => void;
-  onRegisterExportTrigger?: (
-    action: { label: string; disabled: boolean; onClick: () => void } | null,
-  ) => void;
 }
 
 const SLOT_LABELS = ["Run A", "Run B", "Run C", "Run D"] as const;
@@ -127,9 +118,6 @@ export function ASRCompareTool({
   onConsumePromotedClip,
   sessionClip,
   onSessionClipChange,
-  onPromoteToTimer,
-  onPromoteToCheckpoints,
-  onRegisterExportTrigger,
 }: ASRCompareToolProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
@@ -173,7 +161,7 @@ export function ASRCompareTool({
   const [activeSlotIdx, setActiveSlotIdx] = useState<number>(0);
   const [isDraggingEmpty, setIsDraggingEmpty] = useState(false);
 
-  // Canvas layout & framing state (defaults to NO trimming; custom In/Out optional)
+  // Canvas layout & framing state (defaults to NO trimming; 4K + High + native FPS export defaults)
   const [aspect, setAspect] = useState<CompareAspectPreset>("9:16");
   const [layout, setLayout] = useState<CompareLayoutId>("2-stack");
   const [trimInRelSec, setTrimInRelSec] = useState<number | null>(null);
@@ -183,8 +171,11 @@ export function ASRCompareTool({
   const [hudScale, setHudScale] = useState<number>(1);
   const [audioMode, setAudioMode] = useState<CompareAudioMode>("clip-0");
   const [isPreviewMuted, setIsPreviewMuted] = useState<boolean>(false);
-  const [quality, setQuality] = useState<ExportQualityPreset>("standard");
-  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
+  const [exportMaxDim, setExportMaxDim] = useState<ExportMaxDimension>(3840);
+  const [quality, setQuality] = useState<ExportQualityPreset>("master");
+  const [exportFps, setExportFps] = useState<24 | 30 | 60>(60);
+  const userOverrodeFpsRef = useRef(false);
+  const [showExportModal, setShowExportModal] = useState(false);
 
   // Transport mode: "synced" (Race) locks all clips around t_rel = 0.00; "clip" (Edit) scrubs activeSlotIdx
   const [transportMode, setTransportMode] = useState<"clip" | "synced">("clip");
@@ -197,10 +188,12 @@ export function ASRCompareTool({
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] =
     useState<Mp4ExportProgress | null>(null);
-  const [exportResult, setExportResult] = useState<Mp4ExportResult | null>(
-    null,
-  );
+  const [exportResult, setExportResult] = useState<{
+    result: Mp4ExportResult;
+    url: string;
+  } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const webCodecsSupported = useMemo(() => isWebCodecsMp4Supported(), []);
 
   // Drag-to-pan state on canvas
   const dragPanStateRef = useRef<{
@@ -229,6 +222,12 @@ export function ASRCompareTool({
     const max = Math.max(...loaded.map((s) => s.fps));
     return max >= 50 ? 60 : max >= 28 ? 30 : 24;
   }, [visibleSlots]);
+
+  useEffect(() => {
+    if (!userOverrodeFpsRef.current) {
+      setExportFps(masterFps);
+    }
+  }, [masterFps]);
 
   const fullMasterWindow = useMemo(
     () => computeCompareMasterWindow(visibleSlots, "full"),
@@ -292,6 +291,11 @@ export function ASRCompareTool({
   masterRelSecRef.current = masterRelSec;
   const clipLocalSecRef = useRef(clipLocalSec);
   clipLocalSecRef.current = clipLocalSec;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const seekEpochRef = useRef(0);
+  const isScrubbingRef = useRef(false);
+  const allowOutsideTrimEndRef = useRef(false);
 
   const handleChangeSlotCount = (nextCount: 2 | 3 | 4) => {
     userPickedLayoutRef.current = true;
@@ -369,16 +373,34 @@ export function ASRCompareTool({
 
   const selectSlot = useCallback(
     (idx: number) => {
-      if (idx === activeSlotIdxRef.current) return;
+      const prevIdx = activeSlotIdxRef.current;
+      if (idx === prevIdx) return;
       if (transportMode === "clip") {
-        pauseAllVideos();
+        const wasPlaying = isPlayingRef.current;
+        for (let i = 0; i < videoRefs.current.length; i++) {
+          const v = videoRefs.current[i];
+          if (v && i !== idx && !v.paused) v.pause();
+        }
         const nextSlot = slotsRef.current[idx];
         const nextV = videoRefs.current[idx];
-        setClipLocalSec(nextV?.currentTime ?? nextSlot?.syncSec ?? 0);
+        const nextT = nextV?.currentTime ?? nextSlot?.syncSec ?? 0;
+        clipLocalSecRef.current = nextT;
+        setClipLocalSec(nextT);
+        if (wasPlaying && nextV && nextSlot?.videoUrl) {
+          const dur = getEffectiveDuration(nextSlot, nextV);
+          if (dur > 0 && nextV.currentTime >= dur - 0.03) {
+            lastSeekWallMsRef.current[idx] = 0;
+            safeSeekVideo(nextV, idx, 0, dur);
+            clipLocalSecRef.current = 0;
+            setClipLocalSec(0);
+          }
+          safePlayVideo(nextV, idx, () => setIsPlaying(false));
+        }
       }
+      activeSlotIdxRef.current = idx;
       setActiveSlotIdx(idx);
     },
-    [transportMode, pauseAllVideos],
+    [transportMode, safeSeekVideo, safePlayVideo],
   );
 
   const loadFileIntoSlot = useCallback(
@@ -547,6 +569,18 @@ export function ASRCompareTool({
       exportAbortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (exportResult?.url) {
+        try {
+          URL.revokeObjectURL(exportResult.url);
+        } catch {
+          // Ignore
+        }
+      }
+    };
+  }, [exportResult]);
 
   const buildActiveSharedClip = useCallback((): StudioSharedClip | null => {
     if (!activeSlot?.file || !activeSlot.videoUrl) return null;
@@ -826,7 +860,7 @@ export function ASRCompareTool({
   ]);
 
   const seekMasterRel = useCallback(
-    (targetRel: number, pause = true) => {
+    (targetRel: number, pause = false) => {
       if (pause) pauseAllVideos();
       const clampedRel = Math.max(
         fullMasterWindow.minRelSec,
@@ -834,25 +868,48 @@ export function ASRCompareTool({
       );
       masterRelSecRef.current = clampedRel;
       setMasterRelSec(clampedRel);
+      seekEpochRef.current += 1;
+      playbackStartMsRef.current = performance.now();
+      allowOutsideTrimEndRef.current =
+        isTrimmed && clampedRel >= masterWindowRef.current.maxRelSec - 0.02;
+
+      const keepRunning = !pause && isPlayingRef.current;
 
       for (let i = 0; i < slotCount; i++) {
         const slot = slotsRef.current[i];
         const v = videoRefs.current[i];
         const dur = getEffectiveDuration(slot, v);
         if (!slot?.videoUrl || !v || dur <= 0) continue;
+        const desired = slot.syncSec + clampedRel;
         const targetClipT = mapRelTimeToClipTime(
           { syncSec: slot.syncSec, durationSec: dur },
           clampedRel,
         );
+        lastSeekWallMsRef.current[i] = 0;
         safeSeekVideo(v, i, targetClipT, dur);
+        if (keepRunning) {
+          if (desired >= -0.01 && desired < dur - 0.03) {
+            safePlayVideo(v, i);
+          } else if (!v.paused) {
+            v.pause();
+          }
+        }
       }
       renderCompositeStage(clampedRel);
     },
-    [fullMasterWindow, pauseAllVideos, slotCount, safeSeekVideo, renderCompositeStage],
+    [
+      fullMasterWindow,
+      isTrimmed,
+      pauseAllVideos,
+      slotCount,
+      safeSeekVideo,
+      safePlayVideo,
+      renderCompositeStage,
+    ],
   );
 
   const seekActiveClipLocal = useCallback(
-    (targetLocalSec: number, pause = true) => {
+    (targetLocalSec: number, pause = false) => {
       if (pause) pauseAllVideos();
       const idx = activeSlotIdxRef.current;
       const v = videoRefs.current[idx];
@@ -860,12 +917,21 @@ export function ASRCompareTool({
       if (!v || !slot?.videoUrl) return;
       const maxDur = getEffectiveDuration(slot, v);
       const clamped = Math.max(0, Math.min(maxDur, targetLocalSec));
+      lastSeekWallMsRef.current[idx] = 0;
       safeSeekVideo(v, idx, clamped, maxDur);
       clipLocalSecRef.current = clamped;
       setClipLocalSec(clamped);
+      if (
+        !pause &&
+        isPlayingRef.current &&
+        v.paused &&
+        (maxDur <= 0 || clamped < maxDur - 0.02)
+      ) {
+        safePlayVideo(v, idx, () => setIsPlaying(false));
+      }
       renderCompositeStage();
     },
-    [pauseAllVideos, safeSeekVideo, renderCompositeStage],
+    [pauseAllVideos, safeSeekVideo, safePlayVideo, renderCompositeStage],
   );
 
   // Hardware-clock-anchored 60fps loop for Edit ("clip") and Race ("synced") modes
@@ -874,15 +940,45 @@ export function ASRCompareTool({
     let rafId = 0;
     let lastTs = performance.now();
     let virtualRel = masterRelSecRef.current;
+    let seenSeekEpoch = seekEpochRef.current;
 
     const tick = (now: number) => {
       const dt = Math.min(0.08, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
 
+      if (seekEpochRef.current !== seenSeekEpoch) {
+        seenSeekEpoch = seekEpochRef.current;
+        virtualRel = masterRelSecRef.current;
+      }
+
       if (transportMode === "clip") {
         const idx = activeSlotIdxRef.current;
+        const slot = slotsRef.current[idx];
         const v = videoRefs.current[idx];
-        if (!v || (v.paused && !playInFlightRef.current[idx]) || v.ended) {
+        if (!v || !slot?.videoUrl) {
+          setIsPlaying(false);
+          return;
+        }
+        const dur = getEffectiveDuration(slot, v);
+        if (
+          !isScrubbingRef.current &&
+          (v.ended || (dur > 0.04 && v.currentTime >= dur - 0.015))
+        ) {
+          lastSeekWallMsRef.current[idx] = 0;
+          safeSeekVideo(v, idx, 0, dur);
+          clipLocalSecRef.current = 0;
+          setClipLocalSec(0);
+          safePlayVideo(v, idx, () => setIsPlaying(false));
+          renderCompositeStage();
+          rafId = requestAnimationFrame(tick);
+          return;
+        }
+        if (
+          v.paused &&
+          !playInFlightRef.current[idx] &&
+          !v.seeking &&
+          !isScrubbingRef.current
+        ) {
           setIsPlaying(false);
           return;
         }
@@ -963,15 +1059,55 @@ export function ASRCompareTool({
         virtualRel += dt * rate;
       }
 
-      if (virtualRel >= win.maxRelSec) {
-        for (let i = 0; i < curCount; i++) {
-          const v = videoRefs.current[i];
-          if (v && !v.paused) v.pause();
+      if (allowOutsideTrimEndRef.current && virtualRel < win.maxRelSec - 0.05) {
+        allowOutsideTrimEndRef.current = false;
+      }
+
+      const activeLoopEnd = allowOutsideTrimEndRef.current
+        ? fullMasterWindow.maxRelSec
+        : win.maxRelSec;
+
+      if (!isScrubbingRef.current && virtualRel >= activeLoopEnd) {
+        allowOutsideTrimEndRef.current = false;
+        if (win.maxRelSec <= win.minRelSec + 0.02) {
+          for (let i = 0; i < curCount; i++) {
+            const v = videoRefs.current[i];
+            if (v && !v.paused) v.pause();
+          }
+          masterRelSecRef.current = win.maxRelSec;
+          setMasterRelSec(win.maxRelSec);
+          renderCompositeStage(win.maxRelSec);
+          setIsPlaying(false);
+          return;
         }
-        masterRelSecRef.current = win.maxRelSec;
-        setMasterRelSec(win.maxRelSec);
-        renderCompositeStage(win.maxRelSec);
-        setIsPlaying(false);
+
+        // Loop synchronized Race timeline seamlessly back to master start (or custom Trim In)
+        const loopRel = win.minRelSec;
+        virtualRel = loopRel;
+        playbackStartMsRef.current = now;
+        masterRelSecRef.current = loopRel;
+        setMasterRelSec(loopRel);
+
+        for (let i = 0; i < curCount; i++) {
+          const slot = curSlots[i];
+          const v = videoRefs.current[i];
+          const dur = getEffectiveDuration(slot, v);
+          if (!slot?.videoUrl || !v || dur <= 0 || slotErrorsRef.current[i]) {
+            continue;
+          }
+          const desired = slot.syncSec + loopRel;
+          const clamped = Math.max(0, Math.min(Math.max(0, dur - 0.01), desired));
+          lastSeekWallMsRef.current[i] = 0;
+          safeSeekVideo(v, i, clamped, dur);
+          if (desired >= -0.01 && desired < dur - 0.03) {
+            safePlayVideo(v, i);
+          } else if (!v.paused) {
+            v.pause();
+          }
+        }
+
+        renderCompositeStage(loopRel);
+        rafId = requestAnimationFrame(tick);
         return;
       }
 
@@ -1023,7 +1159,14 @@ export function ASRCompareTool({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, transportMode, renderCompositeStage, safeSeekVideo, safePlayVideo]);
+  }, [
+    isPlaying,
+    transportMode,
+    fullMasterWindow.maxRelSec,
+    renderCompositeStage,
+    safeSeekVideo,
+    safePlayVideo,
+  ]);
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) {
@@ -1134,8 +1277,17 @@ export function ASRCompareTool({
     usePressHoldRepeat(stepFrames);
 
   const switchToEditSlotAt = useCallback(
-    (slotIdx: number, targetSec: number) => {
-      pauseAllVideos();
+    (slotIdx: number, targetSec: number, pause = false) => {
+      const wasPlaying = !pause && isPlayingRef.current;
+      if (pause) {
+        pauseAllVideos();
+      } else {
+        for (let i = 0; i < videoRefs.current.length; i++) {
+          const otherV = videoRefs.current[i];
+          if (otherV && i !== slotIdx && !otherV.paused) otherV.pause();
+        }
+      }
+      activeSlotIdxRef.current = slotIdx;
       setActiveSlotIdx(slotIdx);
       setTransportMode("clip");
       const v = videoRefs.current[slotIdx];
@@ -1143,12 +1295,16 @@ export function ASRCompareTool({
       if (v && slot?.videoUrl) {
         const dur = getEffectiveDuration(slot, v);
         const clamped = Math.max(0, Math.min(dur, targetSec));
+        lastSeekWallMsRef.current[slotIdx] = 0;
         safeSeekVideo(v, slotIdx, clamped, dur);
         clipLocalSecRef.current = clamped;
         setClipLocalSec(clamped);
+        if (wasPlaying && (dur <= 0 || clamped < dur - 0.02)) {
+          safePlayVideo(v, slotIdx, () => setIsPlaying(false));
+        }
       }
     },
-    [pauseAllVideos, safeSeekVideo],
+    [pauseAllVideos, safeSeekVideo, safePlayVideo],
   );
 
   const handleMarkActiveStart = useCallback(() => {
@@ -1157,7 +1313,7 @@ export function ASRCompareTool({
     const v = videoRefs.current[idx];
     if (!slot?.videoUrl || !v) return;
     if (transportMode !== "clip") {
-      switchToEditSlotAt(idx, v.currentTime);
+      switchToEditSlotAt(idx, v.currentTime, false);
     }
     const t = v.currentTime;
     const nextFinish =
@@ -1173,11 +1329,21 @@ export function ASRCompareTool({
     const v = videoRefs.current[idx];
     if (!slot?.videoUrl || !v) return;
     if (transportMode !== "clip") {
-      switchToEditSlotAt(idx, v.currentTime);
+      switchToEditSlotAt(idx, v.currentTime, false);
     }
     const t = v.currentTime;
     if (t > slot.syncSec + 0.005) {
       updateSlot(idx, { startMarked: true, finishSec: t });
+    } else if (Math.abs(t - slot.syncSec) <= 0.005) {
+      const dur = getEffectiveDuration(slot, v);
+      const frameStep = 1 / Math.max(24, slot.fps || 60);
+      const upper = dur > 0 ? dur : slot.syncSec + frameStep;
+      if (upper > slot.syncSec + 0.005) {
+        updateSlot(idx, {
+          startMarked: true,
+          finishSec: Math.min(upper, slot.syncSec + frameStep),
+        });
+      }
     } else {
       updateSlot(idx, {
         syncSec: t,
@@ -1194,7 +1360,6 @@ export function ASRCompareTool({
       const slot = slotsRef.current[idx];
       const v = videoRefs.current[idx];
       if (!slot?.videoUrl || !v) return;
-      pauseAllVideos();
       const dur = getEffectiveDuration(slot, v);
       if (dur <= 0) return;
       const nextSync = stepFrameTime(
@@ -1213,25 +1378,38 @@ export function ASRCompareTool({
         finishSec: nextFinish,
       });
 
+      lastSeekWallMsRef.current[idx] = 0;
       if (transportMode === "synced") {
+        const desired = nextSync + masterRelSecRef.current;
         const targetClipT = Math.max(
           0,
-          Math.min(Math.max(0, dur - 0.01), nextSync + masterRelSecRef.current),
+          Math.min(Math.max(0, dur - 0.01), desired),
         );
+        playbackStartMsRef.current = performance.now();
         safeSeekVideo(v, idx, targetClipT, dur);
+        if (isPlayingRef.current) {
+          if (desired >= -0.01 && desired < dur - 0.03) {
+            safePlayVideo(v, idx);
+          } else if (!v.paused) {
+            v.pause();
+          }
+        }
         renderCompositeStage(masterRelSecRef.current);
       } else {
         safeSeekVideo(v, idx, nextSync, dur);
         clipLocalSecRef.current = nextSync;
         setClipLocalSec(nextSync);
+        if (isPlayingRef.current && v.paused && nextSync < dur - 0.02) {
+          safePlayVideo(v, idx, () => setIsPlaying(false));
+        }
         renderCompositeStage();
       }
     },
     [
-      pauseAllVideos,
       updateSlot,
       transportMode,
       safeSeekVideo,
+      safePlayVideo,
       renderCompositeStage,
     ],
   );
@@ -1278,18 +1456,26 @@ export function ASRCompareTool({
 
   const toggleEditRaceMode = useCallback(() => {
     if (transportMode === "synced") {
-      pauseAllVideos();
+      const idx = activeSlotIdxRef.current;
+      for (let i = 0; i < videoRefs.current.length; i++) {
+        const otherV = videoRefs.current[i];
+        if (otherV && i !== idx && !otherV.paused) otherV.pause();
+      }
       setTransportMode("clip");
-      const v = videoRefs.current[activeSlotIdxRef.current];
+      const v = videoRefs.current[idx];
+      const slot = slotsRef.current[idx];
       if (v) {
         clipLocalSecRef.current = v.currentTime;
         setClipLocalSec(v.currentTime);
+        if (isPlayingRef.current && v.paused && slot?.videoUrl) {
+          safePlayVideo(v, idx, () => setIsPlaying(false));
+        }
       }
     } else if (loadedCount >= 2) {
       setTransportMode("synced");
-      seekMasterRel(0, true);
+      seekMasterRel(0, false);
     }
-  }, [transportMode, pauseAllVideos, loadedCount, seekMasterRel]);
+  }, [transportMode, loadedCount, seekMasterRel, safePlayVideo]);
 
   // Compute exact Fit (uncropped letterbox) zoom for active slot inside its cell
   const activeFitZoom = useMemo(() => {
@@ -1411,15 +1597,15 @@ export function ASRCompareTool({
         showWatermark,
         hudScale,
         audioMode,
-        maxDimension: quality === "master" ? 3840 : 1920,
+        maxDimension: exportMaxDim,
         quality,
-        fps: masterFps,
+        fps: exportFps,
         titleSlug,
         signal: abort.signal,
         onProgress: setExportProgress,
       });
-      setExportResult(res);
-      triggerBlobDownload(res.blob, res.filename);
+      const url = URL.createObjectURL(res.blob);
+      setExportResult({ result: res, url });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setExportError(null);
@@ -1448,25 +1634,10 @@ export function ASRCompareTool({
     showWatermark,
     hudScale,
     audioMode,
+    exportMaxDim,
     quality,
-    masterFps,
+    exportFps,
   ]);
-
-  useEffect(() => {
-    if (!onRegisterExportTrigger) return;
-    if (loadedCount === 0) {
-      onRegisterExportTrigger(null);
-      return;
-    }
-    onRegisterExportTrigger({
-      label: isExporting ? "Exporting..." : "Export",
-      disabled: loadedCount < 2 || isExporting,
-      onClick: () => {
-        void handleExport();
-      },
-    });
-    return () => onRegisterExportTrigger(null);
-  }, [onRegisterExportTrigger, loadedCount, isExporting, handleExport]);
 
   const hitTestCellIndex = (
     clientX: number,
@@ -1591,11 +1762,11 @@ export function ASRCompareTool({
         activeSlot,
         videoRefs.current[activeSlotIdx],
       );
-      if (dur > 0) seekActiveClipLocal(pct * dur, true);
+      if (dur > 0) seekActiveClipLocal(pct * dur, false);
     } else if (fullMasterWindow.totalDurationSec > 0) {
       const targetRel =
         fullMasterWindow.minRelSec + pct * fullMasterWindow.totalDurationSec;
-      seekMasterRel(targetRel, true);
+      seekMasterRel(targetRel, false);
     }
   };
 
@@ -1690,8 +1861,13 @@ export function ASRCompareTool({
     Boolean(slotErrors[i]),
   );
 
+  const compareExportCanvasDims = useMemo(
+    () => resolveCompareCanvasDimensions(aspect, exportMaxDim),
+    [aspect, exportMaxDim],
+  );
+
   return (
-    <div className="flex-1 flex flex-col lg:flex-row min-h-0 bg-zinc-950 text-zinc-100 lg:overflow-hidden relative">
+    <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden bg-zinc-950 text-zinc-100 relative">
       {/* Always-mounted backing <video> decoders & file inputs */}
       {slots.map((slot, idx) => (
         <React.Fragment key={slot.id}>
@@ -1804,24 +1980,22 @@ export function ASRCompareTool({
         >
           <div
             className={cn(
-              "w-full max-w-xl rounded-2xl border border-dashed p-5 sm:p-9 bg-zinc-900/40 flex flex-col items-start gap-5 text-left transition-colors",
+              "w-full max-w-md rounded-2xl border border-dashed p-5 sm:p-7 bg-zinc-900/40 flex flex-col items-start gap-4 text-left transition-colors",
               isDraggingEmpty
                 ? "border-white bg-zinc-900"
                 : "border-zinc-800 hover:border-zinc-700",
             )}
           >
-            <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-center text-white">
-              <Columns2 size={19} />
-            </div>
-
-            <div className="space-y-1.5">
-              <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
-                Compare
-              </h1>
-              <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                Select 2 to 4 runs to sync start touches at 0.00 across stacked,
-                split, or 2×2 layouts.
-              </p>
+            <div className="flex items-center gap-3 min-w-0 w-full">
+              <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-center text-white shrink-0">
+                <Columns2 size={19} />
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-display text-lg sm:text-xl font-bold text-white truncate">
+                  Compare
+                </h1>
+                <p className="text-xs text-zinc-400">2 to 4 clips</p>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 w-full">
@@ -1859,8 +2033,8 @@ export function ASRCompareTool({
         </div>
       ) : (
         <>
-          {/* Left: Single-Line Top Layout Rail + Composite Stage + Single-Line 1f Transport */}
-          <div className="flex-[3] flex flex-col min-h-0 min-w-0 bg-black lg:border-r border-zinc-800">
+          {/* Left: Single-Line Top Layout Rail + Flexible Zero-Scroll Stage + Single-Line 1f Transport */}
+          <div className="flex-1 lg:flex-[3] flex flex-col min-h-0 min-w-0 bg-black lg:border-r border-zinc-800">
             {/* Strictly 1-Line Horizontal Layout Bar */}
             <div className="px-3 sm:px-4 py-1.5 border-b border-zinc-800 bg-zinc-950 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar shrink-0">
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1945,7 +2119,7 @@ export function ASRCompareTool({
               </button>
             </div>
 
-            {/* Composite Canvas Stage (38dvh mobile parity with Stopwatch & Checkpoints) */}
+            {/* Flexible Zero-Scroll Composite Canvas Stage */}
             <div
               onWheel={(e) => {
                 if (loadedCount === 0) return;
@@ -1966,7 +2140,7 @@ export function ASRCompareTool({
                 const hit = hitTestCellIndex(e.clientX, e.clientY);
                 loadFileIntoSlot(hit ? hit.idx : activeSlotIdx, files[0]);
               }}
-              className="relative w-full h-[38dvh] sm:h-[48dvh] lg:h-auto lg:flex-1 min-h-0 bg-black p-1.5 sm:p-3 flex items-center justify-center overflow-hidden select-none"
+              className="relative w-full flex-1 min-h-[125px] bg-black p-1.5 sm:p-3 flex items-center justify-center overflow-hidden select-none"
             >
               <canvas
                 ref={canvasRef}
@@ -2020,11 +2194,21 @@ export function ASRCompareTool({
                   aria-valuemax={Math.round(activeDuration * 100) / 100}
                   aria-valuenow={Math.round(playheadPct)}
                   onPointerDown={(e) => {
+                    isScrubbingRef.current = true;
                     e.currentTarget.setPointerCapture(e.pointerId);
                     scrubTimelineFromClientX(e.clientX);
                   }}
                   onPointerMove={(e) => {
                     if (e.buttons === 1) scrubTimelineFromClientX(e.clientX);
+                  }}
+                  onPointerUp={() => {
+                    isScrubbingRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    isScrubbingRef.current = false;
+                  }}
+                  onLostPointerCapture={() => {
+                    isScrubbingRef.current = false;
                   }}
                   className="relative flex-1 h-8 flex items-center cursor-pointer touch-none"
                 >
@@ -2089,11 +2273,11 @@ export function ASRCompareTool({
                 {transportMode === "synced" ? (
                   <button
                     type="button"
-                    onClick={() => seekMasterRel(0, true)}
+                    onClick={() => seekMasterRel(0, false)}
                     title="Jump to 0.00 start touch"
                     className="font-mono tabular-nums text-xs text-emerald-400 hover:text-white shrink-0 cursor-pointer whitespace-nowrap"
                   >
-                    @0.00
+                    0.00
                   </button>
                 ) : (
                   <span className="font-mono tabular-nums text-xs text-zinc-500 w-11 text-right shrink-0">
@@ -2109,12 +2293,26 @@ export function ASRCompareTool({
                     type="button"
                     title="Scrub active run individually (Key R)"
                     onClick={() => {
-                      pauseAllVideos();
+                      for (let i = 0; i < videoRefs.current.length; i++) {
+                        const otherV = videoRefs.current[i];
+                        if (otherV && i !== activeSlotIdx && !otherV.paused) {
+                          otherV.pause();
+                        }
+                      }
                       setTransportMode("clip");
                       const v = videoRefs.current[activeSlotIdx];
                       if (v) {
                         clipLocalSecRef.current = v.currentTime;
                         setClipLocalSec(v.currentTime);
+                        if (
+                          isPlayingRef.current &&
+                          v.paused &&
+                          activeSlot?.videoUrl
+                        ) {
+                          safePlayVideo(v, activeSlotIdx, () =>
+                            setIsPlaying(false),
+                          );
+                        }
                       }
                     }}
                     className={cn(
@@ -2133,7 +2331,7 @@ export function ASRCompareTool({
                     title="Lock all runs to 0.00 start touch (Key R)"
                     onClick={() => {
                       setTransportMode("synced");
-                      seekMasterRel(0, true);
+                      seekMasterRel(0, false);
                     }}
                     className={cn(
                       "min-h-[40px] px-2 sm:px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed",
@@ -2213,28 +2411,13 @@ export function ASRCompareTool({
                       <Volume2 size={15} />
                     )}
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setMobileOptionsOpen((v) => !v)}
-                    aria-expanded={mobileOptionsOpen}
-                    aria-label="Toggle options"
-                    className={cn(
-                      "lg:hidden min-w-[42px] min-h-[44px] rounded-xl border inline-flex items-center justify-center cursor-pointer transition-colors shrink-0",
-                      mobileOptionsOpen
-                        ? "border-white bg-white text-zinc-950"
-                        : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white",
-                    )}
-                  >
-                    <SlidersHorizontal size={15} />
-                  </button>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right / Bottom: 1-Row Run Slot Tabs, Unified Start/Stop + Live Sync Nudge Card & Export */}
-          <aside className="w-full lg:w-[390px] xl:w-[420px] shrink-0 lg:overflow-y-auto p-3 sm:p-4 flex flex-col gap-3 text-left bg-zinc-950">
+          {/* Right / Bottom: Zero-Scroll Run Slot Tabs, Active Slot Card, Live Canvas Controls & Export Popout Trigger */}
+          <aside className="w-full lg:w-[390px] xl:w-[420px] shrink-0 lg:overflow-y-auto p-2.5 sm:p-3.5 lg:p-4 flex flex-col gap-2 text-left bg-zinc-950 border-t lg:border-t-0 border-zinc-800">
             {/* 1-Row Run Slot Tabs */}
             <div
               className={cn(
@@ -2295,7 +2478,7 @@ export function ASRCompareTool({
                         ? "+ Load"
                         : runDur !== null
                           ? formatAnnotatorTimer(runDur)
-                          : `@${formatAnnotatorTimer(slot.syncSec)}`}
+                          : formatAnnotatorTimer(slot.syncSec)}
                     </span>
                   </button>
                 );
@@ -2369,24 +2552,25 @@ export function ASRCompareTool({
 
                 {activeSlot.videoUrl ? (
                   <>
-                    {/* Unified 1-Row Start (Green Light) & Stop (Red Light) — update, @jump, and clear */}
+                    {/* Unified 1-Row Start (Green Light) & Stop (Red Light) — update, jump, and clear */}
                     <div className="grid grid-cols-2 gap-2">
                       {!activeSlotHasStart ? (
                         <button
                           type="button"
                           onClick={handleMarkActiveStart}
+                          title="Mark Start at current frame (Key 1)"
                           className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                         >
                           <Timer size={14} />
-                          <span>1 · Start</span>
+                          <span>Start</span>
                         </button>
                       ) : (
                         <div className="flex items-stretch min-h-[44px] rounded-xl border border-emerald-500/50 bg-emerald-500/15 overflow-hidden">
                           <button
                             type="button"
                             onClick={handleMarkActiveStart}
-                            title="Update Start to current frame (1)"
-                            className="px-2 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                            title="Update Start to current frame (Key 1)"
+                            className="px-2.5 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                           >
                             Start
                           </button>
@@ -2401,7 +2585,7 @@ export function ASRCompareTool({
                             title="Jump to Start frame"
                             className="flex-1 px-1.5 border-l border-emerald-500/25 font-mono tabular-nums text-xs text-emerald-300 hover:text-white hover:bg-emerald-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                           >
-                            @{formatAnnotatorTimer(activeSlot.syncSec)}
+                            {formatAnnotatorTimer(activeSlot.syncSec)}
                           </button>
                           <button
                             type="button"
@@ -2424,6 +2608,7 @@ export function ASRCompareTool({
                         <button
                           type="button"
                           onClick={handleMarkActiveFinish}
+                          title="Mark Stop at current frame (Key 2)"
                           className={cn(
                             "min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer",
                             activeSlotHasStart
@@ -2432,15 +2617,15 @@ export function ASRCompareTool({
                           )}
                         >
                           <Flag size={14} />
-                          <span>2 · Stop</span>
+                          <span>Stop</span>
                         </button>
                       ) : (
                         <div className="flex items-stretch min-h-[44px] rounded-xl border border-red-500/50 bg-red-500/15 overflow-hidden">
                           <button
                             type="button"
                             onClick={handleMarkActiveFinish}
-                            title="Update Stop to current frame (2)"
-                            className="px-2 text-red-200 hover:bg-red-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                            title="Update Stop to current frame (Key 2)"
+                            className="px-2.5 text-red-200 hover:bg-red-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                           >
                             Stop
                           </button>
@@ -2455,7 +2640,7 @@ export function ASRCompareTool({
                             title="Jump to Stop frame"
                             className="flex-1 px-1.5 border-l border-red-500/25 font-mono tabular-nums text-xs text-red-300 hover:text-white hover:bg-red-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                           >
-                            @{formatAnnotatorTimer(activeSlot.finishSec)}
+                            {formatAnnotatorTimer(activeSlot.finishSec)}
                           </button>
                           <button
                             type="button"
@@ -2583,332 +2768,178 @@ export function ASRCompareTool({
               </div>
             )}
 
-            {/* Concise Primary Export CTA */}
-            <div className="space-y-2">
-              {isExporting && exportProgress ? (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-white truncate">
-                      {exportProgress.detail}
-                    </span>
-                    <span className="font-mono tabular-nums text-zinc-400">
-                      {exportProgress.percent}%
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-                    <div
-                      className="h-full bg-white transition-all"
-                      style={{ width: `${exportProgress.percent}%` }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => exportAbortRef.current?.abort()}
-                    className="w-full min-h-[36px] rounded-lg border border-zinc-700 text-xs text-zinc-300 hover:text-white cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
+            {/* Visible 1-Row Global Canvas Trim [In | Out] + Run Timers Toggle & HUD Size */}
+            <div className="flex items-center gap-1.5">
+              <div className="flex h-9 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden text-xs font-medium shrink-0">
                 <button
                   type="button"
-                  disabled={loadedCount < 2}
-                  onClick={() => {
-                    void handleExport();
-                  }}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                  disabled={loadedCount === 0}
+                  onClick={handleSetTrimIn}
+                  title={
+                    trimInRelSec !== null
+                      ? `Trim start (${trimInRelSec < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(trimInRelSec))}) — click to update (Key I)`
+                      : "Set trim start at current frame (Key I)"
+                  }
+                  className={cn(
+                    "px-2.5 h-full transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
+                    trimInRelSec !== null
+                      ? "bg-zinc-800 text-white font-semibold"
+                      : "text-zinc-300 hover:text-white",
+                  )}
                 >
-                  <Download size={15} />
-                  <span>Export</span>
+                  In
                 </button>
-              )}
+                <button
+                  type="button"
+                  disabled={loadedCount === 0}
+                  onClick={handleSetTrimOut}
+                  title={
+                    trimOutRelSec !== null
+                      ? `Trim end (${trimOutRelSec < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(trimOutRelSec))}) — click to update (Key O)`
+                      : "Set trim end at current frame (Key O)"
+                  }
+                  className={cn(
+                    "px-2.5 h-full border-l border-zinc-800 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
+                    trimOutRelSec !== null
+                      ? "bg-zinc-800 text-white font-semibold"
+                      : "text-zinc-300 hover:text-white",
+                  )}
+                >
+                  Out
+                </button>
+                {isTrimmed && (
+                  <button
+                    type="button"
+                    onClick={handleResetTrim}
+                    title="Clear custom trim"
+                    aria-label="Reset trim"
+                    className="px-2 h-full border-l border-zinc-800 text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
 
-              {exportError && (
-                <p className="text-xs text-red-400 leading-relaxed">
-                  {exportError}
-                </p>
-              )}
+              <button
+                type="button"
+                onClick={() => setShowTimers((v) => !v)}
+                className={cn(
+                  "h-9 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0",
+                  showTimers
+                    ? "border-zinc-700 bg-zinc-900 text-white"
+                    : "border-zinc-800 bg-zinc-950 text-zinc-500",
+                )}
+              >
+                {showTimers ? "Timers" : "No timers"}
+              </button>
 
-              {exportResult && !isExporting && (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2 text-xs text-emerald-200">
-                  <span className="truncate font-mono tabular-nums">
-                    {exportResult.width}×{exportResult.height} ·{" "}
-                    {exportResult.durationSec.toFixed(2)}
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {canShareMediaBlob(
-                      exportResult.blob,
-                      exportResult.filename,
-                    ) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void shareMediaBlob(
-                            exportResult.blob,
-                            exportResult.filename,
-                            "APEX SPEED RUN Compare",
-                          );
-                        }}
-                        className="px-2.5 min-h-[32px] rounded-lg border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-100 font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Share2 size={12} />
-                        <span>Share</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerBlobDownload(
-                          exportResult.blob,
-                          exportResult.filename,
-                        )
-                      }
-                      className="px-2.5 min-h-[32px] rounded-lg bg-white text-zinc-950 font-semibold cursor-pointer"
-                    >
-                      Download
-                    </button>
-                  </div>
-                </div>
-              )}
+              <input
+                type="range"
+                aria-label="Timer size"
+                title="Timer overlay size"
+                min={0.65}
+                max={1.85}
+                step={0.05}
+                disabled={!showTimers}
+                value={hudScale}
+                onChange={(e) =>
+                  setHudScale(
+                    Math.max(
+                      0.65,
+                      Math.min(
+                        1.85,
+                        Number(Number(e.target.value).toFixed(2)),
+                      ),
+                    ),
+                  )
+                }
+                className="flex-1 min-w-0 accent-white text-base cursor-pointer disabled:opacity-35"
+              />
+
+              <button
+                type="button"
+                disabled={!showTimers}
+                onClick={() => setHudScale(1)}
+                title="Reset timer size to 1.00×"
+                className="h-9 px-2 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 disabled:opacity-35 font-mono tabular-nums text-xs text-zinc-200 hover:text-white cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {hudScale.toFixed(2)}×
+              </button>
             </div>
 
-            {/* Mobile 1-Line Options Disclosure */}
+            {/* Primary Export CTA -> Opens Unified 4K Native-FPS Export Popout */}
             <button
               type="button"
-              onClick={() => setMobileOptionsOpen((v) => !v)}
-              aria-expanded={mobileOptionsOpen}
-              className="lg:hidden min-h-[40px] px-3 rounded-xl border border-zinc-800 bg-zinc-900/50 text-xs text-zinc-300 flex items-center justify-between gap-2 cursor-pointer"
+              disabled={loadedCount < 2}
+              onClick={() => {
+                pauseAllVideos();
+                setShowExportModal(true);
+              }}
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <span className="truncate">
-                Options · {isTrimmed ? "Trimmed" : "Full"} ·{" "}
-                {showTimers ? "Timers" : "No timers"} ·{" "}
-                {quality === "master" ? "4K" : "1080p"}
-              </span>
-              <ChevronDown
-                size={14}
-                className={cn(
-                  "shrink-0 text-zinc-400 transition-transform",
-                  mobileOptionsOpen && "rotate-180",
-                )}
-              />
+              <Download size={15} />
+              <span>Export</span>
             </button>
-
-            {/* Compact Global Comparison Options (Collapsible on mobile, always open on desktop) */}
-            <div
-              className={cn(
-                "flex-col gap-2.5 pt-1 lg:pt-2 lg:border-t lg:border-zinc-900",
-                mobileOptionsOpen ? "flex" : "hidden lg:flex",
-              )}
-            >
-              {/* 1-Line Audio Select (16px zoom-safe) + Quality */}
-              <div className="grid grid-cols-[1fr_auto] gap-2 items-end">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="compare-audio-select"
-                    className="text-xs font-medium text-zinc-400 block"
-                  >
-                    Audio
-                  </label>
-                  <select
-                    id="compare-audio-select"
-                    value={audioMode}
-                    onChange={(e) =>
-                      setAudioMode(e.target.value as CompareAudioMode)
-                    }
-                    className="w-full h-10 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 text-base text-white outline-none focus:border-zinc-500 cursor-pointer"
-                  >
-                    {visibleSlots.map((slot, idx) => (
-                      <option key={slot.id} value={`clip-${idx}`}>
-                        {slot.label}
-                      </option>
-                    ))}
-                    <option value="mix">Mix all</option>
-                    <option value="mute">Mute</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <span className="text-xs font-medium text-zinc-400 block">
-                    Quality
-                  </span>
-                  <div className="flex h-10 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setQuality("standard")}
-                      className={cn(
-                        "px-3 h-full text-xs transition-colors whitespace-nowrap cursor-pointer",
-                        quality === "standard"
-                          ? "bg-white text-zinc-950 font-semibold"
-                          : "text-zinc-400 hover:text-white",
-                      )}
-                    >
-                      1080p
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuality("master")}
-                      className={cn(
-                        "px-3 h-full text-xs transition-colors whitespace-nowrap cursor-pointer",
-                        quality === "master"
-                          ? "bg-white text-zinc-950 font-semibold"
-                          : "text-zinc-400 hover:text-white",
-                      )}
-                    >
-                      4K
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 1-Line Custom Trim [In | Out] + Run Timers Toggle */}
-              <div className="flex items-center gap-2">
-                <div className="flex-1 flex h-9 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden text-xs font-medium">
-                  <button
-                    type="button"
-                    disabled={loadedCount === 0}
-                    onClick={handleSetTrimIn}
-                    title="Set trim start at current frame (Key I)"
-                    className={cn(
-                      "flex-1 h-full transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
-                      trimInRelSec !== null
-                        ? "bg-zinc-800 text-white font-semibold"
-                        : "text-zinc-300 hover:text-white",
-                    )}
-                  >
-                    {trimInRelSec !== null
-                      ? `In ${trimInRelSec < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(trimInRelSec))}`
-                      : "In"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={loadedCount === 0}
-                    onClick={handleSetTrimOut}
-                    title="Set trim end at current frame (Key O)"
-                    className={cn(
-                      "flex-1 h-full border-l border-zinc-800 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
-                      trimOutRelSec !== null
-                        ? "bg-zinc-800 text-white font-semibold"
-                        : "text-zinc-300 hover:text-white",
-                    )}
-                  >
-                    {trimOutRelSec !== null
-                      ? `Out ${trimOutRelSec < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(trimOutRelSec))}`
-                      : "Out"}
-                  </button>
-                  {isTrimmed && (
-                    <button
-                      type="button"
-                      onClick={handleResetTrim}
-                      title="Clear custom trim"
-                      aria-label="Reset trim"
-                      className="px-2.5 h-full border-l border-zinc-800 text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowTimers((v) => !v)}
-                  className={cn(
-                    "h-9 px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0",
-                    showTimers
-                      ? "border-zinc-700 bg-zinc-900 text-white"
-                      : "border-zinc-800 bg-zinc-950 text-zinc-500",
-                  )}
-                >
-                  {showTimers ? "Timers" : "No timers"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowWatermark((v) => !v)}
-                  className={cn(
-                    "h-9 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0",
-                    showWatermark
-                      ? "border-zinc-700 bg-zinc-900 text-white"
-                      : "border-zinc-800 bg-zinc-950 text-zinc-500",
-                  )}
-                >
-                  {showWatermark ? "Watermark" : "No mark"}
-                </button>
-              </div>
-
-              {/* Seamless Per-Cell HUD & Timer Size Slider */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-400 shrink-0">
-                  Timer size
-                </span>
-                <input
-                  type="range"
-                  aria-label="Timer size"
-                  min={0.65}
-                  max={1.85}
-                  step={0.05}
-                  value={hudScale}
-                  onChange={(e) =>
-                    setHudScale(
-                      Math.max(
-                        0.65,
-                        Math.min(
-                          1.85,
-                          Number(Number(e.target.value).toFixed(2)),
-                        ),
-                      ),
-                    )
-                  }
-                  className="flex-1 min-w-0 accent-white text-base cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={() => setHudScale(1)}
-                  title="Reset timer size to 1.00×"
-                  className="h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 font-mono tabular-nums text-xs text-zinc-200 hover:text-white cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  {hudScale.toFixed(2)}×
-                </button>
-              </div>
-
-              {/* Quick Cross-Tool Handoff of Active Slot Clip */}
-              {activeSlot?.file &&
-                (onPromoteToTimer || onPromoteToCheckpoints) && (
-                  <div className="pt-1.5 border-t border-zinc-900 grid grid-cols-2 gap-1.5">
-                    {onPromoteToTimer && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const clip = buildActiveSharedClip();
-                          if (clip) onPromoteToTimer(clip);
-                        }}
-                        className="min-h-[38px] px-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                      >
-                        <Timer size={13} />
-                        <span>Stopwatch {activeSlotCode}</span>
-                      </button>
-                    )}
-                    {onPromoteToCheckpoints && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (activeSlot.file) {
-                            onPromoteToCheckpoints(
-                              activeSlot.file,
-                              activeSlot.label,
-                            );
-                          }
-                        }}
-                        className="min-h-[38px] px-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                      >
-                        <Crosshair size={13} />
-                        <span>Checkpoints {activeSlotCode}</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-            </div>
           </aside>
         </>
+      )}
+
+      {showExportModal && (
+        <StudioExportModal
+          subtitle={`${visibleSlots
+            .filter((s) => Boolean(s.videoUrl))
+            .map((s) => s.label)
+            .join(" vs ")} · ${masterWindow.totalDurationSec.toFixed(2)}s${
+            isTrimmed ? " (trimmed)" : ""
+          }`}
+          shareTitle="APEX SPEED RUN Compare"
+          webCodecsSupported={webCodecsSupported}
+          canvasWidth={compareExportCanvasDims.width}
+          canvasHeight={compareExportCanvasDims.height}
+          forceExactMaxDimension
+          outputDurationSec={masterWindow.totalDurationSec}
+          nativeFps={masterFps}
+          maxDimension={exportMaxDim}
+          onChangeMaxDimension={setExportMaxDim}
+          fps={exportFps}
+          onChangeFps={(nextFps) => {
+            userOverrodeFpsRef.current = true;
+            setExportFps(nextFps);
+          }}
+          quality={quality}
+          onChangeQuality={setQuality}
+          audioSelect={{
+            id: "compare-audio-select",
+            label: "Audio",
+            value: audioMode,
+            options: [
+              ...visibleSlots.map((slot, idx) => ({
+                value: `clip-${idx}`,
+                label: slot.label,
+              })),
+              { value: "mix", label: "Mix all" },
+              { value: "mute", label: "Mute" },
+            ],
+            onChange: (val) => setAudioMode(val as CompareAudioMode),
+          }}
+          toggles={[
+            {
+              id: "compare-watermark",
+              label: "Watermark",
+              checked: showWatermark,
+              onChange: setShowWatermark,
+            },
+          ]}
+          progress={exportProgress}
+          error={exportError}
+          result={exportResult}
+          onClearResult={() => setExportResult(null)}
+          onStartExport={handleExport}
+          onCancelExport={() => exportAbortRef.current?.abort()}
+          onClose={() => {
+            if (!isExporting) setShowExportModal(false);
+          }}
+        />
       )}
     </div>
   );

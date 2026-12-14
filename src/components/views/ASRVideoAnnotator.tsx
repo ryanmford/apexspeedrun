@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Crosshair, AlertTriangle } from "lucide-react";
+import { Crosshair, AlertTriangle, Upload } from "lucide-react";
 import { cn, createSlug } from "../../lib/asr-utils";
 import {
   type AnnotatorKeyframe, type AnnotatorMask, type AnnotatorProjectV2,
@@ -28,7 +28,6 @@ import {
   formatResolutionTag, isWebCodecsMp4Supported, playFreezeCuePreview,
   probeVideoFile, triggerBlobDownload,
 } from "../../lib/annotator-export";
-import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import {
   AnnotatorStageToolbar, ZOOM_LEVELS, type ZoomLevel, type AnnotatorDrawingState,
@@ -68,8 +67,6 @@ export function ASRVideoAnnotator(props: {
   onSessionClipChange?: (clip: StudioSharedClip | null) => void;
 }) {
   const cMet = useDataStore((s) => s.cMet);
-  const setSubmitDraft = useAppStore((s) => s.setSubmitDraft);
-  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const [searchParams] = useSearchParams();
   const initialCourseParam =
     props.initialCourseOverride?.trim() ||
@@ -226,13 +223,15 @@ export function ASRVideoAnnotator(props: {
   const prevPlaybackTimeRef = useRef<number>(0);
   const freezeTimerRef = useRef<number | null>(null);
   const isPlayingRef = useRef<boolean>(isPlaying);
+  const isScrubbingRef = useRef<boolean>(false);
+  const allowOutsideTrimEndRef = useRef<boolean>(false);
   const rafRef = useRef<number | undefined>(undefined);
 
-  // Export modal state (Native up to 4K + fast-share Standard bitrate by default)
+  // Export modal state (4K + High clarity + native source FPS by default)
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportMaxDim, setExportMaxDim] = useState<ExportMaxDimension>(3840);
   const [exportQuality, setExportQuality] =
-    useState<ExportQualityPreset>("standard");
+    useState<ExportQualityPreset>("master");
   const [exportIncludeAudio, setExportIncludeAudio] = useState<boolean>(true);
   const [showMoreExportOptions, setShowMoreExportOptions] = useState(false);
   const [mp4Progress, setMp4Progress] = useState<Mp4ExportProgress | null>(null);
@@ -891,17 +890,6 @@ export function ASRVideoAnnotator(props: {
 
     const time = video.currentTime;
 
-    // Stop cleanly at trimEnd while playing
-    if (!video.paused && !video.seeking && resolvedTrim.endSec > 0 && time >= resolvedTrim.endSec - 0.015) {
-      if (resolvedTrim.endSec < (duration || video.duration) - 0.04) {
-        clearFreezeTimer();
-        video.pause();
-        video.currentTime = resolvedTrim.endSec;
-        setCurrentTime(resolvedTrim.endSec);
-        setIsPlaying(false);
-      }
-    }
-
     if (lastFrozenIdRef.current) {
       const frozenKf = keyframes.find((k) => k.id === lastFrozenIdRef.current);
       if (!frozenKf || Math.abs(time - frozenKf.time) > 0.15) {
@@ -910,13 +898,21 @@ export function ASRVideoAnnotator(props: {
     }
 
     if (!video.paused && !video.seeking) {
+      const inWindowKeyframes =
+        resolvedTrim.endSec > 0
+          ? keyframes.filter((k) => k.time <= resolvedTrim.endSec + 0.02)
+          : keyframes;
       const crossed = findCrossedKeyframe(
-        keyframes,
+        inWindowKeyframes,
         prevPlaybackTimeRef.current,
         time,
         lastFrozenIdRef.current,
       );
       prevPlaybackTimeRef.current = time;
+
+      if (allowOutsideTrimEndRef.current && time < resolvedTrim.endSec - 0.05) {
+        allowOutsideTrimEndRef.current = false;
+      }
 
       if (crossed) {
         video.pause();
@@ -940,11 +936,42 @@ export function ASRVideoAnnotator(props: {
           freezeTimerRef.current = null;
           activeFreezeRef.current = null;
           setActiveFreezeLabel(null);
-          if (isPlayingRef.current && videoRef.current) {
+          const v = videoRef.current;
+          if (!isPlayingRef.current || !v) return;
+          const maxEnd =
+            resolvedTrim.endSec > 0
+              ? resolvedTrim.endSec
+              : duration || v.duration || 0;
+          if (maxEnd > 0 && crossed.time >= maxEnd - 0.025) {
+            const loopStart = resolvedTrim.startSec;
+            lastFrozenIdRef.current = null;
+            prevPlaybackTimeRef.current = loopStart;
+            v.currentTime = loopStart;
+            setCurrentTime(loopStart);
+            v.play().catch(() => setIsPlaying(false));
+          } else {
             prevPlaybackTimeRef.current = crossed.time + 0.001;
-            videoRef.current.play().catch(() => {});
+            v.play().catch(() => {});
           }
         }, crossed.freezeDuration * 1000);
+      } else if (
+        !isScrubbingRef.current &&
+        !allowOutsideTrimEndRef.current &&
+        resolvedTrim.endSec > 0 &&
+        resolvedTrim.endSec > resolvedTrim.startSec + 0.02 &&
+        time >= resolvedTrim.endSec - 0.015 &&
+        resolvedTrim.endSec < (duration || video.duration) - 0.02
+      ) {
+        // Loop seamlessly back to trimStart when reaching custom trimEnd
+        const loopStart = resolvedTrim.startSec;
+        clearFreezeTimer();
+        lastFrozenIdRef.current = null;
+        prevPlaybackTimeRef.current = loopStart;
+        video.currentTime = loopStart;
+        setCurrentTime(loopStart);
+        if (video.paused) {
+          video.play().catch(() => setIsPlaying(false));
+        }
       }
     }
 
@@ -1121,6 +1148,7 @@ export function ASRVideoAnnotator(props: {
     selectedShapeId,
     loupeEnabled,
     zoom,
+    resolvedTrim.startSec,
     resolvedTrim.endSec,
     duration,
     clearFreezeTimer,
@@ -1166,25 +1194,38 @@ export function ASRVideoAnnotator(props: {
   ]);
 
   const seekToTime = useCallback(
-    (targetSec: number, pauseFirst = true) => {
+    (targetSec: number, pauseFirst = false) => {
       const video = videoRef.current;
       if (!video) return;
       clearFreezeTimer();
       lastFrozenIdRef.current = null;
-      if (pauseFirst && !video.paused) {
-        video.pause();
-        setIsPlaying(false);
+      if (pauseFirst) {
+        if (!video.paused) video.pause();
+        if (isPlayingRef.current) setIsPlaying(false);
       }
       const maxDur = duration || video.duration || 0;
       const clamped = Math.max(
         0,
         Math.min(maxDur > 0 ? maxDur : targetSec, targetSec),
       );
+      allowOutsideTrimEndRef.current =
+        resolvedTrim.endSec > 0 &&
+        maxDur > 0 &&
+        resolvedTrim.endSec < maxDur - 0.04 &&
+        clamped >= resolvedTrim.endSec - 0.02;
       video.currentTime = clamped;
       prevPlaybackTimeRef.current = clamped;
       setCurrentTime(clamped);
+      if (
+        !pauseFirst &&
+        isPlayingRef.current &&
+        video.paused &&
+        (maxDur <= 0 || clamped < maxDur - 0.015)
+      ) {
+        video.play().catch(() => setIsPlaying(false));
+      }
     },
-    [duration, clearFreezeTimer],
+    [duration, resolvedTrim.endSec, clearFreezeTimer],
   );
 
   const jumpRelativeKeyframe = useCallback(
@@ -1197,12 +1238,12 @@ export function ASRVideoAnnotator(props: {
           .find((k) => k.time < currentTime - 0.04);
         const target = prev || sorted[sorted.length - 1];
         setSelectedKeyframeId(target.id);
-        seekToTime(target.time, true);
+        seekToTime(target.time, false);
       } else {
         const next = sorted.find((k) => k.time > currentTime + 0.04);
         const target = next || sorted[0];
         setSelectedKeyframeId(target.id);
-        seekToTime(target.time, true);
+        seekToTime(target.time, false);
       }
     },
     [keyframes, currentTime, seekToTime],
@@ -1355,7 +1396,7 @@ export function ASRVideoAnnotator(props: {
   const startTool = useCallback(
     (toolId: AnnotatorToolId, explicitKeyframeId: string | null = null) => {
       if (!videoRef.current) return;
-      if (!videoRef.current.paused) {
+      if (!videoRef.current.paused || isPlayingRef.current) {
         clearFreezeTimer();
         videoRef.current.pause();
         setIsPlaying(false);
@@ -1388,7 +1429,7 @@ export function ASRVideoAnnotator(props: {
     (explicitKeyframeId?: string) => {
       const video = videoRef.current;
       if (!video) return;
-      if (!video.paused) {
+      if (!video.paused || isPlayingRef.current) {
         clearFreezeTimer();
         video.pause();
         setIsPlaying(false);
@@ -2519,7 +2560,7 @@ export function ASRVideoAnnotator(props: {
             prev.map((k) => (k.id === kfId ? { ...k, time: res.time } : k)),
           ),
         );
-        seekToTime(res.time, true);
+        seekToTime(res.time, false);
       } else if (draggingTrimHandleRef.current) {
         const res = clientXToTimelineSec(e.clientX);
         if (!res) return;
@@ -2527,18 +2568,19 @@ export function ASRVideoAnnotator(props: {
           const maxIn = Math.max(0, resolvedTrim.endSec - 0.15);
           const nextIn = Math.min(maxIn, res.time);
           setTrimStart(nextIn);
-          seekToTime(nextIn, true);
+          seekToTime(nextIn, false);
         } else {
           const minOut = Math.min(duration, resolvedTrim.startSec + 0.15);
           const nextOut = Math.max(minOut, res.time);
           setTrimEnd(nextOut);
-          seekToTime(nextOut, true);
+          seekToTime(nextOut, false);
         }
       }
     };
     const onUp = () => {
       draggingMarkerKfIdRef.current = null;
       draggingTrimHandleRef.current = null;
+      isScrubbingRef.current = false;
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -2752,37 +2794,8 @@ export function ASRVideoAnnotator(props: {
   const trimOutPct =
     duration > 0 ? Math.max(0, Math.min(100, (resolvedTrim.endSec / duration) * 100)) : 100;
 
-  const handleSubmitAnnotatedRun = useCallback(() => {
-    const sorted = sortKeyframes(keyframes);
-    const startKf = sorted.find((k) => k.label === "TIME START");
-    const stopKf = [...sorted].reverse().find((k) => k.label === "TIME STOP");
-    const runTimeSec =
-      startKf && stopKf && stopKf.time > startKf.time
-        ? Number((stopKf.time - startKf.time).toFixed(2))
-        : undefined;
-    const midCheckpointCount = sorted.filter(
-      (k) => k.label !== "TIME START" && k.label !== "TIME STOP",
-    ).length;
-
-    setSubmitDraft({
-      courseName: courseName.trim() || undefined,
-      runTimeSec,
-      filename: videoFilename || undefined,
-      fps,
-      checkpointCount: midCheckpointCount > 0 ? midCheckpointCount : undefined,
-    });
-    openSubmitModal(null);
-  }, [
-    keyframes,
-    courseName,
-    videoFilename,
-    fps,
-    setSubmitDraft,
-    openSubmitModal,
-  ]);
-
   return (
-    <div className="w-full min-h-dvh lg:h-dvh overflow-x-hidden lg:overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
+    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
       <AnnotatorTopBar
         onBackToStudioHub={props.onBackToStudioHub}
         onSelectStudioTool={props.onSelectStudioTool}
@@ -2801,10 +2814,14 @@ export function ASRVideoAnnotator(props: {
         sourceResTag={sourceResTag}
         keyframesCount={keyframes.length}
         handleFileInputChange={handleFileInputChange}
-        onOpenExportModal={() => setShowExportModal(true)}
-        onSubmitRun={
-          videoSrc && keyframes.length > 0 ? handleSubmitAnnotatedRun : null
-        }
+        onOpenExportModal={() => {
+          clearFreezeTimer();
+          if (videoRef.current && !videoRef.current.paused) {
+            videoRef.current.pause();
+          }
+          setIsPlaying(false);
+          setShowExportModal(true);
+        }}
         savedDraftAvailable={savedDraftAvailable}
         handleRestoreDraft={handleRestoreDraft}
         handleDismissDraft={handleDismissDraft}
@@ -2834,16 +2851,21 @@ export function ASRVideoAnnotator(props: {
         onChangeStrokeScale={(scale) =>
           setDrawingState((prev) => ({ ...prev, strokeScale: scale }))
         }
-        fps={fps}
-        setFps={setFps}
         shortcutsOpen={shortcutsOpen}
         setShortcutsOpen={setShortcutsOpen}
       />
 
-      {/* Main Split Workspace */}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 lg:overflow-hidden">
-        {/* Left: Fit-to-Screen Video Stage + Docked Bar + Transport */}
-        <div className="flex-[3] flex flex-col min-h-0 min-w-0 bg-black relative lg:border-r border-zinc-800 overflow-hidden">
+      {/* Main Split Workspace — Zero Outer Page Scroll */}
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        {/* Left: Flexible Fit-to-Screen Video Stage + Docked Bar + Transport */}
+        <div
+          className={cn(
+            "flex flex-col min-h-0 min-w-0 bg-black relative overflow-hidden",
+            videoSrc
+              ? "flex-[1.15] lg:flex-[3] min-h-[195px] lg:min-h-0 lg:border-r border-zinc-800"
+              : "flex-1",
+          )}
+        >
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -2853,57 +2875,71 @@ export function ASRVideoAnnotator(props: {
             onDrop={handleDrop}
             onWheel={handleStageWheel}
             className={cn(
-              "relative w-full min-h-0 min-w-0 bg-black overflow-hidden",
-              videoSrc
-                ? "h-[38dvh] sm:h-[52dvh] lg:h-auto lg:flex-1"
-                : "flex-1 min-h-[56dvh] lg:h-auto",
+              "relative w-full flex-1 min-h-0 min-w-0 bg-black overflow-hidden",
               isDraggingFile && "ring-2 ring-inset ring-white",
             )}
           >
             {!videoSrc && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-8 text-left">
-                <div className="w-full max-w-xl flex flex-col items-start gap-4">
-                  <label className="w-full rounded-2xl border border-dashed border-zinc-800 hover:border-zinc-600 bg-zinc-950/90 hover:bg-zinc-900/60 transition-colors p-5 sm:p-8 flex flex-col items-start gap-3.5 cursor-pointer text-left">
-                    <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-900 flex items-center justify-center text-zinc-100">
-                      <Crosshair size={19} />
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-8 text-left bg-zinc-950">
+                <div className="w-full max-w-md flex flex-col items-start gap-4">
+                  <div
+                    className={cn(
+                      "w-full rounded-2xl border border-dashed p-5 sm:p-7 bg-zinc-900/40 flex flex-col items-start gap-4 text-left transition-colors",
+                      isDraggingFile
+                        ? "border-white bg-zinc-900"
+                        : "border-zinc-800 hover:border-zinc-700",
+                    )}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 w-full">
+                      <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-center text-white shrink-0">
+                        <Crosshair size={19} />
+                      </div>
+                      <div className="min-w-0">
+                        <h1 className="font-display text-lg sm:text-xl font-bold text-white truncate">
+                          Checkpoints
+                        </h1>
+                        {courseName.trim() && (
+                          <p className="text-xs text-zinc-400 truncate">
+                            {courseName.trim()}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <p className="font-display text-lg sm:text-xl font-bold text-white">
-                        Checkpoints
-                      </p>
-                      <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-md">
-                        Draw start and stop blocks, lines, no-go zones, and
-                        eraser cutouts.
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-white text-zinc-950 text-xs sm:text-sm font-semibold">
-                      Load video
-                    </span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/quicktime,video/webm,video/*"
-                      className="hidden"
-                      onChange={handleFileInputChange}
-                    />
-                  </label>
 
-                  {props.sessionClip?.file && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!props.sessionClip) return;
-                        if (props.sessionClip.courseName && !courseName.trim()) {
-                          setCourseName(props.sessionClip.courseName);
-                        }
-                        loadVideoFile(props.sessionClip.file);
-                      }}
-                      className="min-h-[44px] px-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer"
-                    >
-                      <span className="truncate">
-                        Use {props.sessionClip.filename}
-                      </span>
-                    </button>
-                  )}
+                    <div className="flex flex-wrap items-center gap-2.5 w-full">
+                      <label className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer">
+                        <Upload size={16} />
+                        <span>Load video</span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/quicktime,video/webm,video/*"
+                          className="hidden"
+                          onChange={handleFileInputChange}
+                        />
+                      </label>
+
+                      {props.sessionClip?.file && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!props.sessionClip) return;
+                            if (
+                              props.sessionClip.courseName &&
+                              !courseName.trim()
+                            ) {
+                              setCourseName(props.sessionClip.courseName);
+                            }
+                            loadVideoFile(props.sessionClip.file);
+                          }}
+                          className="min-h-[44px] px-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer"
+                        >
+                          <span className="truncate">
+                            Use {props.sessionClip.filename}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
                   {savedDraftAvailable && keyframes.length === 0 && (
                     <div className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-lg border border-zinc-800 bg-zinc-900/70 text-xs text-zinc-300 text-left">
@@ -2989,9 +3025,27 @@ export function ASRVideoAnnotator(props: {
                 setCurrentTime(e.currentTarget.currentTime);
                 renderFrame();
               }}
-              onEnded={() => {
+              onEnded={(e) => {
+                allowOutsideTrimEndRef.current = false;
+                if (!isPlayingRef.current || isScrubbingRef.current) {
+                  if (!isPlayingRef.current) {
+                    clearFreezeTimer();
+                    setIsPlaying(false);
+                  }
+                  return;
+                }
+                if (activeFreezeRef.current) {
+                  // Let end-of-clip checkpoint freeze complete before wrapping around
+                  return;
+                }
+                const v = e.currentTarget;
+                const loopStart = resolvedTrim.startSec;
                 clearFreezeTimer();
-                setIsPlaying(false);
+                lastFrozenIdRef.current = null;
+                prevPlaybackTimeRef.current = loopStart;
+                v.currentTime = loopStart;
+                setCurrentTime(loopStart);
+                v.play().catch(() => setIsPlaying(false));
               }}
             />
 
@@ -3122,12 +3176,17 @@ export function ASRVideoAnnotator(props: {
               clientXToTimelineSec={clientXToTimelineSec}
               pushHistory={pushHistory}
               onStartDragTrim={(handle) => {
+                isScrubbingRef.current = true;
                 draggingTrimHandleRef.current = handle;
               }}
               onStartDragMarker={(kfId, time) => {
+                isScrubbingRef.current = true;
                 setSelectedKeyframeId(kfId);
-                seekToTime(time, true);
+                seekToTime(time, false);
                 draggingMarkerKfIdRef.current = kfId;
+              }}
+              onScrubStateChange={(scrubbing) => {
+                isScrubbingRef.current = scrubbing;
               }}
               keyframes={keyframes}
               selectedKeyframeId={selectedKeyframeId}
@@ -3212,6 +3271,8 @@ export function ASRVideoAnnotator(props: {
           freezeSfx={freezeSfx}
           setFreezeSfx={setFreezeSfx}
           fps={fps}
+          setFps={setFps}
+          nativeFps={sourceMeta?.snappedFps ?? null}
           mp4Progress={mp4Progress}
           mp4Error={mp4Error}
           mp4Result={mp4Result}
