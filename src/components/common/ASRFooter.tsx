@@ -206,7 +206,7 @@ export const ASRFooter = React.memo(() => {
               onFocus={() => preloadRouteChunk("lab")}
               className="min-h-[44px] sm:min-h-[32px] px-2 inline-flex items-center rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
-              Video Lab
+              ASR Video Lab
             </RouterLink>
             <button
               type="button"

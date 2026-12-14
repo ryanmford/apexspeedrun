@@ -37,11 +37,11 @@ import { AnnotatorSidebar } from "./annotator/AnnotatorSidebar";
 import { AnnotatorExportModal } from "./annotator/AnnotatorExportModal";
 import { AnnotatorTopBar } from "./annotator/AnnotatorTopBar";
 import { useAnnotatorHotkeys } from "./annotator/useAnnotatorHotkeys";
-import type { StudioSharedClip } from "../../lib/studio-export";
+import type { VideoLabSharedClip } from "../../lib/video-lab-export";
 import {
-  type StudioSpeedRate,
+  type VideoLabSpeedRate,
   OFFSCREEN_DECODER_VIDEO_CLASS,
-} from "../../lib/studio-shared";
+} from "../../lib/video-lab-shared";
 
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
 const MAX_HISTORY = 35;
@@ -56,15 +56,15 @@ type DrawingState = AnnotatorDrawingState;
 
 export function ASRVideoAnnotator(props: {
   theme?: "light" | "dark";
-  onBackToStudioHub?: () => void;
-  onSelectStudioTool?: (
+  onBackToVideoLabHub?: () => void;
+  onSelectVideoLabTool?: (
     tool: "hub" | "timer" | "compare" | "checkpoints",
   ) => void;
   initialFile?: File | null;
   onConsumeInitialFile?: () => void;
   initialCourseOverride?: string;
-  sessionClip?: StudioSharedClip | null;
-  onSessionClipChange?: (clip: StudioSharedClip | null) => void;
+  sessionClip?: VideoLabSharedClip | null;
+  onSessionClipChange?: (clip: VideoLabSharedClip | null) => void;
 }) {
   const cMet = useDataStore((s) => s.cMet);
   const [searchParams] = useSearchParams();
@@ -98,7 +98,7 @@ export function ASRVideoAnnotator(props: {
   // Playback & trim state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState<StudioSpeedRate>(1);
+  const [playbackRate, setPlaybackRate] = useState<VideoLabSpeedRate>(1);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -2795,10 +2795,10 @@ export function ASRVideoAnnotator(props: {
     duration > 0 ? Math.max(0, Math.min(100, (resolvedTrim.endSec / duration) * 100)) : 100;
 
   return (
-    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
+    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]">
       <AnnotatorTopBar
-        onBackToStudioHub={props.onBackToStudioHub}
-        onSelectStudioTool={props.onSelectStudioTool}
+        onBackToVideoLabHub={props.onBackToVideoLabHub}
+        onSelectVideoLabTool={props.onSelectVideoLabTool}
         courseName={courseName}
         setCourseName={setCourseName}
         courseOptions={courseOptions}

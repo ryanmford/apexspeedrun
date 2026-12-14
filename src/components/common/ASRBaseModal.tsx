@@ -290,8 +290,8 @@ export const ASRBaseModal = React.memo(
           className={cn(
             "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:h-[86vh] sm:max-h-[840px] sm:max-w-[520px] mx-auto sm:rounded-2xl overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
             isDark
-              ? "bg-[#030303] sm:ring-white/[0.08]"
-              : "bg-white sm:ring-black/[0.08]",
+              ? "bg-[#030303] text-zinc-100 sm:ring-white/[0.08]"
+              : "bg-white text-zinc-900 sm:ring-black/[0.08]",
           )}
         >
           {/* Mobile Swipe Handle + Sticky Modal Header */}

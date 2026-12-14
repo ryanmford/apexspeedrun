@@ -73,7 +73,7 @@ export interface AnnotatorProjectV2 {
   /** Optional clip In/Out trim bounds in seconds */
   trimStart?: number;
   trimEnd?: number | null;
-  /** Studio & broadcast visual preferences */
+  /** ASR Video Lab & broadcast visual preferences */
   autoCaptions?: boolean;
   showLiveTimer?: boolean;
   freezeSfx?: boolean;

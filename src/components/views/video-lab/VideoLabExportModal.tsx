@@ -12,14 +12,14 @@ import {
   shareMediaBlob,
 } from "../../../lib/annotator-export";
 
-export interface StudioExportModalToggle {
+export interface VideoLabExportModalToggle {
   id: string;
   label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
 }
 
-export interface StudioExportModalProps {
+export interface VideoLabExportModalProps {
   subtitle: string;
   shareTitle: string;
   webCodecsSupported: boolean;
@@ -36,7 +36,7 @@ export interface StudioExportModalProps {
   onChangeFps: (fps: 24 | 30 | 60) => void;
   quality: ExportQualityPreset;
   onChangeQuality: (quality: ExportQualityPreset) => void;
-  toggles?: StudioExportModalToggle[];
+  toggles?: VideoLabExportModalToggle[];
   audioSelect?: {
     id: string;
     label: string;
@@ -56,7 +56,7 @@ export interface StudioExportModalProps {
   footerSlot?: React.ReactNode;
 }
 
-export const StudioExportModal = React.memo(function StudioExportModal({
+export const VideoLabExportModal = React.memo(function VideoLabExportModal({
   subtitle,
   shareTitle,
   webCodecsSupported,
@@ -83,7 +83,7 @@ export const StudioExportModal = React.memo(function StudioExportModal({
   onClose,
   extraFinishedAction,
   footerSlot,
-}: StudioExportModalProps) {
+}: VideoLabExportModalProps) {
   const isBusy = Boolean(progress);
   const isFinished = Boolean(result && !progress);
 
@@ -146,7 +146,7 @@ export const StudioExportModal = React.memo(function StudioExportModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[92dvh] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col text-left"
+        className="w-full max-w-md max-h-[92dvh] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 [color-scheme:dark] shadow-2xl flex flex-col text-left"
       >
         {/* Pinned Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0 bg-zinc-950">
@@ -398,10 +398,14 @@ export const StudioExportModal = React.memo(function StudioExportModal({
                       disabled={isBusy}
                       value={audioSelect.value}
                       onChange={(e) => audioSelect.onChange(e.target.value)}
-                      className="h-10 px-3 rounded-xl border border-zinc-800 bg-zinc-900 text-base text-white outline-none focus:border-zinc-500 cursor-pointer min-w-[140px]"
+                      className="h-10 px-3 rounded-xl border border-zinc-800 bg-zinc-900 text-base text-white [color-scheme:dark] outline-none focus:border-zinc-500 cursor-pointer min-w-[140px]"
                     >
                       {audioSelect.options.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
+                        <option
+                          key={opt.value}
+                          value={opt.value}
+                          className="bg-zinc-900 text-zinc-100"
+                        >
                           {opt.label}
                         </option>
                       ))}

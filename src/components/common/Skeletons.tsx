@@ -18,7 +18,7 @@ export const DetailsSkeleton = () => {
       aria-label="Loading details"
       className={cn(
         "flex flex-col w-full min-h-[70vh] asr-fade-in",
-        isDark ? "bg-[#030303]" : "bg-white",
+        isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
       )}
     >
       {/* Compact ProfileHeader Skeleton (matches 52px avatar layout) */}

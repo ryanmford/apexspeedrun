@@ -14,7 +14,7 @@ import type {
   Mp4ExportProgress,
   Mp4ExportResult,
 } from "../../../lib/annotator-export";
-import { StudioExportModal } from "../studio/StudioExportModal";
+import { VideoLabExportModal } from "../video-lab/VideoLabExportModal";
 
 export interface AnnotatorExportModalProps {
   exportTargetTag: string;
@@ -111,7 +111,7 @@ export const AnnotatorExportModal = React.memo(
     }`;
 
     return (
-      <StudioExportModal
+      <VideoLabExportModal
         subtitle={subtitle}
         shareTitle={courseName.trim() || "APEX SPEED RUN Course"}
         webCodecsSupported={webCodecsSupported}

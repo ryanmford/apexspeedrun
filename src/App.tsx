@@ -74,7 +74,7 @@ const StoryCardPreviewModal = lazyWithRetry(() => import("./components/common/St
 const RankingsView = lazyWithRetry(() => import("./components/views/RankingsView").then(m => ({ default: m.RankingsView })));
 const HomeView = lazyWithRetry(() => import("./components/views/HomeView").then(m => ({ default: m.HomeView })));
 const MapCoursesView = lazyWithRetry(() => import("./components/views/MapCoursesView").then(m => ({ default: m.MapCoursesView })));
-const ASRStudioView = lazyWithRetry(() => import("./components/views/ASRStudioView").then(m => ({ default: m.ASRStudioView })));
+const ASRVideoLabView = lazyWithRetry(() => import("./components/views/ASRVideoLabView").then(m => ({ default: m.ASRVideoLabView })));
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
@@ -140,7 +140,7 @@ function LegacyStatsRedirect() {
   );
 }
 
-function LegacyStudioRedirect() {
+function LegacyVideoLabRedirect() {
   const location = useLocation();
   return (
     <Navigate
@@ -358,9 +358,13 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     }
 
     const bg = theme === "dark" ? "#030303" : "#FAFAFA";
+    const fg = theme === "dark" ? "#f4f4f5" : "#18181b";
     document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.style.colorScheme = theme;
     document.documentElement.style.backgroundColor = bg;
+    document.documentElement.style.color = fg;
     document.body.style.backgroundColor = bg;
+    document.body.style.color = fg;
 
     const themeColorMeta =
       document.getElementById("asr-theme-color") ||
@@ -448,7 +452,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       : null;
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
-  const isStudioView =
+  const isVideoLabView =
     view === "lab" ||
     view === "studio" ||
     view === "annotator" ||
@@ -462,7 +466,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     }
     if (!hasVisitedCourses) return;
     // Immediately free Mapbox WebGL (~150-250MB) when entering ASR Video Lab
-    if (isStudioView) {
+    if (isVideoLabView) {
       setHasVisitedCourses(false);
       return;
     }
@@ -471,7 +475,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
       setHasVisitedCourses(false);
     }, 5 * 60 * 1000);
     return () => window.clearTimeout(idleTimer);
-  }, [view, isStudioView, hasVisitedCourses]);
+  }, [view, isVideoLabView, hasVisitedCourses]);
 
   const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
   useEffect(() => {
@@ -570,7 +574,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         Skip to content
       </a>
 
-      {!isStudioView && (
+      {!isVideoLabView && (
         <div
           className={cn(
             "w-full flex flex-col pointer-events-auto z-[70]",
@@ -612,7 +616,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
-          view === "courses" || isStudioView || view === "home"
+          view === "courses" || isVideoLabView || view === "home"
             ? "max-w-none pt-0"
             : "max-w-7xl pt-0 sm:pt-4",
         )}
@@ -710,13 +714,13 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
                 <Route path="/wof" element={<LegacyHofRedirect />} />
                 <Route path="/submit" element={<SubmitRouteRedirect />} />
                 <Route path="/lab" element={
-                  <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
-                    <ASRStudioView theme={theme} />
+                  <div className="flex-1 flex flex-col bg-black text-zinc-100 [color-scheme:dark] min-h-0 z-50 relative asr-fade-in">
+                    <ASRVideoLabView theme={theme} />
                   </div>
                 } />
-                <Route path="/studio" element={<LegacyStudioRedirect />} />
-                <Route path="/admin/annotator" element={<LegacyStudioRedirect />} />
-                <Route path="/annotator" element={<LegacyStudioRedirect />} />
+                <Route path="/studio" element={<LegacyVideoLabRedirect />} />
+                <Route path="/admin/annotator" element={<LegacyVideoLabRedirect />} />
+                <Route path="/annotator" element={<LegacyVideoLabRedirect />} />
                 <Route
                   path="*"
                   element={
@@ -734,10 +738,10 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
           </React.Suspense>
           </RouteErrorBoundary>
         </div>
-        {view !== "courses" && !isStudioView && <ASRFooter />}
+        {view !== "courses" && !isVideoLabView && <ASRFooter />}
       </main>
 
-      {!isStudioView && (
+      {!isVideoLabView && (
         <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
       )}
       {(isSearchOpen || hasOpenedSearch) && (

@@ -18,10 +18,10 @@ import {
   getKeyframeAccentColor,
 } from "../../../lib/annotator-utils";
 import {
-  type StudioSpeedRate,
-  cycleStudioSpeedRate,
+  type VideoLabSpeedRate,
+  cycleVideoLabSpeedRate,
   usePressHoldRepeat,
-} from "../../../lib/studio-shared";
+} from "../../../lib/video-lab-shared";
 
 export interface AnnotatorTransportBarProps {
   scrubberTrackRef: React.RefObject<HTMLDivElement | null>;
@@ -58,8 +58,8 @@ export interface AnnotatorTransportBarProps {
   jumpRelativeKeyframe: (dir: -1 | 1) => void;
   isMuted: boolean;
   setIsMuted: React.Dispatch<React.SetStateAction<boolean>>;
-  playbackRate: StudioSpeedRate;
-  setPlaybackRate: React.Dispatch<React.SetStateAction<StudioSpeedRate>>;
+  playbackRate: VideoLabSpeedRate;
+  setPlaybackRate: React.Dispatch<React.SetStateAction<VideoLabSpeedRate>>;
 }
 
 export const AnnotatorTransportBar = React.memo(
@@ -345,7 +345,7 @@ export const AnnotatorTransportBar = React.memo(
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setPlaybackRate(cycleStudioSpeedRate)}
+              onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
               title="Cycle speed (Key S)"
               className="min-w-[44px] h-11 sm:h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
             >

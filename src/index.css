@@ -164,6 +164,8 @@ body {
   margin: 0;
   padding: 0;
   background-color: #FAFAFA;
+  color: #18181b;
+  color-scheme: light;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -175,6 +177,8 @@ body {
 html.dark,
 html.dark body {
   background-color: #030303;
+  color: #f4f4f5;
+  color-scheme: dark;
 }
 
 /* Isolate Mapbox GL map stacking context from surrounding UI chrome */

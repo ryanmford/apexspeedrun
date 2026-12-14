@@ -154,7 +154,7 @@ export function preloadRouteChunk(
   } else if (itemId === "lab" || itemId === "studio") {
     if (preloadedChunks.has("lab")) return;
     preloadedChunks.add("lab");
-    void import("../components/views/ASRStudioView");
+    void import("../components/views/ASRVideoLabView");
   } else if (itemId === "search") {
     if (preloadedChunks.has("search")) return;
     preloadedChunks.add("search");

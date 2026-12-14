@@ -1164,7 +1164,7 @@ export const CourseDetails = React.memo(
       <div
         className={cn(
           "flex flex-col relative pb-16 transition-colors",
-          isDark ? "bg-[#030303]" : "bg-white",
+          isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
         )}
       >
         {headerActionsSlot
@@ -1262,7 +1262,7 @@ export const CourseDetails = React.memo(
             )}
           >
             <Video size={14} strokeWidth={2.4} className="shrink-0 text-emerald-500" />
-            <span className="truncate">Video Lab</span>
+            <span className="truncate">ASR Video Lab</span>
           </button>
 
           {showStandaloneRulesBtn && rulesUrl && (

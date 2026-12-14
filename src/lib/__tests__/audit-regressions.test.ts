@@ -1,9 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { computeStopwatchCourseBenchmark } from "../studio-shared";
+import { THEME } from "../asr-utils";
+import { computeStopwatchCourseBenchmark } from "../video-lab-shared";
 import { canShareMediaBlob, shareMediaBlob } from "../annotator-export";
 import { validatePrerenderSnapshot } from "../asr-snapshot";
 import { useDataStore } from "../../store/useDataStore";
-import { resolveStudioToolFromParams } from "../../components/views/ASRStudioView";
+import { resolveVideoLabToolFromParams } from "../../components/views/ASRVideoLabView";
 import type { CourseData, PlayerProfile } from "../../types";
 
 describe("Stopwatch LQ benchmark math & division Course Record resolution", () => {
@@ -217,19 +220,19 @@ describe("Two-phase useDataStore directory hydration & full-catalog downgrade pr
   });
 });
 
-describe("ASRStudioView URL deep-link tool resolution & prerender prevSnapshot delta guard", () => {
+describe("ASRVideoLabView URL deep-link tool resolution & prerender prevSnapshot delta guard", () => {
   it("resolves /lab query parameters cleanly across tool aliases and direct ?course= deep links", () => {
-    expect(resolveStudioToolFromParams(new URLSearchParams())).toBe("hub");
-    expect(resolveStudioToolFromParams(new URLSearchParams("tool=timer"))).toBe("timer");
-    expect(resolveStudioToolFromParams(new URLSearchParams("tool=stopwatch"))).toBe("timer");
-    expect(resolveStudioToolFromParams(new URLSearchParams("tool=compare"))).toBe("compare");
-    expect(resolveStudioToolFromParams(new URLSearchParams("tool=checkpoints"))).toBe(
+    expect(resolveVideoLabToolFromParams(new URLSearchParams())).toBe("hub");
+    expect(resolveVideoLabToolFromParams(new URLSearchParams("tool=timer"))).toBe("timer");
+    expect(resolveVideoLabToolFromParams(new URLSearchParams("tool=stopwatch"))).toBe("timer");
+    expect(resolveVideoLabToolFromParams(new URLSearchParams("tool=compare"))).toBe("compare");
+    expect(resolveVideoLabToolFromParams(new URLSearchParams("tool=checkpoints"))).toBe(
       "checkpoints",
     );
-    expect(resolveStudioToolFromParams(new URLSearchParams("tool=annotator"))).toBe(
+    expect(resolveVideoLabToolFromParams(new URLSearchParams("tool=annotator"))).toBe(
       "checkpoints",
     );
-    expect(resolveStudioToolFromParams(new URLSearchParams("course=tivoli"))).toBe(
+    expect(resolveVideoLabToolFromParams(new URLSearchParams("course=tivoli"))).toBe(
       "checkpoints",
     );
   });
@@ -281,3 +284,80 @@ describe("ASRStudioView URL deep-link tool resolution & prerender prevSnapshot d
     expect(withPrev.reason).toMatch(/Course count dropped sharply/i);
   });
 });
+
+describe("Light/dark theme inheritance, portal text contrast & color-scheme guards", () => {
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const readRepoFile = (relPath: string) =>
+    fs.readFileSync(path.join(repoRoot, relPath), "utf8");
+
+  it("defines base color and color-scheme on html/body for both light and dark modes", () => {
+    const css = readRepoFile("src/index.css");
+    expect(css).toMatch(
+      /html,\s*body\s*\{[\s\S]*?background-color:\s*#FAFAFA;[\s\S]*?color:\s*#18181b;[\s\S]*?color-scheme:\s*light;/,
+    );
+    expect(css).toMatch(
+      /html\.dark,\s*html\.dark body\s*\{[\s\S]*?background-color:\s*#030303;[\s\S]*?color:\s*#f4f4f5;[\s\S]*?color-scheme:\s*dark;/,
+    );
+
+    const indexHtml = readRepoFile("index.html");
+    expect(indexHtml).toContain("document.documentElement.style.colorScheme");
+    expect(indexHtml).toContain("document.documentElement.style.color = fg");
+
+    const appTsx = readRepoFile("src/App.tsx");
+    expect(appTsx).toContain("document.documentElement.style.colorScheme = theme");
+    expect(appTsx).toContain("document.body.style.color = fg");
+  });
+
+  it("binds explicit foreground text colors on THEME.BENTO_CARD, body portals, and inspector surfaces", () => {
+    expect(THEME.BENTO_CARD("dark")).toContain("text-zinc-100");
+    expect(THEME.BENTO_CARD("light")).toContain("text-zinc-900");
+
+    const surfaceFiles = [
+      "src/components/common/ASRBaseModal.tsx",
+      "src/components/common/ASRBottomSheet.tsx",
+      "src/components/common/Skeletons.tsx",
+      "src/components/inspector/PlayerDetails.tsx",
+      "src/components/inspector/CourseDetails.tsx",
+      "src/components/inspector/TeamDetails.tsx",
+      "src/components/inspector/RegionDetails.tsx",
+      "src/components/inspector/ASRLqOpportunities.tsx",
+      "src/components/views/MapCoursesView.tsx",
+    ];
+
+    for (const rel of surfaceFiles) {
+      const src = readRepoFile(rel);
+      expect(src, `${rel} missing dark foreground text-zinc-100`).toContain(
+        "text-zinc-100",
+      );
+      expect(src, `${rel} missing light foreground text-zinc-900`).toContain(
+        "text-zinc-900",
+      );
+    }
+
+    const lqSrc = readRepoFile(
+      "src/components/inspector/ASRLqOpportunities.tsx",
+    );
+    expect(lqSrc).not.toContain("dark:hover:");
+  });
+
+  it("switches desktop map cluster tooltip badges and Video Lab native selects safely across light/dark themes", () => {
+    const mapSrc = readRepoFile("src/components/ASRMap.tsx");
+    expect(mapSrc).toContain("bg-amber-100 text-amber-800 border-amber-300");
+    expect(mapSrc).toContain(
+      "bg-emerald-100 text-emerald-700 border-emerald-300",
+    );
+
+    for (const rel of [
+      "src/components/views/ASRVideoLabView.tsx",
+      "src/components/views/ASRVideoAnnotator.tsx",
+      "src/components/views/video-lab/ASRStopwatchTool.tsx",
+      "src/components/views/video-lab/VideoLabExportModal.tsx",
+    ]) {
+      const src = readRepoFile(rel);
+      expect(src, `${rel} missing [color-scheme:dark]`).toContain(
+        "[color-scheme:dark]",
+      );
+    }
+  });
+});
+

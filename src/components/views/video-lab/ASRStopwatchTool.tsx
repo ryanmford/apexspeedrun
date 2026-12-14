@@ -44,26 +44,26 @@ import {
   resolveStopwatchCustomTrimWindow,
   type StopwatchHudBox,
   type StopwatchHudPosition,
-  type StudioSharedClip,
-} from "../../../lib/studio-export";
+  type VideoLabSharedClip,
+} from "../../../lib/video-lab-export";
 import {
   computeStopwatchCourseBenchmark,
-  type StudioSpeedRate,
-  cycleStudioSpeedRate,
+  type VideoLabSpeedRate,
+  cycleVideoLabSpeedRate,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   usePressHoldRepeat,
-} from "../../../lib/studio-shared";
+} from "../../../lib/video-lab-shared";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
-import { StudioExportModal } from "./StudioExportModal";
+import { VideoLabExportModal } from "./VideoLabExportModal";
 
 export interface ASRStopwatchToolProps {
   initialFile?: File | null;
   onConsumeInitialFile?: () => void;
-  promotedClip?: StudioSharedClip | null;
+  promotedClip?: VideoLabSharedClip | null;
   onConsumePromotedClip?: () => void;
-  sessionClip?: StudioSharedClip | null;
-  onSessionClipChange?: (clip: StudioSharedClip | null) => void;
+  sessionClip?: VideoLabSharedClip | null;
+  onSessionClipChange?: (clip: VideoLabSharedClip | null) => void;
   onRegisterReplaceTrigger?: (
     action: { label: string; disabled?: boolean; onClick: () => void } | null,
   ) => void;
@@ -156,7 +156,7 @@ export function ASRStopwatchTool({
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
   const [isMuted, setIsMuted] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState<StudioSpeedRate>(1);
+  const [playbackRate, setPlaybackRate] = useState<VideoLabSpeedRate>(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [startSec, setStartSec] = useState<number | null>(null);
   const [stopSec, setStopSec] = useState<number | null>(null);
@@ -343,7 +343,7 @@ export function ASRStopwatchTool({
     onConsumePromotedClip?.();
   }, [promotedClip, loadFile, onConsumePromotedClip]);
 
-  const buildSharedClipPayload = useCallback((): StudioSharedClip | null => {
+  const buildSharedClipPayload = useCallback((): VideoLabSharedClip | null => {
     if (!sourceFile || !videoUrl) return null;
     return {
       file: sourceFile,
@@ -697,7 +697,7 @@ export function ASRStopwatchTool({
     setExportResult(null);
   }, [videoUrl, currentTime, startSec, fps, duration]);
 
-  // Unified keyboard shortcuts across Studio tools: 1=Start, 2=Stop, I=Trim In, O=Trim Out
+  // Unified keyboard shortcuts across ASR Video Lab tools: 1=Start, 2=Stop, I=Trim In, O=Trim Out
   useEffect(() => {
     if (!videoUrl) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -734,7 +734,7 @@ export function ASRStopwatchTool({
         handleSetTrimOut();
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
-        setPlaybackRate(cycleStudioSpeedRate);
+        setPlaybackRate(cycleVideoLabSpeedRate);
       } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
         setHudScale((prev) => clampHudScale(prev + 0.1));
@@ -1245,7 +1245,7 @@ export function ASRStopwatchTool({
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => setPlaybackRate(cycleStudioSpeedRate)}
+                onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
                 title="Cycle speed (S)"
                 className="min-w-[42px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
@@ -1485,10 +1485,14 @@ export function ASRStopwatchTool({
               onChange={(e) =>
                 setHudPosition(e.target.value as StopwatchHudPosition)
               }
-              className="h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-950 text-base text-white outline-none focus:border-zinc-500 cursor-pointer shrink-0"
+              className="h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-950 text-base text-white [color-scheme:dark] outline-none focus:border-zinc-500 cursor-pointer shrink-0"
             >
               {HUD_POSITIONS.map((pos) => (
-                <option key={pos.id} value={pos.id}>
+                <option
+                  key={pos.id}
+                  value={pos.id}
+                  className="bg-zinc-950 text-zinc-100"
+                >
                   {pos.label}
                 </option>
               ))}
@@ -1552,7 +1556,7 @@ export function ASRStopwatchTool({
       </aside>
 
       {showExportModal && (
-        <StudioExportModal
+        <VideoLabExportModal
           subtitle={`${
             matchedCourse?.name || labelText.trim() || filename
           } · ${(isTrimmed

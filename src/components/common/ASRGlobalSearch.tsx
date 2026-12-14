@@ -556,7 +556,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-video-lab",
             section: "Quick jumps",
-            label: "Apex Video Lab",
+            label: "ASR Video Lab",
             meta: "Stopwatch, run compare & checkpoint overlays",
             icon: <Video size={15} className="text-emerald-500" />,
             prefetchRouteKey: "lab",
@@ -621,10 +621,10 @@ export const ASRGlobalSearch = React.memo(
       };
 
       const videoLabSearchKey = normalizeForSearch(
-        "ASR Video Lab Apex Video Lab studio stopwatch timer run compare checkpoints overlays annotator",
+        "ASR Video Lab stopwatch timer run compare checkpoints overlays annotator",
       );
       const videoLabDirectTerms = normalizeForSearch(
-        "video lab studio stopwatch timer compare checkpoints overlays annotator",
+        "asr video lab stopwatch timer compare checkpoints overlays annotator",
       );
       const matchesVideoLab =
         !isSingleChar &&
@@ -635,7 +635,7 @@ export const ASRGlobalSearch = React.memo(
       const videoLabCommandItem: CommandItem = {
         id: "jump-video-lab",
         section: "Quick jumps",
-        label: "Apex Video Lab",
+        label: "ASR Video Lab",
         meta: "Stopwatch, run compare & checkpoint overlays",
         icon: <Video size={15} className="text-emerald-500" />,
         prefetchRouteKey: "lab",

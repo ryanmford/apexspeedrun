@@ -1934,8 +1934,8 @@ export const MapCoursesView = React.memo(
                   ? "w-[400px] lg:w-[440px]"
                   : "w-[0px] opacity-0 -translate-x-full pointer-events-none",
                 theme === "dark"
-                  ? "bg-zinc-950/96 border-white/[0.1]"
-                  : "bg-white/96 border-black/[0.1]",
+                  ? "bg-zinc-950/96 text-zinc-100 border-white/[0.1]"
+                  : "bg-white/96 text-zinc-900 border-black/[0.1]",
               )}
             >
               <div className="flex-1 overflow-hidden h-full">

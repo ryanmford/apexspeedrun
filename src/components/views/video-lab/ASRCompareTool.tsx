@@ -51,23 +51,23 @@ import {
   mapRelTimeToClipTime,
   renderCompareCellHud,
   resolveCompareCanvasDimensions,
-  type StudioSharedClip,
-} from "../../../lib/studio-export";
+  type VideoLabSharedClip,
+} from "../../../lib/video-lab-export";
 import {
-  type StudioSpeedRate,
-  cycleStudioSpeedRate,
+  type VideoLabSpeedRate,
+  cycleVideoLabSpeedRate,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   usePressHoldRepeat,
-} from "../../../lib/studio-shared";
-import { StudioExportModal } from "./StudioExportModal";
+} from "../../../lib/video-lab-shared";
+import { VideoLabExportModal } from "./VideoLabExportModal";
 
 export interface ASRCompareToolProps {
   initialFiles?: File[] | null;
   onConsumeInitialFiles?: () => void;
-  promotedClip?: StudioSharedClip | null;
+  promotedClip?: VideoLabSharedClip | null;
   onConsumePromotedClip?: () => void;
-  sessionClip?: StudioSharedClip | null;
-  onSessionClipChange?: (clip: StudioSharedClip | null) => void;
+  sessionClip?: VideoLabSharedClip | null;
+  onSessionClipChange?: (clip: VideoLabSharedClip | null) => void;
 }
 
 const SLOT_LABELS = ["Run A", "Run B", "Run C", "Run D"] as const;
@@ -180,7 +180,7 @@ export function ASRCompareTool({
   // Transport mode: "synced" (Race) locks all clips around t_rel = 0.00; "clip" (Edit) scrubs activeSlotIdx
   const [transportMode, setTransportMode] = useState<"clip" | "synced">("clip");
   const [isPlaying, setIsPlaying] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState<StudioSpeedRate>(1);
+  const [playbackRate, setPlaybackRate] = useState<VideoLabSpeedRate>(1);
   const [masterRelSec, setMasterRelSec] = useState<number>(0);
   const [clipLocalSec, setClipLocalSec] = useState<number>(0);
 
@@ -522,7 +522,7 @@ export function ASRCompareTool({
     [aspect, loadFileIntoSlot],
   );
 
-  // Hydrate multi-file selection from Studio Hub
+  // Hydrate multi-file selection from ASR Video Lab Hub
   useEffect(() => {
     if (!initialFiles || initialFiles.length === 0) return;
     const batch = initialFiles.slice(0, 4);
@@ -582,7 +582,7 @@ export function ASRCompareTool({
     };
   }, [exportResult]);
 
-  const buildActiveSharedClip = useCallback((): StudioSharedClip | null => {
+  const buildActiveSharedClip = useCallback((): VideoLabSharedClip | null => {
     if (!activeSlot?.file || !activeSlot.videoUrl) return null;
     return {
       file: activeSlot.file,
@@ -1527,7 +1527,7 @@ export function ASRCompareTool({
         handleSetTrimOut();
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
-        setPlaybackRate(cycleStudioSpeedRate);
+        setPlaybackRate(cycleVideoLabSpeedRate);
       } else if (e.key === "r" || e.key === "R") {
         e.preventDefault();
         toggleEditRaceMode();
@@ -2389,7 +2389,7 @@ export function ASRCompareTool({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setPlaybackRate(cycleStudioSpeedRate)}
+                    onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
                     title="Cycle speed (Key S)"
                     className="min-w-[42px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
@@ -2885,7 +2885,7 @@ export function ASRCompareTool({
       )}
 
       {showExportModal && (
-        <StudioExportModal
+        <VideoLabExportModal
           subtitle={`${visibleSlots
             .filter((s) => Boolean(s.videoUrl))
             .map((s) => s.label)

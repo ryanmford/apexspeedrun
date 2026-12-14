@@ -6,7 +6,10 @@ import {
   formatAnnotatorTimer,
   parseAnnotatorProject,
 } from "../../../lib/annotator-utils";
-import type { StudioSharedClip, StudioToolId } from "../../../lib/studio-export";
+import type {
+  VideoLabSharedClip,
+  VideoLabToolId,
+} from "../../../lib/video-lab-export";
 
 const CHECKPOINT_DRAFT_KEY = "asr_annotator_draft_v2";
 const RAW_SAMPLE_BASE =
@@ -16,7 +19,7 @@ type SampleActionId = "timer" | "compare" | "checkpoints";
 
 const sampleClipCache = new Map<string, File>();
 
-export async function fetchStudioSampleClipFile(
+export async function fetchVideoLabSampleClipFile(
   slug: string,
   signal?: AbortSignal,
 ): Promise<File> {
@@ -94,19 +97,19 @@ function ResilientPosterImage({
 function ToolStagePreview({
   toolId,
 }: {
-  toolId: Exclude<StudioToolId, "hub">;
+  toolId: Exclude<VideoLabToolId, "hub">;
 }) {
   if (toolId === "timer") {
     return (
       <div className="relative w-[108px] h-[74px] sm:w-[148px] sm:h-[92px] lg:w-full lg:h-auto lg:aspect-video rounded-xl overflow-hidden bg-zinc-950 shrink-0 select-none">
         <ResilientPosterImage
-          src="/posters/ben-tivoli.webp"
-          alt="Speed parkour sprint frame with live stopwatch HUD"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-85 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
+          src="/posters/lab-stopwatch.webp"
+          alt="Speed parkour sprint frame at 04.82 with live stopwatch HUD"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-90 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/15 to-black/75"
+          className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/10 to-black/70"
         />
         <svg
           aria-hidden="true"
@@ -182,158 +185,28 @@ function ToolStagePreview({
 
   if (toolId === "compare") {
     return (
-      <div className="relative w-[108px] h-[74px] sm:w-[148px] sm:h-[92px] lg:w-full lg:h-auto lg:aspect-video rounded-xl overflow-hidden bg-zinc-950 shrink-0 select-none">
-        {/* 50/50 side-by-side race split */}
-        <div className="absolute inset-0 grid grid-cols-2">
-          <div className="relative overflow-hidden">
+      <div className="relative w-[108px] h-[74px] sm:w-[148px] sm:h-[92px] lg:w-full lg:h-auto lg:aspect-video rounded-xl overflow-hidden bg-black shrink-0 select-none">
+        {/* Same-athlete 2-run split (4 frames apart) separated by a bold black barrier */}
+        <div className="absolute inset-0 grid grid-cols-2 gap-[4px] sm:gap-[5px] lg:gap-[7px] bg-black">
+          <div className="relative overflow-hidden ring-1 ring-inset ring-white/10">
             <ResilientPosterImage
-              src="/posters/joey-harbourfront1.webp"
-              alt="Run A athlete frame synchronized to 0.00"
-              className="w-full h-full object-cover object-center opacity-85 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
+              src="/posters/lab-compare-a.webp"
+              alt="Faster athlete run frame in side-by-side comparison"
+              className="w-full h-full object-cover object-center opacity-95 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
             />
           </div>
-          <div className="relative overflow-hidden">
+          <div className="relative overflow-hidden ring-1 ring-inset ring-white/10">
             <ResilientPosterImage
-              src="/posters/olof-c4c.webp"
-              alt="Run B athlete frame synchronized to 0.00"
-              className="w-full h-full object-cover object-center opacity-85 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
+              src="/posters/lab-compare-b.webp"
+              alt="Trailing athlete run frame 4 frames behind in side-by-side comparison"
+              className="w-full h-full object-cover object-center opacity-95 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
             />
           </div>
         </div>
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-black/65 via-transparent to-black/75"
+          className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/5 via-transparent to-black/20"
         />
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 320 180"
-          className="absolute inset-0 w-full h-full"
-        >
-          {/* Crisp 1.5px center split seam */}
-          <line
-            x1="160"
-            y1="0"
-            x2="160"
-            y2="180"
-            stroke="rgba(255,255,255,0.45)"
-            strokeWidth="1.5"
-          />
-
-          {/* Run A HUD (Finished Faster — Green) */}
-          <g transform="translate(12, 14)">
-            <rect
-              x="0"
-              y="0"
-              width="126"
-              height="38"
-              rx="8"
-              fill="rgba(6, 7, 10, 0.92)"
-              stroke="rgba(34, 197, 94, 0.5)"
-              strokeWidth="1.25"
-            />
-            <clipPath id="asr-hub-cmp-a-clip">
-              <rect x="0" y="0" width="126" height="38" rx="8" />
-            </clipPath>
-            <rect
-              x="0"
-              y="0"
-              width="5"
-              height="38"
-              fill="#22c55e"
-              clipPath="url(#asr-hub-cmp-a-clip)"
-            />
-            <text
-              x="16"
-              y="25"
-              fill="#a1a1aa"
-              fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
-              fontWeight="700"
-              fontSize="16"
-            >
-              A
-            </text>
-            <text
-              x="36"
-              y="25"
-              fill="#ffffff"
-              fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
-              fontWeight="700"
-              fontSize="20"
-            >
-              05.14
-            </text>
-          </g>
-
-          {/* Run B HUD (Locked — Red) */}
-          <g transform="translate(182, 14)">
-            <rect
-              x="0"
-              y="0"
-              width="126"
-              height="38"
-              rx="8"
-              fill="rgba(6, 7, 10, 0.92)"
-              stroke="rgba(239, 68, 68, 0.5)"
-              strokeWidth="1.25"
-            />
-            <clipPath id="asr-hub-cmp-b-clip">
-              <rect x="0" y="0" width="126" height="38" rx="8" />
-            </clipPath>
-            <rect
-              x="0"
-              y="0"
-              width="5"
-              height="38"
-              fill="#ef4444"
-              clipPath="url(#asr-hub-cmp-b-clip)"
-            />
-            <text
-              x="16"
-              y="25"
-              fill="#a1a1aa"
-              fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
-              fontWeight="700"
-              fontSize="16"
-            >
-              B
-            </text>
-            <text
-              x="36"
-              y="25"
-              fill="#ffffff"
-              fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
-              fontWeight="700"
-              fontSize="20"
-            >
-              05.38
-            </text>
-          </g>
-
-          {/* Bottom-center 0.00 sync anchor pill */}
-          <g transform="translate(106, 138)">
-            <rect
-              x="0"
-              y="0"
-              width="108"
-              height="28"
-              rx="7"
-              fill="rgba(6, 7, 10, 0.9)"
-              stroke="rgba(255, 255, 255, 0.24)"
-              strokeWidth="1.2"
-            />
-            <text
-              x="54"
-              y="19"
-              textAnchor="middle"
-              fill="#ffffff"
-              fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
-              fontWeight="700"
-              fontSize="14"
-            >
-              SYNC 0.00
-            </text>
-          </g>
-        </svg>
       </div>
     );
   }
@@ -343,97 +216,96 @@ function ToolStagePreview({
     <div className="relative w-[108px] h-[74px] sm:w-[148px] sm:h-[92px] lg:w-full lg:h-auto lg:aspect-video rounded-xl overflow-hidden bg-zinc-950 shrink-0 select-none">
       <ResilientPosterImage
         src="/posters/leon-iron-works.webp"
-        alt="Iron Works urban geometry annotated with start block and laser checkpoint"
-        className="absolute inset-0 w-full h-full object-cover object-center opacity-85 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
+        alt="Iron Works left handrail corner marked with vertical red ON YOUR RIGHT laser checkpoint"
+        className="absolute inset-0 w-full h-full object-cover object-center opacity-90 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/10 to-black/70"
+        className="absolute inset-0 bg-gradient-to-b from-black/15 via-transparent to-black/65"
       />
       <svg
         aria-hidden="true"
         viewBox="0 0 320 180"
-        className="absolute inset-0 w-full h-full"
+        className="absolute inset-0 w-full h-full overflow-visible"
       >
-        {/* Perspective-mapped cobblestone ledge polygon (#22c55e) */}
-        <polygon
-          points="102,102 152,102 222,174 140,174"
-          fill="rgba(34, 197, 94, 0.24)"
-          stroke="#22c55e"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-
-        {/* Yellow laser checkpoint line across rail (#facc15) */}
+        {/* Vertical red ON YOUR RIGHT laser checkpoint extending from left blue rail corner (34, 92.5) all the way to the top frame edge */}
         <line
-          x1="92"
-          y1="86"
-          x2="236"
-          y2="86"
-          stroke="#facc15"
-          strokeWidth="3.5"
+          x1="34"
+          y1="92.5"
+          x2="34"
+          y2="-30"
+          stroke="rgba(0, 0, 0, 0.72)"
+          strokeWidth="7"
           strokeLinecap="round"
         />
-        <circle cx="92" cy="86" r="4" fill="#facc15" />
-        <circle cx="236" cy="86" r="4" fill="#facc15" />
+        <line
+          x1="34"
+          y1="92.5"
+          x2="34"
+          y2="-30"
+          stroke="rgba(239, 68, 68, 0.36)"
+          strokeWidth="10"
+          strokeLinecap="round"
+        />
+        <line
+          x1="34"
+          y1="92.5"
+          x2="34"
+          y2="-30"
+          stroke="#ef4444"
+          strokeWidth="3.75"
+          strokeLinecap="round"
+        />
+        <line
+          x1="34"
+          y1="92.5"
+          x2="34"
+          y2="-30"
+          stroke="rgba(255, 255, 255, 0.85)"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+        />
+        <circle
+          cx="34"
+          cy="92.5"
+          r="3"
+          fill="#ffffff"
+          stroke="#ef4444"
+          strokeWidth="1.5"
+        />
 
-        {/* Curved direction / GO OVER arc (#f97316) */}
-        <path
-          d="M 122 126 Q 166 50 214 108"
-          fill="none"
-          stroke="#f97316"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-        <polyline
-          points="203,107 215,109 214,97"
-          fill="none"
-          stroke="#f97316"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Top-left obsidian Rule HUD card with dual yellow/orange stripe */}
-        <g transform="translate(14, 14)">
+        {/* Bottom-left obsidian Rule HUD card matching real Checkpoints banner placement */}
+        <g transform="translate(12, 130)">
           <rect
             x="0"
             y="0"
-            width="156"
-            height="38"
+            width="158"
+            height="36"
             rx="8"
             fill="rgba(6, 7, 10, 0.93)"
-            stroke="rgba(250, 204, 21, 0.45)"
+            stroke="rgba(239, 68, 68, 0.48)"
             strokeWidth="1.25"
           />
           <clipPath id="asr-hub-cp-clip">
-            <rect x="0" y="0" width="156" height="38" rx="8" />
+            <rect x="0" y="0" width="158" height="36" rx="8" />
           </clipPath>
           <rect
             x="0"
             y="0"
             width="5"
-            height="19"
-            fill="#facc15"
-            clipPath="url(#asr-hub-cp-clip)"
-          />
-          <rect
-            x="0"
-            y="19"
-            width="5"
-            height="19"
-            fill="#f97316"
+            height="36"
+            fill="#ef4444"
             clipPath="url(#asr-hub-cp-clip)"
           />
           <text
-            x="17"
-            y="25"
+            x="16"
+            y="23.5"
             fill="#ffffff"
             fontFamily="JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
             fontWeight="700"
-            fontSize="17"
+            fontSize="15.5"
           >
-            CP 1 · GO OVER
+            ON YOUR RIGHT
           </text>
         </g>
       </svg>
@@ -441,27 +313,27 @@ function ToolStagePreview({
   );
 }
 
-export interface StudioHubLandingProps {
-  onSelectTool: (tool: StudioToolId) => void;
+export interface VideoLabHubLandingProps {
+  onSelectTool: (tool: VideoLabToolId) => void;
   onQuickLoadStopwatchFile: (file: File) => void;
   onQuickLoadCompareFiles: (files: File[]) => void;
   onQuickLoadCheckpointFile: (file: File) => void;
-  sessionClip?: StudioSharedClip | null;
+  sessionClip?: VideoLabSharedClip | null;
   onOpenSessionClipInTool?: (
-    tool: Exclude<StudioToolId, "hub">,
-    clip: StudioSharedClip,
+    tool: Exclude<VideoLabToolId, "hub">,
+    clip: VideoLabSharedClip,
   ) => void;
 }
 
-export function StudioHubLanding({
+export function VideoLabHubLanding({
   onSelectTool,
   onQuickLoadStopwatchFile,
   onQuickLoadCompareFiles,
   onQuickLoadCheckpointFile,
   sessionClip,
   onOpenSessionClipInTool,
-}: StudioHubLandingProps) {
-  const [dragTarget, setDragTarget] = useState<StudioToolId | null>(null);
+}: VideoLabHubLandingProps) {
+  const [dragTarget, setDragTarget] = useState<VideoLabToolId | null>(null);
   const [loadingSample, setLoadingSample] = useState<SampleActionId | null>(
     null,
   );
@@ -471,7 +343,7 @@ export function StudioHubLanding({
   const checkpointsInputRef = useRef<HTMLInputElement>(null);
 
   const handleLaunchToolPicker = useCallback(
-    (toolId: Exclude<StudioToolId, "hub">) => {
+    (toolId: Exclude<VideoLabToolId, "hub">) => {
       if (toolId === "timer") {
         void import("./ASRStopwatchTool");
         if (timerInputRef.current) {
@@ -514,16 +386,16 @@ export function StudioHubLanding({
       setSampleError(null);
       try {
         if (action === "timer") {
-          const file = await fetchStudioSampleClipFile("leon-iron-works");
+          const file = await fetchVideoLabSampleClipFile("leon-iron-works");
           onQuickLoadStopwatchFile(file);
         } else if (action === "compare") {
           const [runA, runB] = await Promise.all([
-            fetchStudioSampleClipFile("ben-tivoli"),
-            fetchStudioSampleClipFile("olof-c4c"),
+            fetchVideoLabSampleClipFile("ben-tivoli"),
+            fetchVideoLabSampleClipFile("olof-c4c"),
           ]);
           onQuickLoadCompareFiles([runA, runB]);
         } else {
-          const file = await fetchStudioSampleClipFile("taylor-navfac");
+          const file = await fetchVideoLabSampleClipFile("taylor-navfac");
           onQuickLoadCheckpointFile(file);
         }
       } catch {
@@ -541,7 +413,7 @@ export function StudioHubLanding({
   );
 
   const cards: {
-    id: Exclude<StudioToolId, "hub">;
+    id: Exclude<VideoLabToolId, "hub">;
     index: string;
     title: string;
     meta: string;
@@ -646,7 +518,7 @@ export function StudioHubLanding({
 
         {/* 3 Visual 1-Click Tool Launchers */}
         <section
-          aria-label="Video Lab tools"
+          aria-label="ASR Video Lab tools"
           className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-4 lg:gap-5"
         >
           {cards.map((card) => {

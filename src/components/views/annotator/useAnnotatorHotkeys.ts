@@ -10,9 +10,9 @@ import {
   getShapeDisplayName,
 } from "../../../lib/annotator-utils";
 import {
-  type StudioSpeedRate,
-  cycleStudioSpeedRate,
-} from "../../../lib/studio-shared";
+  type VideoLabSpeedRate,
+  cycleVideoLabSpeedRate,
+} from "../../../lib/video-lab-shared";
 import type {
   AnnotatorDrawingState,
   ZoomLevel,
@@ -20,8 +20,8 @@ import type {
 
 export interface UseAnnotatorHotkeysOptions {
   videoSrc: string | null;
-  playbackRate: StudioSpeedRate;
-  setPlaybackRate: React.Dispatch<React.SetStateAction<StudioSpeedRate>>;
+  playbackRate: VideoLabSpeedRate;
+  setPlaybackRate: React.Dispatch<React.SetStateAction<VideoLabSpeedRate>>;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setLoupeEnabled: React.Dispatch<React.SetStateAction<boolean>>;
   setFastTwoPointLaser: React.Dispatch<React.SetStateAction<boolean>>;
@@ -154,7 +154,7 @@ export function useAnnotatorHotkeys({
         handlePreviewCheckpointContext();
       } else if ((e.key === "s" || e.key === "S") && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
-        const nextSpd = cycleStudioSpeedRate(playbackRate);
+        const nextSpd = cycleVideoLabSpeedRate(playbackRate);
         setPlaybackRate(nextSpd);
         showToast(`Playback speed ${nextSpd}x.`);
       } else if ((e.key === "k" || e.key === "K") && !e.metaKey && !e.ctrlKey) {

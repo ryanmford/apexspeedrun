@@ -1,34 +1,37 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { StudioSharedClip, StudioToolId } from "../../lib/studio-export";
-import { StudioHeader } from "./studio/StudioHeader";
-import { StudioHubLanding } from "./studio/StudioHubLanding";
+import type {
+  VideoLabSharedClip,
+  VideoLabToolId,
+} from "../../lib/video-lab-export";
+import { VideoLabHeader } from "./video-lab/VideoLabHeader";
+import { VideoLabHubLanding } from "./video-lab/VideoLabHubLanding";
 
 const ASRVideoAnnotator = React.lazy(() =>
   import("./ASRVideoAnnotator").then((m) => ({ default: m.ASRVideoAnnotator })),
 );
 const ASRStopwatchTool = React.lazy(() =>
-  import("./studio/ASRStopwatchTool").then((m) => ({
+  import("./video-lab/ASRStopwatchTool").then((m) => ({
     default: m.ASRStopwatchTool,
   })),
 );
 const ASRCompareTool = React.lazy(() =>
-  import("./studio/ASRCompareTool").then((m) => ({
+  import("./video-lab/ASRCompareTool").then((m) => ({
     default: m.ASRCompareTool,
   })),
 );
 
-function StudioToolFallback() {
+function VideoLabToolFallback() {
   return (
-    <div className="flex-1 w-full min-h-[60dvh] flex items-center justify-center bg-zinc-950">
+    <div className="flex-1 w-full min-h-[60dvh] flex items-center justify-center bg-zinc-950 text-zinc-100 [color-scheme:dark]">
       <div className="w-9 h-9 border-3 border-orange-500 border-t-transparent rounded-full animate-spin opacity-80" />
     </div>
   );
 }
 
-export function resolveStudioToolFromParams(
+export function resolveVideoLabToolFromParams(
   params: URLSearchParams,
-): StudioToolId {
+): VideoLabToolId {
   const rawTool = (params.get("tool") || "").trim().toLowerCase();
   if (rawTool === "timer" || rawTool === "stopwatch") return "timer";
   if (rawTool === "compare" || rawTool === "side-by-side") return "compare";
@@ -46,10 +49,10 @@ export function resolveStudioToolFromParams(
   return "hub";
 }
 
-export function ASRStudioView(props: { theme?: "light" | "dark" }) {
+export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTool = useMemo(
-    () => resolveStudioToolFromParams(searchParams),
+    () => resolveVideoLabToolFromParams(searchParams),
     [searchParams],
   );
 
@@ -63,12 +66,12 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
   // Zero-reupload clip handoff buffers from Hub into Stopwatch, Compare, and Checkpoints
   const [pendingTimerFile, setPendingTimerFile] = useState<File | null>(null);
   const [promotedTimerClip, setPromotedTimerClip] =
-    useState<StudioSharedClip | null>(null);
+    useState<VideoLabSharedClip | null>(null);
   const [pendingCompareFiles, setPendingCompareFiles] = useState<File[] | null>(
     null,
   );
   const [promotedCompareClip, setPromotedCompareClip] =
-    useState<StudioSharedClip | null>(null);
+    useState<VideoLabSharedClip | null>(null);
   const [pendingCheckpointFile, setPendingCheckpointFile] =
     useState<File | null>(null);
   const [pendingCheckpointCourse, setPendingCheckpointCourse] = useState<
@@ -76,10 +79,10 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
   >(undefined);
 
   // Session clip memory so returning to Hub lets you reuse a loaded clip in 1 tap
-  const [sessionClip, setSessionClip] = useState<StudioSharedClip | null>(null);
+  const [sessionClip, setSessionClip] = useState<VideoLabSharedClip | null>(null);
 
   const handleSelectTool = useCallback(
-    (nextTool: StudioToolId) => {
+    (nextTool: VideoLabToolId) => {
       setHeaderSecondaryAction(null);
       const next = new URLSearchParams(searchParams);
       if (nextTool === "hub") {
@@ -107,11 +110,11 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
 
   if (activeTool === "checkpoints") {
     return (
-      <React.Suspense fallback={<StudioToolFallback />}>
+      <React.Suspense fallback={<VideoLabToolFallback />}>
         <ASRVideoAnnotator
           theme={props.theme}
-          onBackToStudioHub={() => handleSelectTool("hub")}
-          onSelectStudioTool={handleSelectTool}
+          onBackToVideoLabHub={() => handleSelectTool("hub")}
+          onSelectVideoLabTool={handleSelectTool}
           initialFile={pendingCheckpointFile}
           initialCourseOverride={pendingCheckpointCourse}
           sessionClip={sessionClip}
@@ -126,15 +129,15 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
   }
 
   return (
-    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
-      <StudioHeader
+    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]">
+      <VideoLabHeader
         activeTool={activeTool}
         onSelectTool={handleSelectTool}
         secondaryAction={activeTool === "timer" ? headerSecondaryAction : null}
       />
 
       {activeTool === "hub" && (
-        <StudioHubLanding
+        <VideoLabHubLanding
           onSelectTool={handleSelectTool}
           sessionClip={sessionClip}
           onOpenSessionClipInTool={(targetTool, clip) => {
@@ -166,7 +169,7 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
       )}
 
       {activeTool === "timer" && (
-        <React.Suspense fallback={<StudioToolFallback />}>
+        <React.Suspense fallback={<VideoLabToolFallback />}>
           <ASRStopwatchTool
             initialFile={pendingTimerFile}
             onConsumeInitialFile={() => setPendingTimerFile(null)}
@@ -180,7 +183,7 @@ export function ASRStudioView(props: { theme?: "light" | "dark" }) {
       )}
 
       {activeTool === "compare" && (
-        <React.Suspense fallback={<StudioToolFallback />}>
+        <React.Suspense fallback={<VideoLabToolFallback />}>
           <ASRCompareTool
             initialFiles={pendingCompareFiles}
             onConsumeInitialFiles={() => setPendingCompareFiles(null)}

@@ -21,8 +21,8 @@ export interface AnnotatorCourseOption {
 }
 
 export interface AnnotatorTopBarProps {
-  onBackToStudioHub?: () => void;
-  onSelectStudioTool?: (
+  onBackToVideoLabHub?: () => void;
+  onSelectVideoLabTool?: (
     tool: "hub" | "timer" | "compare" | "checkpoints",
   ) => void;
   courseName: string;
@@ -71,8 +71,8 @@ const THICKNESS_OPTIONS = [
 ] as const;
 
 export function AnnotatorTopBar({
-  onBackToStudioHub,
-  onSelectStudioTool,
+  onBackToVideoLabHub,
+  onSelectVideoLabTool,
   courseName,
   setCourseName,
   courseOptions,
@@ -370,10 +370,10 @@ export function AnnotatorTopBar({
       >
         <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
-            {onBackToStudioHub ? (
+            {onBackToVideoLabHub ? (
               <button
                 type="button"
-                onClick={onBackToStudioHub}
+                onClick={onBackToVideoLabHub}
                 title="Back to ASR Video Lab"
                 aria-label="Back to ASR Video Lab"
                 className="min-w-[44px] min-h-[44px] -ml-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
@@ -394,8 +394,8 @@ export function AnnotatorTopBar({
             <button
               type="button"
               onClick={() => {
-                if (onSelectStudioTool) onSelectStudioTool("hub");
-                else if (onBackToStudioHub) onBackToStudioHub();
+                if (onSelectVideoLabTool) onSelectVideoLabTool("hub");
+                else if (onBackToVideoLabHub) onBackToVideoLabHub();
               }}
               className="font-display text-base font-bold tracking-tight text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
             >

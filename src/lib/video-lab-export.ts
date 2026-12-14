@@ -1,7 +1,7 @@
 import type { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import type { VideoSample } from "mediabunny";
-import { renderStudioAttributionWatermark } from "./studio-shared";
-export { renderStudioAttributionWatermark } from "./studio-shared";
+import { renderVideoLabAttributionWatermark } from "./video-lab-shared";
+export { renderVideoLabAttributionWatermark } from "./video-lab-shared";
 import {
   formatAnnotatorTimer,
   slugifyFilenamePart,
@@ -17,7 +17,7 @@ import {
   type ProbedVideoMeta,
 } from "./annotator-export";
 
-export type StudioToolId = "hub" | "timer" | "compare" | "checkpoints";
+export type VideoLabToolId = "hub" | "timer" | "compare" | "checkpoints";
 
 export type StopwatchHudPosition =
   | "top-center"
@@ -61,7 +61,7 @@ export function resolveNearestStopwatchHudPosition(
   return isBottom ? "bottom-center" : "top-center";
 }
 
-export function resolveStudioTimerStatePalette(
+export function resolveVideoLabTimerStatePalette(
   state: "pre" | "running" | "frozen" | "finished",
 ): {
   stripeColor: string;
@@ -96,9 +96,9 @@ export function resolveStudioTimerStatePalette(
   };
 }
 
-export type StudioTrimPad = 1 | 2 | "full";
+export type VideoLabTrimPad = 1 | 2 | "full";
 
-export interface StudioSharedClip {
+export interface VideoLabSharedClip {
   file: File;
   objectUrl: string;
   filename: string;
@@ -166,7 +166,7 @@ export function computeStopwatchTrimWindow(
   durationSec: number,
   startSec: number | null,
   stopSec: number | null,
-  padPreset: StudioTrimPad = "full",
+  padPreset: VideoLabTrimPad = "full",
 ): { startSec: number; endSec: number } {
   const safeDur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
   if (safeDur <= 0 || padPreset === "full" || startSec === null) {
@@ -362,7 +362,7 @@ export function renderStopwatchHudToCanvas(
   bx = Math.max(marginX, Math.min(canvasW - marginX - boxW, bx));
   by = Math.max(8, Math.min(canvasH - 8 - boxH, by));
 
-  const palette = resolveStudioTimerStatePalette(options.state);
+  const palette = resolveVideoLabTimerStatePalette(options.state);
 
   // Card drop shadow + obsidian surface
   ctx.save();
@@ -440,7 +440,7 @@ export function renderStopwatchHudToCanvas(
 // Shared WebCodecs AVC + AAC helpers
 // ---------------------------------------------------------------------------
 
-async function resolveStudioAvcConfig(
+async function resolveVideoLabAvcConfig(
   targetW: number,
   targetH: number,
   fps: number,
@@ -718,7 +718,7 @@ export interface StopwatchMp4ExportOptions {
   sourceFile: File | null;
   startSec: number;
   stopSec: number | null;
-  trimPad?: StudioTrimPad;
+  trimPad?: VideoLabTrimPad;
   trimInSec?: number;
   trimOutSec?: number | null;
   hudPosition: StopwatchHudPosition;
@@ -823,7 +823,7 @@ async function exportStopwatchSequential(
         : options.fps;
     const targetFps = Math.min(60, Math.max(24, Math.round(rawFps)));
     const targetDims = computeTargetDimensions(srcW, srcH, maxDimension);
-    const videoConfig = await resolveStudioAvcConfig(
+    const videoConfig = await resolveVideoLabAvcConfig(
       targetDims.width,
       targetDims.height,
       targetFps,
@@ -947,7 +947,7 @@ async function exportStopwatchSequential(
             },
           );
           if (options.showWatermark !== false) {
-            renderStudioAttributionWatermark(
+            renderVideoLabAttributionWatermark(
               ctx,
               targetDims.width,
               targetDims.height,
@@ -1110,7 +1110,7 @@ async function exportStopwatchSeekFallback(
           trimPad ?? "full",
         );
   const targetDims = computeTargetDimensions(srcW, srcH, maxDimension);
-  const videoConfig = await resolveStudioAvcConfig(
+  const videoConfig = await resolveVideoLabAvcConfig(
     targetDims.width,
     targetDims.height,
     fps,
@@ -1191,7 +1191,7 @@ async function exportStopwatchSeekFallback(
         verticalSafeHud,
       });
       if (options.showWatermark !== false) {
-        renderStudioAttributionWatermark(
+        renderVideoLabAttributionWatermark(
           ctx,
           targetDims.width,
           targetDims.height,
@@ -1472,7 +1472,7 @@ export interface CompareCustomTrim {
 
 export function computeCompareMasterWindow(
   clips: CompareClipSpec[],
-  padPreset: StudioTrimPad = "full",
+  padPreset: VideoLabTrimPad = "full",
   customTrim?: CompareCustomTrim,
 ): CompareMasterWindow {
   const active = clips.filter((c) => Boolean(c.videoUrl) && c.durationSec > 0);
@@ -1737,7 +1737,7 @@ export function renderCompareCellHud(
     const by = cell.y + pad;
     const rad = Math.max(4, Math.round(5 * timerUnit));
 
-    const palette = resolveStudioTimerStatePalette(state);
+    const palette = resolveVideoLabTimerStatePalette(state);
 
     ctx.fillStyle = "rgba(6, 7, 10, 0.92)";
     roundRectPath(ctx, bx, by, bw, bh, rad);
@@ -1779,7 +1779,7 @@ export interface CompareMp4ExportOptions {
   slotCount: 2 | 3 | 4;
   aspect: CompareAspectPreset;
   layout: CompareLayoutId;
-  trimPad?: StudioTrimPad;
+  trimPad?: VideoLabTrimPad;
   customTrim?: CompareCustomTrim;
   showTimers: boolean;
   hudScale?: number;
@@ -2034,7 +2034,7 @@ export async function exportCompareMp4(
   const frameDurationUs = Math.round(1_000_000 / fps);
   const resLabel = formatResolutionTag(width, height);
 
-  const videoConfig = await resolveStudioAvcConfig(width, height, fps, quality);
+  const videoConfig = await resolveVideoLabAvcConfig(width, height, fps, quality);
 
   if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
 
@@ -2171,7 +2171,7 @@ export async function exportCompareMp4(
         }
 
         if (options.showWatermark !== false) {
-          renderStudioAttributionWatermark(ctx, width, height);
+          renderVideoLabAttributionWatermark(ctx, width, height);
         }
 
         const vf = new VideoFrame(canvas, {

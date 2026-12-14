@@ -11,26 +11,26 @@ import {
   mapRelTimeToClipTime,
   resolveCompareCanvasDimensions,
   resolveStopwatchCustomTrimWindow,
-} from "../studio-export";
-import { resolveStudioToolFromParams } from "../../components/views/ASRStudioView";
+} from "../video-lab-export";
+import { resolveVideoLabToolFromParams } from "../../components/views/ASRVideoLabView";
 
 describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare Engine", () => {
   it("routes /lab to clean Hub by default while preserving ?tool= and ?course= deep links", () => {
-    expect(resolveStudioToolFromParams(new URLSearchParams(""))).toBe("hub");
-    expect(resolveStudioToolFromParams(new URLSearchParams("tool=timer"))).toBe(
-      "timer",
-    );
+    expect(resolveVideoLabToolFromParams(new URLSearchParams(""))).toBe("hub");
     expect(
-      resolveStudioToolFromParams(new URLSearchParams("tool=stopwatch")),
+      resolveVideoLabToolFromParams(new URLSearchParams("tool=timer")),
     ).toBe("timer");
     expect(
-      resolveStudioToolFromParams(new URLSearchParams("tool=compare")),
+      resolveVideoLabToolFromParams(new URLSearchParams("tool=stopwatch")),
+    ).toBe("timer");
+    expect(
+      resolveVideoLabToolFromParams(new URLSearchParams("tool=compare")),
     ).toBe("compare");
     expect(
-      resolveStudioToolFromParams(new URLSearchParams("tool=checkpoints")),
+      resolveVideoLabToolFromParams(new URLSearchParams("tool=checkpoints")),
     ).toBe("checkpoints");
     expect(
-      resolveStudioToolFromParams(new URLSearchParams("course=tivoli-sprint")),
+      resolveVideoLabToolFromParams(new URLSearchParams("course=tivoli-sprint")),
     ).toBe("checkpoints");
   });
 
@@ -201,8 +201,8 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     const path = await import("node:path");
     const root = process.cwd();
 
-    const studioHeaderSrc = fs.readFileSync(
-      path.join(root, "src/components/views/studio/StudioHeader.tsx"),
+    const videoLabHeaderSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabHeader.tsx"),
       "utf8",
     );
     const annotatorTopBarSrc = fs.readFileSync(
@@ -210,11 +210,11 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       "utf8",
     );
     const stopwatchSrc = fs.readFileSync(
-      path.join(root, "src/components/views/studio/ASRStopwatchTool.tsx"),
+      path.join(root, "src/components/views/video-lab/ASRStopwatchTool.tsx"),
       "utf8",
     );
     const compareSrc = fs.readFileSync(
-      path.join(root, "src/components/views/studio/ASRCompareTool.tsx"),
+      path.join(root, "src/components/views/video-lab/ASRCompareTool.tsx"),
       "utf8",
     );
     const checkpointsTransportSrc = fs.readFileSync(
@@ -228,12 +228,12 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       path.join(root, "src/components/views/annotator/AnnotatorExportModal.tsx"),
       "utf8",
     );
-    const studioExportModalSrc = fs.readFileSync(
-      path.join(root, "src/components/views/studio/StudioExportModal.tsx"),
+    const videoLabExportModalSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabExportModal.tsx"),
       "utf8",
     );
-    const studioViewSrc = fs.readFileSync(
-      path.join(root, "src/components/views/ASRStudioView.tsx"),
+    const videoLabViewSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRVideoLabView.tsx"),
       "utf8",
     );
     const annotatorViewSrc = fs.readFileSync(
@@ -241,16 +241,16 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       "utf8",
     );
     const hubSrc = fs.readFileSync(
-      path.join(root, "src/components/views/studio/StudioHubLanding.tsx"),
+      path.join(root, "src/components/views/video-lab/VideoLabHubLanding.tsx"),
       "utf8",
     );
 
     // 1. Redundant Overview & Stopwatch top nav tabs removed; mobile header protected against collision
-    expect(studioHeaderSrc).not.toContain("Overview");
-    expect(studioHeaderSrc).not.toContain("Stopwatch");
-    expect(studioHeaderSrc).toContain("ASR Video Lab");
-    expect(studioHeaderSrc).not.toContain("ASR Studio");
-    expect(studioHeaderSrc).toContain("min-w-0 overflow-hidden");
+    expect(videoLabHeaderSrc).not.toContain("Overview");
+    expect(videoLabHeaderSrc).not.toContain("Stopwatch");
+    expect(videoLabHeaderSrc).toContain("ASR Video Lab");
+    expect(videoLabHeaderSrc).not.toContain("ASR Studio");
+    expect(videoLabHeaderSrc).toContain("min-w-0 overflow-hidden");
     expect(annotatorTopBarSrc).not.toContain("Overview");
     expect(annotatorTopBarSrc).not.toContain("· Checkpoints");
     expect(annotatorTopBarSrc).toContain("ASR Video Lab");
@@ -273,7 +273,7 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
 
     // 3. Unified Export popout modal across all 3 tools with 4K + native FPS defaults & zero buried Options drawers [SPEED-084]
     expect(stopwatchSrc).toContain("<span>Export</span>");
-    expect(stopwatchSrc).toContain("StudioExportModal");
+    expect(stopwatchSrc).toContain("VideoLabExportModal");
     expect(stopwatchSrc).toContain("useState<ExportMaxDimension>(3840)");
     expect(stopwatchSrc).toContain('useState<ExportQualityPreset>("master")');
     expect(stopwatchSrc).not.toContain("mobileOptionsOpen");
@@ -282,7 +282,7 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(stopwatchSrc).not.toContain("Export Timed MP4");
 
     expect(compareSrc).toContain("<span>Export</span>");
-    expect(compareSrc).toContain("StudioExportModal");
+    expect(compareSrc).toContain("VideoLabExportModal");
     expect(compareSrc).toContain("useState<ExportMaxDimension>(3840)");
     expect(compareSrc).toContain('useState<ExportQualityPreset>("master")');
     expect(compareSrc).not.toContain("mobileOptionsOpen");
@@ -290,14 +290,14 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(compareSrc).not.toContain("Export MP4");
     expect(compareSrc).not.toContain("Compare MP4");
 
-    expect(exportModalSrc).toContain("StudioExportModal");
-    expect(studioExportModalSrc).toContain("<span>Export</span>");
-    expect(studioExportModalSrc).toContain("([24, 30, 60] as const)");
-    expect(studioExportModalSrc).not.toContain("Render &amp; download");
-    expect(studioExportModalSrc).not.toContain("Download MP4");
+    expect(exportModalSrc).toContain("VideoLabExportModal");
+    expect(videoLabExportModalSrc).toContain("<span>Export</span>");
+    expect(videoLabExportModalSrc).toContain("([24, 30, 60] as const)");
+    expect(videoLabExportModalSrc).not.toContain("Render &amp; download");
+    expect(videoLabExportModalSrc).not.toContain("Download MP4");
 
-    expect(studioViewSrc).toContain("w-full h-dvh overflow-hidden");
-    expect(studioViewSrc).not.toContain("min-h-dvh lg:h-dvh");
+    expect(videoLabViewSrc).toContain("w-full h-dvh overflow-hidden");
+    expect(videoLabViewSrc).not.toContain("min-h-dvh lg:h-dvh");
     expect(annotatorViewSrc).toContain("w-full h-dvh overflow-hidden");
     expect(annotatorViewSrc).toContain("useState<ExportMaxDimension>(3840)");
     expect(annotatorViewSrc).toContain('useState<ExportQualityPreset>("master")');
@@ -328,7 +328,7 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(stopwatchSrc).not.toContain("onPromoteToCompare");
     expect(stopwatchSrc).not.toContain("onPromoteToCheckpoints");
     expect(stopwatchSrc).not.toContain("SlidersHorizontal");
-    expect(studioHeaderSrc).not.toContain("<span>Export</span>");
+    expect(videoLabHeaderSrc).not.toContain("<span>Export</span>");
 
     expect(compareSrc).not.toContain("@0.00");
     expect(compareSrc).not.toContain("@{formatAnnotatorTimer");
@@ -365,7 +365,7 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       renderStopwatchHudToCanvas,
       renderCompareCellHud,
       resolveNearestStopwatchHudPosition,
-    } = await import("../studio-export");
+    } = await import("../video-lab-export");
 
     function createMockHudCtx() {
       const rectFills: { fillStyle: string; x: number; y: number; w: number; h: number }[] = [];
@@ -524,45 +524,87 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     const path = await import("node:path");
     const root = process.cwd();
     const hubSrc = fs.readFileSync(
-      path.join(root, "src/components/views/studio/StudioHubLanding.tsx"),
+      path.join(root, "src/components/views/video-lab/VideoLabHubLanding.tsx"),
       "utf8",
     );
-    const studioViewSrc = fs.readFileSync(
-      path.join(root, "src/components/views/ASRStudioView.tsx"),
+    const videoLabViewSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRVideoLabView.tsx"),
       "utf8",
     );
 
-    // 1. Pre-cached real athlete WebP frames + 2-decimal authentic SVG canvas HUD previews
-    expect(hubSrc).toContain("/posters/ben-tivoli.webp");
-    expect(hubSrc).toContain("/posters/joey-harbourfront1.webp");
-    expect(hubSrc).toContain("/posters/olof-c4c.webp");
+    // 1. Real athlete WebP frames (~5s Stopwatch frame, 4-frame-offset same-athlete Compare split with bold black barrier, full-height red ON YOUR RIGHT checkpoint at left rail corner)
+    for (const rel of [
+      "public/posters/lab-stopwatch.webp",
+      "public/posters/lab-compare-a.webp",
+      "public/posters/lab-compare-b.webp",
+      "public/posters/leon-iron-works.webp",
+    ]) {
+      expect(fs.existsSync(path.join(root, rel))).toBe(true);
+    }
+    expect(hubSrc).toContain("/posters/lab-stopwatch.webp");
+    expect(hubSrc).toContain("/posters/lab-compare-a.webp");
+    expect(hubSrc).toContain("/posters/lab-compare-b.webp");
     expect(hubSrc).toContain("/posters/leon-iron-works.webp");
+    expect(hubSrc).toContain("gap-[4px] sm:gap-[5px] lg:gap-[7px] bg-black");
     expect(hubSrc).toContain("04.82");
-    expect(hubSrc).toContain("05.14");
-    expect(hubSrc).toContain("05.38");
-    expect(hubSrc).toContain("SYNC 0.00");
-    expect(hubSrc).toContain("CP 1 · GO OVER");
+    expect(hubSrc).not.toContain("05.14");
+    expect(hubSrc).not.toContain("05.38");
+    expect(hubSrc).not.toContain("GO OVER");
+    expect(hubSrc).toContain("ON YOUR RIGHT");
+    expect(hubSrc).toContain('x1="34"');
+    expect(hubSrc).toContain('y1="92.5"');
+    expect(hubSrc).toContain('y2="-30"');
+    expect(hubSrc).toContain('stroke="#ef4444"');
 
     // 2. Thumb-zone 1-tap sample run triggers + sessionClip continuity handoff
     expect(hubSrc).toContain("Iron Works · Stopwatch");
     expect(hubSrc).toContain("2-Run Race · Compare");
     expect(hubSrc).toContain("Navfac · Checkpoints");
-    expect(studioViewSrc).toContain("onOpenSessionClipInTool");
+    expect(videoLabViewSrc).toContain("onOpenSessionClipInTool");
+
+    // 3. Unified "ASR Video Lab" branding across Search, Footer, CourseDetails & Submit + zero legacy studio files [SPEED-087]
+    expect(fs.existsSync(path.join(root, "src/components/views/studio"))).toBe(
+      false,
+    );
+    expect(
+      fs.existsSync(path.join(root, "src/components/views/ASRStudioView.tsx")),
+    ).toBe(false);
+    const searchSrc = fs.readFileSync(
+      path.join(root, "src/components/common/ASRGlobalSearch.tsx"),
+      "utf8",
+    );
+    const footerSrc = fs.readFileSync(
+      path.join(root, "src/components/common/ASRFooter.tsx"),
+      "utf8",
+    );
+    const courseDetailsSrc = fs.readFileSync(
+      path.join(root, "src/components/inspector/CourseDetails.tsx"),
+      "utf8",
+    );
+    const submitModalSrc = fs.readFileSync(
+      path.join(root, "src/components/common/ASRSubmitModal.tsx"),
+      "utf8",
+    );
+    expect(searchSrc).toContain('label: "ASR Video Lab"');
+    expect(searchSrc).not.toContain("Apex Video Lab");
+    expect(footerSrc).toContain("ASR Video Lab");
+    expect(courseDetailsSrc).toContain(">ASR Video Lab</span>");
+    expect(submitModalSrc).toContain("Frame-time clip in ASR Video Lab");
   });
 
-  it("shares speed-rate cycling, anti-suspension offscreen video decoder class, and exported attribution watermarks across Video Lab tools [SPEED-080]", async () => {
+  it("shares speed-rate cycling, anti-suspension offscreen video decoder class, and exported attribution watermarks across ASR Video Lab tools [SPEED-080 / SPEED-087]", async () => {
     const {
       OFFSCREEN_DECODER_VIDEO_CLASS,
-      STUDIO_SPEED_RATES,
-      cycleStudioSpeedRate,
-      renderStudioAttributionWatermark,
-    } = await import("../studio-shared");
+      VIDEO_LAB_SPEED_RATES,
+      cycleVideoLabSpeedRate,
+      renderVideoLabAttributionWatermark,
+    } = await import("../video-lab-shared");
 
-    expect(STUDIO_SPEED_RATES).toEqual([1, 0.5, 0.25, 1.5]);
-    expect(cycleStudioSpeedRate(1)).toBe(0.5);
-    expect(cycleStudioSpeedRate(0.5)).toBe(0.25);
-    expect(cycleStudioSpeedRate(0.25)).toBe(1.5);
-    expect(cycleStudioSpeedRate(1.5)).toBe(1);
+    expect(VIDEO_LAB_SPEED_RATES).toEqual([1, 0.5, 0.25, 1.5]);
+    expect(cycleVideoLabSpeedRate(1)).toBe(0.5);
+    expect(cycleVideoLabSpeedRate(0.5)).toBe(0.25);
+    expect(cycleVideoLabSpeedRate(0.25)).toBe(1.5);
+    expect(cycleVideoLabSpeedRate(1.5)).toBe(1);
 
     expect(OFFSCREEN_DECODER_VIDEO_CLASS).toContain("w-16 h-16");
     expect(OFFSCREEN_DECODER_VIDEO_CLASS).toContain("opacity-[0.01]");
@@ -592,14 +634,14 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       },
     } as unknown as CanvasRenderingContext2D;
 
-    renderStudioAttributionWatermark(mockCtx, 1080, 1920, { enabled: false });
+    renderVideoLabAttributionWatermark(mockCtx, 1080, 1920, { enabled: false });
     expect(drawnTexts).toHaveLength(0);
 
-    renderStudioAttributionWatermark(mockCtx, 1080, 1920);
+    renderVideoLabAttributionWatermark(mockCtx, 1080, 1920);
     expect(drawnTexts[0]?.text).toBe("APEXSPEEDRUN.COM");
     expect(drawnTexts[0]!.x).toBeGreaterThan(540);
 
-    renderStudioAttributionWatermark(mockCtx, 1080, 1920, {
+    renderVideoLabAttributionWatermark(mockCtx, 1080, 1920, {
       courseName: "Tivoli Sprint",
       avoidCorner: "bottom-right",
     });

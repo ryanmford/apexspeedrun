@@ -1095,7 +1095,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(appSrc).toContain('path="/lab"');
     expect(appSrc).toContain('path="/studio"');
     expect(appSrc).toContain('path="/admin/annotator"');
-    expect(appSrc).toContain("<LegacyStudioRedirect />");
+    expect(appSrc).toContain("<LegacyVideoLabRedirect />");
     expect(appSrc).toContain('path="/stats"');
     expect(appSrc).toContain('params.set("mode", "hof")');
 
@@ -1572,7 +1572,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(searchSrc).toContain('label: "Course map"');
     expect(searchSrc).toContain('label: "Course setters"');
     expect(searchSrc).toContain('label: "Hall of Fame (HOF)"');
-    expect(searchSrc).toContain('label: "Apex Video Lab"');
+    expect(searchSrc).toContain('label: "ASR Video Lab"');
     expect(searchSrc).toContain('navigateFromSearch("/lab")');
     expect(searchSrc).toContain('label: "Submit a run or course"');
     expect(searchSrc).toContain("formatLocation(foundRecentCourse)");

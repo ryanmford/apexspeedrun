@@ -93,15 +93,18 @@ export const ASRLqOpportunities = React.memo(
         className={cn(
           "w-full rounded-2xl border overflow-hidden transition-colors",
           isDark
-            ? "bg-zinc-950/70 border-white/[0.08]"
-            : "bg-zinc-50/80 border-black/[0.08]",
+            ? "bg-zinc-950/70 border-white/[0.08] text-zinc-100"
+            : "bg-zinc-50/80 border-black/[0.08] text-zinc-900",
         )}
       >
         <button
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
-          className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer"
+          className={cn(
+            "w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
+            isDark ? "text-zinc-100" : "text-zinc-900",
+          )}
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-amber-500/15 text-amber-500">
@@ -111,7 +114,12 @@ export const ASRLqOpportunities = React.memo(
               <span className="font-black tracking-tight text-xs uppercase leading-none truncate">
                 LQ Opportunities
               </span>
-              <span className="text-[11px] font-medium opacity-60 truncate mt-1 leading-none">
+              <span
+                className={cn(
+                  "text-[11px] font-medium truncate mt-1 leading-none",
+                  isDark ? "text-zinc-400" : "text-zinc-600",
+                )}
+              >
                 {!radar.isQualified
                   ? `${radar.currentCourses}/${radar.requiredCourses} courses to unlock ${mode === "2026" ? "2026" : "All-Time"} rank`
                   : `${radar.sortedBoostTargets.length} course${radar.sortedBoostTargets.length === 1 ? "" : "s"} below ${radar.currentAvgLQ.toFixed(2)} avg LQ`}
@@ -125,9 +133,9 @@ export const ASRLqOpportunities = React.memo(
               </span>
             )}
             {isOpen ? (
-              <ChevronUp size={18} className="opacity-50" />
+              <ChevronUp size={18} className={isDark ? "text-zinc-400" : "text-zinc-500"} />
             ) : (
-              <ChevronDown size={18} className="opacity-50" />
+              <ChevronDown size={18} className={isDark ? "text-zinc-400" : "text-zinc-500"} />
             )}
           </div>
         </button>
@@ -152,7 +160,12 @@ export const ASRLqOpportunities = React.memo(
                   <span className="text-amber-500">
                     RANK QUALIFICATION ({mode === "2026" ? "2026" : "ALL-TIME"})
                   </span>
-                  <span className="font-mono tabular-nums opacity-80">
+                  <span
+                    className={cn(
+                      "font-mono tabular-nums",
+                      isDark ? "text-zinc-200" : "text-amber-950/80",
+                    )}
+                  >
                     {radar.currentCourses} / {radar.requiredCourses}
                   </span>
                 </div>
@@ -168,7 +181,12 @@ export const ASRLqOpportunities = React.memo(
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-bold opacity-75">
+                  <span
+                    className={cn(
+                      "text-[11px] font-bold",
+                      isDark ? "text-zinc-200" : "text-amber-950/85",
+                    )}
+                  >
                     Run {radar.remainingToQualify} more unique course
                     {radar.remainingToQualify === 1 ? "" : "s"} to qualify.
                   </span>
@@ -214,7 +232,10 @@ export const ASRLqOpportunities = React.memo(
                     return (
                       <div
                         key={target.courseKey}
-                        className="flex items-center transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+                        className={cn(
+                          "flex items-center transition-colors",
+                          isDark ? "hover:bg-white/[0.03]" : "hover:bg-black/[0.02]",
+                        )}
                       >
                         <button
                           type="button"
@@ -227,13 +248,21 @@ export const ASRLqOpportunities = React.memo(
                               courseMeta as Record<string, unknown>,
                             )
                           }
-                          className="flex-1 min-w-0 text-left px-3 py-2.5 min-h-[52px] flex items-center justify-between gap-3 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
+                          className={cn(
+                            "flex-1 min-w-0 text-left px-3 py-2.5 min-h-[52px] flex items-center justify-between gap-3 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
+                            isDark ? "text-zinc-100" : "text-zinc-900",
+                          )}
                         >
                           <div className="flex flex-col min-w-0">
                             <span className="text-xs font-black uppercase tracking-tight truncate">
                               {target.courseName}
                             </span>
-                            <span className="text-[10px] font-mono font-bold opacity-60 tabular-nums mt-0.5">
+                            <span
+                              className={cn(
+                                "text-[10px] font-mono font-bold tabular-nums mt-0.5",
+                                isDark ? "text-zinc-400" : "text-zinc-600",
+                              )}
+                            >
                               PR {target.currentTime.toFixed(2)} · 🥇{" "}
                               {target.crTime.toFixed(2)} ·{" "}
                               {target.currentPts.toFixed(2)} LQ
@@ -243,7 +272,12 @@ export const ASRLqOpportunities = React.memo(
                             <span className="text-xs font-black text-amber-500">
                               +{target.lqGainToWr.toFixed(2)} LQ
                             </span>
-                            <span className="text-[10px] font-bold opacity-60">
+                            <span
+                              className={cn(
+                                "text-[10px] font-bold",
+                                isDark ? "text-zinc-400" : "text-zinc-600",
+                              )}
+                            >
                               -{target.timeToShaveForWr.toFixed(2)} to 🥇
                             </span>
                           </div>

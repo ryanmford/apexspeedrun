@@ -857,7 +857,7 @@ export function ASRSubmitModal() {
               >
                 <span className="inline-flex items-center gap-1.5 truncate">
                   <Timer size={13} className="text-orange-500 shrink-0" />
-                  <span className="truncate">Frame-time clip in Video Lab</span>
+                  <span className="truncate">Frame-time clip in ASR Video Lab</span>
                 </span>
                 <span className="text-orange-500 shrink-0">→</span>
               </button>

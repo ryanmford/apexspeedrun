@@ -476,7 +476,7 @@ async function run() {
   });
   await writeStaticPage(["lab"], labHtml);
 
-  const legacyStudioHtml = injectMetaTags(baseHtml, {
+  const legacyVideoLabHtml = injectMetaTags(baseHtml, {
     title: "ASR VIDEO LAB — APEX SPEED RUN",
     description: labDesc,
     canonicalUrl: `${BASE_URL}/lab`,
@@ -486,8 +486,8 @@ async function run() {
     noIndex: true,
     jsonLd: videoLabJsonLd,
   });
-  await writeStaticPage(["studio"], legacyStudioHtml);
-  await writeStaticPage(["admin", "annotator"], legacyStudioHtml);
+  await writeStaticPage(["studio"], legacyVideoLabHtml);
+  await writeStaticPage(["admin", "annotator"], legacyVideoLabHtml);
 
   // GitHub Pages SPA 404 fallback: keep noindex and omit canonical/og:url so crawlers never see
   // a self-contradictory canonical="/", while still emitting neutral live-count brand OG tags

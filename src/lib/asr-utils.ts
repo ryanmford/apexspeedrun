@@ -52,8 +52,8 @@ export const THEME = {
     cn(
       "rounded-2xl border transition-colors duration-150",
       t === "dark"
-        ? "bg-zinc-950/70 border-white/[0.08] hover:bg-white/[0.03] hover:border-white/[0.16]"
-        : "bg-white border-black/[0.08] hover:bg-zinc-50 hover:border-black/[0.16]",
+        ? "bg-zinc-950/70 border-white/[0.08] text-zinc-100 hover:bg-white/[0.03] hover:border-white/[0.16]"
+        : "bg-white border-black/[0.08] text-zinc-900 hover:bg-zinc-50 hover:border-black/[0.16]",
     ),
   ICON_BUTTON: (_t?: string) =>
     "min-h-[44px] min-w-[44px] p-2 sm:p-2.5 transition-colors active:scale-95 text-zinc-500 hover:text-orange-500 flex items-center justify-center cursor-pointer rounded-xl",

@@ -1666,12 +1666,26 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 </span>
               )}
               {clusterTooltip.hasPinnedPlayer && clusterTooltip.boostCourses > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/35 text-[9px] font-mono font-black uppercase tabular-nums">
+                <span
+                  className={cn(
+                    "px-1.5 py-0.5 rounded border text-[9px] font-mono font-black uppercase tabular-nums",
+                    isDarkControl
+                      ? "bg-amber-500/20 text-amber-400 border-amber-500/35"
+                      : "bg-amber-100 text-amber-800 border-amber-300",
+                  )}
+                >
                   {clusterTooltip.boostCourses} BOOST
                 </span>
               )}
               {clusterTooltip.hasPinnedPlayer && clusterTooltip.clearedCourses > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 text-[9px] font-mono font-black uppercase tabular-nums">
+                <span
+                  className={cn(
+                    "px-1.5 py-0.5 rounded border text-[9px] font-mono font-black uppercase tabular-nums",
+                    isDarkControl
+                      ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/35"
+                      : "bg-emerald-100 text-emerald-700 border-emerald-300",
+                  )}
+                >
                   {clusterTooltip.clearedCourses === clusterTooltip.totalCourses
                     ? "ALL RUN"
                     : `${clusterTooltip.clearedCourses}/${clusterTooltip.totalCourses} RUN`}

@@ -1,16 +1,18 @@
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
 
-export type StudioSpeedRate = 0.25 | 0.5 | 1 | 1.5;
+export type VideoLabSpeedRate = 0.25 | 0.5 | 1 | 1.5;
 
-export const STUDIO_SPEED_RATES: readonly StudioSpeedRate[] = [
+export const VIDEO_LAB_SPEED_RATES: readonly VideoLabSpeedRate[] = [
   1, 0.5, 0.25, 1.5,
 ] as const;
 
-export function cycleStudioSpeedRate(rate: StudioSpeedRate): StudioSpeedRate {
-  const idx = STUDIO_SPEED_RATES.indexOf(rate);
+export function cycleVideoLabSpeedRate(
+  rate: VideoLabSpeedRate,
+): VideoLabSpeedRate {
+  const idx = VIDEO_LAB_SPEED_RATES.indexOf(rate);
   if (idx === -1) return 1;
-  return STUDIO_SPEED_RATES[(idx + 1) % STUDIO_SPEED_RATES.length];
+  return VIDEO_LAB_SPEED_RATES[(idx + 1) % VIDEO_LAB_SPEED_RATES.length];
 }
 
 /**
@@ -84,7 +86,7 @@ export function usePressHoldRepeat(onStep: (deltaFrames: number) => void): {
   return { startHoldPointerDown, stopHold, handleClickFallback };
 }
 
-export interface StudioAttributionWatermarkOptions {
+export interface VideoLabAttributionWatermarkOptions {
   courseName?: string;
   enabled?: boolean;
   avoidCorner?: "bottom-right" | "bottom-left";
@@ -110,13 +112,13 @@ function drawRoundedRectPath(
 
 /**
  * Renders a subtle, crisp attribution badge (`APEXSPEEDRUN.COM` or `APEXSPEEDRUN.COM · <COURSE>`)
- * on exported Video Lab MP4 frames so shared clips attribute the league organically.
+ * on exported ASR Video Lab MP4 frames so shared clips attribute the league organically.
  */
-export function renderStudioAttributionWatermark(
+export function renderVideoLabAttributionWatermark(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
   canvasH: number,
-  options?: StudioAttributionWatermarkOptions,
+  options?: VideoLabAttributionWatermarkOptions,
 ): void {
   if (options?.enabled === false) return;
   if (!(canvasW > 0 && canvasH > 0)) return;

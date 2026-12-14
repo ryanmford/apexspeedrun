@@ -1,11 +1,11 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Video } from "lucide-react";
-import type { StudioToolId } from "../../../lib/studio-export";
+import type { VideoLabToolId } from "../../../lib/video-lab-export";
 
-export interface StudioHeaderProps {
-  activeTool: StudioToolId;
-  onSelectTool: (tool: StudioToolId) => void;
+export interface VideoLabHeaderProps {
+  activeTool: VideoLabToolId;
+  onSelectTool: (tool: VideoLabToolId) => void;
   secondaryAction?: {
     label: string;
     disabled?: boolean;
@@ -13,11 +13,11 @@ export interface StudioHeaderProps {
   } | null;
 }
 
-export function StudioHeader({
+export function VideoLabHeader({
   activeTool,
   onSelectTool,
   secondaryAction,
-}: StudioHeaderProps) {
+}: VideoLabHeaderProps) {
   return (
     <header className="pt-[var(--safe-top)] border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0">
       <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-3">
