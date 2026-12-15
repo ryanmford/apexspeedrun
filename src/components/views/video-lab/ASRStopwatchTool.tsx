@@ -25,13 +25,17 @@ import {
   stepFrameTime,
 } from "../../../lib/annotator-utils";
 import {
+  canShareMediaBlob,
+  deliverCompletedMp4Export,
   type ExportMaxDimension,
   type ExportQualityPreset,
+  isIosMediaDevice,
   isWebCodecsMp4Supported,
   type Mp4ExportProgress,
   type Mp4ExportResult,
   type ProbedVideoMeta,
   probeVideoFile,
+  shareMediaBlob,
 } from "../../../lib/annotator-export";
 import {
   computeStopwatchClock,
@@ -47,6 +51,7 @@ import {
   type VideoLabSpeedRate,
   cycleVideoLabSpeedRate,
   OFFSCREEN_DECODER_VIDEO_CLASS,
+  primeVideoFirstFrame,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
 import { VideoLabExportModal } from "./VideoLabExportModal";
@@ -215,6 +220,20 @@ export function ASRStopwatchTool({
     };
   }, [exportResult]);
 
+  // Invalidate cached render whenever HUD or export settings change
+  useEffect(() => {
+    setExportResult(null);
+  }, [
+    hudPosition,
+    hudScale,
+    verticalSafeHud,
+    maxDimension,
+    fps,
+    quality,
+    includeAudio,
+    showWatermark,
+  ]);
+
   const loadFile = useCallback(
     (
       file: File,
@@ -370,8 +389,9 @@ export function ASRStopwatchTool({
     const v = videoRef.current;
     if (!v) return;
     v.playbackRate = playbackRate;
-    v.muted = isMuted;
-  }, [playbackRate, isMuted, videoUrl]);
+    // Keep video muted whenever paused so iOS WebKit never suspends frame-0 decoding
+    v.muted = isMuted || !isPlaying;
+  }, [playbackRate, isMuted, isPlaying, videoUrl]);
 
   // Smooth 60fps canvas loop while playing (loops seamlessly back to trim In or 0:00)
   useEffect(() => {
@@ -452,15 +472,20 @@ export function ASRStopwatchTool({
         v.currentTime = beginEdge;
         setCurrentTime(beginEdge);
       }
+      v.muted = isMuted;
       void v
         .play()
         .then(() => setIsPlaying(true))
-        .catch(() => setIsPlaying(false));
+        .catch(() => {
+          v.muted = true;
+          setIsPlaying(false);
+        });
     } else {
       v.pause();
+      v.muted = true;
       setIsPlaying(false);
     }
-  }, [videoUrl, isTrimmed, resolvedTrim, duration]);
+  }, [videoUrl, isTrimmed, resolvedTrim, duration, isMuted]);
 
   const stepFrames = useCallback(
     (deltaFrames: number) => {
@@ -728,6 +753,14 @@ export function ASRStopwatchTool({
       });
       const url = URL.createObjectURL(res.blob);
       setExportResult({ result: res, url });
+      const delivery = await deliverCompletedMp4Export(
+        res.blob,
+        res.filename,
+        "APEX SPEED RUN",
+      );
+      if (delivery === "auto-shared") {
+        setShowExportModal(false);
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setExportError(null);
@@ -759,13 +792,40 @@ export function ASRStopwatchTool({
     isExporting,
   ]);
 
-  const handleOpenExportModal = useCallback(() => {
+  const pauseActivePreview = useCallback(() => {
     if (videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
+      videoRef.current.muted = true;
     }
     setIsPlaying(false);
-    setShowExportModal(true);
   }, []);
+
+  const handleOpenExportSettings = useCallback(() => {
+    pauseActivePreview();
+    setExportResult(null);
+    setShowExportModal(true);
+  }, [pauseActivePreview]);
+
+  const handleDirectExport = useCallback(() => {
+    pauseActivePreview();
+    if (
+      exportResult &&
+      isIosMediaDevice() &&
+      canShareMediaBlob(exportResult.result.blob, exportResult.result.filename)
+    ) {
+      setShowExportModal(true);
+      void shareMediaBlob(
+        exportResult.result.blob,
+        exportResult.result.filename,
+        "APEX SPEED RUN",
+      ).then((outcome) => {
+        if (outcome === "shared") setShowExportModal(false);
+      });
+      return;
+    }
+    setShowExportModal(true);
+    void handleExport();
+  }, [pauseActivePreview, exportResult, handleExport]);
 
   const handleTriggerReplaceFile = useCallback(() => {
     replaceInputRef.current?.click();
@@ -781,7 +841,9 @@ export function ASRStopwatchTool({
       primaryAction: {
         label: "Export",
         disabled: !videoUrl || startSec === null || isExporting,
-        onClick: handleOpenExportModal,
+        onClick: handleDirectExport,
+        onOpenOptions: handleOpenExportSettings,
+        optionsAriaLabel: "Export settings",
       },
     }),
     [
@@ -789,7 +851,8 @@ export function ASRStopwatchTool({
       isExporting,
       startSec,
       handleTriggerReplaceFile,
-      handleOpenExportModal,
+      handleDirectExport,
+      handleOpenExportSettings,
     ],
   );
 
@@ -953,7 +1016,7 @@ export function ASRStopwatchTool({
           src={videoUrl || undefined}
           preload="auto"
           playsInline
-          muted={isMuted}
+          muted={isMuted || !isPlaying}
           controls={false}
           className={OFFSCREEN_DECODER_VIDEO_CLASS}
           onLoadedMetadata={(e) => {
@@ -964,6 +1027,7 @@ export function ASRStopwatchTool({
               setVideoDims({ width: v.videoWidth, height: v.videoHeight });
               setVerticalSafeHud(v.videoHeight > v.videoWidth);
               setVideoError(null);
+              primeVideoFirstFrame(v, startSec ?? 0, dur);
               drawCanvasFrame(v.currentTime);
             } else {
               setVideoError(
@@ -1000,7 +1064,7 @@ export function ASRStopwatchTool({
       </div>
 
       {/* Unified Compact Bottom Dock: Scrubber + Transport (with inline HUD Settings icon) + Start/Stop */}
-      <div className="px-2.5 sm:px-3.5 lg:px-5 py-2 border-t border-zinc-800 bg-zinc-950 shrink-0">
+      <div className="pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-3.5 lg:px-5 pt-2 pb-[max(0.625rem,calc(var(--safe-bottom)+0.375rem))] border-t border-zinc-800 bg-zinc-950 shrink-0">
         <div className="w-full max-w-6xl mx-auto flex flex-col gap-1.5">
           {/* Timeline Scrubber */}
           <div className="flex items-center gap-2">

@@ -99,7 +99,7 @@ export const AnnotatorTransportBar = React.memo(
       usePressHoldRepeat(stepFrames);
 
     return (
-      <div className="bg-zinc-950 border-t border-zinc-800 px-2.5 sm:px-3.5 py-1.5 shrink-0 flex flex-col gap-1 text-zinc-100">
+      <div className="bg-zinc-950 border-t border-zinc-800 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-3.5 pt-1.5 pb-1.5 lg:pb-[max(0.375rem,var(--safe-bottom))] shrink-0 flex flex-col gap-1 text-zinc-100">
         {/* Single-Line Timeline Scrubber Row (matching Stopwatch & Compare) */}
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">

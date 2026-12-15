@@ -30,10 +30,11 @@ import {
 } from "../../lib/annotator-utils";
 import {
   type ExportMaxDimension, type ExportQualityPreset, type Mp4ExportProgress,
-  type Mp4ExportResult, type ProbedVideoMeta, exportCheckpointGuideSheetPng,
+  type Mp4ExportResult, type ProbedVideoMeta, canShareMediaBlob,
+  deliverCompletedMp4Export, exportCheckpointGuideSheetPng,
   exportCoverFramePng, exportRulesMp4, exportSingleKeyframePng,
-  formatResolutionTag, isWebCodecsMp4Supported, playFreezeCuePreview,
-  probeVideoFile, triggerBlobDownload,
+  formatResolutionTag, isIosMediaDevice, isWebCodecsMp4Supported,
+  playFreezeCuePreview, probeVideoFile, shareMediaBlob, triggerBlobDownload,
 } from "../../lib/annotator-export";
 import { useDataStore } from "../../store/useDataStore";
 import {
@@ -48,6 +49,7 @@ import type { VideoLabSharedClip } from "../../lib/video-lab-export";
 import {
   type VideoLabSpeedRate,
   OFFSCREEN_DECODER_VIDEO_CLASS,
+  primeVideoFirstFrame,
 } from "../../lib/video-lab-shared";
 
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
@@ -610,13 +612,31 @@ export function ASRVideoAnnotator(props: {
     };
   }, [mp4Result]);
 
-  // Keep video playback rate & mute synced
+  // Invalidate cached MP4 render whenever checkpoints or export settings change
+  useEffect(() => {
+    setMp4Result(null);
+  }, [
+    keyframes,
+    trimStart,
+    trimEnd,
+    exportMaxDim,
+    exportQuality,
+    exportIncludeAudio,
+    freezeSfx,
+    fps,
+    showHudOverlay,
+    courseName,
+    showLiveTimer,
+    verticalSafeHud,
+  ]);
+
+  // Keep video playback rate & mute synced (always muted while paused so iOS WebKit decodes frame 0)
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate;
-      videoRef.current.muted = isMuted;
+      videoRef.current.muted = isMuted || !isPlaying;
     }
-  }, [playbackRate, isMuted, videoSrc]);
+  }, [playbackRate, isMuted, isPlaying, videoSrc]);
 
   const loadVideoFile = useCallback(
     (file: File) => {
@@ -1273,6 +1293,7 @@ export function ASRVideoAnnotator(props: {
     if (isPlaying) {
       clearFreezeTimer();
       video.pause();
+      video.muted = true;
       setIsPlaying(false);
     } else {
       if (drawingState.active) {
@@ -1296,12 +1317,16 @@ export function ASRVideoAnnotator(props: {
         lastFrozenIdRef.current = null;
       }
       prevPlaybackTimeRef.current = video.currentTime;
-      video.play().catch(() => {});
+      video.muted = isMuted;
+      video.play().catch(() => {
+        video.muted = true;
+      });
       setIsPlaying(true);
     }
   }, [
     videoSrc,
     isPlaying,
+    isMuted,
     resolvedTrim.startSec,
     resolvedTrim.endSec,
     drawingState.active,
@@ -1333,10 +1358,14 @@ export function ASRVideoAnnotator(props: {
     video.currentTime = leadStart;
     prevPlaybackTimeRef.current = leadStart;
     setCurrentTime(leadStart);
-    video.play().catch(() => {});
+    video.muted = isMuted;
+    video.play().catch(() => {
+      video.muted = true;
+    });
     setIsPlaying(true);
   }, [
     videoSrc,
+    isMuted,
     keyframes,
     selectedKeyframeId,
     nearbyKeyframe,
@@ -1367,10 +1396,14 @@ export function ASRVideoAnnotator(props: {
     video.currentTime = startAt;
     prevPlaybackTimeRef.current = Math.max(0, startAt - 0.001);
     setCurrentTime(startAt);
-    video.play().catch(() => {});
+    video.muted = isMuted;
+    video.play().catch(() => {
+      video.muted = true;
+    });
     setIsPlaying(true);
   }, [
     videoSrc,
+    isMuted,
     clearFreezeTimer,
     drawingState.active,
     eraserActive,
@@ -2681,11 +2714,27 @@ export function ASRVideoAnnotator(props: {
       const url = URL.createObjectURL(result.blob);
       setMp4Result({ result, url });
       setMp4Progress(null);
-      triggerBlobDownload(result.blob, result.filename);
-      const resTag = formatResolutionTag(result.width, result.height);
-      showToast(
-        `Downloaded ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
+      const shareTitle = courseName.trim() || "APEX SPEED RUN Course";
+      const delivery = await deliverCompletedMp4Export(
+        result.blob,
+        result.filename,
+        shareTitle,
       );
+      const resTag = formatResolutionTag(result.width, result.height);
+      if (delivery === "auto-shared") {
+        setShowExportModal(false);
+        showToast(
+          `Saved ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
+        );
+      } else if (delivery === "auto-downloaded") {
+        showToast(
+          `Downloaded ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
+        );
+      } else if (delivery === "needs-manual-save") {
+        showToast(
+          `Rendered ${resTag} MP4 in ${result.renderTimeSec.toFixed(2)}s. Tap Save Video.`,
+        );
+      }
     } catch (err) {
       setMp4Progress(null);
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -2837,9 +2886,37 @@ export function ASRVideoAnnotator(props: {
           clearFreezeTimer();
           if (videoRef.current && !videoRef.current.paused) {
             videoRef.current.pause();
+            videoRef.current.muted = true;
           }
           setIsPlaying(false);
+          setMp4Result(null);
           setShowExportModal(true);
+        }}
+        onDirectExport={() => {
+          clearFreezeTimer();
+          if (videoRef.current && !videoRef.current.paused) {
+            videoRef.current.pause();
+            videoRef.current.muted = true;
+          }
+          setIsPlaying(false);
+          const shareTitle = courseName.trim() || "APEX SPEED RUN Course";
+          if (
+            mp4Result &&
+            isIosMediaDevice() &&
+            canShareMediaBlob(mp4Result.result.blob, mp4Result.result.filename)
+          ) {
+            setShowExportModal(true);
+            void shareMediaBlob(
+              mp4Result.result.blob,
+              mp4Result.result.filename,
+              shareTitle,
+            ).then((outcome) => {
+              if (outcome === "shared") setShowExportModal(false);
+            });
+            return;
+          }
+          setShowExportModal(true);
+          void handleStartMp4Export();
         }}
         savedDraftAvailable={savedDraftAvailable}
         handleRestoreDraft={handleRestoreDraft}
@@ -2985,11 +3062,12 @@ export function ASRVideoAnnotator(props: {
               preload="auto"
               className={OFFSCREEN_DECODER_VIDEO_CLASS}
               playsInline
-              muted={isMuted}
+              muted={isMuted || !isPlaying}
               controls={false}
               onLoadedMetadata={(e) => {
                 const v = e.currentTarget;
-                setDuration(Number.isFinite(v.duration) ? v.duration : 0);
+                const dur = Number.isFinite(v.duration) ? v.duration : 0;
+                setDuration(dur);
                 setVideoError(null);
                 if (v.videoWidth === 0 || v.videoHeight === 0) {
                   setVideoError(
@@ -2998,6 +3076,7 @@ export function ASRVideoAnnotator(props: {
                 } else {
                   setVideoDims({ width: v.videoWidth, height: v.videoHeight });
                   setVerticalSafeHud(v.videoHeight > v.videoWidth);
+                  primeVideoFirstFrame(v, 0, dur);
                   renderFrame();
                 }
               }}

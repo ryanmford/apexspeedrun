@@ -27,12 +27,16 @@ import {
   stepFrameTime,
 } from "../../../lib/annotator-utils";
 import {
+  canShareMediaBlob,
+  deliverCompletedMp4Export,
   type ExportMaxDimension,
   type ExportQualityPreset,
+  isIosMediaDevice,
   isWebCodecsMp4Supported,
   type Mp4ExportProgress,
   type Mp4ExportResult,
   probeVideoFile,
+  shareMediaBlob,
 } from "../../../lib/annotator-export";
 import {
   type CompareAspectPreset,
@@ -55,6 +59,8 @@ import {
   type VideoLabSpeedRate,
   cycleVideoLabSpeedRate,
   OFFSCREEN_DECODER_VIDEO_CLASS,
+  planCompareFileInsertion,
+  primeVideoFirstFrame,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
 import { VideoLabExportModal } from "./VideoLabExportModal";
@@ -173,6 +179,7 @@ export function ASRCompareTool({
   const [audioMode, setAudioMode] = useState<CompareAudioMode>("clip-0");
   const [isPreviewMuted, setIsPreviewMuted] = useState<boolean>(false);
   const [exportMaxDim, setExportMaxDim] = useState<ExportMaxDimension>(3840);
+  const userOverrodeMaxDimRef = useRef(false);
   const [quality, setQuality] = useState<ExportQualityPreset>("master");
   const [exportFps, setExportFps] = useState<24 | 30 | 60>(60);
   const userOverrodeFpsRef = useRef(false);
@@ -231,6 +238,34 @@ export function ASRCompareTool({
       setExportFps(masterFps);
     }
   }, [masterFps]);
+
+  // Match Compare export canvas to 1080p when all loaded clips are <=1080p (avoids 4K upscaling bloat unless overridden)
+  useEffect(() => {
+    if (userOverrodeMaxDimRef.current) return;
+    const loaded = visibleSlots.filter((s) => Boolean(s.videoUrl));
+    if (loaded.length === 0) return;
+    const maxLoadedEdge = Math.max(
+      ...loaded.map((s) => Math.max(s.width || 0, s.height || 0)),
+    );
+    if (maxLoadedEdge > 0) {
+      setExportMaxDim(maxLoadedEdge <= 1920 ? 1920 : 3840);
+    }
+  }, [visibleSlots]);
+
+  // Invalidate cached export result whenever layout, HUD, or encoding options change
+  useEffect(() => {
+    setExportResult(null);
+  }, [
+    aspect,
+    layout,
+    showTimers,
+    showWatermark,
+    hudScale,
+    audioMode,
+    exportMaxDim,
+    quality,
+    exportFps,
+  ]);
 
   const fullMasterWindow = useMemo(
     () => computeCompareMasterWindow(visibleSlots, "full"),
@@ -333,9 +368,35 @@ export function ASRCompareTool({
     [],
   );
 
+  const computePlayingSlotMuted = useCallback(
+    (
+      slotIdx: number,
+      modeOverride?: "clip" | "synced",
+      activeIdxOverride?: number,
+    ): boolean => {
+      if (isPreviewMutedRef.current || audioModeRef.current === "mute") {
+        return true;
+      }
+      const mode = modeOverride ?? transportMode;
+      const activeIdx = activeIdxOverride ?? activeSlotIdxRef.current;
+      if (mode === "clip") {
+        return slotIdx !== activeIdx;
+      }
+      if (audioModeRef.current === "mix") {
+        return slotIdx >= slotCountRef.current;
+      }
+      const targetIdx = Number(audioModeRef.current.replace("clip-", ""));
+      return slotIdx !== targetIdx;
+    },
+    [transportMode],
+  );
+
   const pauseAllVideos = useCallback(() => {
     for (const v of videoRefs.current) {
-      if (v && !v.paused) v.pause();
+      if (v) {
+        if (!v.paused) v.pause();
+        v.muted = true;
+      }
     }
     setIsPlaying(false);
   }, []);
@@ -388,7 +449,10 @@ export function ASRCompareTool({
         const wasPlaying = isPlayingRef.current;
         for (let i = 0; i < videoRefs.current.length; i++) {
           const v = videoRefs.current[i];
-          if (v && i !== idx && !v.paused) v.pause();
+          if (v && i !== idx) {
+            if (!v.paused) v.pause();
+            v.muted = true;
+          }
         }
         const nextSlot = slotsRef.current[idx];
         const nextV = videoRefs.current[idx];
@@ -403,13 +467,14 @@ export function ASRCompareTool({
             clipLocalSecRef.current = 0;
             setClipLocalSec(0);
           }
+          nextV.muted = computePlayingSlotMuted(idx, "clip", idx);
           safePlayVideo(nextV, idx, () => setIsPlaying(false));
         }
       }
       activeSlotIdxRef.current = idx;
       setActiveSlotIdx(idx);
     },
-    [transportMode, safeSeekVideo, safePlayVideo],
+    [transportMode, safeSeekVideo, safePlayVideo, computePlayingSlotMuted],
   );
 
   const loadFileIntoSlot = useCallback(
@@ -503,32 +568,33 @@ export function ASRCompareTool({
     (files: File[]) => {
       const batch = files.slice(0, 4);
       if (batch.length === 0) return;
-      const currentVisibleEmpty = slotsRef.current
-        .slice(0, slotCountRef.current)
-        .findIndex((s) => !s.videoUrl);
+      const occupied = slotsRef.current.map((s) => Boolean(s.videoUrl));
+      const plan = planCompareFileInsertion(
+        occupied,
+        slotCountRef.current,
+        batch.length,
+        activeSlotIdxRef.current,
+      );
 
-      if (batch.length === 1 && currentVisibleEmpty >= 0) {
-        loadFileIntoSlot(currentVisibleEmpty, batch[0]);
-        return;
+      if (plan.nextSlotCount !== slotCountRef.current) {
+        slotCountRef.current = plan.nextSlotCount;
+        setSlotCount(plan.nextSlotCount);
+        if (!isLayoutValidForCount(layout, plan.nextSlotCount)) {
+          setLayout(getDefaultCompareLayout(plan.nextSlotCount, aspect));
+        }
       }
 
-      const neededCount: 2 | 3 | 4 =
-        batch.length >= 4
-          ? 4
-          : batch.length === 3
-            ? 3
-            : Math.max(2, slotCountRef.current) as 2 | 3 | 4;
-      if (neededCount !== slotCountRef.current) {
-        setSlotCount(neededCount);
-        setLayout(getDefaultCompareLayout(neededCount, aspect));
-      }
       batch.forEach((f, idx) => {
-        loadFileIntoSlot(idx, f, undefined, idx > 0);
+        const targetSlot = plan.targetSlots[idx];
+        if (typeof targetSlot === "number") {
+          loadFileIntoSlot(targetSlot, f, undefined, idx > 0);
+        }
       });
-      setActiveSlotIdx(0);
+      activeSlotIdxRef.current = plan.nextActiveSlot;
+      setActiveSlotIdx(plan.nextActiveSlot);
       setClipLocalSec(0);
     },
-    [aspect, loadFileIntoSlot],
+    [aspect, layout, loadFileIntoSlot],
   );
 
   // Hydrate multi-file selection from ASR Video Lab Hub
@@ -663,16 +729,6 @@ export function ASRCompareTool({
         const slotErr = curErrors[i];
         if (!slot || !cell) continue;
 
-        const canDrawLiveFrame = Boolean(
-          slot.videoUrl &&
-            !slotErr &&
-            vEl &&
-            vEl.readyState >= 2 &&
-            !vEl.seeking &&
-            vEl.videoWidth > 0 &&
-            vEl.videoHeight > 0,
-        );
-
         let cacheCanvas = cellFrameCacheRef.current[i];
         const hasValidCache = Boolean(
           slot.videoUrl &&
@@ -681,6 +737,16 @@ export function ASRCompareTool({
             cacheCanvas &&
             cacheCanvas.width > 0 &&
             cacheCanvas.height > 0,
+        );
+
+        const canDrawLiveFrame = Boolean(
+          slot.videoUrl &&
+            !slotErr &&
+            vEl &&
+            vEl.readyState >= 2 &&
+            (!vEl.seeking || !hasValidCache) &&
+            vEl.videoWidth > 0 &&
+            vEl.videoHeight > 0,
         );
 
         if (!slot.videoUrl || slotErr || (!canDrawLiveFrame && !hasValidCache)) {
@@ -841,13 +907,13 @@ export function ASRCompareTool({
     clipLocalSec,
   ]);
 
-  // Keep <video> mute & playbackRate states synced
+  // Keep <video> mute & playbackRate states synced (always muted while paused so iOS WebKit decodes frame 0)
   useEffect(() => {
     for (let i = 0; i < 4; i++) {
       const v = videoRefs.current[i];
       if (!v) continue;
       v.playbackRate = playbackRate;
-      if (isPreviewMuted || audioMode === "mute") {
+      if (!isPlaying || isPreviewMuted || audioMode === "mute") {
         v.muted = true;
       } else if (transportMode === "clip") {
         v.muted = i !== activeSlotIdx;
@@ -859,6 +925,7 @@ export function ASRCompareTool({
       }
     }
   }, [
+    isPlaying,
     playbackRate,
     transportMode,
     activeSlotIdx,
@@ -1194,9 +1261,13 @@ export function ASRCompareTool({
         clipLocalSecRef.current = 0;
         setClipLocalSec(0);
       }
+      v.muted = computePlayingSlotMuted(idx, "clip", idx);
       playbackStartMsRef.current = performance.now();
       setIsPlaying(true);
-      safePlayVideo(v, idx, () => setIsPlaying(false));
+      safePlayVideo(v, idx, () => {
+        v.muted = true;
+        setIsPlaying(false);
+      });
       return;
     }
 
@@ -1220,12 +1291,17 @@ export function ASRCompareTool({
       const desired = slot.syncSec + startRel;
       const clamped = Math.max(0, Math.min(Math.max(0, dur - 0.01), desired));
       safeSeekVideo(v, i, clamped, dur);
+      const targetMuted = computePlayingSlotMuted(
+        i,
+        "synced",
+        activeSlotIdxRef.current,
+      );
 
       if (desired >= -0.01 && desired < dur - 0.03) {
+        v.muted = targetMuted;
         safePlayVideo(v, i);
       } else if (desired < -0.01 && v.paused) {
         // Unlock gesture playback permission on mobile for pre-roll streams
-        const prevMuted = v.muted;
         v.muted = true;
         const unlock = v.play();
         if (unlock) {
@@ -1234,18 +1310,25 @@ export function ASRCompareTool({
               if (masterRelSecRef.current + slot.syncSec < -0.01) {
                 v.pause();
               }
-              v.muted = prevMuted;
+              v.muted = targetMuted;
             })
             .catch(() => {
-              v.muted = prevMuted;
+              v.muted = targetMuted;
             });
         } else {
-          v.muted = prevMuted;
+          v.muted = targetMuted;
         }
       }
     }
     setIsPlaying(true);
-  }, [isPlaying, pauseAllVideos, transportMode, safeSeekVideo, safePlayVideo]);
+  }, [
+    isPlaying,
+    pauseAllVideos,
+    transportMode,
+    safeSeekVideo,
+    safePlayVideo,
+    computePlayingSlotMuted,
+  ]);
 
   const stepFrames = useCallback(
     (deltaFrames: number) => {
@@ -1293,7 +1376,10 @@ export function ASRCompareTool({
       } else {
         for (let i = 0; i < videoRefs.current.length; i++) {
           const otherV = videoRefs.current[i];
-          if (otherV && i !== slotIdx && !otherV.paused) otherV.pause();
+          if (otherV && i !== slotIdx) {
+            if (!otherV.paused) otherV.pause();
+            otherV.muted = true;
+          }
         }
       }
       activeSlotIdxRef.current = slotIdx;
@@ -1309,11 +1395,12 @@ export function ASRCompareTool({
         clipLocalSecRef.current = clamped;
         setClipLocalSec(clamped);
         if (wasPlaying && (dur <= 0 || clamped < dur - 0.02)) {
+          v.muted = computePlayingSlotMuted(slotIdx, "clip", slotIdx);
           safePlayVideo(v, slotIdx, () => setIsPlaying(false));
         }
       }
     },
-    [pauseAllVideos, safeSeekVideo, safePlayVideo],
+    [pauseAllVideos, safeSeekVideo, safePlayVideo, computePlayingSlotMuted],
   );
 
   const handleMarkActiveStart = useCallback(() => {
@@ -1615,6 +1702,14 @@ export function ASRCompareTool({
       });
       const url = URL.createObjectURL(res.blob);
       setExportResult({ result: res, url });
+      const delivery = await deliverCompletedMp4Export(
+        res.blob,
+        res.filename,
+        "APEX SPEED RUN Compare",
+      );
+      if (delivery === "auto-shared") {
+        setShowExportModal(false);
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setExportError(null);
@@ -1981,10 +2076,32 @@ export function ASRCompareTool({
     multiFileInputRef.current?.click();
   }, []);
 
-  const handleOpenCompareExportModal = useCallback(() => {
+  const handleOpenCompareExportSettings = useCallback(() => {
     pauseAllVideos();
+    setExportResult(null);
     setShowExportModal(true);
   }, [pauseAllVideos]);
+
+  const handleDirectCompareExport = useCallback(() => {
+    pauseAllVideos();
+    if (
+      exportResult &&
+      isIosMediaDevice() &&
+      canShareMediaBlob(exportResult.result.blob, exportResult.result.filename)
+    ) {
+      setShowExportModal(true);
+      void shareMediaBlob(
+        exportResult.result.blob,
+        exportResult.result.filename,
+        "APEX SPEED RUN Compare",
+      ).then((outcome) => {
+        if (outcome === "shared") setShowExportModal(false);
+      });
+      return;
+    }
+    setShowExportModal(true);
+    void handleExport();
+  }, [pauseAllVideos, exportResult, handleExport]);
 
   const compareHeaderConfig = useMemo<VideoLabHeaderConfig>(
     () => ({
@@ -1997,7 +2114,9 @@ export function ASRCompareTool({
       primaryAction: {
         label: "Export",
         disabled: loadedCount < 2 || isExporting,
-        onClick: handleOpenCompareExportModal,
+        onClick: handleDirectCompareExport,
+        onOpenOptions: handleOpenCompareExportSettings,
+        optionsAriaLabel: "Export settings",
       },
     }),
     [
@@ -2005,7 +2124,8 @@ export function ASRCompareTool({
       loadedCount,
       isExporting,
       handleTriggerMultiLoad,
-      handleOpenCompareExportModal,
+      handleDirectCompareExport,
+      handleOpenCompareExportSettings,
     ],
   );
 
@@ -2044,6 +2164,15 @@ export function ASRCompareTool({
             src={slot.videoUrl || undefined}
             preload="auto"
             playsInline
+            muted={
+              !isPlaying || isPreviewMuted || audioMode === "mute"
+                ? true
+                : transportMode === "clip"
+                  ? idx !== activeSlotIdx
+                  : audioMode === "mix"
+                    ? idx >= slotCount
+                    : idx !== Number(audioMode.replace("clip-", ""))
+            }
             controls={false}
             className={OFFSCREEN_DECODER_VIDEO_CLASS}
             onLoadedMetadata={(e) => {
@@ -2083,6 +2212,7 @@ export function ASRCompareTool({
               ) {
                 setLayout("2-side");
               }
+              primeVideoFirstFrame(v, slot.syncSec, dur);
               renderCompositeStage();
             }}
             onLoadedData={() => renderCompositeStage()}
@@ -2118,7 +2248,7 @@ export function ASRCompareTool({
       {/* Left: Mobile-only Compact Layout Strip + Maximized Composite Stage + Slim 1f Transport */}
       <div className="flex-1 lg:flex-[3] flex flex-col min-h-0 min-w-0 bg-black lg:border-r border-zinc-800">
         {/* Mobile-only layout strip (hoisted into 44px VideoLabHeader on md+) */}
-        <div className="md:hidden px-2.5 py-1 border-b border-zinc-800 bg-zinc-950 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        <div className="md:hidden pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] py-1 border-b border-zinc-800 bg-zinc-950 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
           {layoutSwitcherGroup}
         </div>
 
@@ -2193,7 +2323,7 @@ export function ASRCompareTool({
         )}
 
         {/* Slim Scrubber + Single-Line Mode, Trim & 1f Transport */}
-        <div className="px-2.5 sm:px-3.5 py-1.5 border-t border-zinc-800 bg-zinc-950 flex flex-col gap-1 shrink-0">
+        <div className="pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-3.5 pt-1.5 pb-1.5 lg:pb-[max(0.375rem,var(--safe-bottom))] border-t border-zinc-800 bg-zinc-950 flex flex-col gap-1 shrink-0">
           <div className="flex items-center gap-2">
             <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">
               {transportMode === "synced"
@@ -2482,7 +2612,7 @@ export function ASRCompareTool({
       </div>
 
       {/* Right / Bottom: Slim Flattened Inspector (Single-Line Run Tabs + Active Run Controls + HUD Popover) */}
-      <aside className="w-full lg:w-[324px] xl:w-[344px] shrink-0 lg:overflow-y-auto p-2 sm:p-2.5 lg:p-3 flex flex-col gap-2 text-left bg-zinc-950 border-t lg:border-t-0 border-zinc-800">
+      <aside className="w-full lg:w-[324px] xl:w-[344px] shrink-0 lg:overflow-y-auto pt-2 pb-[max(0.625rem,calc(var(--safe-bottom)+0.375rem))] pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-3 lg:p-3 lg:pb-[max(0.75rem,calc(var(--safe-bottom)+0.25rem))] flex flex-col gap-2 text-left bg-zinc-950 border-t lg:border-t-0 border-zinc-800">
         {/* Row 1: Compact Single-Line Run Slot Tabs */}
         <div
           className={cn(
@@ -2903,7 +3033,10 @@ export function ASRCompareTool({
           outputDurationSec={masterWindow.totalDurationSec}
           nativeFps={masterFps}
           maxDimension={exportMaxDim}
-          onChangeMaxDimension={setExportMaxDim}
+          onChangeMaxDimension={(dim) => {
+            userOverrodeMaxDimRef.current = true;
+            setExportMaxDim(dim);
+          }}
           fps={exportFps}
           onChangeFps={(nextFps) => {
             userOverrodeFpsRef.current = true;

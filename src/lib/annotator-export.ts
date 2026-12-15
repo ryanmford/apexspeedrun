@@ -316,16 +316,14 @@ export async function probeVideoFile(
     const videoTrack = await input.getPrimaryVideoTrack();
     if (!videoTrack) return null;
 
-    const [width, height, durationSec, canHardwareDecode, fpsMetrics] =
-      await Promise.all([
-        videoTrack.getDisplayWidth(),
-        videoTrack.getDisplayHeight(),
-        videoTrack.computeDuration().catch(() => 0),
-        videoTrack.canDecode().catch(() => false),
-        videoTrack
-          .computeFrameRateMetrics({ targetPacketCount: 120 })
-          .catch(() => null),
-      ]);
+    const [width, height, durationSec, fpsMetrics] = await Promise.all([
+      videoTrack.getDisplayWidth(),
+      videoTrack.getDisplayHeight(),
+      videoTrack.computeDuration().catch(() => 0),
+      videoTrack
+        .computeFrameRateMetrics({ targetPacketCount: 120 })
+        .catch(() => null),
+    ]);
 
     const rawFps =
       fpsMetrics &&
@@ -340,7 +338,7 @@ export async function probeVideoFile(
       rawFps,
       snappedFps: snapToStandardFps(rawFps),
       durationSec,
-      canHardwareDecode,
+      canHardwareDecode: true,
       resolutionTag: formatResolutionTag(width, height),
     };
   } catch {
@@ -1941,11 +1939,23 @@ export function canShareMediaBlob(blob: Blob, filename: string): boolean {
   }
 }
 
+export function isIosMediaDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  // iPadOS 13+ desktop-mode Safari/PWA reports MacIntel with multi-touch hardware
+  return (
+    navigator.platform === "MacIntel" &&
+    typeof navigator.maxTouchPoints === "number" &&
+    navigator.maxTouchPoints > 1
+  );
+}
+
 export async function shareMediaBlob(
   blob: Blob,
   filename: string,
   title?: string,
-): Promise<"shared" | "cancelled" | "unsupported"> {
+): Promise<"shared" | "cancelled" | "not-allowed" | "unsupported"> {
   if (!canShareMediaBlob(blob, filename)) {
     return "unsupported";
   }
@@ -1959,15 +1969,46 @@ export async function shareMediaBlob(
     });
     return "shared";
   } catch (err) {
-    if (
-      typeof err === "object" &&
-      err !== null &&
-      "name" in err &&
-      (err as { name?: string }).name === "AbortError"
-    ) {
+    const errName =
+      typeof err === "object" && err !== null && "name" in err
+        ? (err as { name?: string }).name
+        : undefined;
+    if (errName === "AbortError") {
       return "cancelled";
+    }
+    if (errName === "NotAllowedError") {
+      return "not-allowed";
     }
     return "unsupported";
   }
+}
+
+export type CompletedMp4DeliveryOutcome =
+  | "auto-shared"
+  | "share-cancelled"
+  | "needs-manual-save"
+  | "auto-downloaded";
+
+/**
+ * Delivers a finished MP4 with the fewest possible clicks for the current OS:
+ * - On iPhone / iPadOS (where `<a download>` dumps into the Files app instead of Camera Roll):
+ *   immediately attempts `navigator.share({ files })` so short renders pop the native iOS
+ *   "Save Video" sheet automatically in 0 post-render clicks, falling back cleanly to a 1-tap
+ *   primary "Save Video" button if WebKit's ~5s user-activation timer expired during encoding.
+ * - On Desktop & Android: triggers automatic browser download immediately at 100%.
+ */
+export async function deliverCompletedMp4Export(
+  blob: Blob,
+  filename: string,
+  shareTitle?: string,
+): Promise<CompletedMp4DeliveryOutcome> {
+  if (isIosMediaDevice() && canShareMediaBlob(blob, filename)) {
+    const shareOutcome = await shareMediaBlob(blob, filename, shareTitle);
+    if (shareOutcome === "shared") return "auto-shared";
+    if (shareOutcome === "cancelled") return "share-cancelled";
+    return "needs-manual-save";
+  }
+  triggerBlobDownload(blob, filename);
+  return "auto-downloaded";
 }
 

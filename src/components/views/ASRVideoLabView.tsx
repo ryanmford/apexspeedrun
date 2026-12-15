@@ -41,7 +41,9 @@ function isSameHeaderAction(
   return (
     a.label === b.label &&
     Boolean(a.disabled) === Boolean(b.disabled) &&
-    a.onClick === b.onClick
+    a.onClick === b.onClick &&
+    a.onOpenOptions === b.onOpenOptions &&
+    a.optionsAriaLabel === b.optionsAriaLabel
   );
 }
 

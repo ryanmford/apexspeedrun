@@ -354,7 +354,7 @@ export function VideoLabHubLanding({
 
   return (
     <main className="flex-1 min-h-0 overflow-y-auto bg-zinc-950 text-zinc-100 flex flex-col">
-      <div className="w-full max-w-6xl mx-auto my-auto px-4 sm:px-8 py-4 sm:py-8 flex flex-col justify-start gap-4 sm:gap-6 lg:gap-7">
+      <div className="w-full max-w-6xl mx-auto my-auto pt-4 sm:pt-8 pb-[max(1.25rem,calc(var(--safe-bottom)+0.75rem))] sm:pb-[max(2rem,calc(var(--safe-bottom)+1rem))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-8 flex flex-col justify-start gap-4 sm:gap-6 lg:gap-7">
         {/* Compact left-aligned header */}
         <section className="max-w-2xl space-y-1 sm:space-y-1.5 text-left shrink-0">
           <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white text-balance">

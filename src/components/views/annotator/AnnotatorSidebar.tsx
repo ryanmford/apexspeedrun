@@ -195,7 +195,7 @@ export const AnnotatorSidebar = React.memo(
     };
 
     return (
-      <aside className="w-full flex-1 lg:flex-none lg:w-[324px] xl:w-[344px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100">
+      <aside className="w-full flex-1 lg:flex-none lg:w-[324px] xl:w-[344px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] lg:pl-0">
         {/* Compact 4×2 Rule Tool Palette (saves ~130px vertical height) */}
         <div className="p-2 shrink-0 border-b border-zinc-800">
           <div className="grid grid-cols-4 gap-1">
@@ -326,9 +326,9 @@ export const AnnotatorSidebar = React.memo(
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70">
+          <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70 pb-[max(0.75rem,calc(var(--safe-bottom)+0.5rem))] lg:pb-[max(0.625rem,var(--safe-bottom))]">
             {keyframes.length === 0 ? (
-              <div className="p-3 text-left text-xs text-zinc-500 leading-relaxed">
+              <div className="px-3.5 py-3 text-left text-xs text-zinc-500 leading-relaxed">
                 Pause on contact, then pick START, mid-course rules, and STOP.
               </div>
             ) : (

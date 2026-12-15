@@ -41,6 +41,7 @@ export interface AnnotatorTopBarProps {
   keyframesCount: number;
   handleFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onOpenExportModal: () => void;
+  onDirectExport?: () => void;
   savedDraftAvailable: AnnotatorProjectV2 | null;
   handleRestoreDraft: () => void;
   handleDismissDraft: () => void;
@@ -88,6 +89,7 @@ export function AnnotatorTopBar({
   keyframesCount,
   handleFileInputChange,
   onOpenExportModal,
+  onDirectExport,
   savedDraftAvailable,
   handleRestoreDraft,
   handleDismissDraft,
@@ -368,7 +370,7 @@ export function AnnotatorTopBar({
         ref={coursePickerRef}
         className="pt-[var(--safe-top)] border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0"
       >
-        <div className="h-11 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2">
+        <div className="h-11 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2">
           <div className="flex items-center gap-1 sm:gap-2 min-w-0 overflow-hidden shrink-0">
             {onBackToVideoLabHub ? (
               <button
@@ -659,15 +661,40 @@ export function AnnotatorTopBar({
               />
             </label>
 
-            <button
-              type="button"
-              disabled={!videoSrc || keyframesCount === 0}
-              onClick={onOpenExportModal}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-8 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Download size={13} className="hidden sm:inline" />
-              <span>Export</span>
-            </button>
+            {onDirectExport ? (
+              <div className="inline-flex items-stretch h-8 rounded-lg bg-white text-zinc-950 overflow-hidden shrink-0">
+                <button
+                  type="button"
+                  disabled={!videoSrc || keyframesCount === 0}
+                  onClick={onDirectExport}
+                  title="Export"
+                  className="inline-flex items-center gap-1.5 pl-2.5 sm:pl-3 pr-2 h-full hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Download size={13} className="hidden sm:inline" />
+                  <span>Export</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!videoSrc || keyframesCount === 0}
+                  onClick={onOpenExportModal}
+                  aria-label="Export settings"
+                  title="Export settings"
+                  className="inline-flex items-center justify-center w-6 h-full border-l border-zinc-950/15 hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 transition-colors cursor-pointer"
+                >
+                  <ChevronDown size={13} />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!videoSrc || keyframesCount === 0}
+                onClick={onOpenExportModal}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-8 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download size={13} className="hidden sm:inline" />
+                <span>Export</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

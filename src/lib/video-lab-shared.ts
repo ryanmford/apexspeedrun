@@ -16,12 +16,132 @@ export function cycleVideoLabSpeedRate(
 }
 
 /**
- * Hidden offscreen HTMLVideoElement class for background frame decoding.
- * Must stay >= 64x64 (`w-16 h-16`) and `opacity-[0.01]` (never `1x1` or `opacity-0`),
- * otherwise Chromium & WebKit suspend background hardware video decoding (`SPEED-074`).
+ * Hidden HTMLVideoElement class for background frame decoding.
+ * Must stay >= 64x64 (`w-16 h-16`), `opacity-[0.01]` (never `1x1` or `opacity-0`),
+ * AND inside the viewport (`left-0 top-0 -z-10`, never `-left-[9999px]`), otherwise
+ * iOS WebKit & Chromium classify multi-stream decoders as offscreen and suspend frame decoding (`SPEED-074` / `SPEED-094`).
  */
 export const OFFSCREEN_DECODER_VIDEO_CLASS =
-  "fixed -left-[9999px] top-0 w-16 h-16 opacity-[0.01] pointer-events-none";
+  "fixed left-0 top-0 -z-10 w-16 h-16 opacity-[0.01] pointer-events-none";
+
+/**
+ * Forces iOS Safari / standalone PWA WebKit to decode Frame 0 immediately after `loadedmetadata`.
+ * On iOS WebKit, `preload="auto"` halts at `HAVE_METADATA` (`readyState === 1`) unless `.currentTime`
+ * is explicitly nudged while muted. Seeking `0.001s` (1/16th of a 60fps frame) decodes exact frame 0
+ * and advances `readyState` to `>= 2` (`HAVE_CURRENT_DATA`) without waiting for user Play.
+ */
+export function primeVideoFirstFrame(
+  video: HTMLVideoElement,
+  targetSec = 0,
+  durationSec = 0,
+): void {
+  if (video.readyState >= 2) return;
+  const dur =
+    durationSec > 0
+      ? durationSec
+      : Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration
+        : 0;
+  const desired =
+    targetSec > 0.001
+      ? dur > 0
+        ? Math.min(targetSec, Math.max(0, dur - 0.01))
+        : targetSec
+      : dur > 0
+        ? Math.min(0.001, dur * 0.5)
+        : 0.001;
+  try {
+    if (Math.abs(video.currentTime - desired) > 0.0002) {
+      video.currentTime = desired;
+    }
+  } catch {
+    // Ignore transient DOMException if media pipeline is still initializing
+  }
+}
+
+export interface CompareFileInsertionPlan {
+  nextSlotCount: 2 | 3 | 4;
+  targetSlots: number[];
+  nextActiveSlot: number;
+}
+
+/**
+ * Computes target slot indices and auto-expanded `slotCount` (`2 -> 3 -> 4`) when loading
+ * 1–4 videos via Compare's top-bar `Load videos` / `Add` button or multi-file drop.
+ * Never overwrites occupied slots while any of the 4 Compare slots remain empty.
+ */
+export function planCompareFileInsertion(
+  occupied: readonly boolean[],
+  currentSlotCount: 2 | 3 | 4,
+  incomingCount: number,
+  activeSlotIdx: number,
+): CompareFileInsertionPlan {
+  const count = Math.max(0, Math.min(4, incomingCount));
+  if (count === 0) {
+    return {
+      nextSlotCount: currentSlotCount,
+      targetSlots: [],
+      nextActiveSlot: activeSlotIdx,
+    };
+  }
+
+  const anyLoaded = occupied.slice(0, 4).some(Boolean);
+  if (!anyLoaded) {
+    const nextSlotCount: 2 | 3 | 4 =
+      count >= 4 ? 4 : count === 3 ? 3 : currentSlotCount;
+    const targetSlots = Array.from({ length: count }, (_, idx) => idx);
+    return {
+      nextSlotCount,
+      targetSlots,
+      nextActiveSlot: 0,
+    };
+  }
+
+  const emptyIndices: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    if (!occupied[i]) emptyIndices.push(i);
+  }
+
+  // All 4 slots occupied: replace active slot for a single clip, or 0..count-1 for a multi-clip batch
+  if (emptyIndices.length === 0) {
+    if (count === 1) {
+      const clampedActive = Math.max(0, Math.min(3, activeSlotIdx));
+      return {
+        nextSlotCount: 4,
+        targetSlots: [clampedActive],
+        nextActiveSlot: clampedActive,
+      };
+    }
+    const targetSlots = Array.from({ length: count }, (_, idx) => idx);
+    return {
+      nextSlotCount: 4,
+      targetSlots,
+      nextActiveSlot: 0,
+    };
+  }
+
+  const targetSlots = emptyIndices.slice(0, count);
+  if (targetSlots.length < count) {
+    const used = new Set(targetSlots);
+    for (let i = 0; i < 4 && targetSlots.length < count; i++) {
+      if (!used.has(i)) {
+        targetSlots.push(i);
+        used.add(i);
+      }
+    }
+  }
+
+  const highestSlot = Math.max(...targetSlots);
+  const minRequired = Math.max(currentSlotCount, highestSlot + 1);
+  const nextSlotCount: 2 | 3 | 4 =
+    minRequired >= 4 ? 4 : minRequired === 3 ? 3 : 2;
+
+  return {
+    nextSlotCount,
+    targetSlots,
+    nextActiveSlot: targetSlots[0] ?? activeSlotIdx,
+  };
+}
 
 /**
  * Shared single-frame tap + press-and-hold acceleration hook for Video Lab transport bars

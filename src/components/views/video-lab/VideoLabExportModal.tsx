@@ -7,6 +7,7 @@ import {
   estimateMp4SizeMb,
   type ExportMaxDimension,
   type ExportQualityPreset,
+  isIosMediaDevice,
   type Mp4ExportProgress,
   type Mp4ExportResult,
   shareMediaBlob,
@@ -133,13 +134,18 @@ export const VideoLabExportModal = React.memo(function VideoLabExportModal({
   const sourceLongest = Math.max(canvasWidth, canvasHeight);
   const isSourceBelow4k =
     !forceExactMaxDimension && sourceLongest > 0 && sourceLongest <= 1920;
+  const preferIosShare = Boolean(
+    result &&
+      isIosMediaDevice() &&
+      canShareMediaBlob(result.result.blob, result.result.filename),
+  );
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Export video settings"
-      className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center pt-3 px-3 pb-[max(0.75rem,calc(var(--safe-bottom)+0.25rem))] sm:p-4"
       onClick={() => {
         if (!isBusy) onClose();
       }}
@@ -152,7 +158,7 @@ export const VideoLabExportModal = React.memo(function VideoLabExportModal({
         <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0 bg-zinc-950">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-              {isFinished ? "Ready" : "Export"}
+              {isFinished ? (preferIosShare ? "Ready" : "Saved") : "Export"}
             </h2>
             <p className="text-xs mt-0.5 font-mono tabular-nums text-zinc-400 truncate">
               {subtitle}
@@ -200,33 +206,65 @@ export const VideoLabExportModal = React.memo(function VideoLabExportModal({
               </p>
 
               <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={result.url}
-                  download={result.result.filename}
-                  className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                >
-                  <Download size={14} />
-                  <span>Download</span>
-                </a>
+                {preferIosShare ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void shareMediaBlob(
+                          result.result.blob,
+                          result.result.filename,
+                          shareTitle,
+                        ).then((outcome) => {
+                          if (outcome === "shared") onClose();
+                        });
+                      }}
+                      className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Share2 size={14} />
+                      <span>Save Video</span>
+                    </button>
 
-                {canShareMediaBlob(
-                  result.result.blob,
-                  result.result.filename,
-                ) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void shareMediaBlob(
-                        result.result.blob,
-                        result.result.filename,
-                        shareTitle,
-                      );
-                    }}
-                    className="min-h-[44px] px-4 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                  >
-                    <Share2 size={13} />
-                    <span>Share</span>
-                  </button>
+                    <a
+                      href={result.url}
+                      download={result.result.filename}
+                      className="min-h-[44px] px-4 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Download size={13} />
+                      <span>Save to Files</span>
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <a
+                      href={result.url}
+                      download={result.result.filename}
+                      className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                    >
+                      <Download size={14} />
+                      <span>Download</span>
+                    </a>
+
+                    {canShareMediaBlob(
+                      result.result.blob,
+                      result.result.filename,
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void shareMediaBlob(
+                            result.result.blob,
+                            result.result.filename,
+                            shareTitle,
+                          );
+                        }}
+                        className="min-h-[44px] px-4 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Share2 size={13} />
+                        <span>Share</span>
+                      </button>
+                    )}
+                  </>
                 )}
 
                 {extraFinishedAction}

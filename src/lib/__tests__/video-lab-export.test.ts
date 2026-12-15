@@ -736,5 +736,179 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(derivedSrc).toContain("EMPTY_COURSES");
     expect(derivedSrc).toContain("EMPTY_TEAMS");
   });
+
+  it("auto-expands Compare slots on Add without overwriting Run A, primes iOS WebKit frame 0, enforces iPhone PWA safe-area clearance, and delivers 1-tap OS-aware MP4 saves [SPEED-094]", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const root = process.cwd();
+
+    const {
+      OFFSCREEN_DECODER_VIDEO_CLASS,
+      planCompareFileInsertion,
+      primeVideoFirstFrame,
+    } = await import("../video-lab-shared");
+    const { isIosMediaDevice } = await import("../annotator-export");
+
+    // 1. Hidden <video> decoders stay inside viewport (never -left-[9999px]) so iOS WebKit decodes multi-stream frames
+    expect(OFFSCREEN_DECODER_VIDEO_CLASS).toContain("left-0 top-0 -z-10");
+    expect(OFFSCREEN_DECODER_VIDEO_CLASS).not.toContain("-left-[9999px]");
+
+    // 2. primeVideoFirstFrame nudges HAVE_METADATA (readyState < 2) videos to decode frame 0
+    const mockUnprimed = {
+      readyState: 1,
+      duration: 9.36,
+      currentTime: 0,
+    } as unknown as HTMLVideoElement;
+    primeVideoFirstFrame(mockUnprimed, 0, 9.36);
+    expect(mockUnprimed.currentTime).toBeCloseTo(0.001, 5);
+
+    const mockSynced = {
+      readyState: 1,
+      duration: 9.36,
+      currentTime: 0,
+    } as unknown as HTMLVideoElement;
+    primeVideoFirstFrame(mockSynced, 2.85, 9.36);
+    expect(mockSynced.currentTime).toBeCloseTo(2.85, 5);
+
+    const mockAlreadyReady = {
+      readyState: 2,
+      duration: 9.36,
+      currentTime: 0,
+    } as unknown as HTMLVideoElement;
+    primeVideoFirstFrame(mockAlreadyReady, 0, 9.36);
+    expect(mockAlreadyReady.currentTime).toBe(0);
+
+    // 3. planCompareFileInsertion fills empty slots and auto-expands 2 -> 3 -> 4 instead of clobbering Run A
+    expect(
+      planCompareFileInsertion([false, false, false, false], 2, 2, 0),
+    ).toEqual({
+      nextSlotCount: 2,
+      targetSlots: [0, 1],
+      nextActiveSlot: 0,
+    });
+    expect(
+      planCompareFileInsertion([true, false, false, false], 2, 1, 0),
+    ).toEqual({
+      nextSlotCount: 2,
+      targetSlots: [1],
+      nextActiveSlot: 1,
+    });
+    // Bug fix: 2 clips loaded + tapping top-bar "Add" with 1 clip expands to 3 slots and fills Slot C (index 2)!
+    expect(
+      planCompareFileInsertion([true, true, false, false], 2, 1, 0),
+    ).toEqual({
+      nextSlotCount: 3,
+      targetSlots: [2],
+      nextActiveSlot: 2,
+    });
+    expect(
+      planCompareFileInsertion([true, true, true, false], 3, 1, 0),
+    ).toEqual({
+      nextSlotCount: 4,
+      targetSlots: [3],
+      nextActiveSlot: 3,
+    });
+    // All 4 slots full + 1 incoming clip replaces activeSlotIdx cleanly
+    expect(
+      planCompareFileInsertion([true, true, true, true], 4, 1, 2),
+    ).toEqual({
+      nextSlotCount: 4,
+      targetSlots: [2],
+      nextActiveSlot: 2,
+    });
+
+    expect(typeof isIosMediaDevice()).toBe("boolean");
+
+    // 4. iPhone PWA safe-area clearance + 1-tap split Export + paused-muted WebKit guard across all 3 tools
+    const stopwatchSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/ASRStopwatchTool.tsx"),
+      "utf8",
+    );
+    const compareSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/ASRCompareTool.tsx"),
+      "utf8",
+    );
+    const annotatorSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
+      "utf8",
+    );
+    const annotatorSidebarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorSidebar.tsx"),
+      "utf8",
+    );
+    const annotatorTransportSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src/components/views/annotator/AnnotatorTransportBar.tsx",
+      ),
+      "utf8",
+    );
+    const hubSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabHubLanding.tsx"),
+      "utf8",
+    );
+    const headerSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabHeader.tsx"),
+      "utf8",
+    );
+    const topBarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorTopBar.tsx"),
+      "utf8",
+    );
+    const exportModalSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabExportModal.tsx"),
+      "utf8",
+    );
+    const exporterLibSrc = fs.readFileSync(
+      path.join(root, "src/lib/annotator-export.ts"),
+      "utf8",
+    );
+
+    for (const src of [
+      stopwatchSrc,
+      compareSrc,
+      annotatorSidebarSrc,
+      annotatorTransportSrc,
+      hubSrc,
+      exportModalSrc,
+    ]) {
+      expect(src).toContain("--safe-bottom");
+    }
+    for (const src of [
+      stopwatchSrc,
+      compareSrc,
+      annotatorSidebarSrc,
+      annotatorTransportSrc,
+      hubSrc,
+      headerSrc,
+      topBarSrc,
+    ]) {
+      expect(src).toContain("safe-area-inset-left");
+      expect(src).toContain("safe-area-inset-right");
+    }
+
+    // 1-tap split [Export | ▾] + OS-aware delivery + iOS Camera Roll "Save Video" primary CTA
+    expect(headerSrc).toContain("primaryAction.onOpenOptions");
+    expect(topBarSrc).toContain("onDirectExport");
+    expect(exportModalSrc).toContain("<span>Save Video</span>");
+    expect(exportModalSrc).toContain("<span>Save to Files</span>");
+    expect(stopwatchSrc).toContain("deliverCompletedMp4Export");
+    expect(compareSrc).toContain("deliverCompletedMp4Export");
+    expect(annotatorSrc).toContain("deliverCompletedMp4Export");
+
+    // Paused-muted iOS WebKit frame-0 decode guard & zero competing videoTrack.canDecode() allocation inside probeVideoFile()
+    expect(stopwatchSrc).toContain("muted={isMuted || !isPlaying}");
+    expect(compareSrc).toContain("!isPlaying || isPreviewMuted");
+    expect(annotatorSrc).toContain("muted={isMuted || !isPlaying}");
+    const probeStartIdx = exporterLibSrc.indexOf(
+      "export async function probeVideoFile",
+    );
+    expect(probeStartIdx).toBeGreaterThan(0);
+    const probeFnBlock = exporterLibSrc.slice(
+      probeStartIdx,
+      probeStartIdx + 1800,
+    );
+    expect(probeFnBlock).not.toContain("videoTrack.canDecode()");
+  });
 });
 
