@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   Download,
   Keyboard,
+  Loader2,
   Redo2,
   SlidersHorizontal,
   Undo2,
@@ -42,6 +44,8 @@ export interface AnnotatorTopBarProps {
   handleFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onOpenExportModal: () => void;
   onDirectExport?: () => void;
+  exportProgressPercent?: number | null;
+  onCancelDirectExport?: () => void;
   savedDraftAvailable: AnnotatorProjectV2 | null;
   handleRestoreDraft: () => void;
   handleDismissDraft: () => void;
@@ -90,6 +94,8 @@ export function AnnotatorTopBar({
   handleFileInputChange,
   onOpenExportModal,
   onDirectExport,
+  exportProgressPercent,
+  onCancelDirectExport,
   savedDraftAvailable,
   handleRestoreDraft,
   handleDismissDraft,
@@ -112,8 +118,10 @@ export function AnnotatorTopBar({
   setShortcutsOpen,
 }: AnnotatorTopBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
   const shortcutsRef = useRef<HTMLDivElement>(null);
+  const toolMenuRef = useRef<HTMLDivElement>(null);
 
   // Instant searchable course combobox state
   const [courseMenuOpen, setCourseMenuOpen] = useState(false);
@@ -196,6 +204,27 @@ export function AnnotatorTopBar({
     };
   }, [courseMenuOpen]);
 
+  useEffect(() => {
+    if (!toolMenuOpen) return;
+    const onDocPointerDown = (e: PointerEvent) => {
+      if (
+        toolMenuRef.current &&
+        !toolMenuRef.current.contains(e.target as Node)
+      ) {
+        setToolMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onDocPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDocPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [toolMenuOpen]);
+
   const handleSelectCourse = (name: string) => {
     setCourseName(name);
     setCourseMenuOpen(false);
@@ -267,14 +296,11 @@ export function AnnotatorTopBar({
           }
         }}
         placeholder="Course..."
-        className={cn(
-          "w-full h-8 pl-2.5 text-base bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 outline-none transition-colors rounded-lg",
-          courseName ? "pr-14" : "pr-8",
-        )}
+        className="w-full h-8 pl-2.5 pr-8 text-base bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 outline-none transition-colors rounded-lg"
       />
 
-      <div className="absolute right-0.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-        {courseName && (
+      <div className="absolute right-0.5 top-1/2 -translate-y-1/2 flex items-center">
+        {courseName && courseMenuOpen ? (
           <button
             type="button"
             aria-label="Clear course name"
@@ -290,24 +316,25 @@ export function AnnotatorTopBar({
           >
             <X size={12} />
           </button>
+        ) : (
+          <button
+            type="button"
+            aria-label="Toggle course list"
+            onClick={() => {
+              setIsTypingQuery(false);
+              setCourseMenuOpen((v) => !v);
+            }}
+            className="w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+          >
+            <ChevronDown
+              size={12}
+              className={cn(
+                "transition-transform",
+                courseMenuOpen && "rotate-180",
+              )}
+            />
+          </button>
         )}
-        <button
-          type="button"
-          aria-label="Toggle course list"
-          onClick={() => {
-            setIsTypingQuery(false);
-            setCourseMenuOpen((v) => !v);
-          }}
-          className="w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
-        >
-          <ChevronDown
-            size={12}
-            className={cn(
-              "transition-transform",
-              courseMenuOpen && "rotate-180",
-            )}
-          />
-        </button>
       </div>
 
       {courseMenuOpen && courseOptions.length > 0 && (
@@ -371,38 +398,103 @@ export function AnnotatorTopBar({
         className="pt-[var(--safe-top)] border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0"
       >
         <div className="h-11 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-1 sm:gap-2 min-w-0 overflow-hidden shrink-0">
-            {onBackToVideoLabHub ? (
+          <div
+            ref={toolMenuRef}
+            className="relative flex items-center gap-1 sm:gap-2 min-w-0 shrink-0"
+          >
+            <div className="flex items-center gap-1 sm:gap-2 min-w-0 overflow-hidden shrink-0">
+              {onBackToVideoLabHub ? (
+                <button
+                  type="button"
+                  onClick={onBackToVideoLabHub}
+                  title="Back to ASR Video Lab"
+                  aria-label="Back to ASR Video Lab"
+                  className="w-9 h-9 -ml-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft size={17} />
+                </button>
+              ) : (
+                <Link
+                  to="/"
+                  title="Back to APEX SPEED RUN"
+                  aria-label="Back to APEX SPEED RUN"
+                  className="w-9 h-9 -ml-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0"
+                >
+                  <ArrowLeft size={17} />
+                </Link>
+              )}
+
               <button
                 type="button"
-                onClick={onBackToVideoLabHub}
-                title="Back to ASR Video Lab"
-                aria-label="Back to ASR Video Lab"
-                className="w-9 h-9 -ml-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                aria-haspopup={onSelectVideoLabTool ? "menu" : undefined}
+                aria-expanded={onSelectVideoLabTool ? toolMenuOpen : undefined}
+                onClick={() => {
+                  if (onSelectVideoLabTool) {
+                    setToolMenuOpen((v) => !v);
+                  } else if (onBackToVideoLabHub) {
+                    onBackToVideoLabHub();
+                  }
+                }}
+                className="hidden md:inline-flex items-center gap-1 font-display text-sm sm:text-base font-bold tracking-tight text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
               >
-                <ArrowLeft size={17} />
+                <span className="truncate">ASR Video Lab</span>
+                {onSelectVideoLabTool && (
+                  <ChevronDown
+                    size={13}
+                    className={cn(
+                      "text-zinc-400 shrink-0 transition-transform",
+                      toolMenuOpen && "rotate-180 text-white",
+                    )}
+                  />
+                )}
               </button>
-            ) : (
-              <Link
-                to="/"
-                title="Back to APEX SPEED RUN"
-                aria-label="Back to APEX SPEED RUN"
-                className="w-9 h-9 -ml-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 inline-flex items-center justify-center transition-colors shrink-0"
-              >
-                <ArrowLeft size={17} />
-              </Link>
-            )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (onSelectVideoLabTool) onSelectVideoLabTool("hub");
-                else if (onBackToVideoLabHub) onBackToVideoLabHub();
-              }}
-              className="hidden md:inline font-display text-sm sm:text-base font-bold tracking-tight text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
-            >
-              ASR Video Lab
-            </button>
+            {onSelectVideoLabTool && toolMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Switch Video Lab tool"
+                className="absolute left-0 top-10 z-50 w-48 rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-2xl"
+              >
+                {(
+                  [
+                    { id: "timer", label: "Stopwatch" },
+                    { id: "compare", label: "Side-by-side" },
+                    { id: "checkpoints", label: "Checkpoints" },
+                    { id: "hub", label: "All tools" },
+                  ] as const
+                ).map((opt) => {
+                  const isCurrent = opt.id === "checkpoints";
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setToolMenuOpen(false);
+                        if (!isCurrent) onSelectVideoLabTool(opt.id);
+                      }}
+                      className={cn(
+                        "w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs font-medium transition-colors cursor-pointer",
+                        opt.id === "hub" &&
+                          "border-t border-zinc-900 mt-0.5 pt-2",
+                        isCurrent
+                          ? "bg-zinc-900 text-white font-semibold"
+                          : "text-zinc-300 hover:bg-zinc-900/80 hover:text-white",
+                      )}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      {isCurrent && (
+                        <Check
+                          size={13}
+                          className="text-emerald-400 shrink-0"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0 max-w-[380px] flex-1 mx-0.5 sm:mx-2">
@@ -448,7 +540,10 @@ export function AnnotatorTopBar({
                 onClick={handleGlobalRedo}
                 title="Redo (Cmd/Ctrl+Shift+Z)"
                 aria-label="Redo"
-                className="w-8 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center border-l border-zinc-800 transition-colors"
+                className={cn(
+                  "w-8 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer items-center justify-center border-l border-zinc-800 transition-colors",
+                  canRedo ? "inline-flex" : "hidden sm:inline-flex",
+                )}
               >
                 <Redo2 size={13} />
               </button>
@@ -661,7 +756,32 @@ export function AnnotatorTopBar({
               />
             </label>
 
-            {onDirectExport ? (
+            {typeof exportProgressPercent === "number" &&
+            Number.isFinite(exportProgressPercent) ? (
+              <div className="inline-flex items-stretch h-8 rounded-lg bg-white text-zinc-950 overflow-hidden shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenExportModal}
+                  title="Rendering MP4 — click for details"
+                  aria-label={`Exporting ${Math.round(exportProgressPercent)}%`}
+                  className="inline-flex items-center gap-1.5 pl-2.5 pr-2 h-full hover:bg-zinc-200 text-zinc-950 text-xs font-mono font-bold tabular-nums transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Loader2 size={12} className="animate-spin shrink-0" />
+                  <span>{Math.round(exportProgressPercent)}%</span>
+                </button>
+                {onCancelDirectExport && (
+                  <button
+                    type="button"
+                    onClick={onCancelDirectExport}
+                    aria-label="Cancel export"
+                    title="Cancel export"
+                    className="inline-flex items-center justify-center w-7 h-full border-l border-zinc-950/15 hover:bg-zinc-200 text-zinc-950 transition-colors cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            ) : onDirectExport ? (
               <div className="inline-flex items-stretch h-8 rounded-lg bg-white text-zinc-950 overflow-hidden shrink-0">
                 <button
                   type="button"

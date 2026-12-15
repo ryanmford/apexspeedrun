@@ -43,9 +43,18 @@ function isSameHeaderAction(
     Boolean(a.disabled) === Boolean(b.disabled) &&
     a.onClick === b.onClick &&
     a.onOpenOptions === b.onOpenOptions &&
-    a.optionsAriaLabel === b.optionsAriaLabel
+    a.optionsAriaLabel === b.optionsAriaLabel &&
+    a.progressPercent === b.progressPercent &&
+    a.onCancelProgress === b.onCancelProgress
   );
 }
+
+const VIDEO_LAB_TOOL_SWITCH_OPTIONS = [
+  { id: "timer", label: "Stopwatch" },
+  { id: "compare", label: "Side-by-side" },
+  { id: "checkpoints", label: "Checkpoints" },
+  { id: "hub", label: "All tools" },
+] as const;
 
 export function isSameHeaderConfig(
   a: VideoLabHeaderConfig | null,
@@ -135,7 +144,7 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
     string | undefined
   >(undefined);
 
-  // Session clip memory so returning to Hub lets you reuse a loaded clip in 1 tap
+  // Session clip memory so returning to Hub or switching tools reuses a loaded clip in 1 tap
   const [sessionClip, setSessionClip] = useState<VideoLabSharedClip | null>(null);
 
   const handleSessionClipChange = useCallback(
@@ -145,7 +154,7 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
     [],
   );
 
-  const handleSelectTool = useCallback(
+  const navigateToTool = useCallback(
     (nextTool: VideoLabToolId) => {
       setHeaderConfig(null);
       const next = new URLSearchParams(searchParams);
@@ -160,9 +169,38 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
     [searchParams, setSearchParams],
   );
 
+  const handleOpenClipInTool = useCallback(
+    (targetTool: Exclude<VideoLabToolId, "hub">, clip: VideoLabSharedClip) => {
+      if (targetTool === "timer") {
+        setPromotedTimerClip(clip);
+        navigateToTool("timer");
+      } else if (targetTool === "compare") {
+        setPromotedCompareClip(clip);
+        navigateToTool("compare");
+      } else {
+        setPendingCheckpointFile(clip.file);
+        setPendingCheckpointCourse(clip.courseName || clip.label);
+        navigateToTool("checkpoints");
+      }
+    },
+    [navigateToTool],
+  );
+
+  const handleSelectTool = useCallback(
+    (nextTool: VideoLabToolId) => {
+      // Carry loaded sessionClip across in 1 click when selecting any tool from Hub or switching editors
+      if (nextTool !== "hub" && nextTool !== activeTool && sessionClip) {
+        handleOpenClipInTool(nextTool, sessionClip);
+        return;
+      }
+      navigateToTool(nextTool);
+    },
+    [activeTool, handleOpenClipInTool, navigateToTool, sessionClip],
+  );
+
   const handleBackToHub = useCallback(() => {
-    handleSelectTool("hub");
-  }, [handleSelectTool]);
+    navigateToTool("hub");
+  }, [navigateToTool]);
 
   const handleConsumeCheckpointFile = useCallback(() => {
     setPendingCheckpointFile(null);
@@ -221,6 +259,7 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
       <VideoLabHeader
         activeTool={activeTool}
         onSelectTool={handleSelectTool}
+        toolSwitchOptions={VIDEO_LAB_TOOL_SWITCH_OPTIONS}
         centerContent={activeHeader?.centerContent}
         secondaryAction={activeHeader?.secondaryAction}
         primaryAction={activeHeader?.primaryAction}
@@ -230,30 +269,18 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
         <VideoLabHubLanding
           onSelectTool={handleSelectTool}
           sessionClip={sessionClip}
-          onOpenSessionClipInTool={(targetTool, clip) => {
-            if (targetTool === "timer") {
-              setPromotedTimerClip(clip);
-              handleSelectTool("timer");
-            } else if (targetTool === "compare") {
-              setPromotedCompareClip(clip);
-              handleSelectTool("compare");
-            } else {
-              setPendingCheckpointFile(clip.file);
-              setPendingCheckpointCourse(clip.courseName || clip.label);
-              handleSelectTool("checkpoints");
-            }
-          }}
+          onOpenSessionClipInTool={handleOpenClipInTool}
           onQuickLoadStopwatchFile={(file) => {
             setPendingTimerFile(file);
-            handleSelectTool("timer");
+            navigateToTool("timer");
           }}
           onQuickLoadCompareFiles={(files) => {
             setPendingCompareFiles(files);
-            handleSelectTool("compare");
+            navigateToTool("compare");
           }}
           onQuickLoadCheckpointFile={(file) => {
             setPendingCheckpointFile(file);
-            handleSelectTool("checkpoints");
+            navigateToTool("checkpoints");
           }}
         />
       )}

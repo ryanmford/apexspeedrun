@@ -910,5 +910,215 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     );
     expect(probeFnBlock).not.toContain("videoTrack.canDecode()");
   });
+
+  it("delivers zero-modal inline export + 0ms cached re-export, full-width Compare dock + auto-compacting slots + Auto-Race, floating Checkpoints stage bar, and 1-tap 3x2 Stopwatch position grid [SPEED-095]", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const root = process.cwd();
+
+    const {
+      DEFAULT_VIDEO_LAB_EXPORT_PREFS,
+      VIDEO_LAB_EXPORT_PREFS_KEY,
+      compactCompareSlotsOnRemove,
+      loadVideoLabExportPrefs,
+      saveVideoLabExportPrefs,
+      shouldAutoSwitchCompareToRace,
+    } = await import("../video-lab-shared");
+
+    // 1. Compare slot compaction on remove: 2-slot clears in place; 3–4 slots shift down & auto-shrink 4 -> 3 -> 2
+    expect(
+      compactCompareSlotsOnRemove([true, true, false, false], 2, 0, 0),
+    ).toEqual({
+      slotOrder: [0, 1, 2, 3],
+      clearedOriginalSlot: 0,
+      nextSlotCount: 2,
+      nextActiveSlot: 0,
+    });
+    expect(
+      compactCompareSlotsOnRemove([true, true, true, false], 3, 1, 2),
+    ).toEqual({
+      slotOrder: [0, 2, 3, 1],
+      clearedOriginalSlot: 1,
+      nextSlotCount: 2,
+      nextActiveSlot: 1,
+    });
+    expect(
+      compactCompareSlotsOnRemove([true, true, true, true], 4, 1, 3),
+    ).toEqual({
+      slotOrder: [0, 2, 3, 1],
+      clearedOriginalSlot: 1,
+      nextSlotCount: 3,
+      nextActiveSlot: 2,
+    });
+
+    // 2. Smart Auto-Race readiness: triggers once >=2 visible clips all have Start and >=2 have Stop > Start
+    expect(
+      shouldAutoSwitchCompareToRace(
+        [
+          { hasClip: true, syncSec: 1.2, startMarked: true, finishSec: 9.4 },
+          { hasClip: true, syncSec: 0, startMarked: false, finishSec: null },
+        ],
+        2,
+      ),
+    ).toBe(false);
+    expect(
+      shouldAutoSwitchCompareToRace(
+        [
+          { hasClip: true, syncSec: 1.2, startMarked: true, finishSec: 9.4 },
+          { hasClip: true, syncSec: 0.8, startMarked: true, finishSec: 9.1 },
+        ],
+        2,
+      ),
+    ).toBe(true);
+    // When 3 clips are visible, waits until the 3rd clip at least has Start marked
+    expect(
+      shouldAutoSwitchCompareToRace(
+        [
+          { hasClip: true, syncSec: 1.2, startMarked: true, finishSec: 9.4 },
+          { hasClip: true, syncSec: 0.8, startMarked: true, finishSec: 9.1 },
+          { hasClip: true, syncSec: 0, startMarked: false, finishSec: null },
+        ],
+        3,
+      ),
+    ).toBe(false);
+    expect(
+      shouldAutoSwitchCompareToRace(
+        [
+          { hasClip: true, syncSec: 1.2, startMarked: true, finishSec: 9.4 },
+          { hasClip: true, syncSec: 0.8, startMarked: true, finishSec: 9.1 },
+          { hasClip: true, syncSec: 2.0, startMarked: true, finishSec: null },
+        ],
+        3,
+      ),
+    ).toBe(true);
+
+    // 3. Persisted Video Lab export preferences round-trip cleanly with defensive fallback
+    const prevStorage = globalThis.localStorage;
+    const mem = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => mem.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          mem.set(k, v);
+        },
+        removeItem: (k: string) => {
+          mem.delete(k);
+        },
+      },
+    });
+    try {
+      expect(loadVideoLabExportPrefs()).toEqual(DEFAULT_VIDEO_LAB_EXPORT_PREFS);
+      saveVideoLabExportPrefs({ quality: "standard", showWatermark: false });
+      expect(loadVideoLabExportPrefs()).toEqual({
+        quality: "standard",
+        includeAudio: true,
+        showWatermark: false,
+        freezeSfx: true,
+      });
+      mem.set(VIDEO_LAB_EXPORT_PREFS_KEY, "{broken-json");
+      expect(loadVideoLabExportPrefs()).toEqual(DEFAULT_VIDEO_LAB_EXPORT_PREFS);
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
+
+    // 4. Header registration guard tracks inline export progress updates
+    const noop = () => {};
+    expect(
+      isSameHeaderConfig(
+        {
+          primaryAction: {
+            label: "Export",
+            onClick: noop,
+            progressPercent: 24,
+          },
+        },
+        {
+          primaryAction: {
+            label: "Export",
+            onClick: noop,
+            progressPercent: 52,
+          },
+        },
+      ),
+    ).toBe(false);
+
+    // 5. Architectural invariants across Video Lab components
+    const headerSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabHeader.tsx"),
+      "utf8",
+    );
+    const topBarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorTopBar.tsx"),
+      "utf8",
+    );
+    const compareSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/ASRCompareTool.tsx"),
+      "utf8",
+    );
+    const stopwatchSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/ASRStopwatchTool.tsx"),
+      "utf8",
+    );
+    const annotatorSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
+      "utf8",
+    );
+    const stageToolbarSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src/components/views/annotator/AnnotatorStageToolbar.tsx",
+      ),
+      "utf8",
+    );
+    const sidebarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorSidebar.tsx"),
+      "utf8",
+    );
+    const transportSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src/components/views/annotator/AnnotatorTransportBar.tsx",
+      ),
+      "utf8",
+    );
+
+    // Zero-modal inline progress + 1-click tool switcher
+    expect(headerSrc).toContain('aria-label="Switch Video Lab tool"');
+    expect(headerSrc).toContain("primaryAction.progressPercent");
+    expect(topBarSrc).toContain('aria-label="Switch Video Lab tool"');
+    expect(topBarSrc).toContain("exportProgressPercent");
+    expect(topBarSrc).not.toContain("pr-14");
+
+    // Compare full-width bottom dock (no right desktop aside, no manual 2|3|4 count switcher)
+    expect(compareSrc).not.toContain("lg:flex-row");
+    expect(compareSrc).not.toContain('aria-label="Number of clips"');
+    expect(compareSrc).toContain("compactCompareSlotsOnRemove");
+    expect(compareSrc).toContain("shouldAutoSwitchCompareToRace");
+    expect(compareSrc).toContain("progressPercent: isExporting");
+
+    // Checkpoints floating stage toolbar (zero canvas shift), 16px poly drag threshold, 24px timeline marker touch target
+    expect(annotatorSrc).toContain(
+      "pointer-events-none absolute bottom-2 left-2 right-2 z-20 flex justify-center",
+    );
+    expect(annotatorSrc).toContain("(isPoly ? 16 : 12)");
+    expect(annotatorSrc).toContain("stagePinchRef");
+    expect(stageToolbarSrc).toContain("rounded-xl border border-zinc-800");
+    expect(transportSrc).toContain("after:-inset-2");
+    expect(sidebarSrc).toContain(
+      '(drawingState.active || eraserActive) && "hidden lg:block"',
+    );
+
+    // Stopwatch 1-tap 3x2 position grid, pinch HUD scale, persistent netRunSec badge, inline progress
+    expect(stopwatchSrc).not.toContain("stopwatch-corner-select");
+    expect(stopwatchSrc).toContain('role="radiogroup"');
+    expect(stopwatchSrc).toContain("pinchScaleRef");
+    expect(stopwatchSrc).toContain("netRunSec");
+    expect(stopwatchSrc).toContain("progressPercent: isExporting");
+  });
 });
+
 

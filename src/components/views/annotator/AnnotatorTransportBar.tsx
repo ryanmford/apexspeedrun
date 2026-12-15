@@ -195,7 +195,7 @@ export const AnnotatorTransportBar = React.memo(
                       backgroundColor: accent,
                     }}
                     className={cn(
-                      "absolute top-0 -translate-x-1/2 w-2 h-2 rounded-sm z-20 border border-black transition-transform hover:scale-125 cursor-ew-resize",
+                      "absolute top-0 -translate-x-1/2 w-2 h-2 rounded-sm z-20 border border-black transition-transform hover:scale-125 cursor-ew-resize after:absolute after:-inset-2 after:content-['']",
                       isSel && "ring-2 ring-white scale-125",
                     )}
                   />

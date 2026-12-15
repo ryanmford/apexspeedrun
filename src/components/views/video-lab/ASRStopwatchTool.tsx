@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import {
   AlertTriangle,
+  Check,
   ChevronLeft,
   ChevronRight,
   Flag,
@@ -25,17 +26,14 @@ import {
   stepFrameTime,
 } from "../../../lib/annotator-utils";
 import {
-  canShareMediaBlob,
   deliverCompletedMp4Export,
   type ExportMaxDimension,
   type ExportQualityPreset,
-  isIosMediaDevice,
   isWebCodecsMp4Supported,
   type Mp4ExportProgress,
   type Mp4ExportResult,
   type ProbedVideoMeta,
   probeVideoFile,
-  shareMediaBlob,
 } from "../../../lib/annotator-export";
 import {
   computeStopwatchClock,
@@ -50,8 +48,10 @@ import {
 import {
   type VideoLabSpeedRate,
   cycleVideoLabSpeedRate,
+  loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   primeVideoFirstFrame,
+  saveVideoLabExportPrefs,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
 import { VideoLabExportModal } from "./VideoLabExportModal";
@@ -67,13 +67,17 @@ export interface ASRStopwatchToolProps {
   onRegisterHeaderConfig?: (config: VideoLabHeaderConfig | null) => void;
 }
 
-const HUD_POSITIONS: { id: StopwatchHudPosition; label: string }[] = [
-  { id: "top-center", label: "Top" },
-  { id: "top-left", label: "Top left" },
-  { id: "top-right", label: "Top right" },
-  { id: "bottom-center", label: "Bottom" },
-  { id: "bottom-left", label: "Bottom left" },
-  { id: "bottom-right", label: "Bottom right" },
+const HUD_POSITIONS: {
+  id: StopwatchHudPosition;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { id: "top-left", label: "Top left", shortLabel: "Top L" },
+  { id: "top-center", label: "Top", shortLabel: "Top" },
+  { id: "top-right", label: "Top right", shortLabel: "Top R" },
+  { id: "bottom-left", label: "Bottom left", shortLabel: "Bot L" },
+  { id: "bottom-center", label: "Bottom", shortLabel: "Bottom" },
+  { id: "bottom-right", label: "Bottom right", shortLabel: "Bot R" },
 ];
 
 const HUD_SCALE_MIN = 0.55;
@@ -111,6 +115,13 @@ export function ASRStopwatchTool({
     startClientY: number;
     hitHud: boolean;
     moved: boolean;
+  } | null>(null);
+  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map(),
+  );
+  const pinchScaleRef = useRef<{
+    startDist: number;
+    startScale: number;
   } | null>(null);
 
   // Media state
@@ -164,7 +175,22 @@ export function ASRStopwatchTool({
     url: string;
   } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportToast, setExportToast] = useState<string | null>(null);
   const webCodecsSupported = useMemo(() => isWebCodecsMp4Supported(), []);
+
+  // Hydrate saved non-clip-specific export preferences
+  useEffect(() => {
+    const prefs = loadVideoLabExportPrefs();
+    setQuality(prefs.quality);
+    setIncludeAudio(prefs.includeAudio);
+    setShowWatermark(prefs.showWatermark);
+  }, []);
+
+  useEffect(() => {
+    if (!exportToast) return;
+    const id = window.setTimeout(() => setExportToast(null), 3200);
+    return () => window.clearTimeout(id);
+  }, [exportToast]);
 
   const srcW = probedMeta?.width ?? videoDims?.width ?? 0;
   const srcH = probedMeta?.height ?? videoDims?.height ?? 0;
@@ -552,6 +578,25 @@ export function ASRStopwatchTool({
   }, []);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch") {
+      activeTouchesRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+      if (activeTouchesRef.current.size === 2) {
+        hudDragRef.current = null;
+        const pts = Array.from(activeTouchesRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (dist > 8) {
+          pinchScaleRef.current = {
+            startDist: dist,
+            startScale: hudScale,
+          };
+        }
+        return;
+      }
+    }
+
     if (e.button !== 0) return;
     const hit = resolveCanvasHit(e.clientX, e.clientY);
     hudDragRef.current = {
@@ -567,6 +612,25 @@ export function ASRStopwatchTool({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch" && activeTouchesRef.current.has(e.pointerId)) {
+      activeTouchesRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+      if (activeTouchesRef.current.size >= 2 && pinchScaleRef.current) {
+        const pts = Array.from(activeTouchesRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (dist > 8 && pinchScaleRef.current.startDist > 8) {
+          const nextScale = clampHudScale(
+            pinchScaleRef.current.startScale *
+              (dist / pinchScaleRef.current.startDist),
+          );
+          setHudScale(nextScale);
+        }
+        return;
+      }
+    }
+
     const drag = hudDragRef.current;
     const hit = resolveCanvasHit(e.clientX, e.clientY);
     if (!drag) {
@@ -588,6 +652,15 @@ export function ASRStopwatchTool({
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch") {
+      activeTouchesRef.current.delete(e.pointerId);
+      if (activeTouchesRef.current.size < 2 && pinchScaleRef.current) {
+        pinchScaleRef.current = null;
+        hudDragRef.current = null;
+        return;
+      }
+    }
+
     const drag = hudDragRef.current;
     hudDragRef.current = null;
     if (drag?.hitHud && e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -715,6 +788,7 @@ export function ASRStopwatchTool({
       setExportError(
         "This browser does not support video export. Open in Chrome, Safari 16.4+, or Edge.",
       );
+      setShowExportModal(true);
       return;
     }
 
@@ -758,8 +832,11 @@ export function ASRStopwatchTool({
         res.filename,
         "APEX SPEED RUN",
       );
-      if (delivery === "auto-shared") {
+      if (delivery === "needs-manual-save") {
+        setShowExportModal(true);
+      } else {
         setShowExportModal(false);
+        setExportToast("Video exported");
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -768,6 +845,7 @@ export function ASRStopwatchTool({
         setExportError(
           err instanceof Error ? err.message : "Could not export video.",
         );
+        setShowExportModal(true);
       }
     } finally {
       setIsExporting(false);
@@ -802,30 +880,32 @@ export function ASRStopwatchTool({
 
   const handleOpenExportSettings = useCallback(() => {
     pauseActivePreview();
-    setExportResult(null);
     setShowExportModal(true);
   }, [pauseActivePreview]);
 
   const handleDirectExport = useCallback(() => {
     pauseActivePreview();
-    if (
-      exportResult &&
-      isIosMediaDevice() &&
-      canShareMediaBlob(exportResult.result.blob, exportResult.result.filename)
-    ) {
-      setShowExportModal(true);
-      void shareMediaBlob(
+    if (exportResult) {
+      void deliverCompletedMp4Export(
         exportResult.result.blob,
         exportResult.result.filename,
         "APEX SPEED RUN",
-      ).then((outcome) => {
-        if (outcome === "shared") setShowExportModal(false);
+      ).then((delivery) => {
+        if (delivery === "needs-manual-save") {
+          setShowExportModal(true);
+        } else {
+          setShowExportModal(false);
+          setExportToast("Video exported");
+        }
       });
       return;
     }
-    setShowExportModal(true);
     void handleExport();
   }, [pauseActivePreview, exportResult, handleExport]);
+
+  const handleCancelExport = useCallback(() => {
+    exportAbortRef.current?.abort();
+  }, []);
 
   const handleTriggerReplaceFile = useCallback(() => {
     replaceInputRef.current?.click();
@@ -844,15 +924,19 @@ export function ASRStopwatchTool({
         onClick: handleDirectExport,
         onOpenOptions: handleOpenExportSettings,
         optionsAriaLabel: "Export settings",
+        progressPercent: isExporting ? (exportProgress?.percent ?? 2) : null,
+        onCancelProgress: handleCancelExport,
       },
     }),
     [
       videoUrl,
       isExporting,
+      exportProgress?.percent,
       startSec,
       handleTriggerReplaceFile,
       handleDirectExport,
       handleOpenExportSettings,
+      handleCancelExport,
     ],
   );
 
@@ -893,9 +977,13 @@ export function ASRStopwatchTool({
     duration > 0
       ? Math.max(0, Math.min(100, (resolvedTrim.endSec / duration) * 100))
       : 100;
+  const netRunSec =
+    startSec !== null && stopSec !== null && stopSec > startSec
+      ? stopSec - startSec
+      : null;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-zinc-950 text-zinc-100 [color-scheme:dark]">
       <input
         ref={replaceInputRef}
         type="file"
@@ -939,8 +1027,17 @@ export function ASRStopwatchTool({
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
-            onPointerCancel={() => {
+            onPointerCancel={(e) => {
+              activeTouchesRef.current.delete(e.pointerId);
+              pinchScaleRef.current = null;
               hudDragRef.current = null;
+            }}
+            onDoubleClick={(e) => {
+              const hit = resolveCanvasHit(e.clientX, e.clientY);
+              if (hit?.hitHud) {
+                e.stopPropagation();
+                setHudScale(1);
+              }
             }}
             onPointerLeave={() => setIsHoveringHud(false)}
             className={cn(
@@ -996,6 +1093,17 @@ export function ASRStopwatchTool({
                 <span className="truncate">Use {sessionClip.filename}</span>
               </button>
             )}
+          </div>
+        )}
+
+        {exportToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-emerald-500/40 bg-zinc-950/95 text-xs font-semibold text-emerald-300 shadow-xl"
+          >
+            <Check size={13} className="text-emerald-400 shrink-0" />
+            <span>{exportToast}</span>
           </div>
         )}
 
@@ -1156,13 +1264,27 @@ export function ASRStopwatchTool({
               />
             </div>
 
-            <span className="font-mono tabular-nums text-xs text-zinc-500 w-10 text-right shrink-0">
-              {formatAnnotatorTimer(
-                isTrimmed
-                  ? resolvedTrim.endSec - resolvedTrim.startSec
-                  : duration,
+            <div className="flex items-center gap-1.5 shrink-0">
+              {netRunSec !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (stopSec !== null) seekTo(stopSec, false);
+                  }}
+                  title="Net elapsed run time (Start to Stop) — click to jump to Stop"
+                  className="px-1.5 h-5 rounded border border-emerald-500/40 bg-emerald-500/15 font-mono tabular-nums text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer whitespace-nowrap"
+                >
+                  {formatAnnotatorTimer(netRunSec)}
+                </button>
               )}
-            </span>
+              <span className="font-mono tabular-nums text-xs text-zinc-500 w-10 text-right shrink-0">
+                {formatAnnotatorTimer(
+                  isTrimmed
+                    ? resolvedTrim.endSec - resolvedTrim.startSec
+                    : duration,
+                )}
+              </span>
+            </div>
           </div>
 
           {/* Transport + Timing Grid: 2 rows on mobile (Transport line + Start/Stop line), 1 unified row on desktop */}
@@ -1179,7 +1301,7 @@ export function ASRStopwatchTool({
                 onPointerLeave={stopHold}
                 onPointerCancel={stopHold}
                 onClick={() => handleClickFallback(-1)}
-                className="min-w-[40px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap shrink-0"
+                className="min-w-[38px] h-9 px-1.5 sm:px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap shrink-0"
               >
                 <ChevronLeft size={13} />
                 <span>1f</span>
@@ -1191,7 +1313,7 @@ export function ASRStopwatchTool({
                 onClick={handlePlayPause}
                 aria-label={isPlaying ? "Pause" : "Play"}
                 title="Play / Pause (Space)"
-                className="min-w-[42px] h-10 sm:h-9 px-2.5 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
+                className="min-w-[40px] h-9 px-2.5 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
               >
                 {isPlaying ? <Pause size={15} /> : <Play size={15} />}
               </button>
@@ -1206,21 +1328,21 @@ export function ASRStopwatchTool({
                 onPointerLeave={stopHold}
                 onPointerCancel={stopHold}
                 onClick={() => handleClickFallback(1)}
-                className="min-w-[40px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap shrink-0"
+                className="min-w-[38px] h-9 px-1.5 sm:px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap shrink-0"
               >
                 <span>1f</span>
                 <ChevronRight size={13} />
               </button>
 
               {/* Optional Custom Trim In / Out (defaults to untrimmed) */}
-              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-10 sm:h-9 text-xs font-medium shrink-0">
+              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-9 text-xs font-medium shrink-0">
                 <button
                   type="button"
                   disabled={!videoUrl}
                   onClick={handleSetTrimIn}
                   title="Set trim start at current frame (Key I)"
                   className={cn(
-                    "px-2 h-full cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
+                    "px-1.5 sm:px-2 h-full cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
                     resolvedTrim.startSec > 0.04
                       ? "bg-zinc-800 text-white font-semibold"
                       : "text-zinc-300 hover:text-white",
@@ -1234,7 +1356,7 @@ export function ASRStopwatchTool({
                   onClick={handleSetTrimOut}
                   title="Set trim end at current frame (Key O)"
                   className={cn(
-                    "px-2 h-full border-l border-zinc-800 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
+                    "px-1.5 sm:px-2 h-full border-l border-zinc-800 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
                     duration > 0 && resolvedTrim.endSec < duration - 0.04
                       ? "bg-zinc-800 text-white font-semibold"
                       : "text-zinc-300 hover:text-white",
@@ -1355,7 +1477,7 @@ export function ASRStopwatchTool({
                 type="button"
                 onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
                 title="Cycle speed (S)"
-                className="min-w-[38px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
+                className="min-w-[36px] h-9 px-1.5 sm:px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
                 {playbackRate}x
               </button>
@@ -1364,7 +1486,7 @@ export function ASRStopwatchTool({
                 type="button"
                 onClick={() => setIsMuted((m) => !m)}
                 aria-label={isMuted ? "Unmute preview" : "Mute preview"}
-                className="w-10 sm:w-9 h-10 sm:h-9 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                className="hidden sm:inline-flex w-9 h-9 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white items-center justify-center cursor-pointer"
               >
                 {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
               </button>
@@ -1377,7 +1499,7 @@ export function ASRStopwatchTool({
                   aria-expanded={hudMenuOpen}
                   title={`Stopwatch HUD options (${hudScale.toFixed(2)}×)`}
                   className={cn(
-                    "w-10 sm:w-9 h-10 sm:h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer",
+                    "w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer",
                     hudMenuOpen
                       ? "border-white bg-zinc-800 text-white"
                       : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
@@ -1388,27 +1510,35 @@ export function ASRStopwatchTool({
 
                 {hudMenuOpen && (
                   <div className="absolute right-0 bottom-full mb-1.5 z-50 w-60 sm:w-64 rounded-xl border border-zinc-800 bg-zinc-950 p-3 shadow-2xl flex flex-col gap-2.5 text-xs text-zinc-200">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col gap-1.5">
                       <span className="text-zinc-300">Position</span>
-                      <select
-                        id="stopwatch-corner-select"
+                      <div
+                        role="radiogroup"
                         aria-label="Timer position"
-                        value={hudPosition}
-                        onChange={(e) =>
-                          setHudPosition(e.target.value as StopwatchHudPosition)
-                        }
-                        className="h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-900 text-base text-white [color-scheme:dark] outline-none focus:border-zinc-500 cursor-pointer"
+                        className="grid grid-cols-3 gap-1"
                       >
-                        {HUD_POSITIONS.map((pos) => (
-                          <option
-                            key={pos.id}
-                            value={pos.id}
-                            className="bg-zinc-950 text-zinc-100"
-                          >
-                            {pos.label}
-                          </option>
-                        ))}
-                      </select>
+                        {HUD_POSITIONS.map((pos) => {
+                          const isCurrentPos = hudPosition === pos.id;
+                          return (
+                            <button
+                              key={pos.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={isCurrentPos}
+                              aria-label={pos.label}
+                              onClick={() => setHudPosition(pos.id)}
+                              className={cn(
+                                "h-7 px-1.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap",
+                                isCurrentPos
+                                  ? "border-white bg-white text-zinc-950 font-semibold"
+                                  : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
+                              )}
+                            >
+                              {pos.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -1452,6 +1582,22 @@ export function ASRStopwatchTool({
                         </button>
                       </div>
                     )}
+
+                    <div className="sm:hidden flex items-center justify-between gap-2 pt-0.5 border-t border-zinc-900">
+                      <span className="text-zinc-300">Preview sound</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsMuted((m) => !m)}
+                        className={cn(
+                          "px-2.5 h-7 rounded-md border font-medium cursor-pointer transition-colors",
+                          !isMuted
+                            ? "bg-white text-zinc-950 border-white font-semibold"
+                            : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200",
+                        )}
+                      >
+                        {isMuted ? "Muted" : "On"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1479,19 +1625,28 @@ export function ASRStopwatchTool({
           fps={fps}
           onChangeFps={setFps}
           quality={quality}
-          onChangeQuality={setQuality}
+          onChangeQuality={(nextQ) => {
+            setQuality(nextQ);
+            saveVideoLabExportPrefs({ quality: nextQ });
+          }}
           toggles={[
             {
               id: "stopwatch-audio",
               label: "Audio",
               checked: includeAudio,
-              onChange: setIncludeAudio,
+              onChange: (nextAudio) => {
+                setIncludeAudio(nextAudio);
+                saveVideoLabExportPrefs({ includeAudio: nextAudio });
+              },
             },
             {
               id: "stopwatch-watermark",
               label: "Watermark",
               checked: showWatermark,
-              onChange: setShowWatermark,
+              onChange: (nextWm) => {
+                setShowWatermark(nextWm);
+                saveVideoLabExportPrefs({ showWatermark: nextWm });
+              },
             },
           ]}
           progress={exportProgress}
@@ -1499,7 +1654,7 @@ export function ASRStopwatchTool({
           result={exportResult}
           onClearResult={() => setExportResult(null)}
           onStartExport={handleExport}
-          onCancelExport={() => exportAbortRef.current?.abort()}
+          onCancelExport={handleCancelExport}
           onClose={() => {
             if (!isExporting) setShowExportModal(false);
           }}

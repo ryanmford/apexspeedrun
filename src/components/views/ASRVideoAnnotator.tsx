@@ -30,11 +30,11 @@ import {
 } from "../../lib/annotator-utils";
 import {
   type ExportMaxDimension, type ExportQualityPreset, type Mp4ExportProgress,
-  type Mp4ExportResult, type ProbedVideoMeta, canShareMediaBlob,
+  type Mp4ExportResult, type ProbedVideoMeta,
   deliverCompletedMp4Export, exportCheckpointGuideSheetPng,
   exportCoverFramePng, exportRulesMp4, exportSingleKeyframePng,
-  formatResolutionTag, isIosMediaDevice, isWebCodecsMp4Supported,
-  playFreezeCuePreview, probeVideoFile, shareMediaBlob, triggerBlobDownload,
+  formatResolutionTag, isWebCodecsMp4Supported,
+  playFreezeCuePreview, probeVideoFile, triggerBlobDownload,
 } from "../../lib/annotator-export";
 import { useDataStore } from "../../store/useDataStore";
 import {
@@ -48,6 +48,7 @@ import { useAnnotatorHotkeys } from "./annotator/useAnnotatorHotkeys";
 import type { VideoLabSharedClip } from "../../lib/video-lab-export";
 import {
   type VideoLabSpeedRate,
+  loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   primeVideoFirstFrame,
 } from "../../lib/video-lab-shared";
@@ -221,6 +222,13 @@ export function ASRVideoAnnotator(props: {
     clientX: number;
     clientY: number;
   } | null>(null);
+  const stageTouchesRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map(),
+  );
+  const stagePinchRef = useRef<{
+    startDist: number;
+    startZoomIdx: number;
+  } | null>(null);
 
   // Playback animated freeze control refs
   const lastFrozenIdRef = useRef<string | null>(null);
@@ -254,6 +262,14 @@ export function ASRVideoAnnotator(props: {
   const exportAbortRef = useRef<AbortController | null>(null);
 
   const webCodecsSupported = useMemo(() => isWebCodecsMp4Supported(), []);
+
+  // Hydrate saved non-clip-specific export preferences
+  useEffect(() => {
+    const prefs = loadVideoLabExportPrefs();
+    setExportQuality(prefs.quality);
+    setExportIncludeAudio(prefs.includeAudio);
+    setFreezeSfx(prefs.freezeSfx);
+  }, []);
 
   // Build admin course picker list sorted with courses missing demoVideo first
   const courseOptions = useMemo(() => {
@@ -1895,6 +1911,29 @@ export function ASRVideoAnnotator(props: {
     const video = videoRef.current;
     if (!canvas || !video || !videoSrc) return;
 
+    if (e.pointerType === "touch") {
+      stageTouchesRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+      if (stageTouchesRef.current.size === 2) {
+        dragDrawAnchorRef.current = null;
+        panningRef.current = null;
+        draggingVertexRef.current = null;
+        draggingShapeRef.current = null;
+        emptyCanvasClickRef.current = null;
+        const pts = Array.from(stageTouchesRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (dist > 8) {
+          stagePinchRef.current = {
+            startDist: dist,
+            startZoomIdx: Math.max(0, ZOOM_LEVELS.indexOf(zoom)),
+          };
+        }
+        return;
+      }
+    }
+
     // Mode 0: Hand-pan while zoomed (Pan toggle, Alt+Drag when not erasing, or Middle Mouse)
     if (
       zoom > 1 &&
@@ -2172,6 +2211,33 @@ export function ASRVideoAnnotator(props: {
     const canvas = canvasRef.current;
     if (!canvas || canvas.width === 0 || canvas.height === 0) return;
 
+    if (e.pointerType === "touch" && stageTouchesRef.current.has(e.pointerId)) {
+      stageTouchesRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+      });
+      if (stageTouchesRef.current.size >= 2 && stagePinchRef.current) {
+        const pts = Array.from(stageTouchesRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (dist > 8 && stagePinchRef.current.startDist > 8) {
+          const ratio = dist / stagePinchRef.current.startDist;
+          const stepDelta = Math.round(Math.log(ratio) / Math.log(1.32));
+          const nextIdx = Math.max(
+            0,
+            Math.min(
+              ZOOM_LEVELS.length - 1,
+              stagePinchRef.current.startZoomIdx + stepDelta,
+            ),
+          );
+          const nextZoom = ZOOM_LEVELS[nextIdx];
+          if (nextZoom !== zoom) {
+            changeZoom(nextZoom);
+          }
+        }
+        return;
+      }
+    }
+
     // Active zoomed panning
     if (panningRef.current && stageScrollRef.current) {
       const p = panningRef.current;
@@ -2191,7 +2257,7 @@ export function ASRVideoAnnotator(props: {
       const isPoly = SHAPE_PRESETS[drawingState.shapeType].isPolygon;
       if (
         Math.hypot(e.clientX - anchor.clientX, e.clientY - anchor.clientY) >
-        (isPoly ? 36 : 14)
+        (isPoly ? 16 : 12)
       ) {
         anchor.hasDragged = true;
       }
@@ -2364,6 +2430,15 @@ export function ASRVideoAnnotator(props: {
         // Ignore
       }
     };
+
+    if (e.pointerType === "touch") {
+      stageTouchesRef.current.delete(e.pointerId);
+      if (stageTouchesRef.current.size < 2 && stagePinchRef.current) {
+        releaseCapture();
+        stagePinchRef.current = null;
+        return;
+      }
+    }
 
     if (panningRef.current) {
       releaseCapture();
@@ -2672,6 +2747,13 @@ export function ASRVideoAnnotator(props: {
 
   const handleStartMp4Export = async () => {
     if (!videoSrc || keyframes.length === 0) return;
+    if (!isWebCodecsMp4Supported()) {
+      setMp4Error(
+        "This browser does not support video export. Open in Chrome, Safari 16.4+, or Edge.",
+      );
+      setShowExportModal(true);
+      return;
+    }
     clearFreezeTimer();
     if (videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
@@ -2721,18 +2803,20 @@ export function ASRVideoAnnotator(props: {
         shareTitle,
       );
       const resTag = formatResolutionTag(result.width, result.height);
-      if (delivery === "auto-shared") {
+      if (delivery === "needs-manual-save") {
+        setShowExportModal(true);
+        showToast(
+          `Rendered ${resTag} MP4 in ${result.renderTimeSec.toFixed(2)}s. Tap Save Video.`,
+        );
+      } else if (delivery === "auto-shared") {
         setShowExportModal(false);
         showToast(
           `Saved ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
         );
-      } else if (delivery === "auto-downloaded") {
+      } else {
+        setShowExportModal(false);
         showToast(
           `Downloaded ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
-        );
-      } else if (delivery === "needs-manual-save") {
-        showToast(
-          `Rendered ${resTag} MP4 in ${result.renderTimeSec.toFixed(2)}s. Tap Save Video.`,
         );
       }
     } catch (err) {
@@ -2743,6 +2827,7 @@ export function ASRVideoAnnotator(props: {
         setMp4Error(
           err instanceof Error ? err.message : "MP4 export failed unexpectedly.",
         );
+        setShowExportModal(true);
       }
     }
   };
@@ -2865,22 +2950,13 @@ export function ASRVideoAnnotator(props: {
   return (
     <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]">
       <AnnotatorTopBar
-        onBackToVideoLabHub={props.onBackToVideoLabHub}
-        onSelectVideoLabTool={props.onSelectVideoLabTool}
-        courseName={courseName}
-        setCourseName={setCourseName}
-        courseOptions={courseOptions}
-        missingCoursesCount={missingCourses.length}
-        handleAdvanceNextMissingCourse={handleAdvanceNextMissingCourse}
-        jsonInputRef={jsonInputRef}
-        handleJsonInputChange={handleJsonInputChange}
-        canUndo={historyPast.length > 0}
-        canRedo={historyFuture.length > 0}
-        handleGlobalUndo={handleGlobalUndo}
-        handleGlobalRedo={handleGlobalRedo}
-        videoSrc={videoSrc}
-        sourceResTag={sourceResTag}
-        keyframesCount={keyframes.length}
+        onBackToVideoLabHub={props.onBackToVideoLabHub} onSelectVideoLabTool={props.onSelectVideoLabTool}
+        courseName={courseName} setCourseName={setCourseName} courseOptions={courseOptions}
+        missingCoursesCount={missingCourses.length} handleAdvanceNextMissingCourse={handleAdvanceNextMissingCourse}
+        jsonInputRef={jsonInputRef} handleJsonInputChange={handleJsonInputChange}
+        canUndo={historyPast.length > 0} canRedo={historyFuture.length > 0}
+        handleGlobalUndo={handleGlobalUndo} handleGlobalRedo={handleGlobalRedo}
+        videoSrc={videoSrc} sourceResTag={sourceResTag} keyframesCount={keyframes.length}
         handleFileInputChange={handleFileInputChange}
         onOpenExportModal={() => {
           clearFreezeTimer();
@@ -2889,7 +2965,6 @@ export function ASRVideoAnnotator(props: {
             videoRef.current.muted = true;
           }
           setIsPlaying(false);
-          setMp4Result(null);
           setShowExportModal(true);
         }}
         onDirectExport={() => {
@@ -2900,55 +2975,34 @@ export function ASRVideoAnnotator(props: {
           }
           setIsPlaying(false);
           const shareTitle = courseName.trim() || "APEX SPEED RUN Course";
-          if (
-            mp4Result &&
-            isIosMediaDevice() &&
-            canShareMediaBlob(mp4Result.result.blob, mp4Result.result.filename)
-          ) {
-            setShowExportModal(true);
-            void shareMediaBlob(
-              mp4Result.result.blob,
-              mp4Result.result.filename,
-              shareTitle,
-            ).then((outcome) => {
-              if (outcome === "shared") setShowExportModal(false);
+          if (mp4Result) {
+            void deliverCompletedMp4Export(mp4Result.result.blob, mp4Result.result.filename, shareTitle).then((delivery) => {
+              if (delivery === "needs-manual-save") {
+                setShowExportModal(true);
+              } else {
+                setShowExportModal(false);
+                showToast("Exported cached MP4.");
+              }
             });
             return;
           }
-          setShowExportModal(true);
           void handleStartMp4Export();
         }}
-        savedDraftAvailable={savedDraftAvailable}
-        handleRestoreDraft={handleRestoreDraft}
-        handleDismissDraft={handleDismissDraft}
-        showNewVideoFramesPrompt={showNewVideoFramesPrompt}
-        videoFilename={videoFilename}
+        exportProgressPercent={mp4Progress ? mp4Progress.percent : null} onCancelDirectExport={handleCancelMp4Export}
+        savedDraftAvailable={savedDraftAvailable} handleRestoreDraft={handleRestoreDraft} handleDismissDraft={handleDismissDraft}
+        showNewVideoFramesPrompt={showNewVideoFramesPrompt} videoFilename={videoFilename}
         onStartFreshNewVideo={() => {
-          pushHistory();
-          setKeyframes([]);
-          setSelectedKeyframeId(null);
-          setThumbnails({});
-          setTrimStart(0);
-          setTrimEnd(null);
-          setShowNewVideoFramesPrompt(false);
-          handleDismissDraft();
+          pushHistory(); setKeyframes([]); setSelectedKeyframeId(null); setThumbnails({});
+          setTrimStart(0); setTrimEnd(null); setShowNewVideoFramesPrompt(false); handleDismissDraft();
         }}
         onKeepFramesNewVideo={() => setShowNewVideoFramesPrompt(false)}
-        showHudOverlay={showHudOverlay}
-        setShowHudOverlay={setShowHudOverlay}
-        showLiveTimer={showLiveTimer}
-        setShowLiveTimer={setShowLiveTimer}
-        isPortraitVideo={isPortraitVideo}
-        verticalSafeHud={verticalSafeHud}
-        setVerticalSafeHud={setVerticalSafeHud}
-        defaultFreezeDuration={defaultFreezeDuration}
-        applyDefaultFreezeToAll={applyDefaultFreezeToAll}
+        showHudOverlay={showHudOverlay} setShowHudOverlay={setShowHudOverlay}
+        showLiveTimer={showLiveTimer} setShowLiveTimer={setShowLiveTimer}
+        isPortraitVideo={isPortraitVideo} verticalSafeHud={verticalSafeHud} setVerticalSafeHud={setVerticalSafeHud}
+        defaultFreezeDuration={defaultFreezeDuration} applyDefaultFreezeToAll={applyDefaultFreezeToAll}
         strokeScale={drawingState.strokeScale}
-        onChangeStrokeScale={(scale) =>
-          setDrawingState((prev) => ({ ...prev, strokeScale: scale }))
-        }
-        shortcutsOpen={shortcutsOpen}
-        setShortcutsOpen={setShortcutsOpen}
+        onChangeStrokeScale={(scale) => setDrawingState((prev) => ({ ...prev, strokeScale: scale }))}
+        shortcutsOpen={shortcutsOpen} setShortcutsOpen={setShortcutsOpen}
       />
 
       {/* Main Split Workspace — Zero Outer Page Scroll */}
@@ -3143,6 +3197,10 @@ export function ASRVideoAnnotator(props: {
                     onPointerDown={handleCanvasPointerDown}
                     onPointerMove={handleCanvasPointerMove}
                     onPointerUp={handleCanvasPointerUp}
+                    onPointerCancel={(e) => {
+                      stageTouchesRef.current.delete(e.pointerId);
+                      stagePinchRef.current = null;
+                    }}
                     onPointerLeave={() => {
                       setCursorPoint(null);
                       setHoveredVertex(null);
@@ -3168,9 +3226,18 @@ export function ASRVideoAnnotator(props: {
               </div>
             )}
 
-            {/* Floating Top-Right Zoom & Magnifier/Pan Pill (auto-hidden during playback) */}
+            {/* Floating Top-Right Zoom & Magnifier/Pan Pill (auto-hidden during playback, auto-fades when drawing near corner) */}
             {videoSrc && !isPlaying && !activeFreezeLabel && (
-              <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+              <div
+                className={cn(
+                  "absolute top-2 right-2 z-20 flex items-center gap-1 transition-opacity",
+                  (drawingState.active || eraserActive) &&
+                    cursorPoint &&
+                    cursorPoint.x > 0.65 &&
+                    cursorPoint.y < 0.22 &&
+                    "opacity-20 pointer-events-none",
+                )}
+              >
                 {zoom === 1 ? (
                   <button
                     type="button"
@@ -3249,69 +3316,43 @@ export function ASRVideoAnnotator(props: {
                 {toastMessage}
               </div>
             )}
-          </div>
 
-          {/* Contextual Stage Action Bar (shown ONLY while drawing, erasing, editing a shape, or paused on a checkpoint) */}
-          {videoSrc &&
-            (drawingState.active ||
-              eraserActive ||
-              Boolean(selectedCanvasShape && nearbyKeyframe) ||
-              Boolean(nearbyKeyframe && !isPlaying)) && (
-              <AnnotatorStageToolbar
-                isPlaying={isPlaying}
-                onResumePlayback={handlePlayPause}
-                onPreviewCheckpoint={handlePreviewCheckpointContext}
-                drawingState={drawingState}
-                activeToolPreset={activeToolPreset}
-                isPolygonDrawing={isPolygonDrawing}
-                fastTwoPointLaser={fastTwoPointLaser}
-                setFastTwoPointLaser={setFastTwoPointLaser}
-                fastFourPointQuad={fastFourPointQuad}
-                setFastFourPointQuad={setFastFourPointQuad}
-                undoLastPoint={undoLastPoint}
-                finalizeDraftShape={finalizeDraftShape}
-                cancelDrawing={cancelDrawing}
-                eraserActive={eraserActive}
-                setEraserActive={setEraserActive}
-                eraserMode={eraserMode}
-                setEraserMode={setEraserMode}
-                eraserRadiusScale={eraserRadiusScale}
-                setEraserRadiusScale={setEraserRadiusScale}
-                altKeyHeld={altKeyHeld}
-                draftMaskPolyPoints={draftMaskPolyPoints}
-                setDraftMaskPolyPoints={setDraftMaskPolyPoints}
-                nearbyKeyframe={nearbyKeyframe}
-                commitPolygonMask={commitPolygonMask}
-                undoLastMask={undoLastMask}
-                clearKeyframeMasks={clearKeyframeMasks}
-                selectedCanvasShape={selectedCanvasShape}
-                setSelectedShapeId={setSelectedShapeId}
-                updateShape={updateShape}
-                handleFlipSelectedLaser={handleFlipSelectedLaser}
-                startEraser={startEraser}
-                deleteShape={deleteShape}
-              />
-            )}
+            {/* Floating Contextual Stage Action Bar (zero canvas resize/reflow when mounting or unmounting) */}
+            {videoSrc &&
+              (drawingState.active ||
+                eraserActive ||
+                Boolean(selectedCanvasShape && nearbyKeyframe) ||
+                Boolean(nearbyKeyframe && !isPlaying)) && (
+                <div className="pointer-events-none absolute bottom-2 left-2 right-2 z-20 flex justify-center">
+                  <div className="pointer-events-auto max-w-full">
+                    <AnnotatorStageToolbar
+                      isPlaying={isPlaying} onResumePlayback={handlePlayPause} onPreviewCheckpoint={handlePreviewCheckpointContext}
+                      drawingState={drawingState} activeToolPreset={activeToolPreset} isPolygonDrawing={isPolygonDrawing}
+                      fastTwoPointLaser={fastTwoPointLaser} setFastTwoPointLaser={setFastTwoPointLaser}
+                      fastFourPointQuad={fastFourPointQuad} setFastFourPointQuad={setFastFourPointQuad}
+                      undoLastPoint={undoLastPoint} finalizeDraftShape={finalizeDraftShape} cancelDrawing={cancelDrawing}
+                      eraserActive={eraserActive} setEraserActive={setEraserActive}
+                      eraserMode={eraserMode} setEraserMode={setEraserMode}
+                      eraserRadiusScale={eraserRadiusScale} setEraserRadiusScale={setEraserRadiusScale}
+                      altKeyHeld={altKeyHeld} draftMaskPolyPoints={draftMaskPolyPoints} setDraftMaskPolyPoints={setDraftMaskPolyPoints}
+                      nearbyKeyframe={nearbyKeyframe} commitPolygonMask={commitPolygonMask}
+                      undoLastMask={undoLastMask} clearKeyframeMasks={clearKeyframeMasks}
+                      selectedCanvasShape={selectedCanvasShape} setSelectedShapeId={setSelectedShapeId}
+                      updateShape={updateShape} handleFlipSelectedLaser={handleFlipSelectedLaser}
+                      startEraser={startEraser} deleteShape={deleteShape}
+                    />
+                  </div>
+                </div>
+              )}
+          </div>
 
           {/* Transport Bar with Trim Range & Draggable Checkpoint Markers */}
           <AnnotatorTransportBar
-            scrubberTrackRef={scrubberTrackRef}
-            isPlaying={isPlaying}
-            handlePlayPause={handlePlayPause}
-            currentTime={currentTime}
-            duration={duration}
-            fps={fps}
-            sourceWidth={sourceWidth}
-            sourceResTag={sourceResTag}
-            isTrimmed={isTrimmed}
-            resolvedTrim={resolvedTrim}
-            trimInPct={trimInPct}
-            trimOutPct={trimOutPct}
-            qa={qa}
-            scrubberHoverTime={scrubberHoverTime}
-            setScrubberHoverTime={setScrubberHoverTime}
-            clientXToTimelineSec={clientXToTimelineSec}
-            pushHistory={pushHistory}
+            scrubberTrackRef={scrubberTrackRef} isPlaying={isPlaying} handlePlayPause={handlePlayPause}
+            currentTime={currentTime} duration={duration} fps={fps} sourceWidth={sourceWidth} sourceResTag={sourceResTag}
+            isTrimmed={isTrimmed} resolvedTrim={resolvedTrim} trimInPct={trimInPct} trimOutPct={trimOutPct} qa={qa}
+            scrubberHoverTime={scrubberHoverTime} setScrubberHoverTime={setScrubberHoverTime}
+            clientXToTimelineSec={clientXToTimelineSec} pushHistory={pushHistory}
             onStartDragTrim={(handle) => {
               isScrubbingRef.current = true;
               draggingTrimHandleRef.current = handle;
@@ -3322,118 +3363,59 @@ export function ASRVideoAnnotator(props: {
               seekToTime(time, false);
               draggingMarkerKfIdRef.current = kfId;
             }}
-            onScrubStateChange={(scrubbing) => {
-              isScrubbingRef.current = scrubbing;
-            }}
-            keyframes={keyframes}
-            selectedKeyframeId={selectedKeyframeId}
-            seekToTime={seekToTime}
-            stepFrames={stepFrames}
-            handleSetTrimIn={handleSetTrimIn}
-            handleSetTrimOut={handleSetTrimOut}
-            handleResetTrim={handleResetTrim}
-            jumpRelativeKeyframe={jumpRelativeKeyframe}
-            isMuted={isMuted}
-            setIsMuted={setIsMuted}
-            playbackRate={playbackRate}
-            setPlaybackRate={setPlaybackRate}
+            onScrubStateChange={(scrubbing) => { isScrubbingRef.current = scrubbing; }}
+            keyframes={keyframes} selectedKeyframeId={selectedKeyframeId} seekToTime={seekToTime} stepFrames={stepFrames}
+            handleSetTrimIn={handleSetTrimIn} handleSetTrimOut={handleSetTrimOut} handleResetTrim={handleResetTrim}
+            jumpRelativeKeyframe={jumpRelativeKeyframe} isMuted={isMuted} setIsMuted={setIsMuted}
+            playbackRate={playbackRate} setPlaybackRate={setPlaybackRate}
           />
         </div>
 
         {/* Right Sidebar: Drawing Tool Palette & Checkpoints */}
         <AnnotatorSidebar
-          videoSrc={videoSrc}
-          currentTime={currentTime}
-          duration={duration}
-          nearbyKeyframe={nearbyKeyframe}
-          drawingState={drawingState}
-          activeToolPreset={activeToolPreset}
-          startTool={startTool}
-          eraserActive={eraserActive}
-          startEraser={startEraser}
-          keyframes={keyframes}
-          confirmClearAll={confirmClearAll}
-          setConfirmClearAll={setConfirmClearAll}
+          videoSrc={videoSrc} currentTime={currentTime} duration={duration} nearbyKeyframe={nearbyKeyframe}
+          drawingState={drawingState} activeToolPreset={activeToolPreset} startTool={startTool}
+          eraserActive={eraserActive} startEraser={startEraser} keyframes={keyframes}
+          confirmClearAll={confirmClearAll} setConfirmClearAll={setConfirmClearAll}
           onClearAllConfirmed={() => {
-            pushHistory();
-            setKeyframes([]);
-            setSelectedKeyframeId(null);
-            setSelectedShapeId(null);
-            setThumbnails({});
-            setConfirmClearAll(false);
-            handleDismissDraft();
+            pushHistory(); setKeyframes([]); setSelectedKeyframeId(null); setSelectedShapeId(null);
+            setThumbnails({}); setConfirmClearAll(false); handleDismissDraft();
             showToast("Cleared all checkpoints (Cmd+Z to undo).");
           }}
-          selectedKeyframeId={selectedKeyframeId}
-          setSelectedKeyframeId={setSelectedKeyframeId}
-          selectedShapeId={selectedShapeId}
-          setSelectedShapeId={setSelectedShapeId}
-          thumbnails={thumbnails}
-          seekToTime={seekToTime}
-          pushHistory={pushHistory}
-          updateKeyframe={updateKeyframe}
-          deleteKeyframe={deleteKeyframe}
-          deleteShape={deleteShape}
-          clearKeyframeMasks={clearKeyframeMasks}
-          slipKeyframeFrames={slipKeyframeFrames}
-          handleExportSingleStill={handleExportSingleStill}
-          onPlayFullPreview={handlePlayFullPreview}
-          qa={qa}
+          selectedKeyframeId={selectedKeyframeId} setSelectedKeyframeId={setSelectedKeyframeId}
+          selectedShapeId={selectedShapeId} setSelectedShapeId={setSelectedShapeId}
+          thumbnails={thumbnails} seekToTime={seekToTime} pushHistory={pushHistory}
+          updateKeyframe={updateKeyframe} deleteKeyframe={deleteKeyframe} deleteShape={deleteShape}
+          clearKeyframeMasks={clearKeyframeMasks} slipKeyframeFrames={slipKeyframeFrames}
+          handleExportSingleStill={handleExportSingleStill} onPlayFullPreview={handlePlayFullPreview} qa={qa}
         />
       </div>
 
       {/* Export Modal */}
       {showExportModal && (
         <AnnotatorExportModal
-          exportTargetTag={exportTargetTag}
-          courseName={courseName}
-          videoFilename={videoFilename}
-          keyframesCount={keyframes.length}
-          qa={qa}
-          isTrimmed={isTrimmed}
-          webCodecsSupported={webCodecsSupported}
-          isSourceAbove1080p={isSourceAbove1080p}
-          sourceResTag={sourceResTag}
-          sourceWidth={sourceWidth}
-          sourceHeight={sourceHeight}
-          exportMaxDim={exportMaxDim}
-          setExportMaxDim={setExportMaxDim}
-          exportQuality={exportQuality}
-          setExportQuality={setExportQuality}
-          exportIncludeAudio={exportIncludeAudio}
-          setExportIncludeAudio={setExportIncludeAudio}
-          freezeSfx={freezeSfx}
-          setFreezeSfx={setFreezeSfx}
-          fps={fps}
-          setFps={setFps}
-          nativeFps={sourceMeta?.snappedFps ?? null}
-          mp4Progress={mp4Progress}
-          mp4Error={mp4Error}
-          mp4Result={mp4Result}
-          onClearMp4Result={() => setMp4Result(null)}
-          missingCoursesCount={missingCourses.length}
+          exportTargetTag={exportTargetTag} courseName={courseName} videoFilename={videoFilename}
+          keyframesCount={keyframes.length} qa={qa} isTrimmed={isTrimmed} webCodecsSupported={webCodecsSupported}
+          isSourceAbove1080p={isSourceAbove1080p} sourceResTag={sourceResTag}
+          sourceWidth={sourceWidth} sourceHeight={sourceHeight}
+          exportMaxDim={exportMaxDim} setExportMaxDim={setExportMaxDim}
+          exportQuality={exportQuality} setExportQuality={setExportQuality}
+          exportIncludeAudio={exportIncludeAudio} setExportIncludeAudio={setExportIncludeAudio}
+          freezeSfx={freezeSfx} setFreezeSfx={setFreezeSfx}
+          fps={fps} setFps={setFps} nativeFps={sourceMeta?.snappedFps ?? null}
+          mp4Progress={mp4Progress} mp4Error={mp4Error} mp4Result={mp4Result}
+          onClearMp4Result={() => setMp4Result(null)} missingCoursesCount={missingCourses.length}
           onNextMissingAfterExport={() => {
-            setMp4Result(null);
-            setShowExportModal(false);
-            setVideoSrc(null);
-            setSourceFile(null);
-            setSourceMeta(null);
-            setVideoDims(null);
+            setMp4Result(null); setShowExportModal(false); setVideoSrc(null);
+            setSourceFile(null); setSourceMeta(null); setVideoDims(null);
             handleAdvanceNextMissingCourse();
           }}
-          showMoreExportOptions={showMoreExportOptions}
-          setShowMoreExportOptions={setShowMoreExportOptions}
-          isExportingCover={isExportingCover}
-          isExportingGuide={isExportingGuide}
-          onClose={() => {
-            if (!mp4Progress) setShowExportModal(false);
-          }}
-          onStartMp4Export={handleStartMp4Export}
-          onCancelMp4Export={handleCancelMp4Export}
-          onExportCoverPng={handleExportCoverPng}
-          onExportGuideSheet={handleExportGuideSheet}
-          onExportProjectJson={handleExportProjectJson}
-          onTriggerLoadJson={() => jsonInputRef.current?.click()}
+          showMoreExportOptions={showMoreExportOptions} setShowMoreExportOptions={setShowMoreExportOptions}
+          isExportingCover={isExportingCover} isExportingGuide={isExportingGuide}
+          onClose={() => { if (!mp4Progress) setShowExportModal(false); }}
+          onStartMp4Export={handleStartMp4Export} onCancelMp4Export={handleCancelMp4Export}
+          onExportCoverPng={handleExportCoverPng} onExportGuideSheet={handleExportGuideSheet}
+          onExportProjectJson={handleExportProjectJson} onTriggerLoadJson={() => jsonInputRef.current?.click()}
         />
       )}
     </div>

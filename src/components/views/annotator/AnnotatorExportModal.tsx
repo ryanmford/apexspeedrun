@@ -14,6 +14,7 @@ import type {
   Mp4ExportProgress,
   Mp4ExportResult,
 } from "../../../lib/annotator-export";
+import { saveVideoLabExportPrefs } from "../../../lib/video-lab-shared";
 import { VideoLabExportModal } from "../video-lab/VideoLabExportModal";
 
 export interface AnnotatorExportModalProps {
@@ -124,19 +125,28 @@ export const AnnotatorExportModal = React.memo(
         fps={fps}
         onChangeFps={(nextFps) => setFps(nextFps)}
         quality={exportQuality}
-        onChangeQuality={(q) => setExportQuality(q)}
+        onChangeQuality={(q) => {
+          setExportQuality(q);
+          saveVideoLabExportPrefs({ quality: q });
+        }}
         toggles={[
           {
             id: "checkpoints-audio",
             label: "Audio",
             checked: exportIncludeAudio,
-            onChange: (next) => setExportIncludeAudio(next),
+            onChange: (next) => {
+              setExportIncludeAudio(next);
+              saveVideoLabExportPrefs({ includeAudio: next });
+            },
           },
           {
             id: "checkpoints-freeze-sfx",
             label: "Freeze sound",
             checked: freezeSfx,
-            onChange: (next) => setFreezeSfx(next),
+            onChange: (next) => {
+              setFreezeSfx(next);
+              saveVideoLabExportPrefs({ freezeSfx: next });
+            },
           },
         ]}
         noticeBanner={

@@ -91,6 +91,7 @@ export const AnnotatorSidebar = React.memo(
     duration,
     drawingState,
     startTool,
+    eraserActive,
     startEraser,
     keyframes,
     confirmClearAll,
@@ -113,6 +114,9 @@ export const AnnotatorSidebar = React.memo(
     qa,
   }: AnnotatorSidebarProps) => {
     const [openNoteIds, setOpenNoteIds] = useState<Record<string, boolean>>({});
+    const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
+    const [editingTimeId, setEditingTimeId] = useState<string | null>(null);
+    const [editingPauseId, setEditingPauseId] = useState<string | null>(null);
 
     // Press-and-hold auto-repeat for per-card Time [◀] / [▶] frame nudging
     const slipRef = useRef(slipKeyframeFrames);
@@ -196,8 +200,13 @@ export const AnnotatorSidebar = React.memo(
 
     return (
       <aside className="w-full flex-1 lg:flex-none lg:w-[324px] xl:w-[344px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] lg:pl-0">
-        {/* Compact 4×2 Rule Tool Palette (saves ~130px vertical height) */}
-        <div className="p-2 shrink-0 border-b border-zinc-800">
+        {/* Compact 4×2 Rule Tool Palette (auto-hides on <lg mobile while drawing/erasing on stage) */}
+        <div
+          className={cn(
+            "p-2 shrink-0 border-b border-zinc-800",
+            (drawingState.active || eraserActive) && "hidden lg:block",
+          )}
+        >
           <div className="grid grid-cols-4 gap-1">
             {TOOL_ORDER.map((toolId) => {
               const preset = TOOL_PRESETS[toolId];
@@ -436,35 +445,62 @@ export const AnnotatorSidebar = React.memo(
                     }}
                     className="p-2.5 flex flex-col gap-1.5 bg-zinc-900/75 transition-colors cursor-pointer"
                   >
-                    {/* Row 1: Thumbnail + Badge + Optional Note Toggle + PNG + Delete */}
-                    <div className="flex items-center gap-2">
+                    {/* Row 1: Thumbnail + Click-to-Rename Badge + Optional Note Toggle + PNG + Delete */}
+                    <div className="flex items-center gap-1.5">
                       {thumbUrl ? (
                         <img
                           src={thumbUrl}
                           alt={kf.label}
-                          className="w-12 h-8 rounded-md object-cover border border-zinc-700 shrink-0 bg-black"
+                          className="w-11 h-7 rounded-md object-cover border border-zinc-700 shrink-0 bg-black"
                         />
                       ) : (
                         <span
-                          className="w-3 h-3 rounded-sm shrink-0"
+                          className="w-2.5 h-2.5 rounded-sm shrink-0"
                           style={{ backgroundColor: accent }}
                         />
                       )}
 
-                      <input
-                        type="text"
-                        value={kf.label}
-                        maxLength={20}
-                        aria-label="Checkpoint badge label"
-                        onClick={(e) => e.stopPropagation()}
-                        onFocus={() => pushHistory()}
-                        onChange={(e) =>
-                          updateKeyframe(kf.id, { label: e.target.value })
-                        }
-                        className="w-32 h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-950 text-base font-semibold uppercase tracking-wide text-zinc-100 focus:border-zinc-500 outline-none"
-                      />
+                      {editingLabelId === kf.id ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={kf.label}
+                          maxLength={20}
+                          aria-label="Checkpoint badge label"
+                          onClick={(e) => e.stopPropagation()}
+                          onFocus={() => pushHistory()}
+                          onBlur={() => setEditingLabelId(null)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === "Escape") {
+                              e.preventDefault();
+                              setEditingLabelId(null);
+                            }
+                          }}
+                          onChange={(e) =>
+                            updateKeyframe(kf.id, { label: e.target.value })
+                          }
+                          className="w-28 sm:w-32 h-7 px-2 rounded-lg border border-white bg-zinc-950 text-base font-semibold uppercase tracking-wide text-zinc-100 outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          title="Click to rename checkpoint badge"
+                          aria-label={`Rename ${kf.label}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingLabelId(kf.id);
+                          }}
+                          className="h-7 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-semibold uppercase tracking-wide text-zinc-100 inline-flex items-center gap-1.5 truncate max-w-[140px] cursor-pointer"
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: accent }}
+                          />
+                          <span className="truncate">{kf.label}</span>
+                        </button>
+                      )}
 
-                      <div className="flex items-center gap-1 ml-auto">
+                      <div className="flex items-center gap-0.5 ml-auto shrink-0">
                         {!showNoteInput && (
                           <button
                             type="button"
@@ -476,9 +512,9 @@ export const AnnotatorSidebar = React.memo(
                                 [kf.id]: true,
                               }));
                             }}
-                            className="inline-flex items-center gap-0.5 px-2 h-8 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer"
+                            className="inline-flex items-center gap-0.5 px-1.5 h-7 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white hover:border-zinc-600 text-[11px] font-medium cursor-pointer"
                           >
-                            <Plus size={12} />
+                            <Plus size={11} />
                             <span>Note</span>
                           </button>
                         )}
@@ -490,9 +526,9 @@ export const AnnotatorSidebar = React.memo(
                             e.stopPropagation();
                             void handleExportSingleStill(kf);
                           }}
-                          className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+                          className="w-7 h-7 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
                         >
-                          <ImageIcon size={14} />
+                          <ImageIcon size={13} />
                         </button>
                         <button
                           type="button"
@@ -502,9 +538,9 @@ export const AnnotatorSidebar = React.memo(
                             e.stopPropagation();
                             deleteKeyframe(kf.id);
                           }}
-                          className="w-8 h-8 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+                          className="w-7 h-7 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={13} />
                         </button>
                       </div>
                     </div>
@@ -588,68 +624,115 @@ export const AnnotatorSidebar = React.memo(
                       </div>
                     )}
 
-                    {/* Compact 1-Line Time & Pause Duration Bar */}
+                    {/* Compact 1-Line Time (-1f/+1f) & Pause Duration Bar */}
                     <div
-                      className="flex flex-wrap items-center justify-between gap-1.5 select-none"
+                      className="flex items-center justify-between gap-1.5 select-none"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-zinc-500">Time</span>
-                        <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-8">
+                      <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-7">
+                        <button
+                          type="button"
+                          aria-label="Nudge checkpoint 1 frame earlier"
+                          title="Nudge 1 frame earlier — hold to scrub (,)"
+                          onPointerDown={(e) => startHoldSlip(kf.id, -1, e)}
+                          onPointerUp={stopHoldSlip}
+                          onPointerLeave={stopHoldSlip}
+                          onPointerCancel={stopHoldSlip}
+                          onClick={() => handleSlipClickFallback(kf.id, -1)}
+                          className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 font-mono text-[11px] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronLeft size={12} />
+                        </button>
+                        {editingTimeId === kf.id ? (
+                          <div
+                            onBlur={() => setEditingTimeId(null)}
+                            className="h-full"
+                          >
+                            <ASRDecimalInput
+                              ariaLabel="Checkpoint time in seconds"
+                              value={kf.time}
+                              min={0}
+                              max={duration || undefined}
+                              onBeforeCommit={pushHistory}
+                              onChange={(val) => {
+                                updateKeyframe(kf.id, { time: val }, true);
+                                seekToTime(val, true);
+                              }}
+                              className="w-[62px] h-full px-1 border-x border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
+                            />
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            aria-label="Nudge checkpoint 1 frame earlier"
-                            title="Nudge 1 frame earlier — hold to scrub (,)"
-                            onPointerDown={(e) => startHoldSlip(kf.id, -1, e)}
-                            onPointerUp={stopHoldSlip}
-                            onPointerLeave={stopHoldSlip}
-                            onPointerCancel={stopHoldSlip}
-                            onClick={() => handleSlipClickFallback(kf.id, -1)}
-                            className="px-2 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+                            title="Tap to type exact timestamp"
+                            onClick={() => setEditingTimeId(kf.id)}
+                            className="px-2 h-full border-x border-zinc-800 font-mono tabular-nums text-xs text-zinc-200 hover:text-white hover:bg-zinc-900 cursor-pointer"
                           >
-                            <ChevronLeft size={13} />
+                            {kf.time.toFixed(2)}
                           </button>
-                          <ASRDecimalInput
-                            ariaLabel="Checkpoint time in seconds"
-                            value={kf.time}
-                            min={0}
-                            max={duration || undefined}
-                            onBeforeCommit={pushHistory}
-                            onChange={(val) => {
-                              updateKeyframe(kf.id, { time: val }, true);
-                              seekToTime(val, true);
-                            }}
-                            className="w-[66px] h-full px-1.5 border-x border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
-                          />
-                          <button
-                            type="button"
-                            aria-label="Nudge checkpoint 1 frame later"
-                            title="Nudge 1 frame later — hold to scrub (.)"
-                            onPointerDown={(e) => startHoldSlip(kf.id, 1, e)}
-                            onPointerUp={stopHoldSlip}
-                            onPointerLeave={stopHoldSlip}
-                            onPointerCancel={stopHoldSlip}
-                            onClick={() => handleSlipClickFallback(kf.id, 1)}
-                            className="px-2 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <ChevronRight size={13} />
-                          </button>
-                        </div>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Nudge checkpoint 1 frame later"
+                          title="Nudge 1 frame later — hold to scrub (.)"
+                          onPointerDown={(e) => startHoldSlip(kf.id, 1, e)}
+                          onPointerUp={stopHoldSlip}
+                          onPointerLeave={stopHoldSlip}
+                          onPointerCancel={stopHoldSlip}
+                          onClick={() => handleSlipClickFallback(kf.id, 1)}
+                          className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 font-mono text-[11px] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ChevronRight size={12} />
+                        </button>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-zinc-500">Pause</span>
-                        <ASRDecimalInput
-                          ariaLabel="Pause duration in seconds"
-                          value={kf.freezeDuration}
-                          min={0}
-                          max={10}
-                          onBeforeCommit={pushHistory}
-                          onChange={(val) =>
-                            updateKeyframe(kf.id, { freezeDuration: val })
-                          }
-                          className="w-[58px] h-8 px-1.5 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
-                        />
+                      <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-7">
+                        <button
+                          type="button"
+                          title="Tap to cycle pause hold (0.66s → 1.00s → 1.50s)"
+                          onClick={() => {
+                            pushHistory();
+                            const nextFreeze =
+                              kf.freezeDuration < 0.85
+                                ? 1
+                                : kf.freezeDuration < 1.25
+                                  ? 1.5
+                                  : 0.66;
+                            updateKeyframe(kf.id, {
+                              freezeDuration: nextFreeze,
+                            });
+                          }}
+                          className="px-1.5 h-full text-[11px] text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer"
+                        >
+                          Pause
+                        </button>
+                        {editingPauseId === kf.id ? (
+                          <div
+                            onBlur={() => setEditingPauseId(null)}
+                            className="h-full"
+                          >
+                            <ASRDecimalInput
+                              ariaLabel="Pause duration in seconds"
+                              value={kf.freezeDuration}
+                              min={0}
+                              max={10}
+                              onBeforeCommit={pushHistory}
+                              onChange={(val) =>
+                                updateKeyframe(kf.id, { freezeDuration: val })
+                              }
+                              className="w-[54px] h-full px-1 border-l border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            title="Tap to enter custom pause duration"
+                            onClick={() => setEditingPauseId(kf.id)}
+                            className="px-2 h-full border-l border-zinc-800 font-mono tabular-nums text-xs text-zinc-200 hover:text-white hover:bg-zinc-900 cursor-pointer"
+                          >
+                            {kf.freezeDuration.toFixed(2)}s
+                          </button>
+                        )}
                       </div>
                     </div>
 

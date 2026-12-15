@@ -143,6 +143,172 @@ export function planCompareFileInsertion(
   };
 }
 
+export interface CompareSlotCompactionPlan {
+  /**
+   * Length-4 permutation of previous slot indices `[0..3]`, where `removedOriginalSlot`
+   * has been cleared and shifted after remaining slots when compacting `3–4` down toward `2`.
+   */
+  slotOrder: [number, number, number, number];
+  clearedOriginalSlot: number;
+  nextSlotCount: 2 | 3 | 4;
+  nextActiveSlot: number;
+}
+
+/**
+ * Computes how Compare slots compact when removing `removeIdx`.
+ * - At `currentSlotCount === 2`, clears `removeIdx` in place so Left/Top vs Right/Bottom slot identity stays stable.
+ * - At `currentSlotCount > 2`, shifts trailing slots down to eliminate dead empty cells and auto-shrinks `4 -> 3 -> 2`.
+ */
+export function compactCompareSlotsOnRemove(
+  occupied: readonly boolean[],
+  currentSlotCount: 2 | 3 | 4,
+  removeIdx: number,
+  activeSlotIdx: number,
+): CompareSlotCompactionPlan {
+  const clampedRemove = Math.max(0, Math.min(3, removeIdx));
+  if (currentSlotCount <= 2) {
+    const nextActive =
+      activeSlotIdx === clampedRemove
+        ? clampedRemove
+        : Math.max(0, Math.min(1, activeSlotIdx));
+    return {
+      slotOrder: [0, 1, 2, 3],
+      clearedOriginalSlot: clampedRemove,
+      nextSlotCount: 2,
+      nextActiveSlot: nextActive,
+    };
+  }
+
+  const remaining = [0, 1, 2, 3].filter((idx) => idx !== clampedRemove);
+  const slotOrder: [number, number, number, number] = [
+    remaining[0],
+    remaining[1],
+    remaining[2],
+    clampedRemove,
+  ];
+
+  let highestOccupied = -1;
+  for (let newIdx = 0; newIdx < 4; newIdx++) {
+    const origIdx = slotOrder[newIdx];
+    const isOcc = origIdx === clampedRemove ? false : Boolean(occupied[origIdx]);
+    if (isOcc) highestOccupied = newIdx;
+  }
+
+  const nextSlotCount: 2 | 3 | 4 =
+    highestOccupied >= 3 ? 4 : highestOccupied === 2 ? 3 : 2;
+  const nextActiveSlot =
+    activeSlotIdx > clampedRemove
+      ? Math.min(nextSlotCount - 1, activeSlotIdx - 1)
+      : Math.min(nextSlotCount - 1, Math.max(0, activeSlotIdx));
+
+  return {
+    slotOrder,
+    clearedOriginalSlot: clampedRemove,
+    nextSlotCount,
+    nextActiveSlot,
+  };
+}
+
+export interface CompareRaceReadinessSlot {
+  hasClip: boolean;
+  syncSec: number;
+  startMarked: boolean;
+  finishSec: number | null;
+}
+
+/**
+ * Returns true when Compare has >= 2 visible loaded clips, every visible loaded clip
+ * has an explicit Start mark, and at least 2 visible loaded clips have valid Start + Stop times.
+ */
+export function shouldAutoSwitchCompareToRace(
+  slots: readonly CompareRaceReadinessSlot[],
+  slotCount: 2 | 3 | 4,
+): boolean {
+  const visibleLoaded = slots.slice(0, slotCount).filter((s) => s.hasClip);
+  if (visibleLoaded.length < 2) return false;
+  const allHaveStart = visibleLoaded.every(
+    (s) => s.startMarked || s.syncSec > 0.005,
+  );
+  if (!allHaveStart) return false;
+  const completedRuns = visibleLoaded.filter(
+    (s) =>
+      s.finishSec !== null &&
+      Number.isFinite(s.finishSec) &&
+      s.finishSec > s.syncSec + 0.005,
+  );
+  return completedRuns.length >= 2;
+}
+
+export const VIDEO_LAB_EXPORT_PREFS_KEY = "asr_video_lab_prefs_v1";
+
+export type VideoLabPersistedQuality = "standard" | "master";
+
+export interface VideoLabExportPrefs {
+  quality: VideoLabPersistedQuality;
+  includeAudio: boolean;
+  showWatermark: boolean;
+  freezeSfx: boolean;
+}
+
+export const DEFAULT_VIDEO_LAB_EXPORT_PREFS: VideoLabExportPrefs = {
+  quality: "master",
+  includeAudio: true,
+  showWatermark: true,
+  freezeSfx: true,
+};
+
+export function loadVideoLabExportPrefs(): VideoLabExportPrefs {
+  try {
+    if (typeof localStorage === "undefined") {
+      return { ...DEFAULT_VIDEO_LAB_EXPORT_PREFS };
+    }
+    const raw = localStorage.getItem(VIDEO_LAB_EXPORT_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_VIDEO_LAB_EXPORT_PREFS };
+    const parsed = JSON.parse(raw) as Partial<VideoLabExportPrefs> | null;
+    if (!parsed || typeof parsed !== "object") {
+      return { ...DEFAULT_VIDEO_LAB_EXPORT_PREFS };
+    }
+    const quality: VideoLabPersistedQuality =
+      parsed.quality === "master" || parsed.quality === "standard"
+        ? parsed.quality
+        : DEFAULT_VIDEO_LAB_EXPORT_PREFS.quality;
+    return {
+      quality,
+      includeAudio:
+        typeof parsed.includeAudio === "boolean"
+          ? parsed.includeAudio
+          : DEFAULT_VIDEO_LAB_EXPORT_PREFS.includeAudio,
+      showWatermark:
+        typeof parsed.showWatermark === "boolean"
+          ? parsed.showWatermark
+          : DEFAULT_VIDEO_LAB_EXPORT_PREFS.showWatermark,
+      freezeSfx:
+        typeof parsed.freezeSfx === "boolean"
+          ? parsed.freezeSfx
+          : DEFAULT_VIDEO_LAB_EXPORT_PREFS.freezeSfx,
+    };
+  } catch {
+    return { ...DEFAULT_VIDEO_LAB_EXPORT_PREFS };
+  }
+}
+
+export function saveVideoLabExportPrefs(
+  patch: Partial<VideoLabExportPrefs>,
+): VideoLabExportPrefs {
+  const next: VideoLabExportPrefs = {
+    ...loadVideoLabExportPrefs(),
+    ...patch,
+  };
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(VIDEO_LAB_EXPORT_PREFS_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+  return next;
+}
+
 /**
  * Shared single-frame tap + press-and-hold acceleration hook for Video Lab transport bars
  * (Stopwatch, Side-by-Side Compare, and Course Checkpoints Annotator).

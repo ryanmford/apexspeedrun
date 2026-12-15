@@ -161,7 +161,7 @@ export const AnnotatorStageToolbar = React.memo(
       : "Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)";
 
     return (
-      <div className="bg-zinc-950 border-t border-zinc-800 px-2.5 sm:px-3.5 py-1 shrink-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap text-zinc-100">
+      <div className="rounded-xl border border-zinc-800 bg-zinc-950/95 px-2.5 sm:px-3 py-1 shadow-2xl flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap text-zinc-100 max-w-full">
         {drawingState.active ? (
           <>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0">
