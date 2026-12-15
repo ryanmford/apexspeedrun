@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
-import { ArrowRight, Loader2 } from "lucide-react";
+import React, { useCallback, useMemo, useState } from "react";
+import { ArrowRight } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import {
   type AnnotatorProjectV2,
@@ -12,54 +12,6 @@ import type {
 } from "../../../lib/video-lab-export";
 
 const CHECKPOINT_DRAFT_KEY = "asr_annotator_draft_v2";
-const RAW_SAMPLE_BASE =
-  "https://raw.githubusercontent.com/ryanmford/apexspeedrun/main/public";
-
-type SampleActionId = "timer" | "compare" | "checkpoints";
-
-const sampleClipCache = new Map<string, File>();
-
-export async function fetchVideoLabSampleClipFile(
-  slug: string,
-  signal?: AbortSignal,
-): Promise<File> {
-  const cached = sampleClipCache.get(slug);
-  if (cached) return cached;
-
-  const filename = `${slug}.mp4`;
-  const candidates = [`/${filename}`, `${RAW_SAMPLE_BASE}/${filename}`];
-
-  let lastErr: Error | null = null;
-  for (const url of candidates) {
-    try {
-      const res = await fetch(url, { signal });
-      if (!res.ok) {
-        lastErr = new Error(`HTTP ${res.status}`);
-        continue;
-      }
-      const contentType = (res.headers.get("content-type") || "").toLowerCase();
-      if (contentType.includes("text/html")) {
-        lastErr = new Error("Unexpected HTML fallback");
-        continue;
-      }
-      const blob = await res.blob();
-      if (blob.size < 1024) {
-        lastErr = new Error("Empty media payload");
-        continue;
-      }
-      const file = new File([blob], filename, {
-        type: blob.type && blob.type.startsWith("video/") ? blob.type : "video/mp4",
-      });
-      sampleClipCache.set(slug, file);
-      return file;
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      lastErr = err instanceof Error ? err : new Error("Sample load failed");
-    }
-  }
-
-  throw lastErr || new Error("Unable to load sample run");
-}
 
 function ResilientPosterImage({
   src,
@@ -334,38 +286,18 @@ export function VideoLabHubLanding({
   onOpenSessionClipInTool,
 }: VideoLabHubLandingProps) {
   const [dragTarget, setDragTarget] = useState<VideoLabToolId | null>(null);
-  const [loadingSample, setLoadingSample] = useState<SampleActionId | null>(
-    null,
-  );
-  const [sampleError, setSampleError] = useState<string | null>(null);
-  const timerInputRef = useRef<HTMLInputElement>(null);
-  const compareInputRef = useRef<HTMLInputElement>(null);
-  const checkpointsInputRef = useRef<HTMLInputElement>(null);
 
-  const handleLaunchToolPicker = useCallback(
+  const preloadToolChunk = useCallback(
     (toolId: Exclude<VideoLabToolId, "hub">) => {
       if (toolId === "timer") {
         void import("./ASRStopwatchTool");
-        if (timerInputRef.current) {
-          timerInputRef.current.click();
-          return;
-        }
       } else if (toolId === "compare") {
         void import("./ASRCompareTool");
-        if (compareInputRef.current) {
-          compareInputRef.current.click();
-          return;
-        }
       } else {
         void import("../ASRVideoAnnotator");
-        if (checkpointsInputRef.current) {
-          checkpointsInputRef.current.click();
-          return;
-        }
       }
-      onSelectTool(toolId);
     },
-    [onSelectTool],
+    [],
   );
 
   const savedCheckpointDraft = useMemo<AnnotatorProjectV2 | null>(() => {
@@ -379,74 +311,33 @@ export function VideoLabHubLanding({
     }
   }, []);
 
-  const handleLoadSample = useCallback(
-    async (action: SampleActionId) => {
-      if (loadingSample) return;
-      setLoadingSample(action);
-      setSampleError(null);
-      try {
-        if (action === "timer") {
-          const file = await fetchVideoLabSampleClipFile("leon-iron-works");
-          onQuickLoadStopwatchFile(file);
-        } else if (action === "compare") {
-          const [runA, runB] = await Promise.all([
-            fetchVideoLabSampleClipFile("ben-tivoli"),
-            fetchVideoLabSampleClipFile("olof-c4c"),
-          ]);
-          onQuickLoadCompareFiles([runA, runB]);
-        } else {
-          const file = await fetchVideoLabSampleClipFile("taylor-navfac");
-          onQuickLoadCheckpointFile(file);
-        }
-      } catch {
-        setSampleError("Sample clip unavailable offline. Drop a local video instead.");
-      } finally {
-        setLoadingSample(null);
-      }
-    },
-    [
-      loadingSample,
-      onQuickLoadStopwatchFile,
-      onQuickLoadCompareFiles,
-      onQuickLoadCheckpointFile,
-    ],
-  );
-
   const cards: {
     id: Exclude<VideoLabToolId, "hub">;
-    index: string;
     title: string;
-    meta: string;
     summary: string;
     draftNote?: string | null;
     onDropFiles: (files: File[]) => void;
   }[] = [
     {
       id: "timer",
-      index: "01",
-      title: "Stopwatch",
-      meta: "1 clip",
-      summary: "Mark start and stop frames for exact run time and live clock.",
+      title: "Stopwatch overlay",
+      summary: "Audit run times & add stopwatch overlays.",
       onDropFiles: (files) => {
         if (files[0]) onQuickLoadStopwatchFile(files[0]);
       },
     },
     {
       id: "compare",
-      index: "02",
-      title: "Compare",
-      meta: "2–4 clips",
-      summary: "Sync 2 to 4 runs to 0.00 across stacked, split, or 2×2 layouts.",
+      title: "Side-by-side compare",
+      summary: "Compare clips in stacked, split, or 2×2 layouts.",
       onDropFiles: (files) => {
         if (files.length > 0) onQuickLoadCompareFiles(files.slice(0, 4));
       },
     },
     {
       id: "checkpoints",
-      index: "03",
-      title: "Checkpoints",
-      meta: "Course rules",
-      summary: "Draw start and stop blocks, lines, no-go zones, and eraser cutouts.",
+      title: "Checkpoint annotator",
+      summary: "Annotate start/stop blocks, checkpoints, etc.",
       draftNote: savedCheckpointDraft
         ? `Draft · ${savedCheckpointDraft.courseName || savedCheckpointDraft.sourceFilename} (${savedCheckpointDraft.keyframes.length} CP)`
         : null,
@@ -463,48 +354,6 @@ export function VideoLabHubLanding({
 
   return (
     <main className="flex-1 min-h-0 overflow-y-auto bg-zinc-950 text-zinc-100 flex flex-col">
-      {/* Hidden sr-only native file pickers triggered synchronously on 1st Hub card tap */}
-      <input
-        ref={timerInputRef}
-        type="file"
-        tabIndex={-1}
-        aria-hidden="true"
-        accept="video/mp4,video/quicktime,video/webm,video/*"
-        className="sr-only"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onQuickLoadStopwatchFile(f);
-          e.target.value = "";
-        }}
-      />
-      <input
-        ref={compareInputRef}
-        type="file"
-        multiple
-        tabIndex={-1}
-        aria-hidden="true"
-        accept="video/mp4,video/quicktime,video/webm,video/*"
-        className="sr-only"
-        onChange={(e) => {
-          const files = Array.from(e.target.files || []).slice(0, 4);
-          if (files.length > 0) onQuickLoadCompareFiles(files);
-          e.target.value = "";
-        }}
-      />
-      <input
-        ref={checkpointsInputRef}
-        type="file"
-        tabIndex={-1}
-        aria-hidden="true"
-        accept="video/mp4,video/quicktime,video/webm,video/*"
-        className="sr-only"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onQuickLoadCheckpointFile(f);
-          e.target.value = "";
-        }}
-      />
-
       <div className="w-full max-w-6xl mx-auto my-auto px-4 sm:px-8 py-4 sm:py-8 flex flex-col justify-start gap-4 sm:gap-6 lg:gap-7">
         {/* Compact left-aligned header */}
         <section className="max-w-2xl space-y-1 sm:space-y-1.5 text-left shrink-0">
@@ -527,7 +376,9 @@ export function VideoLabHubLanding({
               <button
                 key={card.id}
                 type="button"
-                onClick={() => handleLaunchToolPicker(card.id)}
+                onPointerEnter={() => preloadToolChunk(card.id)}
+                onFocus={() => preloadToolChunk(card.id)}
+                onClick={() => onSelectTool(card.id)}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setDragTarget(card.id);
@@ -558,19 +409,9 @@ export function VideoLabHubLanding({
                   <ToolStagePreview toolId={card.id} />
 
                   <div className="min-w-0 flex-1 space-y-1 sm:space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
-                        <span className="font-mono tabular-nums text-xs text-zinc-500">
-                          {card.index}
-                        </span>
-                        <h2 className="font-display text-base sm:text-xl font-bold text-white leading-tight">
-                          {card.title}
-                        </h2>
-                        <span className="text-xs text-zinc-500 truncate">
-                          · {card.meta}
-                        </span>
-                      </div>
-                    </div>
+                    <h2 className="font-display text-base sm:text-xl font-bold text-white leading-tight">
+                      {card.title}
+                    </h2>
 
                     <p className="text-xs sm:text-sm text-zinc-400 leading-snug sm:leading-relaxed line-clamp-2 lg:line-clamp-none">
                       {card.summary}
@@ -585,9 +426,7 @@ export function VideoLabHubLanding({
                 </div>
 
                 <div className="shrink-0 lg:pt-3 lg:border-t lg:border-zinc-800/80 flex items-center justify-between text-xs sm:text-sm font-semibold text-zinc-300 group-hover:text-white transition-colors">
-                  <span className="hidden lg:inline">
-                    {card.id === "compare" ? "Load videos" : "Load video"}
-                  </span>
+                  <span className="hidden lg:inline">Open</span>
                   <ArrowRight
                     size={17}
                     className="text-zinc-500 group-hover:text-white group-hover:translate-x-0.5 transition-all duration-150 shrink-0"
@@ -598,12 +437,11 @@ export function VideoLabHubLanding({
           })}
         </section>
 
-        {/* Thumb-zone interactive continuity or 1-tap sample run sandbox */}
-        <section
-          aria-label="Quick start runs"
-          className="pt-2.5 sm:pt-3.5 border-t border-zinc-800/80 flex flex-col gap-2"
-        >
-          {sessionClip && onOpenSessionClipInTool ? (
+        {sessionClip && onOpenSessionClipInTool && (
+          <section
+            aria-label="Loaded clip"
+            className="pt-2.5 sm:pt-3.5 border-t border-zinc-800/80 flex flex-col gap-2"
+          >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5 text-zinc-400 min-w-0">
                 <span className="text-zinc-500 shrink-0">Loaded clip</span>
@@ -644,63 +482,8 @@ export function VideoLabHubLanding({
                 ))}
               </div>
             </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="text-xs text-zinc-400">
-                No clip handy? Test with an athlete run:
-              </span>
-
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1">
-                {(
-                  [
-                    {
-                      id: "timer",
-                      label: "Iron Works · Stopwatch",
-                    },
-                    {
-                      id: "compare",
-                      label: "2-Run Race · Compare",
-                    },
-                    {
-                      id: "checkpoints",
-                      label: "Navfac · Checkpoints",
-                    },
-                  ] as const
-                ).map((sample) => {
-                  const isBusy = loadingSample === sample.id;
-                  return (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      disabled={loadingSample !== null}
-                      onClick={() => {
-                        void handleLoadSample(sample.id);
-                      }}
-                      className={cn(
-                        "min-h-[44px] sm:min-h-[36px] px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
-                        isBusy
-                          ? "border-zinc-600 bg-zinc-800 text-white"
-                          : "border-zinc-800 bg-zinc-900/70 hover:bg-zinc-900 hover:border-zinc-600 text-zinc-200 hover:text-white disabled:opacity-45 disabled:cursor-not-allowed",
-                      )}
-                    >
-                      {isBusy && (
-                        <Loader2 size={13} className="animate-spin shrink-0" />
-                      )}
-                      <span>{sample.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {sampleError && (
-            <p role="alert" className="text-xs text-amber-400">
-              {sampleError}
-            </p>
-          )}
-        </section>
+          </section>
+        )}
       </div>
     </main>
   );

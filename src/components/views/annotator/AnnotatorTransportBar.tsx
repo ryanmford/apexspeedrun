@@ -99,9 +99,9 @@ export const AnnotatorTransportBar = React.memo(
       usePressHoldRepeat(stepFrames);
 
     return (
-      <div className="bg-zinc-950 border-t border-zinc-800 px-3 sm:px-4 py-2 shrink-0 flex flex-col gap-1.5 text-zinc-100">
+      <div className="bg-zinc-950 border-t border-zinc-800 px-2.5 sm:px-3.5 py-1.5 shrink-0 flex flex-col gap-1 text-zinc-100">
         {/* Single-Line Timeline Scrubber Row (matching Stopwatch & Compare) */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">
             {formatAnnotatorTimer(currentTime)}
           </span>
@@ -122,7 +122,7 @@ export const AnnotatorTransportBar = React.memo(
               setScrubberHoverTime(res);
             }}
             onPointerLeave={() => setScrubberHoverTime(null)}
-            className="relative flex-1 flex items-center h-6 select-none min-w-0"
+            className="relative flex-1 flex items-center h-5 select-none min-w-0"
           >
             {scrubberHoverTime && (
               <div
@@ -139,7 +139,7 @@ export const AnnotatorTransportBar = React.memo(
                   left: `${trimInPct}%`,
                   width: `${Math.max(0, trimOutPct - trimInPct)}%`,
                 }}
-                className="pointer-events-none absolute bottom-1 h-1.5 bg-white/35 rounded-full z-[1]"
+                className="pointer-events-none absolute top-1/2 -translate-y-1/2 h-1.5 bg-white/35 rounded-full z-[1]"
               />
             )}
 
@@ -155,7 +155,7 @@ export const AnnotatorTransportBar = React.memo(
                     onStartDragTrim("in");
                   }}
                   style={{ left: `${trimInPct}%` }}
-                  className="absolute bottom-0 -translate-x-1/2 w-1.5 h-3.5 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
+                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-3 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
                 />
                 <button
                   type="button"
@@ -167,7 +167,7 @@ export const AnnotatorTransportBar = React.memo(
                     onStartDragTrim("out");
                   }}
                   style={{ left: `${trimOutPct}%` }}
-                  className="absolute bottom-0 -translate-x-1/2 w-1.5 h-3.5 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
+                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-3 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
                 />
               </>
             )}
@@ -195,7 +195,7 @@ export const AnnotatorTransportBar = React.memo(
                       backgroundColor: accent,
                     }}
                     className={cn(
-                      "absolute top-0 -translate-x-1/2 w-2.5 h-2.5 rounded-sm z-20 border border-black transition-transform hover:scale-125 cursor-ew-resize",
+                      "absolute top-0 -translate-x-1/2 w-2 h-2 rounded-sm z-20 border border-black transition-transform hover:scale-125 cursor-ew-resize",
                       isSel && "ring-2 ring-white scale-125",
                     )}
                   />
@@ -205,6 +205,7 @@ export const AnnotatorTransportBar = React.memo(
             <input
               type="range"
               aria-label="Video timeline scrubber"
+              disabled={duration <= 0}
               min={0}
               max={duration || 0}
               step={Number((1 / fps).toFixed(4))}
@@ -213,7 +214,7 @@ export const AnnotatorTransportBar = React.memo(
               onPointerUp={() => onScrubStateChange?.(false)}
               onPointerCancel={() => onScrubStateChange?.(false)}
               onChange={(e) => seekToTime(parseFloat(e.target.value), false)}
-              className="w-full mt-2 h-1.5 cursor-pointer appearance-none bg-zinc-800 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10 text-base"
+              className="w-full h-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 appearance-none bg-zinc-800 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10 text-base"
             />
           </div>
 
@@ -230,10 +231,11 @@ export const AnnotatorTransportBar = React.memo(
         </div>
 
         {/* Strictly Single-Line Unified 1f Transport Row (zero multi-row wrapping on mobile) */}
-        <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar flex-nowrap">
-          <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar flex-nowrap">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              disabled={duration <= 0}
               aria-label="Previous frame"
               title="Back 1 frame — hold to scrub (Left arrow)"
               onPointerDown={(e) => startHoldPointerDown(-1, e)}
@@ -241,7 +243,7 @@ export const AnnotatorTransportBar = React.memo(
               onPointerLeave={stopHold}
               onPointerCancel={stopHold}
               onClick={() => handleClickFallback(-1)}
-              className="min-w-[48px] h-11 sm:h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+              className="min-w-[44px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
             >
               <ChevronLeft size={14} />
               <span>1f</span>
@@ -249,20 +251,22 @@ export const AnnotatorTransportBar = React.memo(
 
             <button
               type="button"
+              disabled={duration <= 0}
               onClick={handlePlayPause}
               aria-label={isPlaying ? "Pause video" : "Play video"}
               title="Play / Pause (Space)"
-              className="min-w-[48px] h-11 sm:h-9 px-3.5 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="min-w-[46px] h-10 sm:h-9 px-3 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               {isPlaying ? (
-                <Pause size={16} />
+                <Pause size={15} />
               ) : (
-                <Play size={16} className="ml-0.5" />
+                <Play size={15} className="ml-0.5" />
               )}
             </button>
 
             <button
               type="button"
+              disabled={duration <= 0}
               aria-label="Next frame"
               title="Forward 1 frame — hold to scrub (Right arrow)"
               onPointerDown={(e) => startHoldPointerDown(1, e)}
@@ -270,20 +274,21 @@ export const AnnotatorTransportBar = React.memo(
               onPointerLeave={stopHold}
               onPointerCancel={stopHold}
               onClick={() => handleClickFallback(1)}
-              className="min-w-[48px] h-11 sm:h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+              className="min-w-[44px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
             >
               <span>1f</span>
               <ChevronRight size={14} />
             </button>
 
             {/* Optional Custom Trim In / Out (defaults to untrimmed) */}
-            <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden h-11 sm:h-9 text-xs font-medium shrink-0">
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-10 sm:h-9 text-xs font-medium shrink-0">
               <button
                 type="button"
+                disabled={duration <= 0}
                 onClick={handleSetTrimIn}
                 title="Set trim start at current frame (Key I)"
                 className={cn(
-                  "px-2.5 h-full cursor-pointer transition-colors whitespace-nowrap",
+                  "px-2 h-full cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
                   resolvedTrim.startSec > 0.05
                     ? "bg-zinc-800 text-white font-semibold"
                     : "text-zinc-300 hover:text-white",
@@ -293,10 +298,11 @@ export const AnnotatorTransportBar = React.memo(
               </button>
               <button
                 type="button"
+                disabled={duration <= 0}
                 onClick={handleSetTrimOut}
                 title="Set trim end at current frame (Key O)"
                 className={cn(
-                  "px-2.5 h-full border-l border-zinc-800 cursor-pointer transition-colors whitespace-nowrap",
+                  "px-2 h-full border-l border-zinc-800 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
                   duration > 0 && resolvedTrim.endSec < duration - 0.05
                     ? "bg-zinc-800 text-white font-semibold"
                     : "text-zinc-300 hover:text-white",
@@ -310,7 +316,7 @@ export const AnnotatorTransportBar = React.memo(
                   onClick={handleResetTrim}
                   title="Clear custom trim"
                   aria-label="Reset trim"
-                  className="px-2 h-full border-l border-zinc-800 text-zinc-400 hover:text-white cursor-pointer inline-flex items-center justify-center"
+                  className="px-1.5 h-full border-l border-zinc-800 text-zinc-400 hover:text-white cursor-pointer inline-flex items-center justify-center"
                 >
                   <X size={12} />
                 </button>
@@ -318,13 +324,13 @@ export const AnnotatorTransportBar = React.memo(
             </div>
 
             {keyframes.length > 0 && (
-              <div className="hidden sm:flex items-center rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden h-9 text-xs font-medium shrink-0">
+              <div className="hidden sm:flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-9 text-xs font-medium shrink-0">
                 <button
                   type="button"
                   onClick={() => jumpRelativeKeyframe(-1)}
                   title="Previous checkpoint ([)"
                   aria-label="Previous checkpoint"
-                  className="px-2.5 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+                  className="px-2 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
                 >
                   <SkipBack size={13} />
                 </button>
@@ -333,7 +339,7 @@ export const AnnotatorTransportBar = React.memo(
                   onClick={() => jumpRelativeKeyframe(1)}
                   title="Next checkpoint (])"
                   aria-label="Next checkpoint"
-                  className="px-2.5 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 border-l border-zinc-800 inline-flex items-center justify-center cursor-pointer"
+                  className="px-2 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 border-l border-zinc-800 inline-flex items-center justify-center cursor-pointer"
                 >
                   <SkipForward size={13} />
                 </button>
@@ -342,12 +348,12 @@ export const AnnotatorTransportBar = React.memo(
           </div>
 
           {/* Unified Speed Cycler + Mute (matching Stopwatch & Compare) */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
               title="Cycle speed (Key S)"
-              className="min-w-[44px] h-11 sm:h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
+              className="min-w-[40px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
             >
               {playbackRate}x
             </button>
@@ -357,9 +363,9 @@ export const AnnotatorTransportBar = React.memo(
               onClick={() => setIsMuted((m) => !m)}
               aria-label={isMuted ? "Unmute audio" : "Mute audio"}
               title={isMuted ? "Unmute audio" : "Mute audio"}
-              className="w-11 sm:w-9 h-11 sm:h-9 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0"
+              className="w-10 sm:w-9 h-10 sm:h-9 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0"
             >
-              {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
           </div>
         </div>

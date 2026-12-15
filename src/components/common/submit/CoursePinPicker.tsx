@@ -165,7 +165,7 @@ export function CoursePinPicker({
       /maps\.app\.goo\.gl|google\.com\/maps|goo\.gl/i.test(q) ||
       parseAndFormatCoordinates(q)
     ) {
-      setPlaceResults([]);
+      setPlaceResults((prev) => (prev.length === 0 ? prev : []));
       setIsSearchingPlaces(false);
       return;
     }

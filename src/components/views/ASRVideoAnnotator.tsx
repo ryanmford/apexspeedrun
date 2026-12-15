@@ -1,6 +1,13 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Crosshair, AlertTriangle, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  Hand,
+  ScanSearch,
+  Upload,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { cn, createSlug } from "../../lib/asr-utils";
 import {
   type AnnotatorKeyframe, type AnnotatorMask, type AnnotatorProjectV2,
@@ -714,14 +721,25 @@ export function ASRVideoAnnotator(props: {
     ],
   );
 
+  const {
+    initialFile,
+    initialCourseOverride,
+    onConsumeInitialFile,
+  } = props;
+
   useEffect(() => {
-    if (!props.initialFile) return;
-    if (props.initialCourseOverride?.trim()) {
-      setCourseName(props.initialCourseOverride.trim());
+    if (!initialFile) return;
+    if (initialCourseOverride?.trim()) {
+      setCourseName(initialCourseOverride.trim());
     }
-    loadVideoFile(props.initialFile);
-    props.onConsumeInitialFile?.();
-  }, [props, loadVideoFile]);
+    loadVideoFile(initialFile);
+    onConsumeInitialFile?.();
+  }, [
+    initialFile,
+    initialCourseOverride,
+    onConsumeInitialFile,
+    loadVideoFile,
+  ]);
 
   const onSessionClipChange = props.onSessionClipChange;
   useEffect(() => {
@@ -1251,7 +1269,7 @@ export function ASRVideoAnnotator(props: {
 
   const handlePlayPause = useCallback(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !videoSrc) return;
     if (isPlaying) {
       clearFreezeTimer();
       video.pause();
@@ -1282,6 +1300,7 @@ export function ASRVideoAnnotator(props: {
       setIsPlaying(true);
     }
   }, [
+    videoSrc,
     isPlaying,
     resolvedTrim.startSec,
     resolvedTrim.endSec,
@@ -2857,15 +2876,8 @@ export function ASRVideoAnnotator(props: {
 
       {/* Main Split Workspace — Zero Outer Page Scroll */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* Left: Flexible Fit-to-Screen Video Stage + Docked Bar + Transport */}
-        <div
-          className={cn(
-            "flex flex-col min-h-0 min-w-0 bg-black relative overflow-hidden",
-            videoSrc
-              ? "flex-[1.15] lg:flex-[3] min-h-[195px] lg:min-h-0 lg:border-r border-zinc-800"
-              : "flex-1",
-          )}
-        >
+        {/* Left: Flexible Fit-to-Screen Video Stage + Contextual Docked Bar + Slim Transport */}
+        <div className="flex flex-col min-h-0 min-w-0 bg-black relative overflow-hidden flex-[1.45] lg:flex-[3] min-h-[210px] lg:min-h-0 lg:border-r border-zinc-800">
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -2880,92 +2892,73 @@ export function ASRVideoAnnotator(props: {
             )}
           >
             {!videoSrc && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-4 sm:p-8 text-left bg-zinc-950">
-                <div className="w-full max-w-md flex flex-col items-start gap-4">
-                  <div
-                    className={cn(
-                      "w-full rounded-2xl border border-dashed p-5 sm:p-7 bg-zinc-900/40 flex flex-col items-start gap-4 text-left transition-colors",
-                      isDraggingFile
-                        ? "border-white bg-zinc-900"
-                        : "border-zinc-800 hover:border-zinc-700",
-                    )}
-                  >
-                    <div className="flex items-center gap-3 min-w-0 w-full">
-                      <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-center text-white shrink-0">
-                        <Crosshair size={19} />
-                      </div>
-                      <div className="min-w-0">
-                        <h1 className="font-display text-lg sm:text-xl font-bold text-white truncate">
-                          Checkpoints
-                        </h1>
-                        {courseName.trim() && (
-                          <p className="text-xs text-zinc-400 truncate">
-                            {courseName.trim()}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5 w-full">
-                      <label className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer">
-                        <Upload size={16} />
-                        <span>Load video</span>
-                        <input
-                          type="file"
-                          accept="video/mp4,video/quicktime,video/webm,video/*"
-                          className="hidden"
-                          onChange={handleFileInputChange}
-                        />
-                      </label>
-
-                      {props.sessionClip?.file && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!props.sessionClip) return;
-                            if (
-                              props.sessionClip.courseName &&
-                              !courseName.trim()
-                            ) {
-                              setCourseName(props.sessionClip.courseName);
-                            }
-                            loadVideoFile(props.sessionClip.file);
-                          }}
-                          className="min-h-[44px] px-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer"
-                        >
-                          <span className="truncate">
-                            Use {props.sessionClip.filename}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {savedDraftAvailable && keyframes.length === 0 && (
-                    <div className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-lg border border-zinc-800 bg-zinc-900/70 text-xs text-zinc-300 text-left">
-                      <span className="min-w-0">
-                        Saved draft:{" "}
-                        <strong className="font-semibold text-white">
-                          {savedDraftAvailable.courseName ||
-                            savedDraftAvailable.sourceFilename}
-                        </strong>{" "}
-                        ({savedDraftAvailable.keyframes.length} checkpoints) —
-                        load{" "}
-                        <span className="font-mono text-zinc-200">
-                          {savedDraftAvailable.sourceFilename}
-                        </span>{" "}
-                        above to resume automatically.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleDismissDraft}
-                        className="px-2.5 h-7 rounded-lg border border-zinc-700 text-zinc-400 hover:text-white cursor-pointer shrink-0"
-                      >
-                        Discard
-                      </button>
-                    </div>
+              <div className="absolute inset-0 p-2.5 sm:p-4 flex flex-col items-center justify-center gap-2.5 select-none">
+                <label
+                  className={cn(
+                    "group w-full flex-1 min-h-[120px] rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 p-4 text-center transition-colors cursor-pointer",
+                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-white",
+                    isDraggingFile
+                      ? "border-white bg-zinc-900/80"
+                      : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-600 hover:bg-zinc-900/40",
                   )}
-                </div>
+                >
+                  <input
+                    type="file"
+                    accept="video/mp4,video/quicktime,video/webm,video/*"
+                    className="sr-only"
+                    onChange={handleFileInputChange}
+                  />
+                  <span className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-900 group-hover:border-zinc-600 text-zinc-200 group-hover:text-white inline-flex items-center justify-center transition-colors">
+                    <Upload size={18} />
+                  </span>
+                  <span className="text-sm font-semibold text-white">
+                    Add video
+                  </span>
+                  <span className="text-xs text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                    Click container or drop MP4 / MOV
+                  </span>
+                </label>
+
+                {props.sessionClip?.file && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!props.sessionClip) return;
+                      if (
+                        props.sessionClip.courseName &&
+                        !courseName.trim()
+                      ) {
+                        setCourseName(props.sessionClip.courseName);
+                      }
+                      loadVideoFile(props.sessionClip.file);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer shrink-0"
+                  >
+                    <span className="truncate">
+                      Use {props.sessionClip.filename}
+                    </span>
+                  </button>
+                )}
+
+                {savedDraftAvailable && keyframes.length === 0 && (
+                  <div className="w-full max-w-lg flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs text-zinc-300 text-left shrink-0">
+                    <span className="min-w-0 truncate">
+                      Saved draft:{" "}
+                      <strong className="font-semibold text-white">
+                        {savedDraftAvailable.courseName ||
+                          savedDraftAvailable.sourceFilename}
+                      </strong>{" "}
+                      ({savedDraftAvailable.keyframes.length} checkpoints)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDismissDraft}
+                      className="px-2.5 h-7 rounded-lg border border-zinc-700 text-zinc-400 hover:text-white cursor-pointer shrink-0"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -3017,6 +3010,7 @@ export function ASRVideoAnnotator(props: {
               }}
               onCanPlay={() => renderFrame()}
               onError={() => {
+                if (!videoSrc) return;
                 setVideoError(
                   "Browser video decoder failed on this file. Use H.264 .mp4, .webm, or open .mov in Safari.",
                 );
@@ -3095,6 +3089,74 @@ export function ASRVideoAnnotator(props: {
               </div>
             )}
 
+            {/* Floating Top-Right Zoom & Magnifier/Pan Pill (auto-hidden during playback) */}
+            {videoSrc && !isPlaying && !activeFreezeLabel && (
+              <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+                {zoom === 1 ? (
+                  <button
+                    type="button"
+                    aria-label="Toggle 3x corner magnifier"
+                    onClick={() => setLoupeEnabled((v) => !v)}
+                    title="3× corner magnifier while placing points (Key G)"
+                    className={cn(
+                      "inline-flex items-center justify-center w-7 h-7 rounded-lg border text-xs transition-colors cursor-pointer shadow-md",
+                      loupeEnabled
+                        ? "border-white bg-zinc-800 text-white"
+                        : "border-zinc-700/80 bg-zinc-950/85 text-zinc-300 hover:text-white hover:border-zinc-500",
+                    )}
+                  >
+                    <ScanSearch size={13} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="Toggle pan mode"
+                    onClick={() => setPanMode((v) => !v)}
+                    title="Pan zoomed video (or hold Alt + drag)"
+                    className={cn(
+                      "inline-flex items-center justify-center w-7 h-7 rounded-lg border text-xs transition-colors cursor-pointer shadow-md",
+                      panMode
+                        ? "bg-white text-zinc-950 border-white font-semibold"
+                        : "border-zinc-700/80 bg-zinc-950/85 text-zinc-200 hover:border-zinc-500",
+                    )}
+                  >
+                    <Hand size={13} />
+                  </button>
+                )}
+
+                <div className="flex items-center h-7 rounded-lg border border-zinc-700/80 bg-zinc-950/85 text-zinc-200 overflow-hidden shadow-md">
+                  <button
+                    type="button"
+                    aria-label="Zoom out"
+                    disabled={zoom === 1}
+                    onClick={() => stepZoom(-1)}
+                    title="Zoom out (-)"
+                    className="px-1.5 h-full hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center"
+                  >
+                    <ZoomOut size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeZoom(1)}
+                    className="px-1.5 h-full text-[11px] font-mono tabular-nums hover:bg-zinc-800 cursor-pointer"
+                    title="Fit video to screen (0)"
+                  >
+                    {zoom === 1 ? "Fit" : `${zoom}x`}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Zoom in"
+                    disabled={zoom === 4}
+                    onClick={() => stepZoom(1)}
+                    title="Zoom in (+ or Ctrl+scroll)"
+                    className="px-1.5 h-full hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center"
+                  >
+                    <ZoomIn size={12} />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Non-blocking playback freeze readout */}
             {videoSrc && activeFreezeLabel && (
               <div className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1.5 rounded-lg bg-zinc-950/90 border border-white/25 text-zinc-100 text-xs font-mono font-semibold tabular-nums">
@@ -3110,142 +3172,135 @@ export function ASRVideoAnnotator(props: {
             )}
           </div>
 
-          {/* Docked Stage Action Bar (100% OUTSIDE the video canvas — never blocks drawing!) */}
-          {videoSrc && (
-            <AnnotatorStageToolbar
-              isPlaying={isPlaying}
-              onResumePlayback={handlePlayPause}
-              onPreviewCheckpoint={handlePreviewCheckpointContext}
-              drawingState={drawingState}
-              activeToolPreset={activeToolPreset}
-              isPolygonDrawing={isPolygonDrawing}
-              fastTwoPointLaser={fastTwoPointLaser}
-              setFastTwoPointLaser={setFastTwoPointLaser}
-              fastFourPointQuad={fastFourPointQuad}
-              setFastFourPointQuad={setFastFourPointQuad}
-              undoLastPoint={undoLastPoint}
-              finalizeDraftShape={finalizeDraftShape}
-              cancelDrawing={cancelDrawing}
-              eraserActive={eraserActive}
-              setEraserActive={setEraserActive}
-              eraserMode={eraserMode}
-              setEraserMode={setEraserMode}
-              eraserRadiusScale={eraserRadiusScale}
-              setEraserRadiusScale={setEraserRadiusScale}
-              altKeyHeld={altKeyHeld}
-              draftMaskPolyPoints={draftMaskPolyPoints}
-              setDraftMaskPolyPoints={setDraftMaskPolyPoints}
-              nearbyKeyframe={nearbyKeyframe}
-              commitPolygonMask={commitPolygonMask}
-              undoLastMask={undoLastMask}
-              clearKeyframeMasks={clearKeyframeMasks}
-              selectedCanvasShape={selectedCanvasShape}
-              setSelectedShapeId={setSelectedShapeId}
-              updateShape={updateShape}
-              handleFlipSelectedLaser={handleFlipSelectedLaser}
-              startEraser={startEraser}
-              deleteShape={deleteShape}
-              zoom={zoom}
-              loupeEnabled={loupeEnabled}
-              setLoupeEnabled={setLoupeEnabled}
-              panMode={panMode}
-              setPanMode={setPanMode}
-              stepZoom={stepZoom}
-              changeZoom={changeZoom}
-            />
-          )}
+          {/* Contextual Stage Action Bar (shown ONLY while drawing, erasing, editing a shape, or paused on a checkpoint) */}
+          {videoSrc &&
+            (drawingState.active ||
+              eraserActive ||
+              Boolean(selectedCanvasShape && nearbyKeyframe) ||
+              Boolean(nearbyKeyframe && !isPlaying)) && (
+              <AnnotatorStageToolbar
+                isPlaying={isPlaying}
+                onResumePlayback={handlePlayPause}
+                onPreviewCheckpoint={handlePreviewCheckpointContext}
+                drawingState={drawingState}
+                activeToolPreset={activeToolPreset}
+                isPolygonDrawing={isPolygonDrawing}
+                fastTwoPointLaser={fastTwoPointLaser}
+                setFastTwoPointLaser={setFastTwoPointLaser}
+                fastFourPointQuad={fastFourPointQuad}
+                setFastFourPointQuad={setFastFourPointQuad}
+                undoLastPoint={undoLastPoint}
+                finalizeDraftShape={finalizeDraftShape}
+                cancelDrawing={cancelDrawing}
+                eraserActive={eraserActive}
+                setEraserActive={setEraserActive}
+                eraserMode={eraserMode}
+                setEraserMode={setEraserMode}
+                eraserRadiusScale={eraserRadiusScale}
+                setEraserRadiusScale={setEraserRadiusScale}
+                altKeyHeld={altKeyHeld}
+                draftMaskPolyPoints={draftMaskPolyPoints}
+                setDraftMaskPolyPoints={setDraftMaskPolyPoints}
+                nearbyKeyframe={nearbyKeyframe}
+                commitPolygonMask={commitPolygonMask}
+                undoLastMask={undoLastMask}
+                clearKeyframeMasks={clearKeyframeMasks}
+                selectedCanvasShape={selectedCanvasShape}
+                setSelectedShapeId={setSelectedShapeId}
+                updateShape={updateShape}
+                handleFlipSelectedLaser={handleFlipSelectedLaser}
+                startEraser={startEraser}
+                deleteShape={deleteShape}
+              />
+            )}
 
           {/* Transport Bar with Trim Range & Draggable Checkpoint Markers */}
-          {videoSrc && (
-            <AnnotatorTransportBar
-              scrubberTrackRef={scrubberTrackRef}
-              isPlaying={isPlaying}
-              handlePlayPause={handlePlayPause}
-              currentTime={currentTime}
-              duration={duration}
-              fps={fps}
-              sourceWidth={sourceWidth}
-              sourceResTag={sourceResTag}
-              isTrimmed={isTrimmed}
-              resolvedTrim={resolvedTrim}
-              trimInPct={trimInPct}
-              trimOutPct={trimOutPct}
-              qa={qa}
-              scrubberHoverTime={scrubberHoverTime}
-              setScrubberHoverTime={setScrubberHoverTime}
-              clientXToTimelineSec={clientXToTimelineSec}
-              pushHistory={pushHistory}
-              onStartDragTrim={(handle) => {
-                isScrubbingRef.current = true;
-                draggingTrimHandleRef.current = handle;
-              }}
-              onStartDragMarker={(kfId, time) => {
-                isScrubbingRef.current = true;
-                setSelectedKeyframeId(kfId);
-                seekToTime(time, false);
-                draggingMarkerKfIdRef.current = kfId;
-              }}
-              onScrubStateChange={(scrubbing) => {
-                isScrubbingRef.current = scrubbing;
-              }}
-              keyframes={keyframes}
-              selectedKeyframeId={selectedKeyframeId}
-              seekToTime={seekToTime}
-              stepFrames={stepFrames}
-              handleSetTrimIn={handleSetTrimIn}
-              handleSetTrimOut={handleSetTrimOut}
-              handleResetTrim={handleResetTrim}
-              jumpRelativeKeyframe={jumpRelativeKeyframe}
-              isMuted={isMuted}
-              setIsMuted={setIsMuted}
-              playbackRate={playbackRate}
-              setPlaybackRate={setPlaybackRate}
-            />
-          )}
-        </div>
-
-        {/* Right Sidebar: Shown only once a video is loaded so arrival stays clutter-free */}
-        {videoSrc && (
-          <AnnotatorSidebar
-            videoSrc={videoSrc}
+          <AnnotatorTransportBar
+            scrubberTrackRef={scrubberTrackRef}
+            isPlaying={isPlaying}
+            handlePlayPause={handlePlayPause}
             currentTime={currentTime}
             duration={duration}
-            nearbyKeyframe={nearbyKeyframe}
-            drawingState={drawingState}
-            activeToolPreset={activeToolPreset}
-            startTool={startTool}
-            eraserActive={eraserActive}
-            startEraser={startEraser}
-            keyframes={keyframes}
-            confirmClearAll={confirmClearAll}
-            setConfirmClearAll={setConfirmClearAll}
-            onClearAllConfirmed={() => {
-              pushHistory();
-              setKeyframes([]);
-              setSelectedKeyframeId(null);
-              setSelectedShapeId(null);
-              setThumbnails({});
-              setConfirmClearAll(false);
-              handleDismissDraft();
-              showToast("Cleared all checkpoints (Cmd+Z to undo).");
-            }}
-            selectedKeyframeId={selectedKeyframeId}
-            setSelectedKeyframeId={setSelectedKeyframeId}
-            selectedShapeId={selectedShapeId}
-            setSelectedShapeId={setSelectedShapeId}
-            thumbnails={thumbnails}
-            seekToTime={seekToTime}
-            pushHistory={pushHistory}
-            updateKeyframe={updateKeyframe}
-            deleteKeyframe={deleteKeyframe}
-            deleteShape={deleteShape}
-            clearKeyframeMasks={clearKeyframeMasks}
-            slipKeyframeFrames={slipKeyframeFrames}
-            handleExportSingleStill={handleExportSingleStill}
-            onPlayFullPreview={handlePlayFullPreview}
+            fps={fps}
+            sourceWidth={sourceWidth}
+            sourceResTag={sourceResTag}
+            isTrimmed={isTrimmed}
+            resolvedTrim={resolvedTrim}
+            trimInPct={trimInPct}
+            trimOutPct={trimOutPct}
             qa={qa}
+            scrubberHoverTime={scrubberHoverTime}
+            setScrubberHoverTime={setScrubberHoverTime}
+            clientXToTimelineSec={clientXToTimelineSec}
+            pushHistory={pushHistory}
+            onStartDragTrim={(handle) => {
+              isScrubbingRef.current = true;
+              draggingTrimHandleRef.current = handle;
+            }}
+            onStartDragMarker={(kfId, time) => {
+              isScrubbingRef.current = true;
+              setSelectedKeyframeId(kfId);
+              seekToTime(time, false);
+              draggingMarkerKfIdRef.current = kfId;
+            }}
+            onScrubStateChange={(scrubbing) => {
+              isScrubbingRef.current = scrubbing;
+            }}
+            keyframes={keyframes}
+            selectedKeyframeId={selectedKeyframeId}
+            seekToTime={seekToTime}
+            stepFrames={stepFrames}
+            handleSetTrimIn={handleSetTrimIn}
+            handleSetTrimOut={handleSetTrimOut}
+            handleResetTrim={handleResetTrim}
+            jumpRelativeKeyframe={jumpRelativeKeyframe}
+            isMuted={isMuted}
+            setIsMuted={setIsMuted}
+            playbackRate={playbackRate}
+            setPlaybackRate={setPlaybackRate}
           />
-        )}
+        </div>
+
+        {/* Right Sidebar: Drawing Tool Palette & Checkpoints */}
+        <AnnotatorSidebar
+          videoSrc={videoSrc}
+          currentTime={currentTime}
+          duration={duration}
+          nearbyKeyframe={nearbyKeyframe}
+          drawingState={drawingState}
+          activeToolPreset={activeToolPreset}
+          startTool={startTool}
+          eraserActive={eraserActive}
+          startEraser={startEraser}
+          keyframes={keyframes}
+          confirmClearAll={confirmClearAll}
+          setConfirmClearAll={setConfirmClearAll}
+          onClearAllConfirmed={() => {
+            pushHistory();
+            setKeyframes([]);
+            setSelectedKeyframeId(null);
+            setSelectedShapeId(null);
+            setThumbnails({});
+            setConfirmClearAll(false);
+            handleDismissDraft();
+            showToast("Cleared all checkpoints (Cmd+Z to undo).");
+          }}
+          selectedKeyframeId={selectedKeyframeId}
+          setSelectedKeyframeId={setSelectedKeyframeId}
+          selectedShapeId={selectedShapeId}
+          setSelectedShapeId={setSelectedShapeId}
+          thumbnails={thumbnails}
+          seekToTime={seekToTime}
+          pushHistory={pushHistory}
+          updateKeyframe={updateKeyframe}
+          deleteKeyframe={deleteKeyframe}
+          deleteShape={deleteShape}
+          clearKeyframeMasks={clearKeyframeMasks}
+          slipKeyframeFrames={slipKeyframeFrames}
+          handleExportSingleStill={handleExportSingleStill}
+          onPlayFullPreview={handlePlayFullPreview}
+          qa={qa}
+        />
       </div>
 
       {/* Export Modal */}

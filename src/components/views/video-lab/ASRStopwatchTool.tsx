@@ -5,31 +5,28 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Download,
   Flag,
   Pause,
   Play,
+  Settings,
   Timer,
   Upload,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
-import { cn, createSlug } from "../../../lib/asr-utils";
+import { cn } from "../../../lib/asr-utils";
 import {
   formatAnnotatorTimer,
-  matchCourseNameFromFilename,
   stepFrameTime,
 } from "../../../lib/annotator-utils";
 import {
   type ExportMaxDimension,
   type ExportQualityPreset,
-  formatResolutionTag,
   isWebCodecsMp4Supported,
   type Mp4ExportProgress,
   type Mp4ExportResult,
@@ -47,15 +44,13 @@ import {
   type VideoLabSharedClip,
 } from "../../../lib/video-lab-export";
 import {
-  computeStopwatchCourseBenchmark,
   type VideoLabSpeedRate,
   cycleVideoLabSpeedRate,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
-import { useAppStore } from "../../../store/useAppStore";
-import { useDataStore } from "../../../store/useDataStore";
 import { VideoLabExportModal } from "./VideoLabExportModal";
+import type { VideoLabHeaderConfig } from "./VideoLabHeader";
 
 export interface ASRStopwatchToolProps {
   initialFile?: File | null;
@@ -64,9 +59,7 @@ export interface ASRStopwatchToolProps {
   onConsumePromotedClip?: () => void;
   sessionClip?: VideoLabSharedClip | null;
   onSessionClipChange?: (clip: VideoLabSharedClip | null) => void;
-  onRegisterReplaceTrigger?: (
-    action: { label: string; disabled?: boolean; onClick: () => void } | null,
-  ) => void;
+  onRegisterHeaderConfig?: (config: VideoLabHeaderConfig | null) => void;
 }
 
 const HUD_POSITIONS: { id: StopwatchHudPosition; label: string }[] = [
@@ -97,27 +90,8 @@ export function ASRStopwatchTool({
   onConsumePromotedClip,
   sessionClip,
   onSessionClipChange,
-  onRegisterReplaceTrigger,
+  onRegisterHeaderConfig,
 }: ASRStopwatchToolProps) {
-  const cMet = useDataStore((s) => s.cMet);
-  const atMet = useDataStore((s) => s.atMet);
-  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
-  const gen = useAppStore((s) => s.gen);
-  const [searchParams] = useSearchParams();
-  const initialCourseParam = searchParams.get("course")?.trim() || "";
-  const [division, setDivision] = useState<"M" | "F">(() =>
-    pinnedPlayerKey && atMet?.[pinnedPlayerKey]?.gender === "F" ? "F" : gen,
-  );
-
-  useEffect(() => {
-    const pinnedGender = pinnedPlayerKey
-      ? atMet?.[pinnedPlayerKey]?.gender
-      : undefined;
-    if (pinnedGender === "M" || pinnedGender === "F") {
-      setDivision(pinnedGender);
-    }
-  }, [pinnedPlayerKey, atMet]);
-
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
@@ -125,6 +99,7 @@ export function ASRStopwatchTool({
   const probeReqRef = useRef(0);
   const exportAbortRef = useRef<AbortController | null>(null);
   const lastHudBoxRef = useRef<StopwatchHudBox | null>(null);
+  const inheritedMetaRef = useRef<{ label?: string; courseName?: string }>({});
   const hudDragRef = useRef<{
     pointerId: number;
     startClientX: number;
@@ -164,8 +139,6 @@ export function ASRStopwatchTool({
   const [trimOutSec, setTrimOutSec] = useState<number | null>(null);
 
   // Overlay & export options (top-center default + continuous seamless scaling; 4K + High + native FPS default)
-  const [labelText, setLabelText] = useState<string>(initialCourseParam);
-  const [showOverlayLabel, setShowOverlayLabel] = useState<boolean>(true);
   const [hudPosition, setHudPosition] =
     useState<StopwatchHudPosition>("top-center");
   const [hudScale, setHudScale] = useState<number>(1);
@@ -188,46 +161,29 @@ export function ASRStopwatchTool({
   const [exportError, setExportError] = useState<string | null>(null);
   const webCodecsSupported = useMemo(() => isWebCodecsMp4Supported(), []);
 
-  // Course lookup for optional instant LQ
-  const courseList = useMemo(() => Object.values(cMet || {}), [cMet]);
-  const matchedCourse = useMemo(() => {
-    const q = labelText.trim().toLowerCase();
-    if (!q) return null;
-    const qSlug = createSlug(q);
-    return (
-      courseList.find(
-        (c) =>
-          c.name.toLowerCase() === q ||
-          (qSlug.length > 0 && createSlug(c.name) === qSlug),
-      ) ?? null
-    );
-  }, [labelText, courseList]);
-
-  useEffect(() => {
-    if (!initialCourseParam || courseList.length === 0) return;
-    setLabelText((prev) => {
-      if (prev.trim() && prev.trim() !== initialCourseParam) return prev;
-      const paramSlug = createSlug(initialCourseParam);
-      const found = courseList.find(
-        (c) =>
-          c.name.toLowerCase() === initialCourseParam.toLowerCase() ||
-          (paramSlug.length > 0 && createSlug(c.name) === paramSlug),
-      );
-      return found ? found.name : prev || initialCourseParam;
-    });
-  }, [initialCourseParam, courseList]);
-
   const srcW = probedMeta?.width ?? videoDims?.width ?? 0;
   const srcH = probedMeta?.height ?? videoDims?.height ?? 0;
   const isPortrait = srcH > srcW && srcW > 0;
-  const resTag =
-    probedMeta?.resolutionTag ??
-    (srcW > 0 && srcH > 0 ? formatResolutionTag(srcW, srcH) : "");
+  const [hudMenuOpen, setHudMenuOpen] = useState(false);
+  const hudMenuRef = useRef<HTMLDivElement>(null);
 
-  const clockState = useMemo(
-    () => computeStopwatchClock(currentTime, startSec, stopSec),
-    [currentTime, startSec, stopSec],
-  );
+  useEffect(() => {
+    if (!hudMenuOpen) return;
+    const onDocDown = (e: PointerEvent) => {
+      if (hudMenuRef.current && !hudMenuRef.current.contains(e.target as Node)) {
+        setHudMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHudMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [hudMenuOpen]);
 
   const resolvedTrim = useMemo(
     () => resolveStopwatchCustomTrimWindow(duration, trimInSec, trimOutSec),
@@ -239,16 +195,6 @@ export function ASRStopwatchTool({
       duration > 0 &&
       (resolvedTrim.startSec > 0.04 || resolvedTrim.endSec < duration - 0.04),
     [duration, resolvedTrim],
-  );
-
-  const { courseRecordSec, predictedLq, beatsCr, crDeltaSec } = useMemo(
-    () =>
-      computeStopwatchCourseBenchmark(
-        matchedCourse,
-        division,
-        clockState.finalSec,
-      ),
-    [matchedCourse, division, clockState.finalSec],
   );
 
   useEffect(() => {
@@ -276,6 +222,7 @@ export function ASRStopwatchTool({
         startSec?: number | null;
         stopSec?: number | null;
         label?: string;
+        courseName?: string;
       },
     ) => {
       setVideoUrl((prev) => {
@@ -288,6 +235,10 @@ export function ASRStopwatchTool({
         }
         return URL.createObjectURL(file);
       });
+      inheritedMetaRef.current = {
+        label: preset?.label,
+        courseName: preset?.courseName,
+      };
       setSourceFile(file);
       setFilename(file.name || "run.mp4");
       setProbedMeta(null);
@@ -303,18 +254,6 @@ export function ASRStopwatchTool({
       setExportResult(null);
       setExportError(null);
 
-      if (preset?.label) {
-        setLabelText(preset.label);
-      } else if (!initialCourseParam && courseList.length > 0) {
-        const autoCourse = matchCourseNameFromFilename(
-          file.name,
-          courseList.map((c) => c.name),
-        );
-        if (autoCourse) {
-          setLabelText(autoCourse);
-        }
-      }
-
       const reqId = ++probeReqRef.current;
       void probeVideoFile(file).then((meta) => {
         if (probeReqRef.current !== reqId || !meta) return;
@@ -323,7 +262,7 @@ export function ASRStopwatchTool({
         setVerticalSafeHud(meta.height > meta.width);
       });
     },
-    [courseList, initialCourseParam],
+    [],
   );
 
   useEffect(() => {
@@ -339,6 +278,7 @@ export function ASRStopwatchTool({
       startSec: promotedClip.startSec,
       stopSec: promotedClip.stopSec,
       label: promotedClip.label,
+      courseName: promotedClip.courseName,
     });
     onConsumePromotedClip?.();
   }, [promotedClip, loadFile, onConsumePromotedClip]);
@@ -356,8 +296,8 @@ export function ASRStopwatchTool({
       fps,
       startSec,
       stopSec,
-      label: labelText.trim() || undefined,
-      courseName: matchedCourse?.name || labelText.trim() || undefined,
+      label: inheritedMetaRef.current.label,
+      courseName: inheritedMetaRef.current.courseName,
     };
   }, [
     sourceFile,
@@ -370,8 +310,6 @@ export function ASRStopwatchTool({
     fps,
     startSec,
     stopSec,
-    labelText,
-    matchedCourse,
   ]);
 
   useEffect(() => {
@@ -417,20 +355,11 @@ export function ASRStopwatchTool({
           state: clock.state,
           position: hudPosition,
           scale: hudScale,
-          label: showOverlayLabel ? labelText : undefined,
           verticalSafeHud,
         },
       );
     },
-    [
-      startSec,
-      stopSec,
-      hudPosition,
-      hudScale,
-      showOverlayLabel,
-      labelText,
-      verticalSafeHud,
-    ],
+    [startSec, stopSec, hudPosition, hudScale, verticalSafeHud],
   );
 
   useEffect(() => {
@@ -788,7 +717,6 @@ export function ASRStopwatchTool({
         trimOutSec: isTrimmed ? resolvedTrim.endSec : null,
         hudPosition,
         hudScale,
-        label: showOverlayLabel ? labelText : undefined,
         showWatermark,
         verticalSafeHud,
         maxDimension,
@@ -822,8 +750,6 @@ export function ASRStopwatchTool({
     isTrimmed,
     hudPosition,
     hudScale,
-    showOverlayLabel,
-    labelText,
     showWatermark,
     verticalSafeHud,
     maxDimension,
@@ -833,22 +759,50 @@ export function ASRStopwatchTool({
     isExporting,
   ]);
 
-  // Register clean top-bar Replace action while clip is loaded
-  useEffect(() => {
-    if (!onRegisterReplaceTrigger) return;
-    if (!videoUrl) {
-      onRegisterReplaceTrigger(null);
-      return;
+  const handleOpenExportModal = useCallback(() => {
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
     }
-    onRegisterReplaceTrigger({
-      label: "Replace",
-      disabled: isExporting,
-      onClick: () => {
-        replaceInputRef.current?.click();
+    setIsPlaying(false);
+    setShowExportModal(true);
+  }, []);
+
+  const handleTriggerReplaceFile = useCallback(() => {
+    replaceInputRef.current?.click();
+  }, []);
+
+  const stopwatchHeaderConfig = useMemo<VideoLabHeaderConfig>(
+    () => ({
+      secondaryAction: {
+        label: videoUrl ? "Replace" : "Load",
+        disabled: isExporting,
+        onClick: handleTriggerReplaceFile,
       },
-    });
-    return () => onRegisterReplaceTrigger(null);
-  }, [onRegisterReplaceTrigger, videoUrl, isExporting]);
+      primaryAction: {
+        label: "Export",
+        disabled: !videoUrl || startSec === null || isExporting,
+        onClick: handleOpenExportModal,
+      },
+    }),
+    [
+      videoUrl,
+      isExporting,
+      startSec,
+      handleTriggerReplaceFile,
+      handleOpenExportModal,
+    ],
+  );
+
+  // Register unified top-bar Load/Replace + Export actions
+  useEffect(() => {
+    onRegisterHeaderConfig?.(stopwatchHeaderConfig);
+  }, [onRegisterHeaderConfig, stopwatchHeaderConfig]);
+
+  useEffect(() => {
+    return () => {
+      onRegisterHeaderConfig?.(null);
+    };
+  }, [onRegisterHeaderConfig]);
 
   const scrubFromClientX = (clientX: number) => {
     const track = scrubberRef.current;
@@ -857,83 +811,6 @@ export function ASRStopwatchTool({
     const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     seekTo(pct * duration, false);
   };
-
-  if (!videoUrl) {
-    return (
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDraggingFile(true);
-        }}
-        onDragLeave={() => setIsDraggingFile(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setIsDraggingFile(false);
-          const f = e.dataTransfer.files?.[0];
-          if (f) loadFile(f);
-        }}
-        className="flex-1 min-h-0 flex items-center justify-center p-4 sm:p-8 bg-zinc-950 text-zinc-100"
-      >
-        <div
-          className={cn(
-            "w-full max-w-md rounded-2xl border border-dashed p-5 sm:p-7 bg-zinc-900/40 flex flex-col items-start gap-4 text-left transition-colors",
-            isDraggingFile
-              ? "border-white bg-zinc-900"
-              : "border-zinc-800 hover:border-zinc-700",
-          )}
-        >
-          <div className="flex items-center gap-3 min-w-0 w-full">
-            <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-center text-white shrink-0">
-              <Timer size={19} />
-            </div>
-            <div className="min-w-0">
-              <h1 className="font-display text-lg sm:text-xl font-bold text-white truncate">
-                Stopwatch
-              </h1>
-              {labelText.trim() && (
-                <p className="text-xs text-zinc-400 truncate">
-                  {matchedCourse?.name || labelText.trim()}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 w-full">
-            <label className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer">
-              <Upload size={16} />
-              <span>Load video</span>
-              <input
-                type="file"
-                accept="video/mp4,video/quicktime,video/webm,video/*"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) loadFile(f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-
-            {sessionClip?.file && (
-              <button
-                type="button"
-                onClick={() =>
-                  loadFile(sessionClip.file, {
-                    startSec: sessionClip.startSec,
-                    stopSec: sessionClip.stopSec,
-                    label: sessionClip.label,
-                  })
-                }
-                className="min-h-[44px] px-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer"
-              >
-                <span className="truncate">Use {sessionClip.filename}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const playheadPct =
     duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
@@ -955,7 +832,7 @@ export function ASRStopwatchTool({
       : 100;
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-zinc-950 text-zinc-100">
       <input
         ref={replaceInputRef}
         type="file"
@@ -968,17 +845,32 @@ export function ASRStopwatchTool({
         }}
       />
 
-      {/* Left: Flexible Zero-Scroll Video Stage + Scrubber + Single-Line 1f Transport */}
-      <div className="flex-1 lg:flex-[3] flex flex-col min-h-0 min-w-0 bg-black lg:border-r border-zinc-800">
-        <div
-          onWheel={handleStageWheel}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              handlePlayPause();
-            }
-          }}
-          className="relative w-full flex-1 min-h-[130px] bg-black flex items-center justify-center overflow-hidden cursor-pointer select-none"
-        >
+      {/* Full-Bleed Zero-Scroll Video Stage */}
+      <div
+        onWheel={handleStageWheel}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(true);
+        }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) loadFile(f);
+        }}
+        onClick={(e) => {
+          if (videoUrl && e.target === e.currentTarget) {
+            handlePlayPause();
+          }
+        }}
+        className={cn(
+          "relative w-full flex-1 min-h-[140px] bg-black flex items-center justify-center overflow-hidden select-none",
+          videoUrl && "cursor-pointer",
+          isDraggingFile && "ring-2 ring-inset ring-white",
+        )}
+      >
+        {videoUrl ? (
           <canvas
             ref={canvasRef}
             onPointerDown={handleCanvasPointerDown}
@@ -993,74 +885,126 @@ export function ASRStopwatchTool({
               isHoveringHud ? "cursor-move" : "cursor-pointer",
             )}
           />
+        ) : (
+          <div className="absolute inset-0 p-2.5 sm:p-4 flex flex-col items-center justify-center gap-2.5">
+            <label
+              className={cn(
+                "group w-full h-full rounded-xl border border-dashed flex flex-col items-center justify-center gap-2 p-4 text-center transition-colors cursor-pointer",
+                "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-white",
+                isDraggingFile
+                  ? "border-white bg-zinc-900/80"
+                  : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-600 hover:bg-zinc-900/40",
+              )}
+            >
+              <input
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm,video/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) loadFile(f);
+                  e.target.value = "";
+                }}
+              />
+              <span className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-900 group-hover:border-zinc-600 text-zinc-200 group-hover:text-white inline-flex items-center justify-center transition-colors">
+                <Upload size={18} />
+              </span>
+              <span className="text-sm font-semibold text-white">
+                Add video
+              </span>
+              <span className="text-xs text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                Click container or drop MP4 / MOV
+              </span>
+            </label>
 
-          {videoError && (
-            <div className="absolute inset-0 z-20 bg-black/90 p-5 flex flex-col items-center justify-center gap-2 text-left max-w-md mx-auto">
-              <AlertTriangle size={22} className="text-red-400 self-start" />
-              <p className="text-sm font-semibold text-red-300">
-                Unable to decode video
-              </p>
-              <p className="text-xs text-zinc-300 leading-relaxed">
-                {videoError}
-              </p>
-            </div>
-          )}
+            {sessionClip?.file && (
+              <button
+                type="button"
+                onClick={() =>
+                  loadFile(sessionClip.file, {
+                    startSec: sessionClip.startSec,
+                    stopSec: sessionClip.stopSec,
+                    label: sessionClip.label,
+                    courseName: sessionClip.courseName,
+                  })
+                }
+                className="min-h-[38px] px-3.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer shrink-0"
+              >
+                <span className="truncate">Use {sessionClip.filename}</span>
+              </button>
+            )}
+          </div>
+        )}
 
-          <video
-            ref={videoRef}
-            src={videoUrl}
-            preload="auto"
-            playsInline
-            muted={isMuted}
-            controls={false}
-            className={OFFSCREEN_DECODER_VIDEO_CLASS}
-            onLoadedMetadata={(e) => {
-              const v = e.currentTarget;
-              const dur = Number.isFinite(v.duration) ? v.duration : 0;
-              setDuration(dur);
-              if (v.videoWidth > 0 && v.videoHeight > 0) {
-                setVideoDims({ width: v.videoWidth, height: v.videoHeight });
-                setVerticalSafeHud(v.videoHeight > v.videoWidth);
-                setVideoError(null);
-                drawCanvasFrame(v.currentTime);
-              } else {
-                setVideoError(
-                  "Browser could not decode this video codec. Open in Safari or use standard H.264.",
-                );
-              }
-            }}
-            onLoadedData={() => drawCanvasFrame()}
-            onCanPlay={() => drawCanvasFrame()}
-            onSeeked={(e) => {
-              setCurrentTime(e.currentTarget.currentTime);
-              drawCanvasFrame(e.currentTarget.currentTime);
-            }}
-            onEnded={(e) => {
-              allowOutsideTrimEndRef.current = false;
-              if (!isPlayingRef.current || isScrubbingRef.current) {
-                if (!isPlayingRef.current) setIsPlaying(false);
-                return;
-              }
-              const v = e.currentTarget;
-              const loopStart = isTrimmed ? resolvedTrim.startSec : 0;
-              v.currentTime = loopStart;
-              setCurrentTime(loopStart);
-              drawCanvasFrame(loopStart);
-              void v.play().catch(() => setIsPlaying(false));
-            }}
-            onError={() =>
+        {videoError && (
+          <div className="absolute inset-0 z-20 bg-black/90 p-5 flex flex-col items-center justify-center gap-2 text-left max-w-md mx-auto">
+            <AlertTriangle size={22} className="text-red-400 self-start" />
+            <p className="text-sm font-semibold text-red-300">
+              Unable to decode video
+            </p>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              {videoError}
+            </p>
+          </div>
+        )}
+
+        <video
+          ref={videoRef}
+          src={videoUrl || undefined}
+          preload="auto"
+          playsInline
+          muted={isMuted}
+          controls={false}
+          className={OFFSCREEN_DECODER_VIDEO_CLASS}
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            const dur = Number.isFinite(v.duration) ? v.duration : 0;
+            setDuration(dur);
+            if (v.videoWidth > 0 && v.videoHeight > 0) {
+              setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+              setVerticalSafeHud(v.videoHeight > v.videoWidth);
+              setVideoError(null);
+              drawCanvasFrame(v.currentTime);
+            } else {
               setVideoError(
-                "Browser could not decode this video file. Try Safari or another clip.",
-              )
+                "Browser could not decode this video codec. Open in Safari or use standard H.264.",
+              );
             }
-          />
-        </div>
+          }}
+          onLoadedData={() => drawCanvasFrame()}
+          onCanPlay={() => drawCanvasFrame()}
+          onSeeked={(e) => {
+            setCurrentTime(e.currentTarget.currentTime);
+            drawCanvasFrame(e.currentTarget.currentTime);
+          }}
+          onEnded={(e) => {
+            allowOutsideTrimEndRef.current = false;
+            if (!isPlayingRef.current || isScrubbingRef.current) {
+              if (!isPlayingRef.current) setIsPlaying(false);
+              return;
+            }
+            const v = e.currentTarget;
+            const loopStart = isTrimmed ? resolvedTrim.startSec : 0;
+            v.currentTime = loopStart;
+            setCurrentTime(loopStart);
+            drawCanvasFrame(loopStart);
+            void v.play().catch(() => setIsPlaying(false));
+          }}
+          onError={() => {
+            if (!videoUrl) return;
+            setVideoError(
+              "Browser could not decode this video file. Try Safari or another clip.",
+            );
+          }}
+        />
+      </div>
 
-        {/* Compact Scrubber + Single-Line 1f & Custom Trim Transport */}
-        <div className="px-3 sm:px-4 py-2 border-t border-zinc-800 bg-zinc-950 flex flex-col gap-1.5 shrink-0">
+      {/* Unified Compact Bottom Dock: Scrubber + Transport (with inline HUD Settings icon) + Start/Stop */}
+      <div className="px-2.5 sm:px-3.5 lg:px-5 py-2 border-t border-zinc-800 bg-zinc-950 shrink-0">
+        <div className="w-full max-w-6xl mx-auto flex flex-col gap-1.5">
           {/* Timeline Scrubber */}
-          <div className="flex items-center gap-2.5">
-            <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="font-mono tabular-nums text-xs text-zinc-300 w-10 shrink-0">
               {formatAnnotatorTimer(currentTime)}
             </span>
 
@@ -1089,9 +1033,9 @@ export function ASRStopwatchTool({
               onLostPointerCapture={() => {
                 isScrubbingRef.current = false;
               }}
-              className="relative flex-1 h-8 flex items-center cursor-pointer touch-none"
+              className="relative flex-1 h-5 flex items-center cursor-pointer touch-none"
             >
-              <div className="relative w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+              <div className="relative w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                 {isTrimmed && (
                   <div
                     className="absolute top-0 bottom-0 bg-white/30"
@@ -1116,12 +1060,12 @@ export function ASRStopwatchTool({
                 <>
                   <div
                     title={`In: ${formatAnnotatorTimer(resolvedTrim.startSec)}`}
-                    className="absolute top-1.5 bottom-1.5 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
+                    className="absolute top-1 bottom-1 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
                     style={{ left: `${trimInPct}%` }}
                   />
                   <div
                     title={`Out: ${formatAnnotatorTimer(resolvedTrim.endSec)}`}
-                    className="absolute top-1.5 bottom-1.5 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
+                    className="absolute top-1 bottom-1 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
                     style={{ left: `${trimOutPct}%` }}
                   />
                 </>
@@ -1130,25 +1074,25 @@ export function ASRStopwatchTool({
               {startPct !== null && (
                 <div
                   title={`Start: ${formatAnnotatorTimer(startSec ?? 0)}`}
-                  className="absolute top-1 bottom-1 w-1 rounded-full bg-emerald-400 -translate-x-1/2 pointer-events-none"
+                  className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-emerald-400 -translate-x-1/2 pointer-events-none"
                   style={{ left: `${startPct}%` }}
                 />
               )}
               {stopPct !== null && (
                 <div
                   title={`Stop: ${formatAnnotatorTimer(stopSec ?? 0)}`}
-                  className="absolute top-1 bottom-1 w-1 rounded-full bg-red-500 -translate-x-1/2 pointer-events-none"
+                  className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-red-500 -translate-x-1/2 pointer-events-none"
                   style={{ left: `${stopPct}%` }}
                 />
               )}
 
               <div
-                className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-white shadow -translate-x-1/2 pointer-events-none"
+                className="absolute top-0 bottom-0 w-1 rounded-full bg-white shadow -translate-x-1/2 pointer-events-none"
                 style={{ left: `${playheadPct}%` }}
               />
             </div>
 
-            <span className="font-mono tabular-nums text-xs text-zinc-500 w-11 text-right shrink-0">
+            <span className="font-mono tabular-nums text-xs text-zinc-500 w-10 text-right shrink-0">
               {formatAnnotatorTimer(
                 isTrimmed
                   ? resolvedTrim.endSec - resolvedTrim.startSec
@@ -1157,11 +1101,13 @@ export function ASRStopwatchTool({
             </span>
           </div>
 
-          {/* Strictly Single-Line Transport: [< 1f] [Play] [1f >] [In | Out] --- [1x] [Audio] [Options] */}
-          <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar flex-nowrap">
-            <div className="flex items-center gap-1 shrink-0">
+          {/* Transport + Timing Grid: 2 rows on mobile (Transport line + Start/Stop line), 1 unified row on desktop */}
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[1fr_minmax(280px,360px)_1fr] items-center gap-x-1 gap-y-1.5">
+            {/* Left Transport: [< 1f] [Play] [1f >] [In | Out] */}
+            <div className="min-w-0 overflow-x-auto no-scrollbar flex items-center gap-1 flex-nowrap">
               <button
                 type="button"
+                disabled={!videoUrl}
                 aria-label="Back 1 frame"
                 title="Back 1 frame — hold to scrub (Left arrow)"
                 onPointerDown={(e) => startHoldPointerDown(-1, e)}
@@ -1169,24 +1115,26 @@ export function ASRStopwatchTool({
                 onPointerLeave={stopHold}
                 onPointerCancel={stopHold}
                 onClick={() => handleClickFallback(-1)}
-                className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+                className="min-w-[40px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap shrink-0"
               >
-                <ChevronLeft size={14} />
+                <ChevronLeft size={13} />
                 <span>1f</span>
               </button>
 
               <button
                 type="button"
+                disabled={!videoUrl}
                 onClick={handlePlayPause}
                 aria-label={isPlaying ? "Pause" : "Play"}
                 title="Play / Pause (Space)"
-                className="min-w-[46px] min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
+                className="min-w-[42px] h-10 sm:h-9 px-2.5 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
               >
-                {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+                {isPlaying ? <Pause size={15} /> : <Play size={15} />}
               </button>
 
               <button
                 type="button"
+                disabled={!videoUrl}
                 aria-label="Forward 1 frame"
                 title="Forward 1 frame — hold to scrub (Right arrow)"
                 onPointerDown={(e) => startHoldPointerDown(1, e)}
@@ -1194,20 +1142,21 @@ export function ASRStopwatchTool({
                 onPointerLeave={stopHold}
                 onPointerCancel={stopHold}
                 onClick={() => handleClickFallback(1)}
-                className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+                className="min-w-[40px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap shrink-0"
               >
                 <span>1f</span>
-                <ChevronRight size={14} />
+                <ChevronRight size={13} />
               </button>
 
               {/* Optional Custom Trim In / Out (defaults to untrimmed) */}
-              <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden min-h-[44px] text-xs font-medium shrink-0">
+              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-10 sm:h-9 text-xs font-medium shrink-0">
                 <button
                   type="button"
+                  disabled={!videoUrl}
                   onClick={handleSetTrimIn}
                   title="Set trim start at current frame (Key I)"
                   className={cn(
-                    "px-2.5 min-h-[44px] cursor-pointer transition-colors whitespace-nowrap",
+                    "px-2 h-full cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
                     resolvedTrim.startSec > 0.04
                       ? "bg-zinc-800 text-white font-semibold"
                       : "text-zinc-300 hover:text-white",
@@ -1217,10 +1166,11 @@ export function ASRStopwatchTool({
                 </button>
                 <button
                   type="button"
+                  disabled={!videoUrl}
                   onClick={handleSetTrimOut}
                   title="Set trim end at current frame (Key O)"
                   className={cn(
-                    "px-2.5 min-h-[44px] border-l border-zinc-800 cursor-pointer transition-colors whitespace-nowrap",
+                    "px-2 h-full border-l border-zinc-800 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed",
                     duration > 0 && resolvedTrim.endSec < duration - 0.04
                       ? "bg-zinc-800 text-white font-semibold"
                       : "text-zinc-300 hover:text-white",
@@ -1234,20 +1184,114 @@ export function ASRStopwatchTool({
                     onClick={handleResetTrim}
                     title="Clear custom trim"
                     aria-label="Reset trim"
-                    className="px-2 min-h-[44px] border-l border-zinc-800 text-zinc-400 hover:text-white cursor-pointer inline-flex items-center justify-center"
+                    className="px-1.5 h-full border-l border-zinc-800 text-zinc-400 hover:text-white cursor-pointer inline-flex items-center justify-center"
                   >
-                    <X size={13} />
+                    <X size={12} />
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            {/* Start (Green Light) & Stop (Red Light): dedicated 2nd row on mobile, centered inline on lg+ */}
+            <div className="col-span-2 row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1 grid grid-cols-2 gap-1.5">
+              {startSec === null ? (
+                <button
+                  type="button"
+                  disabled={!videoUrl}
+                  onClick={handleMarkStart}
+                  title="Mark Start at current frame (Key 1)"
+                  className="h-10 sm:h-9 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Timer size={13} />
+                  <span>Start</span>
+                </button>
+              ) : (
+                <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-emerald-500/50 bg-emerald-500/15 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={handleMarkStart}
+                    title="Update Start to current frame (Key 1)"
+                    className="px-2 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                  >
+                    Start
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekTo(startSec, false)}
+                    title="Jump to Start frame"
+                    className="flex-1 px-1 border-l border-emerald-500/25 font-mono tabular-nums text-xs text-emerald-300 hover:text-white hover:bg-emerald-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                  >
+                    {formatAnnotatorTimer(startSec)}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Clear start mark"
+                    title="Clear start mark"
+                    onClick={() => {
+                      setStartSec(null);
+                      setStopSec(null);
+                    }}
+                    className="w-7 border-l border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+
+              {stopSec === null ? (
+                <button
+                  type="button"
+                  disabled={!videoUrl}
+                  onClick={handleMarkFinish}
+                  title="Mark Stop at current frame (Key 2)"
+                  className={cn(
+                    "h-10 sm:h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed",
+                    startSec !== null
+                      ? "border-white bg-white text-zinc-950 hover:bg-zinc-200"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
+                  )}
+                >
+                  <Flag size={13} />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-red-500/50 bg-red-500/15 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={handleMarkFinish}
+                    title="Update Stop to current frame (Key 2)"
+                    className="px-2 text-red-200 hover:bg-red-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                  >
+                    Stop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekTo(stopSec, false)}
+                    title="Jump to Stop frame"
+                    className="flex-1 px-1 border-l border-red-500/25 font-mono tabular-nums text-xs text-red-300 hover:text-white hover:bg-red-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                  >
+                    {formatAnnotatorTimer(stopSec)}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Clear stop mark"
+                    title="Clear stop mark"
+                    onClick={() => setStopSec(null)}
+                    className="w-7 border-l border-red-500/30 text-red-300 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Right Utilities (outside overflow-x-auto so HUD popover never clips): [1x] [Mute] [HUD Settings] */}
+            <div className="col-start-2 row-start-1 lg:col-start-3 flex items-center justify-end gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
                 title="Cycle speed (S)"
-                className="min-w-[42px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
+                className="min-w-[38px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap"
               >
                 {playbackRate}x
               </button>
@@ -1256,316 +1300,109 @@ export function ASRStopwatchTool({
                 type="button"
                 onClick={() => setIsMuted((m) => !m)}
                 aria-label={isMuted ? "Unmute preview" : "Mute preview"}
-                className="min-w-[42px] min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                className="w-10 sm:w-9 h-10 sm:h-9 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
               >
-                {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
               </button>
+
+              <div ref={hudMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setHudMenuOpen((v) => !v)}
+                  aria-label="Stopwatch options"
+                  aria-expanded={hudMenuOpen}
+                  title={`Stopwatch HUD options (${hudScale.toFixed(2)}×)`}
+                  className={cn(
+                    "w-10 sm:w-9 h-10 sm:h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer",
+                    hudMenuOpen
+                      ? "border-white bg-zinc-800 text-white"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
+                  )}
+                >
+                  <Settings size={14} />
+                </button>
+
+                {hudMenuOpen && (
+                  <div className="absolute right-0 bottom-full mb-1.5 z-50 w-60 sm:w-64 rounded-xl border border-zinc-800 bg-zinc-950 p-3 shadow-2xl flex flex-col gap-2.5 text-xs text-zinc-200">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-300">Position</span>
+                      <select
+                        id="stopwatch-corner-select"
+                        aria-label="Timer position"
+                        value={hudPosition}
+                        onChange={(e) =>
+                          setHudPosition(e.target.value as StopwatchHudPosition)
+                        }
+                        className="h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-900 text-base text-white [color-scheme:dark] outline-none focus:border-zinc-500 cursor-pointer"
+                      >
+                        {HUD_POSITIONS.map((pos) => (
+                          <option
+                            key={pos.id}
+                            value={pos.id}
+                            className="bg-zinc-950 text-zinc-100"
+                          >
+                            {pos.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-zinc-300 shrink-0">Size</span>
+                      <input
+                        type="range"
+                        aria-label="Timer size"
+                        min={HUD_SCALE_MIN}
+                        max={HUD_SCALE_MAX}
+                        step={HUD_SCALE_STEP}
+                        value={hudScale}
+                        onChange={(e) =>
+                          setHudScale(clampHudScale(Number(e.target.value)))
+                        }
+                        className="flex-1 min-w-0 accent-white text-base cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setHudScale(1)}
+                        title="Reset timer size to 1.00×"
+                        className="h-7 px-1.5 rounded-md border border-zinc-800 bg-zinc-900 hover:border-zinc-600 font-mono tabular-nums text-[11px] text-zinc-200 hover:text-white cursor-pointer shrink-0"
+                      >
+                        {hudScale.toFixed(2)}×
+                      </button>
+                    </div>
+
+                    {isPortrait && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-300">Safe area</span>
+                        <button
+                          type="button"
+                          onClick={() => setVerticalSafeHud((v) => !v)}
+                          className={cn(
+                            "px-2.5 h-7 rounded-md border font-medium cursor-pointer transition-colors",
+                            verticalSafeHud
+                              ? "bg-white text-zinc-950 border-white font-semibold"
+                              : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200",
+                          )}
+                        >
+                          {verticalSafeHud ? "On" : "Off"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Right / Bottom: Zero-Scroll Timing, Start/Stop, Visible Title & HUD Controls + Export Popout Trigger */}
-      <aside className="w-full lg:w-[380px] xl:w-[410px] shrink-0 lg:overflow-y-auto p-2.5 sm:p-3.5 lg:p-4 flex flex-col gap-2.5 text-left bg-zinc-950 border-t lg:border-t-0 border-zinc-800">
-        <div
-          className={cn(
-            "rounded-2xl border bg-zinc-900/60 p-2.5 sm:p-3.5 flex flex-col gap-2 transition-colors",
-            clockState.state === "finished"
-              ? "border-red-500/45"
-              : clockState.state === "running"
-                ? "border-emerald-500/45"
-                : "border-zinc-800",
-          )}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono tabular-nums text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              {formatAnnotatorTimer(clockState.elapsedSec)}
-            </span>
-
-            <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-              {matchedCourse && (
-                <div
-                  role="group"
-                  aria-label="Course record division"
-                  className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-8 font-mono text-[11px] font-semibold"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setDivision("M")}
-                    aria-pressed={division === "M"}
-                    title={
-                      division === "M" && courseRecordSec !== null
-                        ? `Men's CR: ${courseRecordSec.toFixed(2)}s`
-                        : "Grade against Men's Course Record"
-                    }
-                    className={cn(
-                      "px-2 h-full cursor-pointer transition-colors",
-                      division === "M"
-                        ? "bg-white text-zinc-950"
-                        : "text-zinc-400 hover:text-white",
-                    )}
-                  >
-                    M
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDivision("F")}
-                    aria-pressed={division === "F"}
-                    title={
-                      division === "F" && courseRecordSec !== null
-                        ? `Women's CR: ${courseRecordSec.toFixed(2)}s`
-                        : "Grade against Women's Course Record"
-                    }
-                    className={cn(
-                      "px-2 h-full border-l border-zinc-800 cursor-pointer transition-colors",
-                      division === "F"
-                        ? "bg-white text-zinc-950"
-                        : "text-zinc-400 hover:text-white",
-                    )}
-                  >
-                    F
-                  </button>
-                </div>
-              )}
-
-              {predictedLq !== null ? (
-                <span
-                  className={cn(
-                    "font-mono tabular-nums text-xs font-semibold shrink-0",
-                    beatsCr ? "text-amber-300" : "text-emerald-400",
-                  )}
-                >
-                  {predictedLq.toFixed(2)} LQ
-                  {beatsCr
-                    ? crDeltaSec !== null
-                      ? ` · NEW CR (${crDeltaSec.toFixed(2)}s)`
-                      : " · NEW CR"
-                    : ""}
-                </span>
-              ) : (
-                resTag && (
-                  <span className="font-mono tabular-nums text-xs text-zinc-500 shrink-0">
-                    {resTag} · {fps}fps
-                  </span>
-                )
-              )}
-            </div>
-          </div>
-
-          {/* 1-Row Start (Green Light) & Stop (Red Light) */}
-          <div className="grid grid-cols-2 gap-2">
-            {startSec === null ? (
-              <button
-                type="button"
-                onClick={handleMarkStart}
-                title="Mark Start at current frame (Key 1)"
-                className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Timer size={14} />
-                <span>Start</span>
-              </button>
-            ) : (
-              <div className="flex items-stretch min-h-[44px] rounded-xl border border-emerald-500/50 bg-emerald-500/15 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={handleMarkStart}
-                  title="Update Start to current frame (Key 1)"
-                  className="px-2.5 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                >
-                  Start
-                </button>
-                <button
-                  type="button"
-                  onClick={() => seekTo(startSec, false)}
-                  title="Jump to Start frame"
-                  className="flex-1 px-1.5 border-l border-emerald-500/25 font-mono tabular-nums text-xs text-emerald-300 hover:text-white hover:bg-emerald-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                >
-                  {formatAnnotatorTimer(startSec)}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Clear start mark"
-                  title="Clear start mark"
-                  onClick={() => {
-                    setStartSec(null);
-                    setStopSec(null);
-                  }}
-                  className="w-8 border-l border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            )}
-
-            {stopSec === null ? (
-              <button
-                type="button"
-                onClick={handleMarkFinish}
-                title="Mark Stop at current frame (Key 2)"
-                className={cn(
-                  "min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer",
-                  startSec !== null
-                    ? "border-white bg-white text-zinc-950 hover:bg-zinc-200"
-                    : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
-                )}
-              >
-                <Flag size={14} />
-                <span>Stop</span>
-              </button>
-            ) : (
-              <div className="flex items-stretch min-h-[44px] rounded-xl border border-red-500/50 bg-red-500/15 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={handleMarkFinish}
-                  title="Update Stop to current frame (Key 2)"
-                  className="px-2.5 text-red-200 hover:bg-red-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                >
-                  Stop
-                </button>
-                <button
-                  type="button"
-                  onClick={() => seekTo(stopSec, false)}
-                  title="Jump to Stop frame"
-                  className="flex-1 px-1.5 border-l border-red-500/25 font-mono tabular-nums text-xs text-red-300 hover:text-white hover:bg-red-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                >
-                  {formatAnnotatorTimer(stopSec)}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Clear stop mark"
-                  title="Clear stop mark"
-                  onClick={() => setStopSec(null)}
-                  className="w-8 border-l border-red-500/30 text-red-300 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Visible 1-Row Overlay Course / Title Input (16px text-base prevents iOS Safari zoom) */}
-          <div className="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
-            <input
-              id="stopwatch-label-input"
-              aria-label="Course or overlay title"
-              type="text"
-              list="asr-stopwatch-courses"
-              value={labelText}
-              onChange={(e) => setLabelText(e.target.value)}
-              placeholder="Course or title..."
-              className="flex-1 min-w-0 h-9 px-3 rounded-xl border border-zinc-800 bg-zinc-950 text-base text-white placeholder:text-zinc-500 focus:border-zinc-500 outline-none"
-            />
-            <datalist id="asr-stopwatch-courses">
-              {courseList.map((c) => (
-                <option key={c.name} value={c.name} />
-              ))}
-            </datalist>
-            <button
-              type="button"
-              onClick={() => setShowOverlayLabel((v) => !v)}
-              title="Toggle title on video overlay"
-              className={cn(
-                "h-9 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0",
-                showOverlayLabel
-                  ? "border-zinc-700 bg-zinc-950 text-zinc-200 hover:text-white"
-                  : "border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300",
-              )}
-            >
-              {showOverlayLabel ? "Title on" : "Title off"}
-            </button>
-          </div>
-
-          {/* 1-Line Timer Position + Seamless Continuous Size Slider + Portrait Safe Area */}
-          <div className="flex items-center gap-1.5">
-            <select
-              id="stopwatch-corner-select"
-              aria-label="Timer position"
-              title="Timer position (or drag timer directly on video)"
-              value={hudPosition}
-              onChange={(e) =>
-                setHudPosition(e.target.value as StopwatchHudPosition)
-              }
-              className="h-9 px-2.5 rounded-xl border border-zinc-800 bg-zinc-950 text-base text-white [color-scheme:dark] outline-none focus:border-zinc-500 cursor-pointer shrink-0"
-            >
-              {HUD_POSITIONS.map((pos) => (
-                <option
-                  key={pos.id}
-                  value={pos.id}
-                  className="bg-zinc-950 text-zinc-100"
-                >
-                  {pos.label}
-                </option>
-              ))}
-            </select>
-
-            <input
-              type="range"
-              aria-label="Timer size"
-              title="Scale timer size (+ / - keys)"
-              min={HUD_SCALE_MIN}
-              max={HUD_SCALE_MAX}
-              step={HUD_SCALE_STEP}
-              value={hudScale}
-              onChange={(e) => setHudScale(clampHudScale(Number(e.target.value)))}
-              className="flex-1 min-w-0 accent-white text-base cursor-pointer"
-            />
-
-            <button
-              type="button"
-              onClick={() => setHudScale(1)}
-              title="Reset timer size to 1.00×"
-              className="h-9 px-2 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 font-mono tabular-nums text-xs text-zinc-200 hover:text-white cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              {hudScale.toFixed(2)}×
-            </button>
-
-            {isPortrait && (
-              <button
-                type="button"
-                onClick={() => setVerticalSafeHud((v) => !v)}
-                title="Keep timer clear of vertical Reels/Shorts chrome"
-                className={cn(
-                  "h-9 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0",
-                  verticalSafeHud
-                    ? "border-zinc-700 bg-zinc-950 text-zinc-200 hover:text-white"
-                    : "border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300",
-                )}
-              >
-                Safe
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Primary Export Button -> Opens Unified 4K Native-FPS Export Popout */}
-        <button
-          type="button"
-          disabled={startSec === null}
-          onClick={() => {
-            if (videoRef.current && !videoRef.current.paused) {
-              videoRef.current.pause();
-            }
-            setIsPlaying(false);
-            setShowExportModal(true);
-          }}
-          className="w-full min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-        >
-          <Download size={15} />
-          <span>Export</span>
-        </button>
-      </aside>
-
       {showExportModal && (
         <VideoLabExportModal
-          subtitle={`${
-            matchedCourse?.name || labelText.trim() || filename
-          } · ${(isTrimmed
+          subtitle={`${filename} · ${(isTrimmed
             ? resolvedTrim.endSec - resolvedTrim.startSec
             : duration
           ).toFixed(2)}s${isTrimmed ? " (trimmed)" : ""}`}
-          shareTitle={
-            matchedCourse?.name || labelText.trim() || "APEX SPEED RUN"
-          }
+          shareTitle="APEX SPEED RUN"
           webCodecsSupported={webCodecsSupported}
           canvasWidth={srcW}
           canvasHeight={srcH}

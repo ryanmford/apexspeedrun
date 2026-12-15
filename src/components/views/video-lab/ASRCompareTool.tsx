@@ -9,8 +9,6 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Columns2,
-  Download,
   Flag,
   Pause,
   Play,
@@ -60,6 +58,7 @@ import {
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
 import { VideoLabExportModal } from "./VideoLabExportModal";
+import type { VideoLabHeaderConfig } from "./VideoLabHeader";
 
 export interface ASRCompareToolProps {
   initialFiles?: File[] | null;
@@ -68,6 +67,7 @@ export interface ASRCompareToolProps {
   onConsumePromotedClip?: () => void;
   sessionClip?: VideoLabSharedClip | null;
   onSessionClipChange?: (clip: VideoLabSharedClip | null) => void;
+  onRegisterHeaderConfig?: (config: VideoLabHeaderConfig | null) => void;
 }
 
 const SLOT_LABELS = ["Run A", "Run B", "Run C", "Run D"] as const;
@@ -118,6 +118,7 @@ export function ASRCompareTool({
   onConsumePromotedClip,
   sessionClip,
   onSessionClipChange,
+  onRegisterHeaderConfig,
 }: ASRCompareToolProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
@@ -176,6 +177,8 @@ export function ASRCompareTool({
   const [exportFps, setExportFps] = useState<24 | 30 | 60>(60);
   const userOverrodeFpsRef = useRef(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [showHudMenu, setShowHudMenu] = useState(false);
+  const hudMenuRef = useRef<HTMLDivElement>(null);
 
   // Transport mode: "synced" (Race) locks all clips around t_rel = 0.00; "clip" (Edit) scrubs activeSlotIdx
   const [transportMode, setTransportMode] = useState<"clip" | "synced">("clip");
@@ -297,22 +300,28 @@ export function ASRCompareTool({
   const isScrubbingRef = useRef(false);
   const allowOutsideTrimEndRef = useRef(false);
 
-  const handleChangeSlotCount = (nextCount: 2 | 3 | 4) => {
-    userPickedLayoutRef.current = true;
-    setSlotCount(nextCount);
-    if (activeSlotIdx >= nextCount) {
-      setActiveSlotIdx(nextCount - 1);
-    }
-    if (!isLayoutValidForCount(layout, nextCount)) {
-      setLayout(getDefaultCompareLayout(nextCount, aspect));
-    }
-  };
+  const handleChangeSlotCount = useCallback(
+    (nextCount: 2 | 3 | 4) => {
+      userPickedLayoutRef.current = true;
+      setSlotCount(nextCount);
+      if (activeSlotIdx >= nextCount) {
+        setActiveSlotIdx(nextCount - 1);
+      }
+      if (!isLayoutValidForCount(layout, nextCount)) {
+        setLayout(getDefaultCompareLayout(nextCount, aspect));
+      }
+    },
+    [activeSlotIdx, layout, aspect],
+  );
 
-  const handleChangeAspect = (nextAspect: CompareAspectPreset) => {
-    userPickedLayoutRef.current = true;
-    setAspect(nextAspect);
-    setLayout(getDefaultCompareLayout(slotCount, nextAspect));
-  };
+  const handleChangeAspect = useCallback(
+    (nextAspect: CompareAspectPreset) => {
+      userPickedLayoutRef.current = true;
+      setAspect(nextAspect);
+      setLayout(getDefaultCompareLayout(slotCount, nextAspect));
+    },
+    [slotCount],
+  );
 
   const updateSlot = useCallback(
     (index: number, patch: Partial<CompareClipSpec>) => {
@@ -1770,7 +1779,10 @@ export function ASRCompareTool({
     }
   };
 
-  const layoutOptions = getCompareLayoutsForCount(slotCount);
+  const layoutOptions = useMemo(
+    () => getCompareLayoutsForCount(slotCount),
+    [slotCount],
+  );
   const activeDuration =
     transportMode === "clip"
       ? getEffectiveDuration(activeSlot, videoRefs.current[activeSlotIdx])
@@ -1850,12 +1862,6 @@ export function ASRCompareTool({
   const activeSlotHasStart = Boolean(
     activeSlot && (activeSlot.startMarked || activeSlot.syncSec > 0.005),
   );
-  const activeRunSplit =
-    activeSlot &&
-    activeSlot.finishSec !== null &&
-    activeSlot.finishSec > activeSlot.syncSec
-      ? activeSlot.finishSec - activeSlot.syncSec
-      : null;
 
   const firstVisibleErrorIdx = visibleSlots.findIndex((_, i) =>
     Boolean(slotErrors[i]),
@@ -1865,6 +1871,153 @@ export function ASRCompareTool({
     () => resolveCompareCanvasDimensions(aspect, exportMaxDim),
     [aspect, exportMaxDim],
   );
+
+  useEffect(() => {
+    if (!showHudMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        hudMenuRef.current &&
+        !hudMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowHudMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowHudMenu(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showHudMenu]);
+
+  const layoutSwitcherGroup = useMemo(
+    () => (
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div
+          role="group"
+          aria-label="Number of clips"
+          className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
+        >
+          {([2, 3, 4] as const).map((cnt) => (
+            <button
+              key={cnt}
+              type="button"
+              aria-label={`${cnt} clips`}
+              onClick={() => handleChangeSlotCount(cnt)}
+              className={cn(
+                "h-7 px-2 text-xs font-mono font-medium transition-colors whitespace-nowrap cursor-pointer",
+                slotCount === cnt
+                  ? "bg-white text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-white",
+              )}
+            >
+              {cnt}
+            </button>
+          ))}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Canvas aspect ratio"
+          className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
+        >
+          {ASPECT_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => handleChangeAspect(opt.id)}
+              className={cn(
+                "h-7 px-2 text-xs font-mono font-medium transition-colors whitespace-nowrap cursor-pointer",
+                aspect === opt.id
+                  ? "bg-white text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-white",
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Grid layout"
+          className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
+        >
+          {layoutOptions.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                userPickedLayoutRef.current = true;
+                setLayout(opt.id);
+              }}
+              className={cn(
+                "h-7 px-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                layout === opt.id
+                  ? "bg-white text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-white",
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    ),
+    [
+      slotCount,
+      aspect,
+      layout,
+      layoutOptions,
+      handleChangeSlotCount,
+      handleChangeAspect,
+    ],
+  );
+
+  const handleTriggerMultiLoad = useCallback(() => {
+    multiFileInputRef.current?.click();
+  }, []);
+
+  const handleOpenCompareExportModal = useCallback(() => {
+    pauseAllVideos();
+    setShowExportModal(true);
+  }, [pauseAllVideos]);
+
+  const compareHeaderConfig = useMemo<VideoLabHeaderConfig>(
+    () => ({
+      centerContent: layoutSwitcherGroup,
+      secondaryAction: {
+        label: loadedCount === 0 ? "Load videos" : "Add",
+        disabled: isExporting,
+        onClick: handleTriggerMultiLoad,
+      },
+      primaryAction: {
+        label: "Export",
+        disabled: loadedCount < 2 || isExporting,
+        onClick: handleOpenCompareExportModal,
+      },
+    }),
+    [
+      layoutSwitcherGroup,
+      loadedCount,
+      isExporting,
+      handleTriggerMultiLoad,
+      handleOpenCompareExportModal,
+    ],
+  );
+
+  useEffect(() => {
+    onRegisterHeaderConfig?.(compareHeaderConfig);
+  }, [onRegisterHeaderConfig, compareHeaderConfig]);
+
+  useEffect(() => {
+    return () => {
+      onRegisterHeaderConfig?.(null);
+    };
+  }, [onRegisterHeaderConfig]);
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden bg-zinc-950 text-zinc-100 relative">
@@ -1962,9 +2115,22 @@ export function ASRCompareTool({
         }}
       />
 
-      {loadedCount === 0 ? (
-        /* Clean Unified Empty-State Arrival Card (matching Stopwatch & Checkpoints) */
+      {/* Left: Mobile-only Compact Layout Strip + Maximized Composite Stage + Slim 1f Transport */}
+      <div className="flex-1 lg:flex-[3] flex flex-col min-h-0 min-w-0 bg-black lg:border-r border-zinc-800">
+        {/* Mobile-only layout strip (hoisted into 44px VideoLabHeader on md+) */}
+        <div className="md:hidden px-2.5 py-1 border-b border-zinc-800 bg-zinc-950 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          {layoutSwitcherGroup}
+        </div>
+
+        {/* Flexible Zero-Scroll Composite Canvas Stage */}
         <div
+          onWheel={(e) => {
+            if (loadedCount === 0) return;
+            if (Math.abs(e.deltaY) > 2) {
+              e.preventDefault();
+              stepFrames(e.deltaY > 0 ? 1 : -1);
+            }
+          }}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDraggingEmpty(true);
@@ -1974,803 +2140,228 @@ export function ASRCompareTool({
             e.preventDefault();
             setIsDraggingEmpty(false);
             const files = Array.from(e.dataTransfer.files || []).slice(0, 4);
-            if (files.length > 0) loadBatchFiles(files);
+            if (files.length === 0) return;
+            if (files.length >= 2) {
+              loadBatchFiles(files);
+              return;
+            }
+            const hit = hitTestCellIndex(e.clientX, e.clientY);
+            loadFileIntoSlot(hit ? hit.idx : activeSlotIdx, files[0]);
           }}
-          className="flex-1 min-h-0 flex items-center justify-center p-4 sm:p-8 bg-zinc-950 text-zinc-100"
+          className={cn(
+            "relative w-full flex-1 min-h-[140px] bg-black p-0.5 sm:p-1.5 flex items-center justify-center overflow-hidden select-none",
+            isDraggingEmpty && "ring-2 ring-inset ring-white",
+          )}
         >
-          <div
+          <canvas
+            ref={canvasRef}
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={() => {
+              dragPanStateRef.current = null;
+            }}
             className={cn(
-              "w-full max-w-md rounded-2xl border border-dashed p-5 sm:p-7 bg-zinc-900/40 flex flex-col items-start gap-4 text-left transition-colors",
-              isDraggingEmpty
-                ? "border-white bg-zinc-900"
-                : "border-zinc-800 hover:border-zinc-700",
+              "max-w-full max-h-full w-auto h-auto object-contain rounded-lg border border-zinc-800 touch-none",
+              loadedCount === 0
+                ? "cursor-pointer"
+                : "cursor-grab active:cursor-grabbing",
             )}
-          >
-            <div className="flex items-center gap-3 min-w-0 w-full">
-              <div className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-950 flex items-center justify-center text-white shrink-0">
-                <Columns2 size={19} />
-              </div>
-              <div className="min-w-0">
-                <h1 className="font-display text-lg sm:text-xl font-bold text-white truncate">
-                  Compare
-                </h1>
-                <p className="text-xs text-zinc-400">2 to 4 clips</p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 w-full">
-              <button
-                type="button"
-                onClick={() => multiFileInputRef.current?.click()}
-                className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Upload size={16} />
-                <span>Load videos</span>
-              </button>
-
-              {sessionClip?.file && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    loadFileIntoSlot(0, sessionClip.file, {
-                      label: sessionClip.label || "Run A",
-                      durationSec: sessionClip.durationSec,
-                      width: sessionClip.width,
-                      height: sessionClip.height,
-                      fps: sessionClip.fps,
-                      syncSec: sessionClip.startSec ?? 0,
-                      startMarked: sessionClip.startSec !== null,
-                      finishSec: sessionClip.stopSec,
-                    })
-                  }
-                  className="min-h-[44px] px-4 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer"
-                >
-                  <span className="truncate">Use {sessionClip.filename}</span>
-                </button>
-              )}
-            </div>
-          </div>
+          />
         </div>
-      ) : (
-        <>
-          {/* Left: Single-Line Top Layout Rail + Flexible Zero-Scroll Stage + Single-Line 1f Transport */}
-          <div className="flex-1 lg:flex-[3] flex flex-col min-h-0 min-w-0 bg-black lg:border-r border-zinc-800">
-            {/* Strictly 1-Line Horizontal Layout Bar */}
-            <div className="px-3 sm:px-4 py-1.5 border-b border-zinc-800 bg-zinc-950 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-              <div className="flex items-center gap-1.5 shrink-0">
-                <div
-                  role="group"
-                  aria-label="Number of clips"
-                  className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
-                >
-                  {([2, 3, 4] as const).map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      aria-label={`${cnt} clips`}
-                      onClick={() => handleChangeSlotCount(cnt)}
-                      className={cn(
-                        "min-h-[36px] px-2.5 text-xs font-mono font-medium transition-colors whitespace-nowrap cursor-pointer",
-                        slotCount === cnt
-                          ? "bg-white text-zinc-950 font-semibold"
-                          : "text-zinc-400 hover:text-white",
-                      )}
-                    >
-                      {cnt}
-                    </button>
-                  ))}
-                </div>
 
-                <div
-                  role="group"
-                  aria-label="Canvas aspect ratio"
-                  className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
-                >
-                  {ASPECT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleChangeAspect(opt.id)}
-                      className={cn(
-                        "min-h-[36px] px-2.5 text-xs font-mono font-medium transition-colors whitespace-nowrap cursor-pointer",
-                        aspect === opt.id
-                          ? "bg-white text-zinc-950 font-semibold"
-                          : "text-zinc-400 hover:text-white",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+        {/* Readable DOM Codec Error Alert Banner (never tiny canvas text) */}
+        {firstVisibleErrorIdx >= 0 && (
+          <div className="px-2.5 py-1.5 border-t border-red-500/30 bg-red-950/50 flex items-center justify-between gap-2 text-xs text-red-200 shrink-0">
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+              <AlertTriangle size={14} className="text-red-400 shrink-0" />
+              <span className="truncate">
+                {slots[firstVisibleErrorIdx]?.label}:{" "}
+                {slotErrors[firstVisibleErrorIdx]}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                slotFileInputRefs.current[firstVisibleErrorIdx]?.click()
+              }
+              className="px-2.5 h-7 rounded-lg bg-white text-zinc-950 font-semibold shrink-0 cursor-pointer"
+            >
+              Replace
+            </button>
+          </div>
+        )}
 
-                <div
-                  role="group"
-                  aria-label="Grid layout"
-                  className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
-                >
-                  {layoutOptions.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        userPickedLayoutRef.current = true;
-                        setLayout(opt.id);
+        {/* Slim Scrubber + Single-Line Mode, Trim & 1f Transport */}
+        <div className="px-2.5 sm:px-3.5 py-1.5 border-t border-zinc-800 bg-zinc-950 flex flex-col gap-1 shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">
+              {transportMode === "synced"
+                ? `${masterRelSec < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(masterRelSec))}`
+                : formatAnnotatorTimer(clipLocalSec)}
+            </span>
+
+            <div
+              ref={scrubberRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="Comparison timeline"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(activeDuration * 100) / 100}
+              aria-valuenow={Math.round(playheadPct)}
+              onPointerDown={(e) => {
+                isScrubbingRef.current = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                scrubTimelineFromClientX(e.clientX);
+              }}
+              onPointerMove={(e) => {
+                if (e.buttons === 1) scrubTimelineFromClientX(e.clientX);
+              }}
+              onPointerUp={() => {
+                isScrubbingRef.current = false;
+              }}
+              onPointerCancel={() => {
+                isScrubbingRef.current = false;
+              }}
+              onLostPointerCapture={() => {
+                isScrubbingRef.current = false;
+              }}
+              className="relative flex-1 h-5 flex items-center cursor-pointer touch-none"
+            >
+              <div className="relative w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                {transportMode === "synced" && isTrimmed && (
+                  <div
+                    className="absolute top-0 bottom-0 bg-white/30"
+                    style={{
+                      left: `${trimInPct}%`,
+                      width: `${Math.max(0, trimOutPct - trimInPct)}%`,
+                    }}
+                  />
+                )}
+                {syncAnchorPct !== null &&
+                  finishAnchorPct !== null &&
+                  finishAnchorPct > syncAnchorPct && (
+                    <div
+                      className="absolute top-0 bottom-0 bg-emerald-500/45"
+                      style={{
+                        left: `${syncAnchorPct}%`,
+                        width: `${finishAnchorPct - syncAnchorPct}%`,
                       }}
-                      className={cn(
-                        "min-h-[36px] px-2.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
-                        layout === opt.id
-                          ? "bg-white text-zinc-950 font-semibold"
-                          : "text-zinc-400 hover:text-white",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                    />
+                  )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => multiFileInputRef.current?.click()}
-                className="min-h-[36px] px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Upload size={13} />
-                <span>Add</span>
-              </button>
-            </div>
+              {transportMode === "synced" && isTrimmed && (
+                <>
+                  <div
+                    title={`In: ${formatAnnotatorTimer(masterWindow.minRelSec)}`}
+                    className="absolute top-1 bottom-1 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
+                    style={{ left: `${trimInPct}%` }}
+                  />
+                  <div
+                    title={`Out: ${formatAnnotatorTimer(masterWindow.maxRelSec)}`}
+                    className="absolute top-1 bottom-1 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
+                    style={{ left: `${trimOutPct}%` }}
+                  />
+                </>
+              )}
 
-            {/* Flexible Zero-Scroll Composite Canvas Stage */}
-            <div
-              onWheel={(e) => {
-                if (loadedCount === 0) return;
-                if (Math.abs(e.deltaY) > 2) {
-                  e.preventDefault();
-                  stepFrames(e.deltaY > 0 ? 1 : -1);
-                }
-              }}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                const files = Array.from(e.dataTransfer.files || []);
-                if (files.length === 0) return;
-                if (files.length >= 2) {
-                  loadBatchFiles(files);
-                  return;
-                }
-                const hit = hitTestCellIndex(e.clientX, e.clientY);
-                loadFileIntoSlot(hit ? hit.idx : activeSlotIdx, files[0]);
-              }}
-              className="relative w-full flex-1 min-h-[125px] bg-black p-1.5 sm:p-3 flex items-center justify-center overflow-hidden select-none"
-            >
-              <canvas
-                ref={canvasRef}
-                onPointerDown={handleCanvasPointerDown}
-                onPointerMove={handleCanvasPointerMove}
-                onPointerUp={handleCanvasPointerUp}
-                onPointerCancel={() => {
-                  dragPanStateRef.current = null;
-                }}
-                className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg border border-zinc-800 cursor-grab active:cursor-grabbing touch-none"
+              {syncAnchorPct !== null && (
+                <div
+                  title="0.00 Start Sync"
+                  className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-emerald-400 -translate-x-1/2 pointer-events-none"
+                  style={{ left: `${syncAnchorPct}%` }}
+                />
+              )}
+              {finishAnchorPct !== null && (
+                <div
+                  title="Stop"
+                  className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-red-500 -translate-x-1/2 pointer-events-none"
+                  style={{ left: `${finishAnchorPct}%` }}
+                />
+              )}
+              <div
+                className="absolute top-0 bottom-0 w-1 rounded-full bg-white shadow -translate-x-1/2 pointer-events-none"
+                style={{ left: `${playheadPct}%` }}
               />
             </div>
 
-            {/* Readable DOM Codec Error Alert Banner (never tiny canvas text) */}
-            {firstVisibleErrorIdx >= 0 && (
-              <div className="px-3 py-2 border-t border-red-500/30 bg-red-950/50 flex items-center justify-between gap-2 text-xs text-red-200 shrink-0">
-                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                  <AlertTriangle size={14} className="text-red-400 shrink-0" />
-                  <span className="truncate">
-                    {slots[firstVisibleErrorIdx]?.label}:{" "}
-                    {slotErrors[firstVisibleErrorIdx]}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    slotFileInputRefs.current[firstVisibleErrorIdx]?.click()
-                  }
-                  className="px-2.5 h-7 rounded-lg bg-white text-zinc-950 font-semibold shrink-0 cursor-pointer"
-                >
-                  Replace
-                </button>
-              </div>
+            {transportMode === "synced" ? (
+              <button
+                type="button"
+                onClick={() => seekMasterRel(0, false)}
+                title="Jump to 0.00 start touch"
+                className="font-mono tabular-nums text-xs text-emerald-400 hover:text-white shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                0.00
+              </button>
+            ) : (
+              <span className="font-mono tabular-nums text-xs text-zinc-500 w-11 text-right shrink-0">
+                {formatAnnotatorTimer(activeDuration)}
+              </span>
             )}
-
-            {/* Compact Scrubber + Strictly Single-Line Mode & 1f Transport */}
-            <div className="px-3 sm:px-4 py-2 border-t border-zinc-800 bg-zinc-950 flex flex-col gap-1.5 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono tabular-nums text-xs text-zinc-300 w-12 shrink-0">
-                  {transportMode === "synced"
-                    ? `${masterRelSec < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(masterRelSec))}`
-                    : formatAnnotatorTimer(clipLocalSec)}
-                </span>
-
-                <div
-                  ref={scrubberRef}
-                  role="slider"
-                  tabIndex={0}
-                  aria-label="Comparison timeline"
-                  aria-valuemin={0}
-                  aria-valuemax={Math.round(activeDuration * 100) / 100}
-                  aria-valuenow={Math.round(playheadPct)}
-                  onPointerDown={(e) => {
-                    isScrubbingRef.current = true;
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    scrubTimelineFromClientX(e.clientX);
-                  }}
-                  onPointerMove={(e) => {
-                    if (e.buttons === 1) scrubTimelineFromClientX(e.clientX);
-                  }}
-                  onPointerUp={() => {
-                    isScrubbingRef.current = false;
-                  }}
-                  onPointerCancel={() => {
-                    isScrubbingRef.current = false;
-                  }}
-                  onLostPointerCapture={() => {
-                    isScrubbingRef.current = false;
-                  }}
-                  className="relative flex-1 h-8 flex items-center cursor-pointer touch-none"
-                >
-                  <div className="relative w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
-                    {transportMode === "synced" && isTrimmed && (
-                      <div
-                        className="absolute top-0 bottom-0 bg-white/30"
-                        style={{
-                          left: `${trimInPct}%`,
-                          width: `${Math.max(0, trimOutPct - trimInPct)}%`,
-                        }}
-                      />
-                    )}
-                    {syncAnchorPct !== null &&
-                      finishAnchorPct !== null &&
-                      finishAnchorPct > syncAnchorPct && (
-                        <div
-                          className="absolute top-0 bottom-0 bg-emerald-500/45"
-                          style={{
-                            left: `${syncAnchorPct}%`,
-                            width: `${finishAnchorPct - syncAnchorPct}%`,
-                          }}
-                        />
-                      )}
-                  </div>
-
-                  {transportMode === "synced" && isTrimmed && (
-                    <>
-                      <div
-                        title={`In: ${formatAnnotatorTimer(masterWindow.minRelSec)}`}
-                        className="absolute top-1.5 bottom-1.5 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
-                        style={{ left: `${trimInPct}%` }}
-                      />
-                      <div
-                        title={`Out: ${formatAnnotatorTimer(masterWindow.maxRelSec)}`}
-                        className="absolute top-1.5 bottom-1.5 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
-                        style={{ left: `${trimOutPct}%` }}
-                      />
-                    </>
-                  )}
-
-                  {syncAnchorPct !== null && (
-                    <div
-                      title="0.00 Start Sync"
-                      className="absolute top-1 bottom-1 w-1 rounded-full bg-emerald-400 -translate-x-1/2 pointer-events-none"
-                      style={{ left: `${syncAnchorPct}%` }}
-                    />
-                  )}
-                  {finishAnchorPct !== null && (
-                    <div
-                      title="Stop"
-                      className="absolute top-1 bottom-1 w-1 rounded-full bg-red-500 -translate-x-1/2 pointer-events-none"
-                      style={{ left: `${finishAnchorPct}%` }}
-                    />
-                  )}
-                  <div
-                    className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-white shadow -translate-x-1/2 pointer-events-none"
-                    style={{ left: `${playheadPct}%` }}
-                  />
-                </div>
-
-                {transportMode === "synced" ? (
-                  <button
-                    type="button"
-                    onClick={() => seekMasterRel(0, false)}
-                    title="Jump to 0.00 start touch"
-                    className="font-mono tabular-nums text-xs text-emerald-400 hover:text-white shrink-0 cursor-pointer whitespace-nowrap"
-                  >
-                    0.00
-                  </button>
-                ) : (
-                  <span className="font-mono tabular-nums text-xs text-zinc-500 w-11 text-right shrink-0">
-                    {formatAnnotatorTimer(activeDuration)}
-                  </span>
-                )}
-              </div>
-
-              {/* Strictly Single-Line Transport: [Edit A | Race]  [< 1f] [Play] [1f >]  [1x] [Mute] [Options] */}
-              <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar flex-nowrap">
-                <div className="flex items-center rounded-xl border border-zinc-800 bg-zinc-900 p-0.5 shrink-0">
-                  <button
-                    type="button"
-                    title="Scrub active run individually (Key R)"
-                    onClick={() => {
-                      for (let i = 0; i < videoRefs.current.length; i++) {
-                        const otherV = videoRefs.current[i];
-                        if (otherV && i !== activeSlotIdx && !otherV.paused) {
-                          otherV.pause();
-                        }
-                      }
-                      setTransportMode("clip");
-                      const v = videoRefs.current[activeSlotIdx];
-                      if (v) {
-                        clipLocalSecRef.current = v.currentTime;
-                        setClipLocalSec(v.currentTime);
-                        if (
-                          isPlayingRef.current &&
-                          v.paused &&
-                          activeSlot?.videoUrl
-                        ) {
-                          safePlayVideo(v, activeSlotIdx, () =>
-                            setIsPlaying(false),
-                          );
-                        }
-                      }
-                    }}
-                    className={cn(
-                      "min-h-[40px] px-2 sm:px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
-                      transportMode === "clip"
-                        ? "bg-white text-zinc-950 font-semibold"
-                        : "text-zinc-400 hover:text-white",
-                    )}
-                  >
-                    Edit {activeSlotCode}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={loadedCount < 2}
-                    title="Lock all runs to 0.00 start touch (Key R)"
-                    onClick={() => {
-                      setTransportMode("synced");
-                      seekMasterRel(0, false);
-                    }}
-                    className={cn(
-                      "min-h-[40px] px-2 sm:px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed",
-                      transportMode === "synced"
-                        ? "bg-white text-zinc-950 font-semibold"
-                        : "text-zinc-400 hover:text-white",
-                    )}
-                  >
-                    Race
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    aria-label="Back 1 frame"
-                    title="Back 1 frame — hold to scrub (Left arrow)"
-                    onPointerDown={(e) => startHoldPointerDown(-1, e)}
-                    onPointerUp={stopHold}
-                    onPointerLeave={stopHold}
-                    onPointerCancel={stopHold}
-                    onClick={() => handleClickFallback(-1)}
-                    className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
-                  >
-                    <ChevronLeft size={14} />
-                    <span>1f</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handlePlayPause}
-                    aria-label={isPlaying ? "Pause" : "Play"}
-                    title="Play / Pause (Space)"
-                    className="min-w-[46px] min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    {isPlaying ? <Pause size={16} /> : <Play size={16} />}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Forward 1 frame"
-                    title="Forward 1 frame — hold to scrub (Right arrow)"
-                    onPointerDown={(e) => startHoldPointerDown(1, e)}
-                    onPointerUp={stopHold}
-                    onPointerLeave={stopHold}
-                    onPointerCancel={stopHold}
-                    onClick={() => handleClickFallback(1)}
-                    className="min-w-[44px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
-                  >
-                    <span>1f</span>
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
-                    title="Cycle speed (Key S)"
-                    className="min-w-[42px] min-h-[44px] px-2 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {playbackRate}x
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsPreviewMuted((m) => !m)}
-                    aria-label={
-                      isPreviewMuted ? "Unmute preview" : "Mute preview"
-                    }
-                    title={isPreviewMuted ? "Unmute preview" : "Mute preview"}
-                    className="min-w-[42px] min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    {isPreviewMuted ? (
-                      <VolumeX size={15} />
-                    ) : (
-                      <Volume2 size={15} />
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
           </div>
 
-          {/* Right / Bottom: Zero-Scroll Run Slot Tabs, Active Slot Card, Live Canvas Controls & Export Popout Trigger */}
-          <aside className="w-full lg:w-[390px] xl:w-[420px] shrink-0 lg:overflow-y-auto p-2.5 sm:p-3.5 lg:p-4 flex flex-col gap-2 text-left bg-zinc-950 border-t lg:border-t-0 border-zinc-800">
-            {/* 1-Row Run Slot Tabs */}
-            <div
-              className={cn(
-                "grid gap-1.5",
-                slotCount === 2
-                  ? "grid-cols-2"
-                  : slotCount === 3
-                    ? "grid-cols-3"
-                    : "grid-cols-4",
-              )}
-            >
-              {visibleSlots.map((slot, idx) => {
-                const isSelected = idx === activeSlotIdx;
-                const runDur =
-                  slot.finishSec !== null && slot.finishSec > slot.syncSec
-                    ? slot.finishSec - slot.syncSec
-                    : null;
-                const isFastest =
-                  runDur !== null &&
-                  masterWindow.fastestRunSec !== null &&
-                  loadedCount >= 2 &&
-                  runDur <= masterWindow.fastestRunSec + 0.004;
-                return (
-                  <button
-                    key={slot.id}
-                    type="button"
-                    onClick={() => {
-                      if (!slot.videoUrl) {
-                        selectSlot(idx);
-                        slotFileInputRefs.current[idx]?.click();
-                        return;
+          {/* Strictly Single-Line Transport: [Edit A | Race] [In|Out]   [< 1f] [Play] [1f >]   [1x] [Mute] */}
+          <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar flex-nowrap">
+            <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center h-10 sm:h-9 rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 shrink-0">
+                <button
+                  type="button"
+                  title="Scrub active run individually (Key R)"
+                  onClick={() => {
+                    for (let i = 0; i < videoRefs.current.length; i++) {
+                      const otherV = videoRefs.current[i];
+                      if (otherV && i !== activeSlotIdx && !otherV.paused) {
+                        otherV.pause();
                       }
-                      selectSlot(idx);
-                    }}
-                    className={cn(
-                      "min-h-[44px] px-2.5 py-1.5 rounded-xl border text-left flex flex-col justify-center transition-colors cursor-pointer min-w-0",
-                      isSelected
-                        ? "border-white bg-zinc-900 text-white"
-                        : "border-zinc-800 bg-zinc-900/40 text-zinc-300 hover:border-zinc-700",
-                    )}
-                  >
-                    <span className="text-xs font-semibold truncate w-full">
-                      {slotCount === 4 ? SHORT_SLOT_CODES[idx] : slot.label}
-                    </span>
-                    <span
-                      className={cn(
-                        "font-mono tabular-nums text-[11px] truncate w-full",
-                        !slot.videoUrl
-                          ? "text-zinc-400"
-                          : isFastest
-                            ? "text-emerald-400 font-semibold"
-                            : runDur !== null
-                              ? "text-zinc-200"
-                              : "text-zinc-400",
-                      )}
-                    >
-                      {!slot.videoUrl
-                        ? "+ Load"
-                        : runDur !== null
-                          ? formatAnnotatorTimer(runDur)
-                          : formatAnnotatorTimer(slot.syncSec)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Active Slot Sync & Framing Card (100% unified with Stopwatch Start/Stop controls) */}
-            {activeSlot && (
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-3 flex flex-col gap-2.5">
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    aria-label="Run label"
-                    value={activeSlot.label}
-                    onChange={(e) =>
-                      updateSlot(activeSlotIdx, { label: e.target.value })
                     }
-                    placeholder={SLOT_LABELS[activeSlotIdx]}
-                    className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-zinc-800 bg-zinc-950 text-base font-semibold text-white placeholder:text-zinc-500 focus:border-zinc-500 outline-none"
-                  />
-
-                  {activeRunSplit !== null && (
-                    <span className="font-mono tabular-nums text-xs font-semibold text-zinc-200 px-2 shrink-0">
-                      {formatAnnotatorTimer(activeRunSplit)}
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      slotFileInputRefs.current[activeSlotIdx]?.click()
+                    setTransportMode("clip");
+                    const v = videoRefs.current[activeSlotIdx];
+                    if (v) {
+                      clipLocalSecRef.current = v.currentTime;
+                      setClipLocalSec(v.currentTime);
+                      if (
+                        isPlayingRef.current &&
+                        v.paused &&
+                        activeSlot?.videoUrl
+                      ) {
+                        safePlayVideo(v, activeSlotIdx, () =>
+                          setIsPlaying(false),
+                        );
+                      }
                     }
-                    className="min-h-[40px] px-3 rounded-xl border border-zinc-700 bg-zinc-950 hover:border-zinc-500 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
-                  >
-                    <Upload size={13} />
-                    <span>{activeSlot.videoUrl ? "Replace" : "Load"}</span>
-                  </button>
-
-                  {activeSlot.videoUrl && (
-                    <button
-                      type="button"
-                      aria-label="Remove clip from slot"
-                      title="Remove clip"
-                      onClick={() => {
-                        if (activeSlot.videoUrl) {
-                          try {
-                            URL.revokeObjectURL(activeSlot.videoUrl);
-                          } catch {
-                            // Ignore
-                          }
-                        }
-                        hasDecodedSlotRef.current[activeSlotIdx] = false;
-                        cellFrameCacheRef.current[activeSlotIdx] = null;
-                        setSlotErrors((prev) =>
-                          prev.map((err, i) =>
-                            i === activeSlotIdx ? null : err,
-                          ),
-                        );
-                        setSlots((prev) =>
-                          prev.map((s, i) =>
-                            i === activeSlotIdx ? createEmptySlot(i) : s,
-                          ),
-                        );
-                      }}
-                      className="min-w-[40px] min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-red-400 inline-flex items-center justify-center cursor-pointer shrink-0"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                  }}
+                  className={cn(
+                    "h-full px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                    transportMode === "clip"
+                      ? "bg-white text-zinc-950 font-semibold"
+                      : "text-zinc-400 hover:text-white",
                   )}
-                </div>
+                >
+                  Edit {activeSlotCode}
+                </button>
 
-                {activeSlot.videoUrl ? (
-                  <>
-                    {/* Unified 1-Row Start (Green Light) & Stop (Red Light) — update, jump, and clear */}
-                    <div className="grid grid-cols-2 gap-2">
-                      {!activeSlotHasStart ? (
-                        <button
-                          type="button"
-                          onClick={handleMarkActiveStart}
-                          title="Mark Start at current frame (Key 1)"
-                          className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          <Timer size={14} />
-                          <span>Start</span>
-                        </button>
-                      ) : (
-                        <div className="flex items-stretch min-h-[44px] rounded-xl border border-emerald-500/50 bg-emerald-500/15 overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={handleMarkActiveStart}
-                            title="Update Start to current frame (Key 1)"
-                            className="px-2.5 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                          >
-                            Start
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              switchToEditSlotAt(
-                                activeSlotIdx,
-                                activeSlot.syncSec,
-                              )
-                            }
-                            title="Jump to Start frame"
-                            className="flex-1 px-1.5 border-l border-emerald-500/25 font-mono tabular-nums text-xs text-emerald-300 hover:text-white hover:bg-emerald-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                          >
-                            {formatAnnotatorTimer(activeSlot.syncSec)}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Clear start mark"
-                            title="Reset start to 0.00"
-                            onClick={() =>
-                              updateSlot(activeSlotIdx, {
-                                syncSec: 0,
-                                startMarked: false,
-                              })
-                            }
-                            className="w-8 border-l border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-                      )}
-
-                      {activeSlot.finishSec === null ? (
-                        <button
-                          type="button"
-                          onClick={handleMarkActiveFinish}
-                          title="Mark Stop at current frame (Key 2)"
-                          className={cn(
-                            "min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer",
-                            activeSlotHasStart
-                              ? "border-white bg-white text-zinc-950 hover:bg-zinc-200"
-                              : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:text-white hover:border-zinc-600",
-                          )}
-                        >
-                          <Flag size={14} />
-                          <span>Stop</span>
-                        </button>
-                      ) : (
-                        <div className="flex items-stretch min-h-[44px] rounded-xl border border-red-500/50 bg-red-500/15 overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={handleMarkActiveFinish}
-                            title="Update Stop to current frame (Key 2)"
-                            className="px-2.5 text-red-200 hover:bg-red-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                          >
-                            Stop
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              switchToEditSlotAt(
-                                activeSlotIdx,
-                                activeSlot.finishSec as number,
-                              )
-                            }
-                            title="Jump to Stop frame"
-                            className="flex-1 px-1.5 border-l border-red-500/25 font-mono tabular-nums text-xs text-red-300 hover:text-white hover:bg-red-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
-                          >
-                            {formatAnnotatorTimer(activeSlot.finishSec)}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Clear stop mark"
-                            title="Clear stop mark"
-                            onClick={() =>
-                              updateSlot(activeSlotIdx, { finishSec: null })
-                            }
-                            className="w-8 border-l border-red-500/30 text-red-300 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 1-Line Live Sync Nudge (-1f / +1f) + Zoom / Fit Framing */}
-                    <div className="flex items-center gap-2 pt-1 border-t border-zinc-800/80">
-                      <div
-                        role="group"
-                        aria-label="Nudge start sync by 1 frame"
-                        className="flex items-center h-9 rounded-xl border border-zinc-800 bg-zinc-950 overflow-hidden shrink-0 text-xs font-mono"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => nudgeActiveSyncFrames(-1)}
-                          title="Shift Start sync 1 frame earlier"
-                          className="px-2 h-full text-zinc-300 hover:text-white hover:bg-zinc-900 cursor-pointer whitespace-nowrap"
-                        >
-                          -1f
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => nudgeActiveSyncFrames(1)}
-                          title="Shift Start sync 1 frame later"
-                          className="px-2 h-full border-l border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-900 cursor-pointer whitespace-nowrap"
-                        >
-                          +1f
-                        </button>
-                      </div>
-
-                      <input
-                        type="range"
-                        aria-label="Zoom clip"
-                        min={0.25}
-                        max={2.4}
-                        step={0.05}
-                        value={activeSlot.zoom}
-                        onChange={(e) =>
-                          updateSlot(activeSlotIdx, {
-                            zoom: Number(e.target.value),
-                          })
-                        }
-                        className="flex-1 min-w-0 accent-white text-base cursor-pointer"
-                      />
-
-                      {activeFitZoom < 0.98 &&
-                      Math.abs(activeSlot.zoom - activeFitZoom) > 0.03 ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateSlot(activeSlotIdx, {
-                              zoom: activeFitZoom,
-                              panX: 0,
-                              panY: 0,
-                            })
-                          }
-                          title="Fit entire uncropped video inside cell"
-                          className="h-9 px-2.5 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          Fit
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateSlot(activeSlotIdx, {
-                              zoom: 1,
-                              panX: 0,
-                              panY: 0,
-                            })
-                          }
-                          title="Reset crop and pan to 1.00× fill"
-                          className="h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 font-mono tabular-nums text-xs text-zinc-200 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          {(Math.abs(activeSlot.panX) > 0.01 ||
-                            Math.abs(activeSlot.panY) > 0.01) && (
-                            <RotateCcw size={11} />
-                          )}
-                          <span>{activeSlot.zoom.toFixed(2)}×</span>
-                        </button>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs text-zinc-400 leading-snug">
-                      Tap cell or Load to add {activeSlot.label}.
-                    </p>
-                    {sessionClip?.file && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          loadFileIntoSlot(activeSlotIdx, sessionClip.file, {
-                            label:
-                              sessionClip.label || SLOT_LABELS[activeSlotIdx],
-                            durationSec: sessionClip.durationSec,
-                            width: sessionClip.width,
-                            height: sessionClip.height,
-                            fps: sessionClip.fps,
-                            syncSec: sessionClip.startSec ?? 0,
-                            startMarked: sessionClip.startSec !== null,
-                            finishSec: sessionClip.stopSec,
-                          })
-                        }
-                        className="min-h-[40px] px-3 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center justify-center gap-1.5 truncate cursor-pointer"
-                      >
-                        <span className="truncate">
-                          Use {sessionClip.filename}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  disabled={loadedCount < 2}
+                  title="Lock all runs to 0.00 start touch (Key R)"
+                  onClick={() => {
+                    setTransportMode("synced");
+                    seekMasterRel(0, false);
+                  }}
+                  className={cn(
+                    "h-full px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed",
+                    transportMode === "synced"
+                      ? "bg-white text-zinc-950 font-semibold"
+                      : "text-zinc-400 hover:text-white",
+                  )}
+                >
+                  Race
+                </button>
               </div>
-            )}
 
-            {/* Visible 1-Row Global Canvas Trim [In | Out] + Run Timers Toggle & HUD Size */}
-            <div className="flex items-center gap-1.5">
-              <div className="flex h-9 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden text-xs font-medium shrink-0">
+              <div className="flex h-10 sm:h-9 rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden text-xs font-medium shrink-0">
                 <button
                   type="button"
                   disabled={loadedCount === 0}
@@ -2781,7 +2372,7 @@ export function ASRCompareTool({
                       : "Set trim start at current frame (Key I)"
                   }
                   className={cn(
-                    "px-2.5 h-full transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
+                    "px-2 h-full transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
                     trimInRelSec !== null
                       ? "bg-zinc-800 text-white font-semibold"
                       : "text-zinc-300 hover:text-white",
@@ -2799,7 +2390,7 @@ export function ASRCompareTool({
                       : "Set trim end at current frame (Key O)"
                   }
                   className={cn(
-                    "px-2.5 h-full border-l border-zinc-800 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
+                    "px-2 h-full border-l border-zinc-800 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35",
                     trimOutRelSec !== null
                       ? "bg-zinc-800 text-white font-semibold"
                       : "text-zinc-300 hover:text-white",
@@ -2813,76 +2404,488 @@ export function ASRCompareTool({
                     onClick={handleResetTrim}
                     title="Clear custom trim"
                     aria-label="Reset trim"
-                    className="px-2 h-full border-l border-zinc-800 text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                    className="px-1.5 h-full border-l border-zinc-800 text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
                   >
-                    <X size={13} />
+                    <X size={12} />
                   </button>
                 )}
               </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={loadedCount === 0}
+                aria-label="Back 1 frame"
+                title="Back 1 frame — hold to scrub (Left arrow)"
+                onPointerDown={(e) => startHoldPointerDown(-1, e)}
+                onPointerUp={stopHold}
+                onPointerLeave={stopHold}
+                onPointerCancel={stopHold}
+                onClick={() => handleClickFallback(-1)}
+                className="min-w-[42px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+              >
+                <ChevronLeft size={14} />
+                <span>1f</span>
+              </button>
 
               <button
                 type="button"
-                onClick={() => setShowTimers((v) => !v)}
-                className={cn(
-                  "h-9 px-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0",
-                  showTimers
-                    ? "border-zinc-700 bg-zinc-900 text-white"
-                    : "border-zinc-800 bg-zinc-950 text-zinc-500",
-                )}
+                disabled={loadedCount === 0}
+                onClick={handlePlayPause}
+                aria-label={isPlaying ? "Pause" : "Play"}
+                title="Play / Pause (Space)"
+                className="min-w-[44px] h-10 sm:h-9 px-2.5 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 inline-flex items-center justify-center cursor-pointer shrink-0"
               >
-                {showTimers ? "Timers" : "No timers"}
+                {isPlaying ? <Pause size={15} /> : <Play size={15} />}
               </button>
 
+              <button
+                type="button"
+                disabled={loadedCount === 0}
+                aria-label="Forward 1 frame"
+                title="Forward 1 frame — hold to scrub (Right arrow)"
+                onPointerDown={(e) => startHoldPointerDown(1, e)}
+                onPointerUp={stopHold}
+                onPointerLeave={stopHold}
+                onPointerCancel={stopHold}
+                onClick={() => handleClickFallback(1)}
+                className="min-w-[42px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-white text-xs font-mono font-semibold inline-flex items-center justify-center gap-0.5 cursor-pointer select-none whitespace-nowrap"
+              >
+                <span>1f</span>
+                <ChevronRight size={14} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPlaybackRate(cycleVideoLabSpeedRate)}
+                title="Cycle speed (Key S)"
+                className="min-w-[40px] h-10 sm:h-9 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-mono tabular-nums text-zinc-200 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {playbackRate}x
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsPreviewMuted((m) => !m)}
+                aria-label={isPreviewMuted ? "Unmute preview" : "Mute preview"}
+                title={isPreviewMuted ? "Unmute preview" : "Mute preview"}
+                className="min-w-[38px] h-10 sm:h-9 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-300 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                {isPreviewMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Right / Bottom: Slim Flattened Inspector (Single-Line Run Tabs + Active Run Controls + HUD Popover) */}
+      <aside className="w-full lg:w-[324px] xl:w-[344px] shrink-0 lg:overflow-y-auto p-2 sm:p-2.5 lg:p-3 flex flex-col gap-2 text-left bg-zinc-950 border-t lg:border-t-0 border-zinc-800">
+        {/* Row 1: Compact Single-Line Run Slot Tabs */}
+        <div
+          className={cn(
+            "grid gap-1",
+            slotCount === 2
+              ? "grid-cols-2"
+              : slotCount === 3
+                ? "grid-cols-3"
+                : "grid-cols-4",
+          )}
+        >
+          {visibleSlots.map((slot, idx) => {
+            const isSelected = idx === activeSlotIdx;
+            const runDur =
+              slot.finishSec !== null && slot.finishSec > slot.syncSec
+                ? slot.finishSec - slot.syncSec
+                : null;
+            const isFastest =
+              runDur !== null &&
+              masterWindow.fastestRunSec !== null &&
+              loadedCount >= 2 &&
+              runDur <= masterWindow.fastestRunSec + 0.004;
+            return (
+              <button
+                key={slot.id}
+                type="button"
+                onClick={() => {
+                  if (!slot.videoUrl) {
+                    selectSlot(idx);
+                    slotFileInputRefs.current[idx]?.click();
+                    return;
+                  }
+                  selectSlot(idx);
+                }}
+                className={cn(
+                  "h-9 px-2 rounded-lg border text-left flex items-center justify-between gap-1 transition-colors cursor-pointer min-w-0",
+                  isSelected
+                    ? "border-white bg-zinc-900 text-white"
+                    : "border-zinc-800 bg-zinc-900/40 text-zinc-300 hover:border-zinc-700",
+                )}
+              >
+                <span className="text-xs font-semibold truncate">
+                  {slotCount >= 3 ? SHORT_SLOT_CODES[idx] : slot.label}
+                </span>
+                <span
+                  className={cn(
+                    "font-mono tabular-nums text-[11px] shrink-0",
+                    !slot.videoUrl
+                      ? "text-zinc-400"
+                      : isFastest
+                        ? "text-emerald-400 font-semibold"
+                        : runDur !== null
+                          ? "text-zinc-200"
+                          : "text-zinc-400",
+                  )}
+                >
+                  {!slot.videoUrl
+                    ? "+"
+                    : runDur !== null
+                      ? formatAnnotatorTimer(runDur)
+                      : formatAnnotatorTimer(slot.syncSec)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Row 2: Active Slot Label + Load/Replace + Trash + HUD Popover */}
+        {activeSlot && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-1.5">
               <input
-                type="range"
-                aria-label="Timer size"
-                title="Timer overlay size"
-                min={0.65}
-                max={1.85}
-                step={0.05}
-                disabled={!showTimers}
-                value={hudScale}
+                type="text"
+                aria-label="Run label"
+                value={activeSlot.label}
                 onChange={(e) =>
-                  setHudScale(
-                    Math.max(
-                      0.65,
-                      Math.min(
-                        1.85,
-                        Number(Number(e.target.value).toFixed(2)),
-                      ),
-                    ),
-                  )
+                  updateSlot(activeSlotIdx, { label: e.target.value })
                 }
-                className="flex-1 min-w-0 accent-white text-base cursor-pointer disabled:opacity-35"
+                placeholder={SLOT_LABELS[activeSlotIdx]}
+                className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 text-base font-semibold text-white placeholder:text-zinc-500 focus:border-zinc-500 outline-none"
               />
 
               <button
                 type="button"
-                disabled={!showTimers}
-                onClick={() => setHudScale(1)}
-                title="Reset timer size to 1.00×"
-                className="h-9 px-2 rounded-xl border border-zinc-800 bg-zinc-950 hover:border-zinc-600 disabled:opacity-35 font-mono tabular-nums text-xs text-zinc-200 hover:text-white cursor-pointer shrink-0 whitespace-nowrap"
+                onClick={() => slotFileInputRefs.current[activeSlotIdx]?.click()}
+                className="h-9 px-2.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
               >
-                {hudScale.toFixed(2)}×
+                <Upload size={13} />
+                <span>{activeSlot.videoUrl ? "Replace" : "Load"}</span>
               </button>
+
+              {activeSlot.videoUrl && (
+                <button
+                  type="button"
+                  aria-label="Remove clip from slot"
+                  title="Remove clip"
+                  onClick={() => {
+                    if (activeSlot.videoUrl) {
+                      try {
+                        URL.revokeObjectURL(activeSlot.videoUrl);
+                      } catch {
+                        // Ignore
+                      }
+                    }
+                    hasDecodedSlotRef.current[activeSlotIdx] = false;
+                    cellFrameCacheRef.current[activeSlotIdx] = null;
+                    setSlotErrors((prev) =>
+                      prev.map((err, i) => (i === activeSlotIdx ? null : err)),
+                    );
+                    setSlots((prev) =>
+                      prev.map((s, i) =>
+                        i === activeSlotIdx ? createEmptySlot(i) : s,
+                      ),
+                    );
+                  }}
+                  className="w-9 h-9 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-red-400 inline-flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+
+              <div ref={hudMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-expanded={showHudMenu}
+                  aria-label="HUD timer settings"
+                  onClick={() => setShowHudMenu((v) => !v)}
+                  className={cn(
+                    "h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                    showHudMenu
+                      ? "border-white bg-white text-zinc-950 font-semibold"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
+                  )}
+                >
+                  HUD
+                </button>
+
+                {showHudMenu && (
+                  <div className="absolute right-0 bottom-full mb-1.5 lg:bottom-auto lg:top-full lg:mt-1.5 lg:mb-0 w-60 rounded-xl border border-zinc-700 bg-zinc-900 p-2.5 shadow-2xl z-30 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-300">
+                        Run timers
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowTimers((v) => !v)}
+                        className={cn(
+                          "h-7 px-2.5 rounded-md border text-xs font-medium transition-colors cursor-pointer",
+                          showTimers
+                            ? "border-white bg-white text-zinc-950 font-semibold"
+                            : "border-zinc-700 bg-zinc-950 text-zinc-400 hover:text-white",
+                        )}
+                      >
+                        {showTimers ? "On" : "Off"}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-xs text-zinc-400">
+                        <span>Timer size</span>
+                        <button
+                          type="button"
+                          disabled={!showTimers}
+                          onClick={() => setHudScale(1)}
+                          className="font-mono tabular-nums text-zinc-200 hover:text-white disabled:opacity-35 cursor-pointer"
+                        >
+                          {hudScale.toFixed(2)}×
+                        </button>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Timer size"
+                        min={0.65}
+                        max={1.85}
+                        step={0.05}
+                        disabled={!showTimers}
+                        value={hudScale}
+                        onChange={(e) =>
+                          setHudScale(
+                            Math.max(
+                              0.65,
+                              Math.min(
+                                1.85,
+                                Number(Number(e.target.value).toFixed(2)),
+                              ),
+                            ),
+                          )
+                        }
+                        className="w-full accent-white text-base cursor-pointer disabled:opacity-35"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Primary Export CTA -> Opens Unified 4K Native-FPS Export Popout */}
-            <button
-              type="button"
-              disabled={loadedCount < 2}
-              onClick={() => {
-                pauseAllVideos();
-                setShowExportModal(true);
-              }}
-              className="w-full min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Download size={15} />
-              <span>Export</span>
-            </button>
-          </aside>
-        </>
-      )}
+            {activeSlot.videoUrl ? (
+              <>
+                {/* Row 3: Unified 1-Row Start (Green Light) & Stop (Red Light) */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {!activeSlotHasStart ? (
+                    <button
+                      type="button"
+                      onClick={handleMarkActiveStart}
+                      title="Mark Start at current frame (Key 1)"
+                      className="h-10 sm:h-9 px-2.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Timer size={14} />
+                      <span>Start</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-emerald-500/50 bg-emerald-500/15 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={handleMarkActiveStart}
+                        title="Update Start to current frame (Key 1)"
+                        className="px-2 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                      >
+                        Start
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          switchToEditSlotAt(activeSlotIdx, activeSlot.syncSec)
+                        }
+                        title="Jump to Start frame"
+                        className="flex-1 px-1 border-l border-emerald-500/25 font-mono tabular-nums text-xs text-emerald-300 hover:text-white hover:bg-emerald-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                      >
+                        {formatAnnotatorTimer(activeSlot.syncSec)}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Clear start mark"
+                        title="Reset start to 0.00"
+                        onClick={() =>
+                          updateSlot(activeSlotIdx, {
+                            syncSec: 0,
+                            startMarked: false,
+                          })
+                        }
+                        className="w-7 border-l border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+
+                  {activeSlot.finishSec === null ? (
+                    <button
+                      type="button"
+                      onClick={handleMarkActiveFinish}
+                      title="Mark Stop at current frame (Key 2)"
+                      className={cn(
+                        "h-10 sm:h-9 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer",
+                        activeSlotHasStart
+                          ? "border-white bg-white text-zinc-950 hover:bg-zinc-200"
+                          : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
+                      )}
+                    >
+                      <Flag size={14} />
+                      <span>Stop</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-red-500/50 bg-red-500/15 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={handleMarkActiveFinish}
+                        title="Update Stop to current frame (Key 2)"
+                        className="px-2 text-red-200 hover:bg-red-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                      >
+                        Stop
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          switchToEditSlotAt(
+                            activeSlotIdx,
+                            activeSlot.finishSec as number,
+                          )
+                        }
+                        title="Jump to Stop frame"
+                        className="flex-1 px-1 border-l border-red-500/25 font-mono tabular-nums text-xs text-red-300 hover:text-white hover:bg-red-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                      >
+                        {formatAnnotatorTimer(activeSlot.finishSec)}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Clear stop mark"
+                        title="Clear stop mark"
+                        onClick={() =>
+                          updateSlot(activeSlotIdx, { finishSec: null })
+                        }
+                        className="w-7 border-l border-red-500/30 text-red-300 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Row 4: Compact 1-Line Sync Nudge (-1f / +1f) + Zoom / Fit Framing */}
+                <div className="flex items-center gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Nudge start sync by 1 frame"
+                    className="flex items-center h-8 rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0 text-xs font-mono"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => nudgeActiveSyncFrames(-1)}
+                      title="Shift Start sync 1 frame earlier"
+                      className="px-2 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                    >
+                      -1f
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => nudgeActiveSyncFrames(1)}
+                      title="Shift Start sync 1 frame later"
+                      className="px-2 h-full border-l border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                    >
+                      +1f
+                    </button>
+                  </div>
+
+                  <input
+                    type="range"
+                    aria-label="Zoom clip"
+                    min={0.25}
+                    max={2.4}
+                    step={0.05}
+                    value={activeSlot.zoom}
+                    onChange={(e) =>
+                      updateSlot(activeSlotIdx, {
+                        zoom: Number(e.target.value),
+                      })
+                    }
+                    className="flex-1 min-w-0 accent-white text-base cursor-pointer"
+                  />
+
+                  {activeFitZoom < 0.98 &&
+                  Math.abs(activeSlot.zoom - activeFitZoom) > 0.03 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSlot(activeSlotIdx, {
+                          zoom: activeFitZoom,
+                          panX: 0,
+                          panY: 0,
+                        })
+                      }
+                      title="Fit entire uncropped video inside cell"
+                      className="h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      Fit
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSlot(activeSlotIdx, {
+                          zoom: 1,
+                          panX: 0,
+                          panY: 0,
+                        })
+                      }
+                      title="Reset crop and pan to 1.00× fill"
+                      className="h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 font-mono tabular-nums text-xs text-zinc-200 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {(Math.abs(activeSlot.panX) > 0.01 ||
+                        Math.abs(activeSlot.panY) > 0.01) && (
+                        <RotateCcw size={11} />
+                      )}
+                      <span>{activeSlot.zoom.toFixed(2)}×</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              sessionClip?.file && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    loadFileIntoSlot(activeSlotIdx, sessionClip.file, {
+                      label: sessionClip.label || SLOT_LABELS[activeSlotIdx],
+                      durationSec: sessionClip.durationSec,
+                      width: sessionClip.width,
+                      height: sessionClip.height,
+                      fps: sessionClip.fps,
+                      syncSec: sessionClip.startSec ?? 0,
+                      startMarked: sessionClip.startSec !== null,
+                      finishSec: sessionClip.stopSec,
+                    })
+                  }
+                  className="h-9 px-3 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center justify-center gap-1.5 truncate cursor-pointer"
+                >
+                  <span className="truncate">Use {sessionClip.filename}</span>
+                </button>
+              )
+            )}
+          </div>
+        )}
+      </aside>
 
       {showExportModal && (
         <VideoLabExportModal

@@ -65,16 +65,32 @@ export interface AnnotatorSidebarProps {
   qa: RulesQaSummary;
 }
 
+const COMPACT_TOOL_LABELS: Record<AnnotatorToolId, string> = {
+  "start-block": "START",
+  "stop-block": "STOP",
+  "laser-yellow": "LEFT",
+  "laser-red": "RIGHT",
+  arrow: "ARROW",
+  "no-go": "NO-GO",
+  "laser-orange": "OVER",
+  "laser-blue": "UNDER",
+};
+
+const COMPACT_RULE_CHIP_LABELS: Record<string, string> = {
+  "ON YOUR LEFT": "LEFT",
+  "ON YOUR RIGHT": "RIGHT",
+  "GO OVER": "OVER",
+  "GO UNDER": "UNDER",
+  "NO-GO": "NO-GO",
+};
+
 export const AnnotatorSidebar = React.memo(
   ({
     videoSrc,
     currentTime,
     duration,
-    nearbyKeyframe,
     drawingState,
-    activeToolPreset,
     startTool,
-    eraserActive,
     startEraser,
     keyframes,
     confirmClearAll,
@@ -178,37 +194,11 @@ export const AnnotatorSidebar = React.memo(
       return "bg-white";
     };
 
-    const nextStepPrompt = !qa.hasStartBlock
-      ? "Pause on first contact and pick TIME START (1)."
-      : !qa.hasStopBlock && qa.checkpointCount === 0
-        ? "Mark checkpoints (3, 4, 7, 8), then TIME STOP (2)."
-        : !qa.hasStopBlock
-          ? "Pause on final contact and pick TIME STOP (2)."
-          : null;
-
     return (
-      <aside className="w-full flex-1 lg:flex-none lg:w-[390px] xl:w-[410px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100">
-        {/* Tool Palette — 2-Column Spatial Pairing */}
-        <div className="p-2.5 lg:p-3.5 flex flex-col gap-2 shrink-0 border-b border-zinc-800">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold text-zinc-200">
-              {nearbyKeyframe
-                ? `Add to ${nearbyKeyframe.label}`
-                : "Add checkpoint"}
-            </h2>
-            <span
-              className={cn(
-                "text-xs font-mono tabular-nums",
-                nearbyKeyframe ? "text-zinc-200 font-medium" : "text-zinc-500",
-              )}
-            >
-              {nearbyKeyframe
-                ? nearbyKeyframe.time.toFixed(2)
-                : currentTime.toFixed(2)}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
+      <aside className="w-full flex-1 lg:flex-none lg:w-[324px] xl:w-[344px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100">
+        {/* Compact 4×2 Rule Tool Palette (saves ~130px vertical height) */}
+        <div className="p-2 shrink-0 border-b border-zinc-800">
+          <div className="grid grid-cols-4 gap-1">
             {TOOL_ORDER.map((toolId) => {
               const preset = TOOL_PRESETS[toolId];
               const isActive =
@@ -228,7 +218,7 @@ export const AnnotatorSidebar = React.memo(
                   onClick={() => startTool(toolId)}
                   title={`${preset.fullLabel} (Key ${preset.hotkey})`}
                   className={cn(
-                    "px-2.5 h-9 lg:h-10 rounded-lg border text-xs font-semibold tracking-tight transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-35 cursor-pointer",
+                    "px-1.5 h-8 rounded-lg border text-[11px] font-semibold tracking-tight transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-35 cursor-pointer min-w-0",
                     isActive
                       ? "bg-zinc-800 border-white text-white"
                       : isSuggestedNext
@@ -237,68 +227,109 @@ export const AnnotatorSidebar = React.memo(
                   )}
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-sm shrink-0 border border-black/40"
+                    className="w-2 h-2 rounded-sm shrink-0 border border-black/40"
                     style={{ backgroundColor: preset.color }}
                   />
-                  <span className="truncate">{preset.shortLabel}</span>
-                  <span className="text-xs font-mono text-zinc-500 ml-auto shrink-0">
+                  <span className="truncate">{COMPACT_TOOL_LABELS[toolId]}</span>
+                  <span className="hidden xl:inline text-[10px] font-mono text-zinc-500 ml-auto shrink-0">
                     {preset.hotkey}
                   </span>
                 </button>
               );
             })}
           </div>
-
-          {drawingState.active ? (
-            <p className="text-xs leading-snug text-zinc-400">
-              {activeToolPreset.hint}
-            </p>
-          ) : eraserActive ? (
-            <p className="text-xs leading-snug text-zinc-400">
-              Paint over the runner&apos;s body with Eraser, or switch to Cutout
-              (M). Hold Alt to restore.
-            </p>
-          ) : nextStepPrompt ? (
-            <p className="text-xs leading-snug text-zinc-400">
-              {nextStepPrompt}
-            </p>
-          ) : null}
         </div>
 
-        {/* Checkpoints List */}
+        {/* Checkpoints List + Inline Pre-Flight QA & Preview Header */}
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="px-3.5 py-2 border-b border-zinc-800 flex items-center justify-between shrink-0">
-            <span className="text-xs font-semibold text-zinc-200">
-              Checkpoints ({keyframes.length})
-            </span>
-            {keyframes.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!confirmClearAll) {
-                    setConfirmClearAll(true);
-                    return;
-                  }
-                  onClearAllConfirmed();
-                }}
+          <div className="px-2.5 py-1.5 border-b border-zinc-800 flex items-center justify-between gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 text-xs">
+              <span className="font-semibold text-zinc-200 whitespace-nowrap">
+                Checkpoints
+              </span>
+              <span className="text-zinc-700" aria-hidden="true">
+                ·
+              </span>
+              <span
+                title="TIME START block"
                 className={cn(
-                  "inline-flex items-center gap-1 text-xs cursor-pointer font-medium transition-colors",
-                  confirmClearAll
-                    ? "text-red-400 font-semibold"
-                    : "text-zinc-500 hover:text-zinc-200",
+                  "font-mono text-[11px] whitespace-nowrap",
+                  qa.hasStartBlock ? "text-emerald-400" : "text-zinc-500",
                 )}
               >
-                <RotateCcw size={12} />
-                <span>{confirmClearAll ? "Confirm clear?" : "Clear all"}</span>
-              </button>
+                {qa.hasStartBlock ? "✓S" : "○S"}
+              </span>
+              <span
+                title="TIME STOP block"
+                className={cn(
+                  "font-mono text-[11px] whitespace-nowrap",
+                  qa.hasStopBlock ? "text-red-400" : "text-zinc-500",
+                )}
+              >
+                {qa.hasStopBlock ? "✓F" : "○F"}
+              </span>
+              <span
+                title={
+                  qa.expectedCheckpoints
+                    ? `Course database lists ${qa.expectedCheckpoints} checkpoints`
+                    : "Mid-course checkpoints"
+                }
+                className={cn(
+                  "font-mono tabular-nums text-[11px] whitespace-nowrap",
+                  qa.checkpointMismatch
+                    ? "text-amber-300 font-semibold"
+                    : "text-zinc-400",
+                )}
+              >
+                {qa.expectedCheckpoints
+                  ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP`
+                  : `${qa.checkpointCount} CP`}
+              </span>
+            </div>
+
+            {keyframes.length > 0 && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onPlayFullPreview}
+                  title="Preview full edit with checkpoint pauses"
+                  className="h-6 px-2 rounded-md border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-100 text-[11px] font-medium inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Play size={10} />
+                  <span>Preview</span>
+                </button>
+                <button
+                  type="button"
+                  title={
+                    confirmClearAll
+                      ? "Click again to clear all checkpoints"
+                      : "Clear all checkpoints"
+                  }
+                  onClick={() => {
+                    if (!confirmClearAll) {
+                      setConfirmClearAll(true);
+                      return;
+                    }
+                    onClearAllConfirmed();
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-0.5 text-[11px] cursor-pointer font-medium transition-colors whitespace-nowrap",
+                    confirmClearAll
+                      ? "text-red-400 font-semibold"
+                      : "text-zinc-500 hover:text-zinc-200",
+                  )}
+                >
+                  <RotateCcw size={11} />
+                  <span>{confirmClearAll ? "Confirm?" : "Clear"}</span>
+                </button>
+              </div>
             )}
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70">
             {keyframes.length === 0 ? (
-              <div className="p-4 text-left text-xs text-zinc-400 leading-relaxed">
-                No checkpoints yet. Scrub to first contact and choose TIME
-                START, add mid-course checkpoints, then mark TIME STOP.
+              <div className="p-3 text-left text-xs text-zinc-500 leading-relaxed">
+                Pause on contact, then pick START, mid-course rules, and STOP.
               </div>
             ) : (
               keyframes.map((kf) => {
@@ -403,7 +434,7 @@ export const AnnotatorSidebar = React.memo(
                       setSelectedKeyframeId(kf.id);
                       seekToTime(kf.time, false);
                     }}
-                    className="p-3 flex flex-col gap-2 bg-zinc-900/75 transition-colors cursor-pointer"
+                    className="p-2.5 flex flex-col gap-1.5 bg-zinc-900/75 transition-colors cursor-pointer"
                   >
                     {/* Row 1: Thumbnail + Badge + Optional Note Toggle + PNG + Delete */}
                     <div className="flex items-center gap-2">
@@ -478,10 +509,10 @@ export const AnnotatorSidebar = React.memo(
                       </div>
                     </div>
 
-                    {/* Mid-Course CP Rule Chips (hidden on pure TIME START / TIME STOP blocks) */}
+                    {/* Mid-Course CP Rule Chips — Single-Line Compact Row */}
                     {!isStartOrStop && (
                       <div
-                        className="flex flex-wrap gap-1"
+                        className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {QUICK_RULE_CAPTIONS.map((cap) => {
@@ -499,9 +530,9 @@ export const AnnotatorSidebar = React.memo(
                                   note: toggleRuleCaptionChip(kf.note, cap),
                                 });
                               }}
-                              title="Toggle rule label (combine ON YOUR LEFT + ON YOUR RIGHT for gates)"
+                              title={`Toggle ${cap} (combine LEFT + RIGHT for gates)`}
                               className={cn(
-                                "px-2 h-7 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5",
+                                "px-1.5 h-6 rounded-md border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0",
                                 isChipActive
                                   ? getActiveChipBorderStyle(cap)
                                   : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600",
@@ -509,12 +540,12 @@ export const AnnotatorSidebar = React.memo(
                             >
                               <span
                                 className={cn(
-                                  "w-1 h-3 rounded-full shrink-0 transition-opacity",
+                                  "w-1 h-2.5 rounded-full shrink-0 transition-opacity",
                                   getChipAccentBarClass(cap),
                                   isChipActive ? "opacity-100" : "opacity-45",
                                 )}
                               />
-                              <span>{cap}</span>
+                              <span>{COMPACT_RULE_CHIP_LABELS[cap] || cap}</span>
                             </button>
                           );
                         })}
@@ -700,54 +731,6 @@ export const AnnotatorSidebar = React.memo(
               })
             )}
           </div>
-        </div>
-
-        {/* Single-Row Pre-Flight QA + Preview Footer */}
-        <div className="px-3 py-2 border-t border-zinc-800 bg-zinc-950 shrink-0 flex items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 font-medium min-w-0">
-            <span
-              className={qa.hasStartBlock ? "text-zinc-100" : "text-zinc-500"}
-            >
-              {qa.hasStartBlock ? "✓" : "○"} TIME START
-            </span>
-            <span
-              className={qa.hasStopBlock ? "text-zinc-100" : "text-zinc-500"}
-            >
-              {qa.hasStopBlock ? "✓" : "○"} TIME STOP
-            </span>
-            <span
-              className={cn(
-                "font-mono tabular-nums",
-                qa.checkpointMismatch
-                  ? "text-amber-300 font-semibold"
-                  : "text-zinc-400",
-              )}
-              title={
-                qa.expectedCheckpoints
-                  ? `Course database lists ${qa.expectedCheckpoints} checkpoints`
-                  : undefined
-              }
-            >
-              {qa.expectedCheckpoints
-                ? `${qa.checkpointCount}/${qa.expectedCheckpoints} CP`
-                : `${qa.checkpointCount} CP`}
-            </span>
-            <span className="font-mono tabular-nums text-zinc-500">
-              {qa.outputDurationSec.toFixed(2)}s
-            </span>
-          </div>
-
-          {keyframes.length > 0 && (
-            <button
-              type="button"
-              onClick={onPlayFullPreview}
-              title="Preview full edit with checkpoint pauses"
-              className="h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Play size={11} />
-              <span>Preview</span>
-            </button>
-          )}
         </div>
       </aside>
     );

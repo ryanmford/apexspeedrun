@@ -12,7 +12,11 @@ import {
   resolveCompareCanvasDimensions,
   resolveStopwatchCustomTrimWindow,
 } from "../video-lab-export";
-import { resolveVideoLabToolFromParams } from "../../components/views/ASRVideoLabView";
+import {
+  isSameHeaderConfig,
+  isSameSessionClip,
+  resolveVideoLabToolFromParams,
+} from "../../components/views/ASRVideoLabView";
 
 describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare Engine", () => {
   it("routes /lab to clean Hub by default while preserving ?tool= and ?course= deep links", () => {
@@ -103,6 +107,7 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
 
     for (const count of [2, 3, 4] as const) {
       const layouts = getCompareLayoutsForCount(count);
+      expect(layouts).toBe(getCompareLayoutsForCount(count));
       for (const opt of layouts) {
         const rects = computeCompareCellRects(1080, 1920, count, opt.id, 4);
         expect(rects).toHaveLength(count);
@@ -271,8 +276,16 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       expect(src).toContain("flex-nowrap");
     }
 
-    // 3. Unified Export popout modal across all 3 tools with 4K + native FPS defaults & zero buried Options drawers [SPEED-084]
-    expect(stopwatchSrc).toContain("<span>Export</span>");
+    const annotatorSidebarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorSidebar.tsx"),
+      "utf8",
+    );
+
+    // 3. Unified Export popout modal + top-header Export registration across all 3 tools [SPEED-084 / SPEED-093]
+    expect(videoLabHeaderSrc).toContain("h-11");
+    expect(videoLabHeaderSrc).toContain("<span>{primaryAction.label}</span>");
+    expect(stopwatchSrc).toContain('label: "Export"');
+    expect(stopwatchSrc).toContain("onRegisterHeaderConfig");
     expect(stopwatchSrc).toContain("VideoLabExportModal");
     expect(stopwatchSrc).toContain("useState<ExportMaxDimension>(3840)");
     expect(stopwatchSrc).toContain('useState<ExportQualityPreset>("master")');
@@ -281,7 +294,11 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(stopwatchSrc).not.toContain("Export MP4");
     expect(stopwatchSrc).not.toContain("Export Timed MP4");
 
-    expect(compareSrc).toContain("<span>Export</span>");
+    expect(compareSrc).toContain('label: "Export"');
+    expect(compareSrc).toContain("onRegisterHeaderConfig");
+    expect(compareSrc).toContain("centerContent: layoutSwitcherGroup");
+    expect(compareSrc).toContain("compareHeaderConfig");
+    expect(videoLabViewSrc).toContain("isSameHeaderConfig");
     expect(compareSrc).toContain("VideoLabExportModal");
     expect(compareSrc).toContain("useState<ExportMaxDimension>(3840)");
     expect(compareSrc).toContain('useState<ExportQualityPreset>("master")');
@@ -303,22 +320,28 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(annotatorViewSrc).toContain('useState<ExportQualityPreset>("master")');
     expect(annotatorViewSrc).not.toContain("min-h-dvh lg:h-dvh");
 
-    expect(hubSrc).toContain("onClick={() => handleLaunchToolPicker(card.id)}");
-    expect(hubSrc).toContain("timerInputRef");
-    expect(hubSrc).toContain("compareInputRef");
-    expect(hubSrc).toContain("checkpointsInputRef");
+    expect(hubSrc).toContain("onClick={() => onSelectTool(card.id)}");
+    expect(hubSrc).toContain("onPointerEnter={() => preloadToolChunk(card.id)}");
+    expect(hubSrc).not.toContain('type="file"');
+    expect(stopwatchSrc).not.toContain("if (!videoUrl) {\n    return (");
+    expect(stopwatchSrc).toContain("Click container or drop MP4 / MOV");
+    expect(compareSrc).not.toContain("{loadedCount === 0 ? (");
+    expect(compareSrc).toContain('+ ${slot.label}');
+    expect(annotatorViewSrc).toContain("Click container or drop MP4 / MOV");
+    expect(annotatorViewSrc).not.toContain("{videoSrc && (\n            <AnnotatorTransportBar");
+    expect(annotatorViewSrc).not.toContain("{videoSrc && (\n          <AnnotatorSidebar");
     expect(hubSrc).not.toContain("body masks");
     expect(hubSrc).not.toContain("APEX SPEED RUN");
     expect(hubSrc).not.toContain("Local browser editing");
 
-    // 4. Compare zero-flicker frame cache, unified arrival dropzone, and live -1f/+1f sync nudge
+    // 4. Compare zero-flicker frame cache, direct-to-editor stage slots, and live -1f/+1f sync nudge
     expect(compareSrc).toContain("cellFrameCacheRef");
-    expect(compareSrc).toContain("<span>Load videos</span>");
+    expect(compareSrc).toContain('loadedCount === 0 ? "Load videos" : "Add"');
     expect(compareSrc).toContain("-1f");
     expect(compareSrc).toContain("+1f");
     expect(compareSrc).not.toContain("Loading ${slot.label}...");
 
-    // 5. Decluttered timing cards, marks & single-CTA focus across Stopwatch, Compare & Checkpoints [SPEED-082 / SPEED-083]
+    // 5. Decluttered timing cards, marks & single-CTA focus across Stopwatch, Compare & Checkpoints [SPEED-082 / SPEED-083 / SPEED-092]
     expect(stopwatchSrc).not.toContain("handleCopyFinalTime");
     expect(stopwatchSrc).not.toContain('"Stopped"');
     expect(stopwatchSrc).not.toContain("1 · Start");
@@ -328,7 +351,10 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(stopwatchSrc).not.toContain("onPromoteToCompare");
     expect(stopwatchSrc).not.toContain("onPromoteToCheckpoints");
     expect(stopwatchSrc).not.toContain("SlidersHorizontal");
-    expect(videoLabHeaderSrc).not.toContain("<span>Export</span>");
+    expect(stopwatchSrc).not.toContain("<span>Export</span>");
+    expect(stopwatchSrc).not.toContain("Course or title...");
+    expect(stopwatchSrc).not.toContain("Overlay title");
+    expect(stopwatchSrc).toContain('aria-label="Stopwatch options"');
 
     expect(compareSrc).not.toContain("@0.00");
     expect(compareSrc).not.toContain("@{formatAnnotatorTimer");
@@ -338,12 +364,17 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(compareSrc).not.toContain("onPromoteToTimer");
     expect(compareSrc).not.toContain("onPromoteToCheckpoints");
     expect(compareSrc).not.toContain("SlidersHorizontal");
+    expect(compareSrc).not.toContain("<span>Export</span>");
 
     expect(annotatorTopBarSrc).not.toContain("Submit Run");
     expect(annotatorTopBarSrc).not.toContain("onSubmitRun");
-    expect(annotatorTopBarSrc).toContain(
-      '{videoSrc && (\n          <div className="md:hidden px-3 pb-2.5">',
+    expect(annotatorTopBarSrc).toContain("h-11");
+    expect(annotatorTopBarSrc).not.toContain(
+      '<div className="md:hidden px-3 pb-2.5">',
     );
+    expect(annotatorSidebarSrc).toContain("grid-cols-4 gap-1");
+    expect(annotatorSidebarSrc).not.toContain("Add checkpoint");
+    expect(annotatorViewSrc).toContain("Boolean(nearbyKeyframe && !isPlaying)");
 
     // 6. Seamless trim-aware looping playback + non-pausing live timeline scrubbing across all 3 tools [SPEED-085 / SPEED-086]
     expect(stopwatchSrc).toContain("const loopStart = isTrimmed ? resolvedTrim.startSec : 0;");
@@ -556,10 +587,15 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(hubSrc).toContain('y2="-30"');
     expect(hubSrc).toContain('stroke="#ef4444"');
 
-    // 2. Thumb-zone 1-tap sample run triggers + sessionClip continuity handoff
-    expect(hubSrc).toContain("Iron Works · Stopwatch");
-    expect(hubSrc).toContain("2-Run Race · Compare");
-    expect(hubSrc).toContain("Navfac · Checkpoints");
+    // 2. Decluttered Hub cards (no 01/02/03 indices, no 1 clip / 2–4 clips / Course rules meta tags, no bottom "No clip handy?" sample strip) + sessionClip continuity handoff
+    expect(hubSrc).not.toContain('"01"');
+    expect(hubSrc).not.toContain('"02"');
+    expect(hubSrc).not.toContain('"03"');
+    expect(hubSrc).not.toContain("1 clip");
+    expect(hubSrc).not.toContain("2–4 clips");
+    expect(hubSrc).not.toContain("Course rules");
+    expect(hubSrc).not.toContain("No clip handy?");
+    expect(hubSrc).not.toContain("Iron Works · Stopwatch");
     expect(videoLabViewSrc).toContain("onOpenSessionClipInTool");
 
     // 3. Unified "ASR Video Lab" branding across Search, Footer, CourseDetails & Submit + zero legacy studio files [SPEED-087]
@@ -647,6 +683,58 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     });
     expect(drawnTexts[1]?.text).toBe("APEXSPEEDRUN.COM · TIVOLI SPRINT");
     expect(drawnTexts[1]!.x).toBeLessThan(200);
+  });
+
+  it("guards Video Lab header/sessionClip registration and derived-data list selectors against Maximum update depth loops", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const noop = () => {};
+    const centerNode = "layout-node";
+
+    const headerA = {
+      centerContent: centerNode,
+      secondaryAction: { label: "Add", onClick: noop },
+      primaryAction: { label: "Export", disabled: false, onClick: noop },
+    };
+    const headerB = {
+      centerContent: centerNode,
+      secondaryAction: { label: "Add", onClick: noop },
+      primaryAction: { label: "Export", disabled: false, onClick: noop },
+    };
+    expect(isSameHeaderConfig(headerA, headerB)).toBe(true);
+    expect(
+      isSameHeaderConfig(headerA, {
+        ...headerB,
+        primaryAction: { label: "Export", disabled: true, onClick: noop },
+      }),
+    ).toBe(false);
+
+    const dummyFile = new File(["mp4"], "run.mp4", { type: "video/mp4" });
+    const clipA = {
+      file: dummyFile,
+      objectUrl: "blob:test-1",
+      filename: "run.mp4",
+      meta: null,
+      durationSec: 12.4,
+      width: 1080,
+      height: 1920,
+      fps: 60 as const,
+      startSec: 1.2,
+      stopSec: 10.45,
+      label: "Run A",
+      courseName: "IRON WORKS",
+    };
+    expect(isSameSessionClip(clipA, { ...clipA })).toBe(true);
+    expect(isSameSessionClip(clipA, { ...clipA, stopSec: 10.48 })).toBe(false);
+
+    const derivedSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/hooks/useDerivedData.tsx"),
+      "utf8",
+    );
+    expect(derivedSrc).not.toContain("|| []");
+    expect(derivedSrc).toContain("EMPTY_PLAYERS");
+    expect(derivedSrc).toContain("EMPTY_COURSES");
+    expect(derivedSrc).toContain("EMPTY_TEAMS");
   });
 });
 

@@ -1330,28 +1330,30 @@ export interface CompareClipSpec {
   zoom: number;
 }
 
+const COMPARE_LAYOUTS_2: CompareLayoutOption[] = [
+  { id: "2-stack", label: "Stack" },
+  { id: "2-side", label: "Split" },
+];
+
+const COMPARE_LAYOUTS_3: CompareLayoutOption[] = [
+  { id: "3-stack", label: "Stack" },
+  { id: "3-side", label: "Split" },
+  { id: "3-hero-top", label: "1 Top" },
+  { id: "3-hero-left", label: "1 Left" },
+];
+
+const COMPARE_LAYOUTS_4: CompareLayoutOption[] = [
+  { id: "4-grid", label: "2×2" },
+  { id: "4-side", label: "Split" },
+  { id: "4-stack", label: "Stack" },
+];
+
 export function getCompareLayoutsForCount(
   count: 2 | 3 | 4,
 ): CompareLayoutOption[] {
-  if (count === 2) {
-    return [
-      { id: "2-stack", label: "Stack" },
-      { id: "2-side", label: "Split" },
-    ];
-  }
-  if (count === 3) {
-    return [
-      { id: "3-stack", label: "Stack" },
-      { id: "3-side", label: "Split" },
-      { id: "3-hero-top", label: "1 Top" },
-      { id: "3-hero-left", label: "1 Left" },
-    ];
-  }
-  return [
-    { id: "4-grid", label: "2×2" },
-    { id: "4-side", label: "Split" },
-    { id: "4-stack", label: "Stack" },
-  ];
+  if (count === 2) return COMPARE_LAYOUTS_2;
+  if (count === 3) return COMPARE_LAYOUTS_3;
+  return COMPARE_LAYOUTS_4;
 }
 
 export function getDefaultCompareLayout(

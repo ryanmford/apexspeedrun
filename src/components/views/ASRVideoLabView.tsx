@@ -4,7 +4,10 @@ import type {
   VideoLabSharedClip,
   VideoLabToolId,
 } from "../../lib/video-lab-export";
-import { VideoLabHeader } from "./video-lab/VideoLabHeader";
+import {
+  VideoLabHeader,
+  type VideoLabHeaderConfig,
+} from "./video-lab/VideoLabHeader";
 import { VideoLabHubLanding } from "./video-lab/VideoLabHubLanding";
 
 const ASRVideoAnnotator = React.lazy(() =>
@@ -26,6 +29,54 @@ function VideoLabToolFallback() {
     <div className="flex-1 w-full min-h-[60dvh] flex items-center justify-center bg-zinc-950 text-zinc-100 [color-scheme:dark]">
       <div className="w-9 h-9 border-3 border-orange-500 border-t-transparent rounded-full animate-spin opacity-80" />
     </div>
+  );
+}
+
+function isSameHeaderAction(
+  a?: VideoLabHeaderConfig["primaryAction"],
+  b?: VideoLabHeaderConfig["primaryAction"],
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.label === b.label &&
+    Boolean(a.disabled) === Boolean(b.disabled) &&
+    a.onClick === b.onClick
+  );
+}
+
+export function isSameHeaderConfig(
+  a: VideoLabHeaderConfig | null,
+  b: VideoLabHeaderConfig | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.centerContent === b.centerContent &&
+    isSameHeaderAction(a.secondaryAction, b.secondaryAction) &&
+    isSameHeaderAction(a.primaryAction, b.primaryAction)
+  );
+}
+
+export function isSameSessionClip(
+  a: VideoLabSharedClip | null,
+  b: VideoLabSharedClip | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.file === b.file &&
+    a.objectUrl === b.objectUrl &&
+    a.filename === b.filename &&
+    a.meta === b.meta &&
+    a.durationSec === b.durationSec &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.fps === b.fps &&
+    a.startSec === b.startSec &&
+    a.stopSec === b.stopSec &&
+    a.label === b.label &&
+    a.courseName === b.courseName
   );
 }
 
@@ -56,12 +107,16 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
     [searchParams],
   );
 
-  // Contextual utility action registered by Stopwatch (e.g., Replace clip)
-  const [headerSecondaryAction, setHeaderSecondaryAction] = useState<{
-    label: string;
-    disabled?: boolean;
-    onClick: () => void;
-  } | null>(null);
+  // Contextual header controls registered by active tool (Load/Replace, center layout switcher, Export)
+  const [headerConfig, setHeaderConfig] =
+    useState<VideoLabHeaderConfig | null>(null);
+
+  const handleRegisterHeaderConfig = useCallback(
+    (next: VideoLabHeaderConfig | null) => {
+      setHeaderConfig((prev) => (isSameHeaderConfig(prev, next) ? prev : next));
+    },
+    [],
+  );
 
   // Zero-reupload clip handoff buffers from Hub into Stopwatch, Compare, and Checkpoints
   const [pendingTimerFile, setPendingTimerFile] = useState<File | null>(null);
@@ -81,9 +136,16 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
   // Session clip memory so returning to Hub lets you reuse a loaded clip in 1 tap
   const [sessionClip, setSessionClip] = useState<VideoLabSharedClip | null>(null);
 
+  const handleSessionClipChange = useCallback(
+    (next: VideoLabSharedClip | null) => {
+      setSessionClip((prev) => (isSameSessionClip(prev, next) ? prev : next));
+    },
+    [],
+  );
+
   const handleSelectTool = useCallback(
     (nextTool: VideoLabToolId) => {
-      setHeaderSecondaryAction(null);
+      setHeaderConfig(null);
       const next = new URLSearchParams(searchParams);
       if (nextTool === "hub") {
         next.delete("tool");
@@ -95,6 +157,31 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
     },
     [searchParams, setSearchParams],
   );
+
+  const handleBackToHub = useCallback(() => {
+    handleSelectTool("hub");
+  }, [handleSelectTool]);
+
+  const handleConsumeCheckpointFile = useCallback(() => {
+    setPendingCheckpointFile(null);
+    setPendingCheckpointCourse(undefined);
+  }, []);
+
+  const handleConsumeTimerFile = useCallback(() => {
+    setPendingTimerFile(null);
+  }, []);
+
+  const handleConsumePromotedTimerClip = useCallback(() => {
+    setPromotedTimerClip(null);
+  }, []);
+
+  const handleConsumeCompareFiles = useCallback(() => {
+    setPendingCompareFiles(null);
+  }, []);
+
+  const handleConsumePromotedCompareClip = useCallback(() => {
+    setPromotedCompareClip(null);
+  }, []);
 
   // Sync document title across Video Lab Hub and active tools
   useEffect(() => {
@@ -113,27 +200,28 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
       <React.Suspense fallback={<VideoLabToolFallback />}>
         <ASRVideoAnnotator
           theme={props.theme}
-          onBackToVideoLabHub={() => handleSelectTool("hub")}
+          onBackToVideoLabHub={handleBackToHub}
           onSelectVideoLabTool={handleSelectTool}
           initialFile={pendingCheckpointFile}
           initialCourseOverride={pendingCheckpointCourse}
           sessionClip={sessionClip}
-          onSessionClipChange={setSessionClip}
-          onConsumeInitialFile={() => {
-            setPendingCheckpointFile(null);
-            setPendingCheckpointCourse(undefined);
-          }}
+          onSessionClipChange={handleSessionClipChange}
+          onConsumeInitialFile={handleConsumeCheckpointFile}
         />
       </React.Suspense>
     );
   }
+
+  const activeHeader = activeTool === "hub" ? null : headerConfig;
 
   return (
     <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]">
       <VideoLabHeader
         activeTool={activeTool}
         onSelectTool={handleSelectTool}
-        secondaryAction={activeTool === "timer" ? headerSecondaryAction : null}
+        centerContent={activeHeader?.centerContent}
+        secondaryAction={activeHeader?.secondaryAction}
+        primaryAction={activeHeader?.primaryAction}
       />
 
       {activeTool === "hub" && (
@@ -172,12 +260,12 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
         <React.Suspense fallback={<VideoLabToolFallback />}>
           <ASRStopwatchTool
             initialFile={pendingTimerFile}
-            onConsumeInitialFile={() => setPendingTimerFile(null)}
+            onConsumeInitialFile={handleConsumeTimerFile}
             promotedClip={promotedTimerClip}
-            onConsumePromotedClip={() => setPromotedTimerClip(null)}
+            onConsumePromotedClip={handleConsumePromotedTimerClip}
             sessionClip={sessionClip}
-            onSessionClipChange={setSessionClip}
-            onRegisterReplaceTrigger={setHeaderSecondaryAction}
+            onSessionClipChange={handleSessionClipChange}
+            onRegisterHeaderConfig={handleRegisterHeaderConfig}
           />
         </React.Suspense>
       )}
@@ -186,11 +274,12 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
         <React.Suspense fallback={<VideoLabToolFallback />}>
           <ASRCompareTool
             initialFiles={pendingCompareFiles}
-            onConsumeInitialFiles={() => setPendingCompareFiles(null)}
+            onConsumeInitialFiles={handleConsumeCompareFiles}
             promotedClip={promotedCompareClip}
-            onConsumePromotedClip={() => setPromotedCompareClip(null)}
+            onConsumePromotedClip={handleConsumePromotedCompareClip}
             sessionClip={sessionClip}
-            onSessionClipChange={setSessionClip}
+            onSessionClipChange={handleSessionClipChange}
+            onRegisterHeaderConfig={handleRegisterHeaderConfig}
           />
         </React.Suspense>
       )}
