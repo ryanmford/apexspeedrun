@@ -81,6 +81,11 @@ export function VideoLabHeader({
   const canOpenToolSwitcher =
     activeTool !== "hub" &&
     Boolean(toolSwitchOptions && toolSwitchOptions.length > 0);
+  const activeToolLabel =
+    activeTool === "hub"
+      ? "ASR Video Lab"
+      : (toolSwitchOptions?.find((opt) => opt.id === activeTool)?.label ??
+        "ASR Video Lab");
   const isExportingInline =
     typeof primaryAction?.progressPercent === "number" &&
     Number.isFinite(primaryAction.progressPercent);
@@ -128,7 +133,7 @@ export function VideoLabHeader({
               }}
               className="inline-flex items-center gap-1 font-display text-sm sm:text-base font-bold tracking-tight text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
             >
-              <span className="truncate">ASR Video Lab</span>
+              <span className="truncate">{activeToolLabel}</span>
               {canOpenToolSwitcher && (
                 <ChevronDown
                   size={13}
@@ -179,9 +184,9 @@ export function VideoLabHeader({
           )}
         </div>
 
-        {/* Zone 2: Optional Desktop/Tablet Center Controls (e.g., Compare layout switcher) */}
+        {/* Zone 2: Responsive Center Controls (e.g., Compare layout switcher) */}
         {centerContent ? (
-          <div className="hidden md:flex items-center justify-center gap-1.5 min-w-0 shrink-0">
+          <div className="flex items-center justify-center gap-1.5 min-w-0 shrink-0">
             {centerContent}
           </div>
         ) : null}

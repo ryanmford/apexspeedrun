@@ -5,8 +5,10 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
+  ArrowUpRight,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -51,9 +53,11 @@ import {
   loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   primeVideoFirstFrame,
+  renderVideoLabAttributionWatermark,
   saveVideoLabExportPrefs,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
+import { useAppStore } from "../../../store/useAppStore";
 import { VideoLabExportModal } from "./VideoLabExportModal";
 import type { VideoLabHeaderConfig } from "./VideoLabHeader";
 
@@ -101,6 +105,7 @@ export function ASRStopwatchTool({
   onSessionClipChange,
   onRegisterHeaderConfig,
 }: ASRStopwatchToolProps) {
+  const [searchParams] = useSearchParams();
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
@@ -109,10 +114,14 @@ export function ASRStopwatchTool({
   const exportAbortRef = useRef<AbortController | null>(null);
   const lastHudBoxRef = useRef<StopwatchHudBox | null>(null);
   const inheritedMetaRef = useRef<{ label?: string; courseName?: string }>({});
+  const scrubDragKindRef = useRef<
+    "playhead" | "start" | "stop" | "trimIn" | "trimOut" | null
+  >(null);
   const hudDragRef = useRef<{
     pointerId: number;
     startClientX: number;
     startClientY: number;
+    lastScrubStepX: number;
     hitHud: boolean;
     moved: boolean;
   } | null>(null);
@@ -153,6 +162,17 @@ export function ASRStopwatchTool({
   const [stopSec, setStopSec] = useState<number | null>(null);
   const [trimInSec, setTrimInSec] = useState<number>(0);
   const [trimOutSec, setTrimOutSec] = useState<number | null>(null);
+  const [scrubPreviewSec, setScrubPreviewSec] = useState<number | null>(null);
+  const [activeCourseName, setActiveCourseName] = useState<string>(() =>
+    (searchParams.get("course") || "").trim(),
+  );
+
+  useEffect(() => {
+    const paramCourse = (searchParams.get("course") || "").trim();
+    if (paramCourse) {
+      setActiveCourseName(paramCourse);
+    }
+  }, [searchParams]);
 
   // Overlay & export options (top-center default + continuous seamless scaling; 4K + High + native FPS default)
   const [hudPosition, setHudPosition] =
@@ -196,6 +216,7 @@ export function ASRStopwatchTool({
   const srcH = probedMeta?.height ?? videoDims?.height ?? 0;
   const isPortrait = srcH > srcW && srcW > 0;
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const hudMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -280,10 +301,15 @@ export function ASRStopwatchTool({
         }
         return URL.createObjectURL(file);
       });
+      const paramCourse = (searchParams.get("course") || "").trim();
+      const nextCourse = preset?.courseName || paramCourse || undefined;
       inheritedMetaRef.current = {
         label: preset?.label,
-        courseName: preset?.courseName,
+        courseName: nextCourse,
       };
+      if (nextCourse) {
+        setActiveCourseName(nextCourse);
+      }
       setSourceFile(file);
       setFilename(file.name || "run.mp4");
       setProbedMeta(null);
@@ -307,7 +333,7 @@ export function ASRStopwatchTool({
         setVerticalSafeHud(meta.height > meta.width);
       });
     },
-    [],
+    [searchParams],
   );
 
   useEffect(() => {
@@ -342,7 +368,7 @@ export function ASRStopwatchTool({
       startSec,
       stopSec,
       label: inheritedMetaRef.current.label,
-      courseName: inheritedMetaRef.current.courseName,
+      courseName: activeCourseName || inheritedMetaRef.current.courseName,
     };
   }, [
     sourceFile,
@@ -355,6 +381,7 @@ export function ASRStopwatchTool({
     fps,
     startSec,
     stopSec,
+    activeCourseName,
   ]);
 
   useEffect(() => {
@@ -403,8 +430,22 @@ export function ASRStopwatchTool({
           verticalSafeHud,
         },
       );
+
+      if (showWatermark) {
+        renderVideoLabAttributionWatermark(ctx, canvas.width, canvas.height, {
+          avoidCorner:
+            hudPosition === "bottom-right" ? "bottom-right" : undefined,
+        });
+      }
     },
-    [startSec, stopSec, hudPosition, hudScale, verticalSafeHud],
+    [
+      startSec,
+      stopSec,
+      hudPosition,
+      hudScale,
+      verticalSafeHud,
+      showWatermark,
+    ],
   );
 
   useEffect(() => {
@@ -555,6 +596,50 @@ export function ASRStopwatchTool({
     setExportResult(null);
   }, []);
 
+  const handleAutoPadTrim = useCallback(() => {
+    if (
+      duration <= 0 ||
+      startSec === null ||
+      stopSec === null ||
+      stopSec <= startSec
+    ) {
+      return;
+    }
+    const nextIn = Number(Math.max(0, startSec - 1).toFixed(3));
+    const nextOut = Number(Math.min(duration, stopSec + 1).toFixed(3));
+    setTrimInSec(nextIn);
+    setTrimOutSec(nextOut < duration - 0.02 ? nextOut : null);
+    setExportResult(null);
+  }, [duration, startSec, stopSec]);
+
+  const nudgeStartFrames = useCallback(
+    (deltaFrames: -1 | 1) => {
+      if (startSec === null || duration <= 0) return;
+      let next = stepFrameTime(startSec, deltaFrames, fps, duration);
+      if (stopSec !== null && next >= stopSec - 0.004) {
+        next = Math.max(0, stopSec - 1 / Math.max(24, fps));
+      }
+      setStartSec(next);
+      setExportResult(null);
+      seekTo(next, true);
+    },
+    [startSec, stopSec, duration, fps, seekTo],
+  );
+
+  const nudgeStopFrames = useCallback(
+    (deltaFrames: -1 | 1) => {
+      if (stopSec === null || duration <= 0) return;
+      let next = stepFrameTime(stopSec, deltaFrames, fps, duration);
+      if (startSec !== null && next <= startSec + 0.004) {
+        next = Math.min(duration, startSec + 1 / Math.max(24, fps));
+      }
+      setStopSec(next);
+      setExportResult(null);
+      seekTo(next, true);
+    },
+    [stopSec, startSec, duration, fps, seekTo],
+  );
+
   // Hit-test HUD timer card on canvas for direct drag-to-snap repositioning & wheel scaling
   const resolveCanvasHit = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -603,10 +688,11 @@ export function ASRStopwatchTool({
       pointerId: e.pointerId,
       startClientX: e.clientX,
       startClientY: e.clientY,
+      lastScrubStepX: e.clientX,
       hitHud: Boolean(hit?.hitHud),
       moved: false,
     };
-    if (hit?.hitHud) {
+    if (hit?.hitHud || (!isPlayingRef.current && duration > 0)) {
       e.currentTarget.setPointerCapture(e.pointerId);
     }
   };
@@ -637,7 +723,27 @@ export function ASRStopwatchTool({
       setIsHoveringHud(Boolean(hit?.hitHud));
       return;
     }
-    if (!drag.hitHud) return;
+    if (!drag.hitHud) {
+      if (!isPlayingRef.current && duration > 0) {
+        const dx = e.clientX - drag.startClientX;
+        const dy = e.clientY - drag.startClientY;
+        if (!drag.moved && Math.abs(dx) >= 8 && Math.abs(dx) > Math.abs(dy)) {
+          drag.moved = true;
+          drag.lastScrubStepX = e.clientX;
+        }
+        if (drag.moved) {
+          const stepPx = 12;
+          const deltaSteps = Math.trunc(
+            (e.clientX - drag.lastScrubStepX) / stepPx,
+          );
+          if (deltaSteps !== 0) {
+            drag.lastScrubStepX += deltaSteps * stepPx;
+            stepFrames(deltaSteps);
+          }
+        }
+      }
+      return;
+    }
     const dist = Math.hypot(
       e.clientX - drag.startClientX,
       e.clientY - drag.startClientY,
@@ -663,7 +769,7 @@ export function ASRStopwatchTool({
 
     const drag = hudDragRef.current;
     hudDragRef.current = null;
-    if (drag?.hitHud && e.currentTarget.hasPointerCapture(e.pointerId)) {
+    if (drag && e.currentTarget.hasPointerCapture(e.pointerId)) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
@@ -951,16 +1057,79 @@ export function ASRStopwatchTool({
     };
   }, [onRegisterHeaderConfig]);
 
-  const scrubFromClientX = (clientX: number) => {
+  const resolvePctFromClientX = (clientX: number): number | null => {
     const track = scrubberRef.current;
-    if (!track || duration <= 0) return;
+    if (!track || duration <= 0) return null;
     const rect = track.getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const applyTimelineDrag = (clientX: number) => {
+    const pct = resolvePctFromClientX(clientX);
+    if (pct === null) return;
+    const rawSec = pct * duration;
+    const kind = scrubDragKindRef.current || "playhead";
+    const frameStep = 1 / Math.max(24, fps);
+
+    if (kind === "start") {
+      const maxStart =
+        stopSec !== null ? Math.max(0, stopSec - frameStep) : duration;
+      const clamped = Math.max(0, Math.min(maxStart, rawSec));
+      setStartSec(clamped);
+      setExportResult(null);
+      setScrubPreviewSec(clamped);
+      seekTo(clamped, true);
+      return;
+    }
+    if (kind === "stop") {
+      const minStop =
+        startSec !== null
+          ? Math.min(duration, startSec + frameStep)
+          : frameStep;
+      const clamped = Math.max(minStop, Math.min(duration, rawSec));
+      setStopSec(clamped);
+      setExportResult(null);
+      setScrubPreviewSec(clamped);
+      seekTo(clamped, true);
+      return;
+    }
+    if (kind === "trimIn") {
+      const maxIn = Math.max(0, resolvedTrim.endSec - 0.1);
+      const clamped = Number(Math.max(0, Math.min(maxIn, rawSec)).toFixed(3));
+      setTrimInSec(clamped);
+      setExportResult(null);
+      setScrubPreviewSec(clamped);
+      seekTo(clamped, true);
+      return;
+    }
+    if (kind === "trimOut") {
+      const minOut = Math.min(duration, resolvedTrim.startSec + 0.1);
+      const clamped = Number(
+        Math.max(minOut, Math.min(duration, rawSec)).toFixed(3),
+      );
+      setTrimOutSec(clamped < duration - 0.02 ? clamped : null);
+      setExportResult(null);
+      setScrubPreviewSec(clamped);
+      seekTo(clamped, true);
+      return;
+    }
+
+    setScrubPreviewSec(pct * duration);
     seekTo(pct * duration, false);
+  };
+
+  const finishTimelineDrag = () => {
+    isScrubbingRef.current = false;
+    scrubDragKindRef.current = null;
+    setScrubPreviewSec(null);
   };
 
   const playheadPct =
     duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
+  const scrubPreviewPct =
+    duration > 0 && scrubPreviewSec !== null
+      ? Math.max(2, Math.min(98, (scrubPreviewSec / duration) * 100))
+      : null;
   const startPct =
     duration > 0 && startSec !== null
       ? Math.max(0, Math.min(100, (startSec / duration) * 100))
@@ -981,6 +1150,22 @@ export function ASRStopwatchTool({
     startSec !== null && stopSec !== null && stopSec > startSec
       ? stopSec - startSec
       : null;
+
+  const handleLogTimedRun = useCallback(() => {
+    if (netRunSec === null) return;
+    pauseActivePreview();
+    setShowExportModal(false);
+    setExportToast(null);
+    const store = useAppStore.getState();
+    store.setSubmitDraft({
+      courseName:
+        activeCourseName || inheritedMetaRef.current.courseName || undefined,
+      runTimeSec: Number(netRunSec.toFixed(2)),
+      filename,
+      fps,
+    });
+    store.setIsSubmitModalOpen(true);
+  }, [netRunSec, pauseActivePreview, activeCourseName, filename, fps]);
 
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-zinc-950 text-zinc-100 [color-scheme:dark]">
@@ -1100,10 +1285,20 @@ export function ASRStopwatchTool({
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-emerald-500/40 bg-zinc-950/95 text-xs font-semibold text-emerald-300 shadow-xl"
+            className="absolute top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-3 h-8 rounded-lg border border-emerald-500/40 bg-zinc-950/95 text-xs font-semibold text-emerald-300 shadow-xl whitespace-nowrap"
           >
             <Check size={13} className="text-emerald-400 shrink-0" />
             <span>{exportToast}</span>
+            {netRunSec !== null && (
+              <button
+                type="button"
+                onClick={handleLogTimedRun}
+                className="ml-1 pl-2 border-l border-emerald-500/30 text-white hover:text-emerald-200 inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                <span>Log {formatAnnotatorTimer(netRunSec)}s</span>
+                <ArrowUpRight size={12} />
+              </button>
+            )}
           </div>
         )}
 
@@ -1190,23 +1385,29 @@ export function ASRStopwatchTool({
               aria-valuenow={Math.round(currentTime * 100) / 100}
               onPointerDown={(e) => {
                 isScrubbingRef.current = true;
+                if (!scrubDragKindRef.current) {
+                  scrubDragKindRef.current = "playhead";
+                }
                 e.currentTarget.setPointerCapture(e.pointerId);
-                scrubFromClientX(e.clientX);
+                applyTimelineDrag(e.clientX);
               }}
               onPointerMove={(e) => {
-                if (e.buttons === 1) scrubFromClientX(e.clientX);
+                if (isScrubbingRef.current) applyTimelineDrag(e.clientX);
               }}
-              onPointerUp={() => {
-                isScrubbingRef.current = false;
-              }}
-              onPointerCancel={() => {
-                isScrubbingRef.current = false;
-              }}
-              onLostPointerCapture={() => {
-                isScrubbingRef.current = false;
-              }}
+              onPointerUp={finishTimelineDrag}
+              onPointerCancel={finishTimelineDrag}
+              onLostPointerCapture={finishTimelineDrag}
               className="relative flex-1 h-5 flex items-center cursor-pointer touch-none"
             >
+              {scrubPreviewSec !== null && scrubPreviewPct !== null && (
+                <div
+                  className="pointer-events-none absolute -top-6 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 font-mono tabular-nums text-[10px] font-semibold text-white shadow-lg whitespace-nowrap"
+                  style={{ left: `${scrubPreviewPct}%` }}
+                >
+                  {formatAnnotatorTimer(scrubPreviewSec)}
+                </div>
+              )}
+
               <div className="relative w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                 {isTrimmed && (
                   <div
@@ -1231,13 +1432,35 @@ export function ASRStopwatchTool({
               {isTrimmed && (
                 <>
                   <div
-                    title={`In: ${formatAnnotatorTimer(resolvedTrim.startSec)}`}
-                    className="absolute top-1 bottom-1 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
+                    role="slider"
+                    aria-label="Trim start handle"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(duration * 100) / 100}
+                    aria-valuenow={Math.round(resolvedTrim.startSec * 100) / 100}
+                    title={`Drag In: ${formatAnnotatorTimer(resolvedTrim.startSec)}`}
+                    onPointerDown={(e) => {
+                      scrubDragKindRef.current = "trimIn";
+                      isScrubbingRef.current = true;
+                      scrubberRef.current?.setPointerCapture(e.pointerId);
+                      e.stopPropagation();
+                    }}
+                    className="absolute top-0.5 bottom-0.5 w-1.5 rounded-sm bg-zinc-200 -translate-x-1/2 z-10 cursor-ew-resize after:content-[''] after:absolute after:-inset-2"
                     style={{ left: `${trimInPct}%` }}
                   />
                   <div
-                    title={`Out: ${formatAnnotatorTimer(resolvedTrim.endSec)}`}
-                    className="absolute top-1 bottom-1 w-1 rounded-sm bg-zinc-200 -translate-x-1/2 pointer-events-none"
+                    role="slider"
+                    aria-label="Trim end handle"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(duration * 100) / 100}
+                    aria-valuenow={Math.round(resolvedTrim.endSec * 100) / 100}
+                    title={`Drag Out: ${formatAnnotatorTimer(resolvedTrim.endSec)}`}
+                    onPointerDown={(e) => {
+                      scrubDragKindRef.current = "trimOut";
+                      isScrubbingRef.current = true;
+                      scrubberRef.current?.setPointerCapture(e.pointerId);
+                      e.stopPropagation();
+                    }}
+                    className="absolute top-0.5 bottom-0.5 w-1.5 rounded-sm bg-zinc-200 -translate-x-1/2 z-10 cursor-ew-resize after:content-[''] after:absolute after:-inset-2"
                     style={{ left: `${trimOutPct}%` }}
                   />
                 </>
@@ -1245,37 +1468,71 @@ export function ASRStopwatchTool({
 
               {startPct !== null && (
                 <div
-                  title={`Start: ${formatAnnotatorTimer(startSec ?? 0)}`}
-                  className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-emerald-400 -translate-x-1/2 pointer-events-none"
+                  role="slider"
+                  aria-label="Start mark handle"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(duration * 100) / 100}
+                  aria-valuenow={Math.round((startSec ?? 0) * 100) / 100}
+                  title={`Drag Start: ${formatAnnotatorTimer(startSec ?? 0)}`}
+                  onPointerDown={(e) => {
+                    scrubDragKindRef.current = "start";
+                    isScrubbingRef.current = true;
+                    scrubberRef.current?.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                  }}
+                  className="absolute top-0 bottom-0 w-1.5 rounded-full bg-emerald-400 -translate-x-1/2 z-20 cursor-ew-resize after:content-[''] after:absolute after:-inset-2"
                   style={{ left: `${startPct}%` }}
                 />
               )}
               {stopPct !== null && (
                 <div
-                  title={`Stop: ${formatAnnotatorTimer(stopSec ?? 0)}`}
-                  className="absolute top-0.5 bottom-0.5 w-1 rounded-full bg-red-500 -translate-x-1/2 pointer-events-none"
+                  role="slider"
+                  aria-label="Stop mark handle"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(duration * 100) / 100}
+                  aria-valuenow={Math.round((stopSec ?? 0) * 100) / 100}
+                  title={`Drag Stop: ${formatAnnotatorTimer(stopSec ?? 0)}`}
+                  onPointerDown={(e) => {
+                    scrubDragKindRef.current = "stop";
+                    isScrubbingRef.current = true;
+                    scrubberRef.current?.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                  }}
+                  className="absolute top-0 bottom-0 w-1.5 rounded-full bg-red-500 -translate-x-1/2 z-20 cursor-ew-resize after:content-[''] after:absolute after:-inset-2"
                   style={{ left: `${stopPct}%` }}
                 />
               )}
 
               <div
-                className="absolute top-0 bottom-0 w-1 rounded-full bg-white shadow -translate-x-1/2 pointer-events-none"
+                className="absolute top-0 bottom-0 w-1 rounded-full bg-white shadow -translate-x-1/2 z-30 pointer-events-none"
                 style={{ left: `${playheadPct}%` }}
               />
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               {netRunSec !== null && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (stopSec !== null) seekTo(stopSec, false);
-                  }}
-                  title="Net elapsed run time (Start to Stop) — click to jump to Stop"
-                  className="px-1.5 h-5 rounded border border-emerald-500/40 bg-emerald-500/15 font-mono tabular-nums text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer whitespace-nowrap"
-                >
-                  {formatAnnotatorTimer(netRunSec)}
-                </button>
+                <div className="inline-flex items-stretch h-5 rounded border border-emerald-500/40 bg-emerald-500/15 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (stopSec !== null) seekTo(stopSec, false);
+                    }}
+                    title="Net elapsed run time (Start to Stop) — click to jump to Stop"
+                    className="px-1.5 font-mono tabular-nums text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer whitespace-nowrap"
+                  >
+                    {formatAnnotatorTimer(netRunSec)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogTimedRun}
+                    aria-label="Log timed run"
+                    title="Log timed run"
+                    className="px-1 border-l border-emerald-500/30 text-[10px] font-semibold text-white hover:bg-emerald-500/25 inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Log</span>
+                    <ArrowUpRight size={10} />
+                  </button>
+                </div>
               )}
               <span className="font-mono tabular-nums text-xs text-zinc-500 w-10 text-right shrink-0">
                 {formatAnnotatorTimer(
@@ -1288,7 +1545,7 @@ export function ASRStopwatchTool({
           </div>
 
           {/* Transport + Timing Grid: 2 rows on mobile (Transport line + Start/Stop line), 1 unified row on desktop */}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[1fr_minmax(280px,360px)_1fr] items-center gap-x-1 gap-y-1.5">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[1fr_minmax(320px,410px)_1fr] items-center gap-x-1 gap-y-1.5">
             {/* Left Transport: [< 1f] [Play] [1f >] [In | Out] */}
             <div className="min-w-0 overflow-x-auto no-scrollbar flex items-center gap-1 flex-nowrap">
               <button
@@ -1364,6 +1621,16 @@ export function ASRStopwatchTool({
                 >
                   Out
                 </button>
+                {netRunSec !== null && (
+                  <button
+                    type="button"
+                    onClick={handleAutoPadTrim}
+                    title="Auto-trim 1s before Start and 1s after Stop"
+                    className="px-1.5 sm:px-2 h-full border-l border-zinc-800 text-zinc-300 hover:text-white cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Auto
+                  </button>
+                )}
                 {isTrimmed && (
                   <button
                     type="button"
@@ -1392,22 +1659,40 @@ export function ASRStopwatchTool({
                   <span>Start</span>
                 </button>
               ) : (
-                <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-emerald-500/50 bg-emerald-500/15 overflow-hidden">
+                <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-emerald-500/50 bg-emerald-500/15 overflow-hidden min-w-0">
                   <button
                     type="button"
                     onClick={handleMarkStart}
                     title="Update Start to current frame (Key 1)"
-                    className="px-2 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                    className="px-1.5 text-emerald-200 hover:bg-emerald-500/20 text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer shrink-0"
                   >
                     Start
                   </button>
                   <button
                     type="button"
+                    aria-label="Nudge Start back 1 frame"
+                    title="Nudge Start back 1 frame"
+                    onClick={() => nudgeStartFrames(-1)}
+                    className="px-1 border-l border-emerald-500/25 font-mono text-[11px] font-semibold text-emerald-200 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    -1f
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => seekTo(startSec, false)}
                     title="Jump to Start frame"
-                    className="flex-1 px-1 border-l border-emerald-500/25 font-mono tabular-nums text-xs text-emerald-300 hover:text-white hover:bg-emerald-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                    className="flex-1 min-w-0 px-1 border-l border-emerald-500/25 font-mono tabular-nums text-xs text-emerald-300 hover:text-white hover:bg-emerald-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                   >
                     {formatAnnotatorTimer(startSec)}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Nudge Start forward 1 frame"
+                    title="Nudge Start forward 1 frame"
+                    onClick={() => nudgeStartFrames(1)}
+                    className="px-1 border-l border-emerald-500/25 font-mono text-[11px] font-semibold text-emerald-200 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    +1f
                   </button>
                   <button
                     type="button"
@@ -1415,11 +1700,11 @@ export function ASRStopwatchTool({
                     title="Clear start mark"
                     onClick={() => {
                       setStartSec(null);
-                      setStopSec(null);
+                      setExportResult(null);
                     }}
-                    className="w-7 border-l border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
+                    className="w-6 border-l border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <X size={12} />
+                    <X size={11} />
                   </button>
                 </div>
               )}
@@ -1441,31 +1726,52 @@ export function ASRStopwatchTool({
                   <span>Stop</span>
                 </button>
               ) : (
-                <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-red-500/50 bg-red-500/15 overflow-hidden">
+                <div className="flex items-stretch h-10 sm:h-9 rounded-lg border border-red-500/50 bg-red-500/15 overflow-hidden min-w-0">
                   <button
                     type="button"
                     onClick={handleMarkFinish}
                     title="Update Stop to current frame (Key 2)"
-                    className="px-2 text-red-200 hover:bg-red-500/20 text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                    className="px-1.5 text-red-200 hover:bg-red-500/20 text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer shrink-0"
                   >
                     Stop
                   </button>
                   <button
                     type="button"
+                    aria-label="Nudge Stop back 1 frame"
+                    title="Nudge Stop back 1 frame"
+                    onClick={() => nudgeStopFrames(-1)}
+                    className="px-1 border-l border-red-500/25 font-mono text-[11px] font-semibold text-red-200 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    -1f
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => seekTo(stopSec, false)}
                     title="Jump to Stop frame"
-                    className="flex-1 px-1 border-l border-red-500/25 font-mono tabular-nums text-xs text-red-300 hover:text-white hover:bg-red-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+                    className="flex-1 min-w-0 px-1 border-l border-red-500/25 font-mono tabular-nums text-xs text-red-300 hover:text-white hover:bg-red-500/20 inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
                   >
                     {formatAnnotatorTimer(stopSec)}
                   </button>
                   <button
                     type="button"
+                    aria-label="Nudge Stop forward 1 frame"
+                    title="Nudge Stop forward 1 frame"
+                    onClick={() => nudgeStopFrames(1)}
+                    className="px-1 border-l border-red-500/25 font-mono text-[11px] font-semibold text-red-200 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    +1f
+                  </button>
+                  <button
+                    type="button"
                     aria-label="Clear stop mark"
                     title="Clear stop mark"
-                    onClick={() => setStopSec(null)}
-                    className="w-7 border-l border-red-500/30 text-red-300 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
+                    onClick={() => {
+                      setStopSec(null);
+                      setExportResult(null);
+                    }}
+                    className="w-6 border-l border-red-500/30 text-red-300 hover:text-white hover:bg-red-500/25 inline-flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <X size={12} />
+                    <X size={11} />
                   </button>
                 </div>
               )}
@@ -1598,6 +1904,33 @@ export function ASRStopwatchTool({
                         {isMuted ? "Muted" : "On"}
                       </button>
                     </div>
+
+                    <div className="hidden sm:flex flex-col gap-1.5 pt-1 border-t border-zinc-900">
+                      <button
+                        type="button"
+                        onClick={() => setShowShortcuts((v) => !v)}
+                        className="flex items-center justify-between text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        <span>Keyboard shortcuts</span>
+                        <span className="font-mono text-[10px]">
+                          {showShortcuts ? "Hide" : "Show"}
+                        </span>
+                      </button>
+                      {showShortcuts && (
+                        <div className="grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-1 text-[11px] text-zinc-400 pt-0.5">
+                          <kbd className="font-mono text-zinc-200">Space</kbd>
+                          <span>Play / Pause</span>
+                          <kbd className="font-mono text-zinc-200">← / →</kbd>
+                          <span>Step ±1 frame (Shift ±5f)</span>
+                          <kbd className="font-mono text-zinc-200">1 / 2</kbd>
+                          <span>Mark Start / Stop</span>
+                          <kbd className="font-mono text-zinc-200">I / O</kbd>
+                          <span>Trim In / Out</span>
+                          <kbd className="font-mono text-zinc-200">S</kbd>
+                          <span>Cycle playback speed</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1658,6 +1991,18 @@ export function ASRStopwatchTool({
           onClose={() => {
             if (!isExporting) setShowExportModal(false);
           }}
+          extraFinishedAction={
+            netRunSec !== null ? (
+              <button
+                type="button"
+                onClick={handleLogTimedRun}
+                className="w-full min-h-[38px] px-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>Log {formatAnnotatorTimer(netRunSec)}s run</span>
+                <ArrowUpRight size={13} />
+              </button>
+            ) : undefined
+          }
         />
       )}
     </div>

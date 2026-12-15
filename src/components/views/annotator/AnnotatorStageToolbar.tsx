@@ -5,7 +5,6 @@ import {
   Check,
   Eraser,
   Pentagon,
-  Play,
   RotateCcw,
   Trash2,
   Undo2,
@@ -90,7 +89,6 @@ export interface AnnotatorStageToolbarProps {
 export const AnnotatorStageToolbar = React.memo(
   ({
     isPlaying,
-    onResumePlayback,
     onPreviewCheckpoint,
     drawingState,
     activeToolPreset,
@@ -448,16 +446,6 @@ export const AnnotatorStageToolbar = React.memo(
           <>
             <button
               type="button"
-              onClick={onResumePlayback}
-              title="Resume playback to find next checkpoint (Space)"
-              className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-            >
-              <Play size={11} />
-              <span>Resume</span>
-            </button>
-
-            <button
-              type="button"
               onClick={onPreviewCheckpoint}
               title="Replay 1s before this checkpoint with pause & sound (Key P)"
               className="inline-flex items-center gap-1 px-2 h-7 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
@@ -490,7 +478,7 @@ export const AnnotatorStageToolbar = React.memo(
               </button>
             )}
 
-            <span className="text-xs text-zinc-400 whitespace-nowrap ml-auto shrink-0">
+            <span className="text-xs text-zinc-400 whitespace-nowrap pl-1 shrink-0">
               <span className="font-semibold text-zinc-200">
                 {nearbyKeyframe.label}
               </span>{" "}

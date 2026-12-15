@@ -37,6 +37,8 @@ export interface AnnotatorExportModalProps {
   setExportIncludeAudio: React.Dispatch<React.SetStateAction<boolean>>;
   freezeSfx: boolean;
   setFreezeSfx: React.Dispatch<React.SetStateAction<boolean>>;
+  showWatermark: boolean;
+  setShowWatermark: React.Dispatch<React.SetStateAction<boolean>>;
   fps: 24 | 30 | 60;
   setFps: React.Dispatch<React.SetStateAction<24 | 30 | 60>>;
   nativeFps?: 24 | 30 | 60 | null;
@@ -77,6 +79,8 @@ export const AnnotatorExportModal = React.memo(
     setExportIncludeAudio,
     freezeSfx,
     setFreezeSfx,
+    showWatermark,
+    setShowWatermark,
     fps,
     setFps,
     nativeFps,
@@ -146,6 +150,15 @@ export const AnnotatorExportModal = React.memo(
             onChange: (next) => {
               setFreezeSfx(next);
               saveVideoLabExportPrefs({ freezeSfx: next });
+            },
+          },
+          {
+            id: "checkpoints-watermark",
+            label: "Watermark",
+            checked: showWatermark,
+            onChange: (next) => {
+              setShowWatermark(next);
+              saveVideoLabExportPrefs({ showWatermark: next });
             },
           },
         ]}

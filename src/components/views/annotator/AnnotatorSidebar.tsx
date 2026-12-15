@@ -21,11 +21,8 @@ import {
   TOOL_PRESETS,
   canonicalizeRuleToken,
   getKeyframeAccentColor,
-  getRuleTokenAccentColor,
   getShapeDisplayName,
-  hasRuleCaptionToken,
   splitRuleCaptionTokens,
-  toggleRuleCaptionChip,
 } from "../../../lib/annotator-utils";
 import { ASRDecimalInput } from "./ASRDecimalInput";
 import type { AnnotatorDrawingState } from "./AnnotatorStageToolbar";
@@ -76,14 +73,6 @@ const COMPACT_TOOL_LABELS: Record<AnnotatorToolId, string> = {
   "laser-blue": "UNDER",
 };
 
-const COMPACT_RULE_CHIP_LABELS: Record<string, string> = {
-  "ON YOUR LEFT": "LEFT",
-  "ON YOUR RIGHT": "RIGHT",
-  "GO OVER": "OVER",
-  "GO UNDER": "UNDER",
-  "NO-GO": "NO-GO",
-};
-
 export const AnnotatorSidebar = React.memo(
   ({
     videoSrc,
@@ -117,6 +106,18 @@ export const AnnotatorSidebar = React.memo(
     const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
     const [editingTimeId, setEditingTimeId] = useState<string | null>(null);
     const [editingPauseId, setEditingPauseId] = useState<string | null>(null);
+    const [mobileDrawerKfId, setMobileDrawerKfId] = useState<string | null>(
+      null,
+    );
+
+    useEffect(() => {
+      if (
+        mobileDrawerKfId &&
+        !keyframes.some((kf) => kf.id === mobileDrawerKfId)
+      ) {
+        setMobileDrawerKfId(null);
+      }
+    }, [keyframes, mobileDrawerKfId]);
 
     // Press-and-hold auto-repeat for per-card Time [◀] / [▶] frame nudging
     const slipRef = useRef(slipKeyframeFrames);
@@ -168,38 +169,394 @@ export const AnnotatorSidebar = React.memo(
       [],
     );
 
-    const getActiveChipBorderStyle = (cap: string): string => {
-      const accent = getRuleTokenAccentColor(cap);
-      if (accent === "#facc15") {
-        return "bg-zinc-950 text-white border-yellow-400 font-semibold";
-      }
-      if (accent === "#f97316") {
-        return "bg-zinc-950 text-white border-orange-500 font-semibold";
-      }
-      if (accent === "#38bdf8") {
-        return "bg-zinc-950 text-white border-sky-400 font-semibold";
-      }
-      if (accent === "#22c55e") {
-        return "bg-zinc-950 text-white border-emerald-500 font-semibold";
-      }
-      if (accent === "#ef4444") {
-        return "bg-zinc-950 text-white border-red-500 font-semibold";
-      }
-      return "bg-zinc-950 text-white border-white font-semibold";
+    const renderExpandedCheckpointCard = (
+      kf: AnnotatorKeyframe,
+      onCloseMobileDrawer?: () => void,
+    ) => {
+      const accent = getKeyframeAccentColor(kf);
+      const thumbUrl = thumbnails[kf.id];
+      const isStartOrStop =
+        kf.shapes.length > 0 &&
+        kf.shapes.every(
+          (s) => s.type === "start-block" || s.type === "stop-block",
+        );
+
+      const noteTokens = splitRuleCaptionTokens(kf.note);
+      const hasBespokeNote = isStartOrStop
+        ? noteTokens.some((t) => {
+            const c = canonicalizeRuleToken(t);
+            return c !== "TIME START" && c !== "TIME STOP";
+          })
+        : noteTokens.some(
+            (t) => !QUICK_RULE_CAPTIONS.includes(canonicalizeRuleToken(t)),
+          );
+      const showNoteInput = Boolean(openNoteIds[kf.id] || hasBespokeNote);
+      const showShapesRow =
+        kf.shapes.length > 1 || (kf.masks?.length ?? 0) > 0;
+      const inlineNotePreview =
+        !showNoteInput &&
+        kf.note.trim() &&
+        canonicalizeRuleToken(kf.note.trim()) !==
+          canonicalizeRuleToken(kf.label)
+          ? kf.note.trim()
+          : "";
+
+      return (
+        <div
+          key={kf.id}
+          onClick={() => {
+            setSelectedKeyframeId(kf.id);
+            seekToTime(kf.time, false);
+          }}
+          className="p-2.5 flex flex-col gap-1.5 bg-zinc-900/75 transition-colors cursor-pointer"
+        >
+          {/* Row 1: Thumbnail + Click-to-Rename Badge + Note Preview/Toggle + PNG + Delete */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            {thumbUrl ? (
+              <img
+                src={thumbUrl}
+                alt={kf.label}
+                className="w-11 h-7 rounded-md object-cover border border-zinc-700 shrink-0 bg-black"
+              />
+            ) : (
+              <span
+                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                style={{ backgroundColor: accent }}
+              />
+            )}
+
+            {editingLabelId === kf.id ? (
+              <input
+                type="text"
+                autoFocus
+                value={kf.label}
+                maxLength={20}
+                aria-label="Checkpoint badge label"
+                onClick={(e) => e.stopPropagation()}
+                onFocus={() => pushHistory()}
+                onBlur={() => setEditingLabelId(null)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === "Escape") {
+                    e.preventDefault();
+                    setEditingLabelId(null);
+                  }
+                }}
+                onChange={(e) =>
+                  updateKeyframe(kf.id, { label: e.target.value })
+                }
+                className="w-28 sm:w-32 h-7 px-2 rounded-lg border border-white bg-zinc-950 text-base font-semibold uppercase tracking-wide text-zinc-100 outline-none"
+              />
+            ) : (
+              <button
+                type="button"
+                title="Click to rename checkpoint badge"
+                aria-label={`Rename ${kf.label}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingLabelId(kf.id);
+                }}
+                className="h-7 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-semibold uppercase tracking-wide text-zinc-100 inline-flex items-center gap-1.5 truncate max-w-[132px] shrink-0 cursor-pointer"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: accent }}
+                />
+                <span className="truncate">{kf.label}</span>
+              </button>
+            )}
+
+            {inlineNotePreview && (
+              <span className="text-[11px] text-zinc-400 truncate min-w-0 flex-1">
+                {inlineNotePreview}
+              </span>
+            )}
+
+            <div className="flex items-center gap-0.5 ml-auto shrink-0">
+              {!showNoteInput && (
+                <button
+                  type="button"
+                  title="Edit on-screen rule note"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenNoteIds((prev) => ({
+                      ...prev,
+                      [kf.id]: true,
+                    }));
+                  }}
+                  className="inline-flex items-center gap-0.5 px-1.5 h-7 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white hover:border-zinc-600 text-[11px] font-medium cursor-pointer"
+                >
+                  <Plus size={11} />
+                  <span>Note</span>
+                </button>
+              )}
+              <button
+                type="button"
+                title="Save frame as PNG"
+                aria-label="Export frame PNG"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleExportSingleStill(kf);
+                }}
+                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+              >
+                <ImageIcon size={13} />
+              </button>
+              <button
+                type="button"
+                title="Delete checkpoint"
+                aria-label="Delete checkpoint"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteKeyframe(kf.id);
+                }}
+                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+              >
+                <Trash2 size={13} />
+              </button>
+              {onCloseMobileDrawer && (
+                <button
+                  type="button"
+                  title="Collapse checkpoint card"
+                  aria-label="Collapse checkpoint card"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCloseMobileDrawer();
+                  }}
+                  className="w-7 h-7 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Custom Caption Input (shown only when + Note is clicked or bespoke text exists) */}
+          {showNoteInput && (
+            <div
+              className="flex items-center gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <input
+                type="text"
+                value={kf.note}
+                maxLength={60}
+                placeholder="Custom note..."
+                aria-label="Checkpoint rule caption"
+                onFocus={() => pushHistory()}
+                onChange={(e) =>
+                  updateKeyframe(kf.id, { note: e.target.value })
+                }
+                className="flex-1 h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-950 text-base text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 outline-none"
+              />
+              <button
+                type="button"
+                aria-label="Hide custom note input"
+                onClick={() =>
+                  setOpenNoteIds((prev) => ({
+                    ...prev,
+                    [kf.id]: false,
+                  }))
+                }
+                className="w-8 h-8 rounded-lg border border-zinc-800 text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {/* Compact 1-Line Time (-1f/+1f) & Pause Duration Bar */}
+          <div
+            className="flex items-center justify-between gap-1.5 select-none"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-7">
+              <button
+                type="button"
+                aria-label="Nudge checkpoint 1 frame earlier"
+                title="Nudge 1 frame earlier — hold to scrub (,)"
+                onPointerDown={(e) => startHoldSlip(kf.id, -1, e)}
+                onPointerUp={stopHoldSlip}
+                onPointerLeave={stopHoldSlip}
+                onPointerCancel={stopHoldSlip}
+                onClick={() => handleSlipClickFallback(kf.id, -1)}
+                className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 font-mono text-[11px] inline-flex items-center justify-center cursor-pointer"
+              >
+                <ChevronLeft size={12} />
+              </button>
+              {editingTimeId === kf.id ? (
+                <div
+                  onBlur={() => setEditingTimeId(null)}
+                  className="h-full"
+                >
+                  <ASRDecimalInput
+                    ariaLabel="Checkpoint time in seconds"
+                    value={kf.time}
+                    min={0}
+                    max={duration || undefined}
+                    onBeforeCommit={pushHistory}
+                    onChange={(val) => {
+                      updateKeyframe(kf.id, { time: val }, true);
+                      seekToTime(val, true);
+                    }}
+                    className="w-[62px] h-full px-1 border-x border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  title="Tap to type exact timestamp"
+                  onClick={() => setEditingTimeId(kf.id)}
+                  className="px-2 h-full border-x border-zinc-800 font-mono tabular-nums text-xs text-zinc-200 hover:text-white hover:bg-zinc-900 cursor-pointer"
+                >
+                  {kf.time.toFixed(2)}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Nudge checkpoint 1 frame later"
+                title="Nudge 1 frame later — hold to scrub (.)"
+                onPointerDown={(e) => startHoldSlip(kf.id, 1, e)}
+                onPointerUp={stopHoldSlip}
+                onPointerLeave={stopHoldSlip}
+                onPointerCancel={stopHoldSlip}
+                onClick={() => handleSlipClickFallback(kf.id, 1)}
+                className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 font-mono text-[11px] inline-flex items-center justify-center cursor-pointer"
+              >
+                <ChevronRight size={12} />
+              </button>
+            </div>
+
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-7">
+              <button
+                type="button"
+                title="Tap to cycle pause hold (0.66s → 1.00s → 1.50s)"
+                onClick={() => {
+                  pushHistory();
+                  const nextFreeze =
+                    kf.freezeDuration < 0.85
+                      ? 1
+                      : kf.freezeDuration < 1.25
+                        ? 1.5
+                        : 0.66;
+                  updateKeyframe(kf.id, {
+                    freezeDuration: nextFreeze,
+                  });
+                }}
+                className="px-1.5 h-full text-[11px] text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer"
+              >
+                Pause
+              </button>
+              {editingPauseId === kf.id ? (
+                <div
+                  onBlur={() => setEditingPauseId(null)}
+                  className="h-full"
+                >
+                  <ASRDecimalInput
+                    ariaLabel="Pause duration in seconds"
+                    value={kf.freezeDuration}
+                    min={0}
+                    max={10}
+                    onBeforeCommit={pushHistory}
+                    onChange={(val) =>
+                      updateKeyframe(kf.id, { freezeDuration: val })
+                    }
+                    className="w-[54px] h-full px-1 border-l border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  title="Tap to enter custom pause duration"
+                  onClick={() => setEditingPauseId(kf.id)}
+                  className="px-2 h-full border-l border-zinc-800 font-mono tabular-nums text-xs text-zinc-200 hover:text-white hover:bg-zinc-900 cursor-pointer"
+                >
+                  {kf.freezeDuration.toFixed(2)}s
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Multi-Shape / Body Mask Controls (shown only when stacked shapes or masks exist) */}
+          {showShapesRow && (
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {kf.shapes.map((sh) => {
+                const isCanvasSelected = selectedShapeId === sh.id;
+                const displayName = getShapeDisplayName(sh);
+                return (
+                  <div
+                    key={sh.id}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-2 h-7 rounded-md border text-xs transition-colors",
+                      isCanvasSelected
+                        ? "bg-zinc-800 border-white text-white font-semibold"
+                        : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-zinc-600",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      title="Edit shape options below video"
+                      aria-label={`Select ${displayName}`}
+                      onClick={() => {
+                        seekToTime(kf.time, true);
+                        setSelectedKeyframeId(kf.id);
+                        setSelectedShapeId(isCanvasSelected ? null : sh.id);
+                      }}
+                      className="inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-sm shrink-0 border border-black/40"
+                        style={{ backgroundColor: sh.color }}
+                      />
+                      <span>{displayName}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${displayName}`}
+                      onClick={() => deleteShape(kf.id, sh.id)}
+                      className="text-zinc-500 hover:text-red-400 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+
+              {(kf.masks?.length ?? 0) > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-2 h-7 rounded-md border border-zinc-700 bg-zinc-950 text-xs text-zinc-300">
+                  <button
+                    type="button"
+                    onClick={() => startEraser(kf.id)}
+                    className="inline-flex items-center gap-1 cursor-pointer hover:text-white"
+                    title="Edit Eraser on this pause"
+                  >
+                    <Eraser size={11} />
+                    <span>Eraser ({kf.masks?.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Clear Eraser on this pause"
+                    onClick={() => clearKeyframeMasks(kf.id)}
+                    className="text-zinc-500 hover:text-red-400 cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      );
     };
 
-    const getChipAccentBarClass = (cap: string): string => {
-      const accent = getRuleTokenAccentColor(cap);
-      if (accent === "#facc15") return "bg-yellow-400";
-      if (accent === "#f97316") return "bg-orange-500";
-      if (accent === "#38bdf8") return "bg-sky-400";
-      if (accent === "#22c55e") return "bg-emerald-500";
-      if (accent === "#ef4444") return "bg-red-500";
-      return "bg-white";
-    };
+    const mobileInspectedKf = mobileDrawerKfId
+      ? keyframes.find((k) => k.id === mobileDrawerKfId)
+      : undefined;
 
     return (
-      <aside className="w-full flex-1 lg:flex-none lg:w-[324px] xl:w-[344px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] lg:pl-0">
+      <aside className="w-full flex-none lg:h-full lg:w-[324px] xl:w-[344px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] lg:pl-0">
         {/* Compact 4×2 Rule Tool Palette (auto-hides on <lg mobile while drawing/erasing on stage) */}
         <div
           className={cn(
@@ -249,9 +606,16 @@ export const AnnotatorSidebar = React.memo(
           </div>
         </div>
 
-        {/* Checkpoints List + Inline Pre-Flight QA & Preview Header */}
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="px-2.5 py-1.5 border-b border-zinc-800 flex items-center justify-between gap-1.5 shrink-0">
+        {/* Checkpoints Dock (<lg compact pill strip + on-demand card) & Desktop Sidebar List (lg+) */}
+        <div className="flex-none lg:flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div
+            className={cn(
+              "px-2.5 pt-1.5 flex items-center justify-between gap-1.5 shrink-0 lg:pb-1.5 lg:border-b lg:border-zinc-800",
+              keyframes.length === 0
+                ? "pb-[max(0.5rem,var(--safe-bottom))]"
+                : "pb-1.5 border-b border-zinc-800/80",
+            )}
+          >
             <div className="flex items-center gap-1.5 min-w-0 text-xs">
               <span className="font-semibold text-zinc-200 whitespace-nowrap">
                 Checkpoints
@@ -335,7 +699,70 @@ export const AnnotatorSidebar = React.memo(
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70 pb-[max(0.75rem,calc(var(--safe-bottom)+0.5rem))] lg:pb-[max(0.625rem,var(--safe-bottom))]">
+          {/* Mobile (<lg): Compact Horizontal Pill Strip + Collapsible Single-Card Drawer */}
+          {keyframes.length > 0 && (
+            <div className="lg:hidden flex flex-col">
+              {mobileInspectedKf && (
+                <div className="max-h-[34dvh] overflow-y-auto border-b border-zinc-800">
+                  {renderExpandedCheckpointCard(mobileInspectedKf, () =>
+                    setMobileDrawerKfId(null),
+                  )}
+                </div>
+              )}
+
+              <div className="px-2 pt-1.5 pb-[max(0.5rem,calc(var(--safe-bottom)+0.25rem))] flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap">
+                {keyframes.map((kf) => {
+                  const accent = getKeyframeAccentColor(kf);
+                  const isAtPlayhead = Math.abs(currentTime - kf.time) <= 0.05;
+                  const isDrawerOpen = mobileDrawerKfId === kf.id;
+                  const isHighlighted =
+                    isDrawerOpen ||
+                    (mobileDrawerKfId === null &&
+                      (selectedKeyframeId === kf.id || isAtPlayhead));
+                  const compactBadge =
+                    kf.label === "TIME START"
+                      ? "START"
+                      : kf.label === "TIME STOP"
+                        ? "STOP"
+                        : kf.label;
+
+                  return (
+                    <button
+                      key={kf.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedKeyframeId(kf.id);
+                        seekToTime(kf.time, true);
+                        setMobileDrawerKfId((prev) =>
+                          prev === kf.id ? null : kf.id,
+                        );
+                      }}
+                      className={cn(
+                        "h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                        isHighlighted
+                          ? "border-white bg-zinc-800 text-white font-semibold"
+                          : "border-zinc-800 bg-zinc-900/90 text-zinc-300 hover:border-zinc-600 hover:text-white",
+                      )}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: accent }}
+                      />
+                      <span className="uppercase tracking-wide">
+                        {compactBadge}
+                      </span>
+                      <span className="font-mono tabular-nums text-zinc-400">
+                        {kf.time.toFixed(2)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Desktop (lg+): Full Scrollable Vertical Checkpoint List */}
+          <div className="hidden lg:block lg:flex-1 overflow-y-auto divide-y divide-zinc-800/70 lg:pb-[max(0.625rem,var(--safe-bottom))]">
             {keyframes.length === 0 ? (
               <div className="px-3.5 py-3 text-left text-xs text-zinc-500 leading-relaxed">
                 Pause on contact, then pick START, mid-course rules, and STOP.
@@ -414,403 +841,7 @@ export const AnnotatorSidebar = React.memo(
                   );
                 }
 
-                const isStartOrStop =
-                  kf.shapes.length > 0 &&
-                  kf.shapes.every(
-                    (s) => s.type === "start-block" || s.type === "stop-block",
-                  );
-
-                const noteTokens = splitRuleCaptionTokens(kf.note);
-                const hasBespokeNote = isStartOrStop
-                  ? noteTokens.some((t) => {
-                      const c = canonicalizeRuleToken(t);
-                      return c !== "TIME START" && c !== "TIME STOP";
-                    })
-                  : noteTokens.some(
-                      (t) =>
-                        !QUICK_RULE_CAPTIONS.includes(canonicalizeRuleToken(t)),
-                    );
-                const showNoteInput = Boolean(
-                  openNoteIds[kf.id] || hasBespokeNote,
-                );
-                const showShapesRow =
-                  kf.shapes.length > 1 || (kf.masks?.length ?? 0) > 0;
-
-                return (
-                  <div
-                    key={kf.id}
-                    onClick={() => {
-                      setSelectedKeyframeId(kf.id);
-                      seekToTime(kf.time, false);
-                    }}
-                    className="p-2.5 flex flex-col gap-1.5 bg-zinc-900/75 transition-colors cursor-pointer"
-                  >
-                    {/* Row 1: Thumbnail + Click-to-Rename Badge + Optional Note Toggle + PNG + Delete */}
-                    <div className="flex items-center gap-1.5">
-                      {thumbUrl ? (
-                        <img
-                          src={thumbUrl}
-                          alt={kf.label}
-                          className="w-11 h-7 rounded-md object-cover border border-zinc-700 shrink-0 bg-black"
-                        />
-                      ) : (
-                        <span
-                          className="w-2.5 h-2.5 rounded-sm shrink-0"
-                          style={{ backgroundColor: accent }}
-                        />
-                      )}
-
-                      {editingLabelId === kf.id ? (
-                        <input
-                          type="text"
-                          autoFocus
-                          value={kf.label}
-                          maxLength={20}
-                          aria-label="Checkpoint badge label"
-                          onClick={(e) => e.stopPropagation()}
-                          onFocus={() => pushHistory()}
-                          onBlur={() => setEditingLabelId(null)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === "Escape") {
-                              e.preventDefault();
-                              setEditingLabelId(null);
-                            }
-                          }}
-                          onChange={(e) =>
-                            updateKeyframe(kf.id, { label: e.target.value })
-                          }
-                          className="w-28 sm:w-32 h-7 px-2 rounded-lg border border-white bg-zinc-950 text-base font-semibold uppercase tracking-wide text-zinc-100 outline-none"
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          title="Click to rename checkpoint badge"
-                          aria-label={`Rename ${kf.label}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingLabelId(kf.id);
-                          }}
-                          className="h-7 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-semibold uppercase tracking-wide text-zinc-100 inline-flex items-center gap-1.5 truncate max-w-[140px] cursor-pointer"
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: accent }}
-                          />
-                          <span className="truncate">{kf.label}</span>
-                        </button>
-                      )}
-
-                      <div className="flex items-center gap-0.5 ml-auto shrink-0">
-                        {!showNoteInput && (
-                          <button
-                            type="button"
-                            title="Add custom on-screen note"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenNoteIds((prev) => ({
-                                ...prev,
-                                [kf.id]: true,
-                              }));
-                            }}
-                            className="inline-flex items-center gap-0.5 px-1.5 h-7 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white hover:border-zinc-600 text-[11px] font-medium cursor-pointer"
-                          >
-                            <Plus size={11} />
-                            <span>Note</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          title="Save frame as PNG"
-                          aria-label="Export frame PNG"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleExportSingleStill(kf);
-                          }}
-                          className="w-7 h-7 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <ImageIcon size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete checkpoint"
-                          aria-label="Delete checkpoint"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteKeyframe(kf.id);
-                          }}
-                          className="w-7 h-7 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Mid-Course CP Rule Chips — Single-Line Compact Row */}
-                    {!isStartOrStop && (
-                      <div
-                        className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {QUICK_RULE_CAPTIONS.map((cap) => {
-                          const isChipActive = hasRuleCaptionToken(
-                            kf.note,
-                            cap,
-                          );
-                          return (
-                            <button
-                              key={cap}
-                              type="button"
-                              onClick={() => {
-                                pushHistory();
-                                updateKeyframe(kf.id, {
-                                  note: toggleRuleCaptionChip(kf.note, cap),
-                                });
-                              }}
-                              title={`Toggle ${cap} (combine LEFT + RIGHT for gates)`}
-                              className={cn(
-                                "px-1.5 h-6 rounded-md border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0",
-                                isChipActive
-                                  ? getActiveChipBorderStyle(cap)
-                                  : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600",
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  "w-1 h-2.5 rounded-full shrink-0 transition-opacity",
-                                  getChipAccentBarClass(cap),
-                                  isChipActive ? "opacity-100" : "opacity-45",
-                                )}
-                              />
-                              <span>{COMPACT_RULE_CHIP_LABELS[cap] || cap}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Custom Caption Input (shown only when + Note is clicked or bespoke text exists) */}
-                    {showNoteInput && (
-                      <div
-                        className="flex items-center gap-1.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          type="text"
-                          value={kf.note}
-                          maxLength={60}
-                          placeholder="Custom note..."
-                          aria-label="Checkpoint rule caption"
-                          onFocus={() => pushHistory()}
-                          onChange={(e) =>
-                            updateKeyframe(kf.id, { note: e.target.value })
-                          }
-                          className="flex-1 h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-950 text-base text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 outline-none"
-                        />
-                        {!hasBespokeNote && (
-                          <button
-                            type="button"
-                            aria-label="Hide custom note input"
-                            onClick={() =>
-                              setOpenNoteIds((prev) => ({
-                                ...prev,
-                                [kf.id]: false,
-                              }))
-                            }
-                            className="w-8 h-8 rounded-lg border border-zinc-800 text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
-                          >
-                            <X size={13} />
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Compact 1-Line Time (-1f/+1f) & Pause Duration Bar */}
-                    <div
-                      className="flex items-center justify-between gap-1.5 select-none"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-7">
-                        <button
-                          type="button"
-                          aria-label="Nudge checkpoint 1 frame earlier"
-                          title="Nudge 1 frame earlier — hold to scrub (,)"
-                          onPointerDown={(e) => startHoldSlip(kf.id, -1, e)}
-                          onPointerUp={stopHoldSlip}
-                          onPointerLeave={stopHoldSlip}
-                          onPointerCancel={stopHoldSlip}
-                          onClick={() => handleSlipClickFallback(kf.id, -1)}
-                          className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 font-mono text-[11px] inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <ChevronLeft size={12} />
-                        </button>
-                        {editingTimeId === kf.id ? (
-                          <div
-                            onBlur={() => setEditingTimeId(null)}
-                            className="h-full"
-                          >
-                            <ASRDecimalInput
-                              ariaLabel="Checkpoint time in seconds"
-                              value={kf.time}
-                              min={0}
-                              max={duration || undefined}
-                              onBeforeCommit={pushHistory}
-                              onChange={(val) => {
-                                updateKeyframe(kf.id, { time: val }, true);
-                                seekToTime(val, true);
-                              }}
-                              className="w-[62px] h-full px-1 border-x border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
-                            />
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            title="Tap to type exact timestamp"
-                            onClick={() => setEditingTimeId(kf.id)}
-                            className="px-2 h-full border-x border-zinc-800 font-mono tabular-nums text-xs text-zinc-200 hover:text-white hover:bg-zinc-900 cursor-pointer"
-                          >
-                            {kf.time.toFixed(2)}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Nudge checkpoint 1 frame later"
-                          title="Nudge 1 frame later — hold to scrub (.)"
-                          onPointerDown={(e) => startHoldSlip(kf.id, 1, e)}
-                          onPointerUp={stopHoldSlip}
-                          onPointerLeave={stopHoldSlip}
-                          onPointerCancel={stopHoldSlip}
-                          onClick={() => handleSlipClickFallback(kf.id, 1)}
-                          className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 font-mono text-[11px] inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <ChevronRight size={12} />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-7">
-                        <button
-                          type="button"
-                          title="Tap to cycle pause hold (0.66s → 1.00s → 1.50s)"
-                          onClick={() => {
-                            pushHistory();
-                            const nextFreeze =
-                              kf.freezeDuration < 0.85
-                                ? 1
-                                : kf.freezeDuration < 1.25
-                                  ? 1.5
-                                  : 0.66;
-                            updateKeyframe(kf.id, {
-                              freezeDuration: nextFreeze,
-                            });
-                          }}
-                          className="px-1.5 h-full text-[11px] text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer"
-                        >
-                          Pause
-                        </button>
-                        {editingPauseId === kf.id ? (
-                          <div
-                            onBlur={() => setEditingPauseId(null)}
-                            className="h-full"
-                          >
-                            <ASRDecimalInput
-                              ariaLabel="Pause duration in seconds"
-                              value={kf.freezeDuration}
-                              min={0}
-                              max={10}
-                              onBeforeCommit={pushHistory}
-                              onChange={(val) =>
-                                updateKeyframe(kf.id, { freezeDuration: val })
-                              }
-                              className="w-[54px] h-full px-1 border-l border-zinc-800 bg-zinc-950 text-zinc-100 text-center outline-none"
-                            />
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            title="Tap to enter custom pause duration"
-                            onClick={() => setEditingPauseId(kf.id)}
-                            className="px-2 h-full border-l border-zinc-800 font-mono tabular-nums text-xs text-zinc-200 hover:text-white hover:bg-zinc-900 cursor-pointer"
-                          >
-                            {kf.freezeDuration.toFixed(2)}s
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Multi-Shape / Body Mask Controls (shown only when stacked shapes or masks exist) */}
-                    {showShapesRow && (
-                      <div
-                        className="flex flex-wrap items-center gap-1.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {kf.shapes.map((sh) => {
-                          const isCanvasSelected = selectedShapeId === sh.id;
-                          const displayName = getShapeDisplayName(sh);
-                          return (
-                            <div
-                              key={sh.id}
-                              className={cn(
-                                "inline-flex items-center gap-1.5 px-2 h-7 rounded-md border text-xs transition-colors",
-                                isCanvasSelected
-                                  ? "bg-zinc-800 border-white text-white font-semibold"
-                                  : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-zinc-600",
-                              )}
-                            >
-                              <button
-                                type="button"
-                                title="Edit shape options below video"
-                                aria-label={`Select ${displayName}`}
-                                onClick={() => {
-                                  seekToTime(kf.time, true);
-                                  setSelectedKeyframeId(kf.id);
-                                  setSelectedShapeId(
-                                    isCanvasSelected ? null : sh.id,
-                                  );
-                                }}
-                                className="inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <span
-                                  className="w-2 h-2 rounded-sm shrink-0 border border-black/40"
-                                  style={{ backgroundColor: sh.color }}
-                                />
-                                <span>{displayName}</span>
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${displayName}`}
-                                onClick={() => deleteShape(kf.id, sh.id)}
-                                className="text-zinc-500 hover:text-red-400 cursor-pointer"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          );
-                        })}
-
-                        {(kf.masks?.length ?? 0) > 0 && (
-                          <div className="inline-flex items-center gap-1.5 px-2 h-7 rounded-md border border-zinc-700 bg-zinc-950 text-xs text-zinc-300">
-                            <button
-                              type="button"
-                              onClick={() => startEraser(kf.id)}
-                              className="inline-flex items-center gap-1 cursor-pointer hover:text-white"
-                              title="Edit Eraser on this pause"
-                            >
-                              <Eraser size={11} />
-                              <span>Eraser ({kf.masks?.length})</span>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Clear Eraser on this pause"
-                              onClick={() => clearKeyframeMasks(kf.id)}
-                              className="text-zinc-500 hover:text-red-400 cursor-pointer"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
+                return renderExpandedCheckpointCard(kf);
               })
             )}
           </div>

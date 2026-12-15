@@ -336,7 +336,8 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
 
     // 4. Compare zero-flicker frame cache, direct-to-editor stage slots, and live -1f/+1f sync nudge
     expect(compareSrc).toContain("cellFrameCacheRef");
-    expect(compareSrc).toContain('loadedCount === 0 ? "Load videos" : "Add"');
+    expect(compareSrc).toContain('label: "Load videos"');
+    expect(compareSrc).not.toContain('loadedCount === 0 ? "Load videos" : "Add"');
     expect(compareSrc).toContain("-1f");
     expect(compareSrc).toContain("+1f");
     expect(compareSrc).not.toContain("Loading ${slot.label}...");
@@ -1119,6 +1120,113 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(stopwatchSrc).toContain("netRunSec");
     expect(stopwatchSrc).toContain("progressPercent: isExporting");
   });
+
+  it("maximizes mobile video canvas height, unifies live WYSIWYG attribution watermarks, adds ±1f mark nudges + paused-canvas drag scrubbing + 1-tap Auto trim, and bridges Stopwatch -> Submit [SPEED-096]", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const root = process.cwd();
+
+    const videoLabViewSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRVideoLabView.tsx"),
+      "utf8",
+    );
+    const headerSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabHeader.tsx"),
+      "utf8",
+    );
+    const hubSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/VideoLabHubLanding.tsx"),
+      "utf8",
+    );
+    const stopwatchSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/ASRStopwatchTool.tsx"),
+      "utf8",
+    );
+    const compareSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/ASRCompareTool.tsx"),
+      "utf8",
+    );
+    const annotatorSrc = fs.readFileSync(
+      path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
+      "utf8",
+    );
+    const annotatorTopBarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorTopBar.tsx"),
+      "utf8",
+    );
+    const annotatorSidebarSrc = fs.readFileSync(
+      path.join(root, "src/components/views/annotator/AnnotatorSidebar.tsx"),
+      "utf8",
+    );
+    const annotatorStageToolbarSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src/components/views/annotator/AnnotatorStageToolbar.tsx",
+      ),
+      "utf8",
+    );
+    const annotatorTransportSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src/components/views/annotator/AnnotatorTransportBar.tsx",
+      ),
+      "utf8",
+    );
+    const annotatorExportModalSrc = fs.readFileSync(
+      path.join(
+        root,
+        "src/components/views/annotator/AnnotatorExportModal.tsx",
+      ),
+      "utf8",
+    );
+    const exporterLibSrc = fs.readFileSync(
+      path.join(root, "src/lib/annotator-export.ts"),
+      "utf8",
+    );
+
+    // 1. Dynamic tool title in header, streamlined switcher (no "All tools"), compact Hub session pill, and cross-tool timing mark continuity into Checkpoints
+    expect(headerSrc).toContain("activeToolLabel");
+    expect(videoLabViewSrc).not.toContain('label: "All tools"');
+    expect(annotatorTopBarSrc).not.toContain('label: "All tools"');
+    expect(annotatorTopBarSrc).not.toContain("hidden md:inline-flex");
+    expect(videoLabViewSrc).toContain("initialTimingMarks={pendingCheckpointMarks}");
+    expect(hubSrc).not.toContain("onOpenSessionClipInTool(");
+    expect(hubSrc).toContain("onClearSessionClip");
+
+    // 2. Live WYSIWYG canvas watermark preview + MP4 export parity across all 3 tools
+    expect(stopwatchSrc).toContain("renderVideoLabAttributionWatermark");
+    expect(compareSrc).toContain("renderVideoLabAttributionWatermark");
+    expect(annotatorSrc).toContain("renderVideoLabAttributionWatermark");
+    expect(exporterLibSrc).toContain("renderVideoLabAttributionWatermark");
+    expect(annotatorExportModalSrc).toContain('id: "checkpoints-watermark"');
+
+    // 3. Stopwatch: Start & Stop ±1f nudges, non-destructive Clear Start, paused-canvas drag frame-scrubbing, draggable timeline pins, Auto trim, and Submit Run draft bridge
+    expect(stopwatchSrc).toContain("nudgeStartFrames");
+    expect(stopwatchSrc).toContain("nudgeStopFrames");
+    expect(stopwatchSrc).not.toContain("setStartSec(null);\n                    setStopSec(null);");
+    expect(stopwatchSrc).toContain("lastScrubStepX");
+    expect(stopwatchSrc).toContain("handleAutoPadTrim");
+    expect(stopwatchSrc).toContain("setSubmitDraft");
+
+    // 4. Compare: 4-row mobile chrome (compact header layout popover, no <md duplicate layout row, no duplicate top-bar "Add"), merged [Race] + tap-to-edit/tap-again-to-rename slot tabs, Stop ±1f nudges, Auto trim
+    expect(compareSrc).toContain("showMobileLayoutMenu");
+    expect(compareSrc).not.toContain('<div className="md:hidden px-2.5');
+    expect(compareSrc).not.toContain("Pencil");
+    expect(compareSrc).toContain("focusSlotForEdit");
+    expect(compareSrc).toContain("nudgeActiveFinishFrames");
+    expect(compareSrc).toContain("handleAutoPadTrim");
+
+    // 5. Checkpoints: mobile flex-1 stage + flex-none bottom dock with horizontal pill strip & collapsible inspector, no duplicate floating Resume button, no redundant 5-chip rule row, paused-canvas drag frame-scrubbing, and timed Start/Stop reference pins
+    expect(annotatorSrc).toContain("flex-1 lg:flex-[3]");
+    expect(annotatorSrc).not.toContain("flex-[1.45] lg:flex-[3]");
+    expect(annotatorSrc).toContain("isScrubbingFrames");
+    expect(annotatorSidebarSrc).toContain("flex-none lg:h-full");
+    expect(annotatorSidebarSrc).not.toContain("w-full flex-1 lg:flex-none");
+    expect(annotatorSidebarSrc).toContain("mobileDrawerKfId");
+    expect(annotatorSidebarSrc).not.toContain("toggleRuleCaptionChip");
+    expect(annotatorStageToolbarSrc).not.toContain("<span>Resume</span>");
+    expect(annotatorTransportSrc).toContain("referenceStartSec");
+    expect(annotatorTransportSrc).toContain("referenceStopSec");
+    expect(annotatorTransportSrc).toContain("onAutoPadTrim");
+  });
 });
-
-

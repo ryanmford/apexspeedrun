@@ -55,6 +55,9 @@ export interface AnnotatorTransportBarProps {
   handleSetTrimIn: () => void;
   handleSetTrimOut: () => void;
   handleResetTrim: () => void;
+  onAutoPadTrim?: () => void;
+  referenceStartSec?: number | null;
+  referenceStopSec?: number | null;
   jumpRelativeKeyframe: (dir: -1 | 1) => void;
   isMuted: boolean;
   setIsMuted: React.Dispatch<React.SetStateAction<boolean>>;
@@ -89,6 +92,9 @@ export const AnnotatorTransportBar = React.memo(
     handleSetTrimIn,
     handleSetTrimOut,
     handleResetTrim,
+    onAutoPadTrim,
+    referenceStartSec,
+    referenceStopSec,
     jumpRelativeKeyframe,
     isMuted,
     setIsMuted,
@@ -97,6 +103,14 @@ export const AnnotatorTransportBar = React.memo(
   }: AnnotatorTransportBarProps) => {
     const { startHoldPointerDown, stopHold, handleClickFallback } =
       usePressHoldRepeat(stepFrames);
+
+    const hasAutoPadTargets =
+      Boolean(onAutoPadTrim) &&
+      ((qa.hasStartBlock && qa.hasStopBlock) ||
+        (referenceStartSec !== null &&
+          referenceStartSec !== undefined &&
+          referenceStopSec !== null &&
+          referenceStopSec !== undefined));
 
     return (
       <div className="bg-zinc-950 border-t border-zinc-800 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-3.5 pt-1.5 pb-1.5 lg:pb-[max(0.375rem,var(--safe-bottom))] shrink-0 flex flex-col gap-1 text-zinc-100">
@@ -155,7 +169,7 @@ export const AnnotatorTransportBar = React.memo(
                     onStartDragTrim("in");
                   }}
                   style={{ left: `${trimInPct}%` }}
-                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-3 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
+                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-3 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize after:absolute after:-inset-2 after:content-['']"
                 />
                 <button
                   type="button"
@@ -167,10 +181,52 @@ export const AnnotatorTransportBar = React.memo(
                     onStartDragTrim("out");
                   }}
                   style={{ left: `${trimOutPct}%` }}
-                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-3 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize"
+                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-3 rounded-sm bg-zinc-200 border border-black z-20 cursor-ew-resize after:absolute after:-inset-2 after:content-['']"
                 />
               </>
             )}
+
+            {duration > 0 &&
+              !qa.hasStartBlock &&
+              referenceStartSec !== null &&
+              referenceStartSec !== undefined &&
+              referenceStartSec >= 0 &&
+              referenceStartSec <= duration && (
+                <button
+                  type="button"
+                  title={`Timed Start reference (${referenceStartSec.toFixed(2)}) — tap to jump`}
+                  aria-label="Jump to timed Start reference"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    seekToTime(referenceStartSec, true);
+                  }}
+                  style={{
+                    left: `${Math.max(0, Math.min(100, (referenceStartSec / duration) * 100))}%`,
+                  }}
+                  className="absolute bottom-0 -translate-x-1/2 w-2 h-2 rotate-45 bg-emerald-400/80 border border-black z-20 cursor-pointer hover:scale-125 transition-transform after:absolute after:-inset-2 after:content-['']"
+                />
+              )}
+
+            {duration > 0 &&
+              !qa.hasStopBlock &&
+              referenceStopSec !== null &&
+              referenceStopSec !== undefined &&
+              referenceStopSec >= 0 &&
+              referenceStopSec <= duration && (
+                <button
+                  type="button"
+                  title={`Timed Stop reference (${referenceStopSec.toFixed(2)}) — tap to jump`}
+                  aria-label="Jump to timed Stop reference"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    seekToTime(referenceStopSec, true);
+                  }}
+                  style={{
+                    left: `${Math.max(0, Math.min(100, (referenceStopSec / duration) * 100))}%`,
+                  }}
+                  className="absolute bottom-0 -translate-x-1/2 w-2 h-2 rotate-45 bg-red-400/80 border border-black z-20 cursor-pointer hover:scale-125 transition-transform after:absolute after:-inset-2 after:content-['']"
+                />
+              )}
 
             {duration > 0 &&
               keyframes.map((kf) => {
@@ -310,6 +366,16 @@ export const AnnotatorTransportBar = React.memo(
               >
                 Out
               </button>
+              {hasAutoPadTargets && onAutoPadTrim && (
+                <button
+                  type="button"
+                  onClick={onAutoPadTrim}
+                  title="Auto-trim 1.00s before TIME START and after TIME STOP"
+                  className="px-2 h-full border-l border-zinc-800 text-zinc-300 hover:text-white cursor-pointer whitespace-nowrap"
+                >
+                  Auto
+                </button>
+              )}
               {isTrimmed && (
                 <button
                   type="button"

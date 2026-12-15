@@ -120,7 +120,6 @@ export function AnnotatorTopBar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const shortcutsRef = useRef<HTMLDivElement>(null);
   const toolMenuRef = useRef<HTMLDivElement>(null);
 
   // Instant searchable course combobox state
@@ -146,6 +145,12 @@ export function AnnotatorTopBar({
   }, [courseName, courseOptions, isTypingQuery, exactCourseMatch]);
 
   useEffect(() => {
+    if (shortcutsOpen) {
+      setSettingsOpen(true);
+    }
+  }, [shortcutsOpen]);
+
+  useEffect(() => {
     if (!settingsOpen) return;
     const onDocPointerDown = (e: PointerEvent) => {
       if (
@@ -153,31 +158,14 @@ export function AnnotatorTopBar({
         !popoverRef.current.contains(e.target as Node)
       ) {
         setSettingsOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSettingsOpen(false);
-    };
-    document.addEventListener("pointerdown", onDocPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDocPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [settingsOpen]);
-
-  useEffect(() => {
-    if (!shortcutsOpen) return;
-    const onDocPointerDown = (e: PointerEvent) => {
-      if (
-        shortcutsRef.current &&
-        !shortcutsRef.current.contains(e.target as Node)
-      ) {
         setShortcutsOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShortcutsOpen(false);
+      if (e.key === "Escape") {
+        setSettingsOpen(false);
+        setShortcutsOpen(false);
+      }
     };
     document.addEventListener("pointerdown", onDocPointerDown);
     document.addEventListener("keydown", onKey);
@@ -185,7 +173,7 @@ export function AnnotatorTopBar({
       document.removeEventListener("pointerdown", onDocPointerDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [shortcutsOpen, setShortcutsOpen]);
+  }, [settingsOpen, setShortcutsOpen]);
 
   useEffect(() => {
     if (!courseMenuOpen) return;
@@ -231,7 +219,7 @@ export function AnnotatorTopBar({
     setIsTypingQuery(false);
   };
 
-  const renderCourseCombobox = (inputId: string) => (
+  const renderCourseCombobox = (inputId: string, hasAttachedNext: boolean) => (
     <div className="relative flex-1 min-w-0">
       <input
         id={inputId}
@@ -296,7 +284,10 @@ export function AnnotatorTopBar({
           }
         }}
         placeholder="Course..."
-        className="w-full h-8 pl-2.5 pr-8 text-base bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 outline-none transition-colors rounded-lg"
+        className={cn(
+          "w-full h-8 pl-2.5 pr-8 text-base bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 outline-none transition-colors rounded-lg",
+          hasAttachedNext && "lg:rounded-r-none",
+        )}
       />
 
       <div className="absolute right-0.5 top-1/2 -translate-y-1/2 flex items-center">
@@ -435,9 +426,11 @@ export function AnnotatorTopBar({
                     onBackToVideoLabHub();
                   }
                 }}
-                className="hidden md:inline-flex items-center gap-1 font-display text-sm sm:text-base font-bold tracking-tight text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
+                className="inline-flex items-center gap-1 font-display text-xs sm:text-base font-bold tracking-tight text-white truncate max-w-[96px] sm:max-w-none cursor-pointer hover:text-zinc-200 transition-colors"
               >
-                <span className="truncate">ASR Video Lab</span>
+                <span className="truncate">
+                  {onSelectVideoLabTool ? "Checkpoints" : "ASR Video Lab"}
+                </span>
                 {onSelectVideoLabTool && (
                   <ChevronDown
                     size={13}
@@ -454,14 +447,13 @@ export function AnnotatorTopBar({
               <div
                 role="menu"
                 aria-label="Switch Video Lab tool"
-                className="absolute left-0 top-10 z-50 w-48 rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-2xl"
+                className="absolute left-0 top-10 z-50 w-44 rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-2xl"
               >
                 {(
                   [
                     { id: "timer", label: "Stopwatch" },
-                    { id: "compare", label: "Side-by-side" },
+                    { id: "compare", label: "Compare" },
                     { id: "checkpoints", label: "Checkpoints" },
-                    { id: "hub", label: "All tools" },
                   ] as const
                 ).map((opt) => {
                   const isCurrent = opt.id === "checkpoints";
@@ -476,8 +468,6 @@ export function AnnotatorTopBar({
                       }}
                       className={cn(
                         "w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs font-medium transition-colors cursor-pointer",
-                        opt.id === "hub" &&
-                          "border-t border-zinc-900 mt-0.5 pt-2",
                         isCurrent
                           ? "bg-zinc-900 text-white font-semibold"
                           : "text-zinc-300 hover:bg-zinc-900/80 hover:text-white",
@@ -497,14 +487,14 @@ export function AnnotatorTopBar({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 min-w-0 max-w-[380px] flex-1 mx-0.5 sm:mx-2">
-            {renderCourseCombobox("asr-course-input")}
+          <div className="flex items-center min-w-0 max-w-[380px] flex-1 mx-0.5 sm:mx-2">
+            {renderCourseCombobox("asr-course-input", missingCoursesCount > 0)}
             {missingCoursesCount > 0 && (
               <button
                 type="button"
                 onClick={handleAdvanceNextMissingCourse}
                 title="Queue next course missing a rules video"
-                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-r-lg border border-l-0 border-zinc-800 bg-zinc-900/90 text-zinc-300 hover:text-white hover:bg-zinc-800 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Next</span>
                 <span className="font-mono tabular-nums text-zinc-500">
@@ -549,86 +539,19 @@ export function AnnotatorTopBar({
               </button>
             </div>
 
-            <div ref={shortcutsRef} className="relative hidden sm:block">
-              <button
-                type="button"
-                onClick={() => setShortcutsOpen((v) => !v)}
-                aria-expanded={shortcutsOpen}
-                aria-label="Keyboard shortcuts"
-                title="Keyboard shortcuts (?)"
-                className={cn(
-                  "inline-flex items-center justify-center w-8 h-8 rounded-lg border text-xs font-medium transition-colors cursor-pointer",
-                  shortcutsOpen
-                    ? "border-white bg-zinc-800 text-white"
-                    : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600",
-                )}
-              >
-                <Keyboard size={13} />
-              </button>
-
-              {shortcutsOpen && (
-                <div className="fixed left-3 right-3 top-[calc(2.75rem+var(--safe-top,0px)+0.25rem)] z-50 w-auto max-w-[20rem] ml-auto lg:absolute lg:left-auto lg:right-0 lg:top-9 lg:ml-0 lg:w-80 lg:max-w-none rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 shadow-2xl flex flex-col gap-2.5 text-xs text-zinc-200">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-white">Shortcuts</span>
-                    <span className="font-mono text-zinc-500">?</span>
-                  </div>
-                  <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 items-center text-zinc-300">
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      1–8
-                    </kbd>
-                    <span>Start/Stop, L/R, Over/Under, Zone, Arrow</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      Space
-                    </kbd>
-                    <span>Play / Pause</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      P
-                    </kbd>
-                    <span>Replay pause</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      ← / →
-                    </kbd>
-                    <span>Step ±1f (Shift ±5f)</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      , / .
-                    </kbd>
-                    <span>Nudge checkpoint ±1f</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      [ / ]
-                    </kbd>
-                    <span>Prev / next checkpoint</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      S
-                    </kbd>
-                    <span>Cycle speed</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      E
-                    </kbd>
-                    <span>Eraser (Alt restore, M mode)</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      X
-                    </kbd>
-                    <span>Flip line rule</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      I / O
-                    </kbd>
-                    <span>Set trim In / Out</span>
-                    <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
-                      G
-                    </kbd>
-                    <span>Toggle magnifier</span>
-                  </div>
-                </div>
-              )}
-            </div>
-
             <div ref={popoverRef} className="relative">
               <button
                 type="button"
-                onClick={() => setSettingsOpen((v) => !v)}
+                onClick={() => {
+                  setSettingsOpen((v) => {
+                    const next = !v;
+                    if (!next) setShortcutsOpen(false);
+                    return next;
+                  });
+                }}
                 aria-expanded={settingsOpen}
                 aria-label="Settings"
-                title="Settings"
+                title="Settings & shortcuts (?)"
                 className={cn(
                   "inline-flex items-center justify-center gap-1.5 w-8 sm:w-auto sm:px-2.5 h-8 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
                   settingsOpen
@@ -641,7 +564,7 @@ export function AnnotatorTopBar({
               </button>
 
               {settingsOpen && (
-                <div className="fixed left-3 right-3 top-[calc(2.75rem+var(--safe-top,0px)+0.25rem)] z-50 w-auto max-w-[18rem] ml-auto lg:absolute lg:left-auto lg:right-0 lg:top-9 lg:ml-0 lg:w-72 lg:max-w-none rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 shadow-2xl flex flex-col gap-3 text-xs text-zinc-200">
+                <div className="fixed left-3 right-3 top-[calc(2.75rem+var(--safe-top,0px)+0.25rem)] z-50 w-auto max-w-[19rem] ml-auto lg:absolute lg:left-auto lg:right-0 lg:top-9 lg:ml-0 lg:w-76 lg:max-w-none rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 shadow-2xl flex flex-col gap-3 text-xs text-zinc-200 max-h-[82dvh] overflow-y-auto">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-zinc-300">Labels</span>
                     <button
@@ -734,6 +657,67 @@ export function AnnotatorTopBar({
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-zinc-800/80 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShortcutsOpen((v) => !v)}
+                      className="w-full flex items-center justify-between text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Keyboard size={12} />
+                        <span>Keyboard shortcuts</span>
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className={cn(
+                          "transition-transform",
+                          shortcutsOpen && "rotate-180",
+                        )}
+                      />
+                    </button>
+
+                    {shortcutsOpen && (
+                      <div className="grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-1.5 items-center text-[11px] text-zinc-300 pt-0.5">
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          1–8
+                        </kbd>
+                        <span>Start/Stop, L/R, Over/Under, Zone, Arrow</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          Space
+                        </kbd>
+                        <span>Play / Pause</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          P
+                        </kbd>
+                        <span>Replay pause</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          ← / →
+                        </kbd>
+                        <span>Step ±1f (Shift ±5f)</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          , / .
+                        </kbd>
+                        <span>Nudge checkpoint ±1f</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          [ / ]
+                        </kbd>
+                        <span>Prev / next checkpoint</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          S
+                        </kbd>
+                        <span>Cycle speed</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          E / X
+                        </kbd>
+                        <span>Eraser / Flip line rule</span>
+                        <kbd className="font-mono text-white bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-center">
+                          I / O / G
+                        </kbd>
+                        <span>Trim In / Out / Magnifier</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

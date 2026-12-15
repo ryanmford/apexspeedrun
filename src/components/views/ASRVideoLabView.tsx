@@ -51,9 +51,8 @@ function isSameHeaderAction(
 
 const VIDEO_LAB_TOOL_SWITCH_OPTIONS = [
   { id: "timer", label: "Stopwatch" },
-  { id: "compare", label: "Side-by-side" },
+  { id: "compare", label: "Compare" },
   { id: "checkpoints", label: "Checkpoints" },
-  { id: "hub", label: "All tools" },
 ] as const;
 
 export function isSameHeaderConfig(
@@ -143,6 +142,10 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
   const [pendingCheckpointCourse, setPendingCheckpointCourse] = useState<
     string | undefined
   >(undefined);
+  const [pendingCheckpointMarks, setPendingCheckpointMarks] = useState<{
+    startSec: number | null;
+    stopSec: number | null;
+  } | null>(null);
 
   // Session clip memory so returning to Hub or switching tools reuses a loaded clip in 1 tap
   const [sessionClip, setSessionClip] = useState<VideoLabSharedClip | null>(null);
@@ -180,6 +183,10 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
       } else {
         setPendingCheckpointFile(clip.file);
         setPendingCheckpointCourse(clip.courseName || clip.label);
+        setPendingCheckpointMarks({
+          startSec: clip.startSec,
+          stopSec: clip.stopSec,
+        });
         navigateToTool("checkpoints");
       }
     },
@@ -205,6 +212,11 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
   const handleConsumeCheckpointFile = useCallback(() => {
     setPendingCheckpointFile(null);
     setPendingCheckpointCourse(undefined);
+    setPendingCheckpointMarks(null);
+  }, []);
+
+  const handleClearSessionClip = useCallback(() => {
+    setSessionClip(null);
   }, []);
 
   const handleConsumeTimerFile = useCallback(() => {
@@ -244,6 +256,7 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
           onSelectVideoLabTool={handleSelectTool}
           initialFile={pendingCheckpointFile}
           initialCourseOverride={pendingCheckpointCourse}
+          initialTimingMarks={pendingCheckpointMarks}
           sessionClip={sessionClip}
           onSessionClipChange={handleSessionClipChange}
           onConsumeInitialFile={handleConsumeCheckpointFile}
@@ -270,6 +283,7 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
           onSelectTool={handleSelectTool}
           sessionClip={sessionClip}
           onOpenSessionClipInTool={handleOpenClipInTool}
+          onClearSessionClip={handleClearSessionClip}
           onQuickLoadStopwatchFile={(file) => {
             setPendingTimerFile(file);
             navigateToTool("timer");

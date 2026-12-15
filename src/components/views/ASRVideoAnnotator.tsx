@@ -51,6 +51,7 @@ import {
   loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   primeVideoFirstFrame,
+  renderVideoLabAttributionWatermark,
 } from "../../lib/video-lab-shared";
 
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
@@ -73,6 +74,10 @@ export function ASRVideoAnnotator(props: {
   initialFile?: File | null;
   onConsumeInitialFile?: () => void;
   initialCourseOverride?: string;
+  initialTimingMarks?: {
+    startSec: number | null;
+    stopSec: number | null;
+  } | null;
   sessionClip?: VideoLabSharedClip | null;
   onSessionClipChange?: (clip: VideoLabSharedClip | null) => void;
 }) {
@@ -127,7 +132,18 @@ export function ASRVideoAnnotator(props: {
   const [autoCaptions, setAutoCaptions] = useState<boolean>(true);
   const [showLiveTimer, setShowLiveTimer] = useState<boolean>(false);
   const [freezeSfx, setFreezeSfx] = useState<boolean>(true);
+  const [showWatermark, setShowWatermark] = useState<boolean>(true);
   const [verticalSafeHud, setVerticalSafeHud] = useState<boolean>(false);
+  const [referenceMarks, setReferenceMarks] = useState<{
+    startSec: number | null;
+    stopSec: number | null;
+  }>(() => ({
+    startSec: props.initialTimingMarks?.startSec ?? null,
+    stopSec: props.initialTimingMarks?.stopSec ?? null,
+  }));
+  const pendingInitialSeekRef = useRef<number | null>(
+    props.initialTimingMarks?.startSec ?? null,
+  );
   const [defaultFreezeDuration, setDefaultFreezeDuration] = useState<number>(
     DEFAULT_FREEZE_DURATION,
   );
@@ -219,8 +235,11 @@ export function ASRVideoAnnotator(props: {
   const draggingMarkerKfIdRef = useRef<string | null>(null);
   const draggingTrimHandleRef = useRef<"in" | "out" | null>(null);
   const emptyCanvasClickRef = useRef<{
+    pointerId: number;
     clientX: number;
     clientY: number;
+    startTimeSec: number;
+    isScrubbingFrames: boolean;
   } | null>(null);
   const stageTouchesRef = useRef<Map<number, { x: number; y: number }>>(
     new Map(),
@@ -269,6 +288,7 @@ export function ASRVideoAnnotator(props: {
     setExportQuality(prefs.quality);
     setExportIncludeAudio(prefs.includeAudio);
     setFreezeSfx(prefs.freezeSfx);
+    setShowWatermark(prefs.showWatermark);
   }, []);
 
   // Build admin course picker list sorted with courses missing demoVideo first
@@ -639,6 +659,7 @@ export function ASRVideoAnnotator(props: {
     exportQuality,
     exportIncludeAudio,
     freezeSfx,
+    showWatermark,
     fps,
     showHudOverlay,
     courseName,
@@ -760,6 +781,7 @@ export function ASRVideoAnnotator(props: {
   const {
     initialFile,
     initialCourseOverride,
+    initialTimingMarks,
     onConsumeInitialFile,
   } = props;
 
@@ -768,11 +790,22 @@ export function ASRVideoAnnotator(props: {
     if (initialCourseOverride?.trim()) {
       setCourseName(initialCourseOverride.trim());
     }
+    if (initialTimingMarks) {
+      setReferenceMarks({
+        startSec: initialTimingMarks.startSec,
+        stopSec: initialTimingMarks.stopSec,
+      });
+      pendingInitialSeekRef.current = initialTimingMarks.startSec;
+    } else {
+      setReferenceMarks({ startSec: null, stopSec: null });
+      pendingInitialSeekRef.current = null;
+    }
     loadVideoFile(initialFile);
     onConsumeInitialFile?.();
   }, [
     initialFile,
     initialCourseOverride,
+    initialTimingMarks,
     onConsumeInitialFile,
     loadVideoFile,
   ]);
@@ -791,8 +824,8 @@ export function ASRVideoAnnotator(props: {
       width: sourceMeta?.width ?? videoDims?.width ?? 1920,
       height: sourceMeta?.height ?? videoDims?.height ?? 1080,
       fps,
-      startSec: startKf ? startKf.time : null,
-      stopSec: stopKf ? stopKf.time : null,
+      startSec: startKf ? startKf.time : referenceMarks.startSec,
+      stopSec: stopKf ? stopKf.time : referenceMarks.stopSec,
       label: courseName.trim() || undefined,
       courseName: courseName.trim() || undefined,
     });
@@ -806,6 +839,7 @@ export function ASRVideoAnnotator(props: {
     videoDims,
     fps,
     keyframes,
+    referenceMarks,
     courseName,
   ]);
 
@@ -1085,6 +1119,12 @@ export function ASRVideoAnnotator(props: {
       );
     }
 
+    if (showWatermark) {
+      renderVideoLabAttributionWatermark(ctx, canvas.width, canvas.height, {
+        courseName,
+      });
+    }
+
     // Occlusion eraser live cursors (Brush or Polygon cutout)
     if (eraserActive && !panMode && !isPlaying) {
       if (eraserMode === "polygon" && draftMaskPolyPoints.length > 0) {
@@ -1184,6 +1224,7 @@ export function ASRVideoAnnotator(props: {
     showHudOverlay,
     courseName,
     showLiveTimer,
+    showWatermark,
     verticalSafeHud,
     freezeSfx,
     isMuted,
@@ -1779,6 +1820,27 @@ export function ASRVideoAnnotator(props: {
     showToast("Trim cleared.");
   }, [pushHistory, showToast]);
 
+  const handleAutoPadTrim = useCallback(() => {
+    if (!duration) return;
+    const startKf = keyframes.find((k) => k.label === "TIME START");
+    const stopKf = keyframes.find((k) => k.label === "TIME STOP");
+    const anchorStart = startKf ? startKf.time : referenceMarks.startSec;
+    const anchorStop = stopKf ? stopKf.time : referenceMarks.stopSec;
+    if (
+      anchorStart === null ||
+      anchorStop === null ||
+      anchorStop <= anchorStart
+    ) {
+      return;
+    }
+    pushHistory();
+    const nextIn = Number(Math.max(0, anchorStart - 1).toFixed(3));
+    const nextOut = Number(Math.min(duration, anchorStop + 1).toFixed(3));
+    setTrimStart(nextIn);
+    setTrimEnd(nextOut < duration - 0.02 ? nextOut : null);
+    showToast("Auto-trimmed 1.00s around run.");
+  }, [duration, keyframes, referenceMarks, pushHistory, showToast]);
+
   const handleAdvanceNextMissingCourse = useCallback(() => {
     if (missingCourses.length === 0) return;
     const currIdx = missingCourses.findIndex(
@@ -2201,9 +2263,13 @@ export function ASRVideoAnnotator(props: {
     if (selectedShapeId) {
       setSelectedShapeId(null);
     }
+    e.currentTarget.setPointerCapture(e.pointerId);
     emptyCanvasClickRef.current = {
+      pointerId: e.pointerId,
       clientX: e.clientX,
       clientY: e.clientY,
+      startTimeSec: video.currentTime,
+      isScrubbingFrames: false,
     };
   };
 
@@ -2246,6 +2312,37 @@ export function ASRVideoAnnotator(props: {
       stageScrollRef.current.scrollTop =
         p.startScrollTop - (e.clientY - p.startClientY);
       return;
+    }
+
+    // Paused empty-canvas horizontal drag frame-scrubbing (1 frame per 12px)
+    if (
+      emptyCanvasClickRef.current &&
+      emptyCanvasClickRef.current.pointerId === e.pointerId &&
+      stageTouchesRef.current.size < 2
+    ) {
+      const scrub = emptyCanvasClickRef.current;
+      const dx = e.clientX - scrub.clientX;
+      const dy = e.clientY - scrub.clientY;
+      if (
+        !scrub.isScrubbingFrames &&
+        Math.abs(dx) >= 8 &&
+        Math.abs(dx) > Math.abs(dy)
+      ) {
+        scrub.isScrubbingFrames = true;
+      }
+      if (scrub.isScrubbingFrames) {
+        const frameDelta = Math.trunc(dx / 12);
+        const target = stepFrameTime(
+          scrub.startTimeSec,
+          frameDelta,
+          fps,
+          duration || videoRef.current?.duration || 0,
+        );
+        if (Math.abs(target - (videoRef.current?.currentTime ?? 0)) > 0.0005) {
+          seekToTime(target, true);
+        }
+        return;
+      }
     }
 
     const rawPt = getNormalizedPointer(e);
@@ -2503,10 +2600,12 @@ export function ASRVideoAnnotator(props: {
     }
 
     if (emptyCanvasClickRef.current) {
+      releaseCapture();
       const click = emptyCanvasClickRef.current;
       emptyCanvasClickRef.current = null;
       if (
-        Math.hypot(e.clientX - click.clientX, e.clientY - click.clientY) < 6
+        !click.isScrubbingFrames &&
+        Math.hypot(e.clientX - click.clientX, e.clientY - click.clientY) < 8
       ) {
         handlePlayPause();
       }
@@ -2789,6 +2888,7 @@ export function ASRVideoAnnotator(props: {
         trimEnd,
         showLiveTimer,
         freezeSfx,
+        showWatermark,
         verticalSafeHud,
         signal: controller.signal,
         onProgress: (p) => setMp4Progress(p),
@@ -3008,7 +3108,7 @@ export function ASRVideoAnnotator(props: {
       {/* Main Split Workspace — Zero Outer Page Scroll */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
         {/* Left: Flexible Fit-to-Screen Video Stage + Contextual Docked Bar + Slim Transport */}
-        <div className="flex flex-col min-h-0 min-w-0 bg-black relative overflow-hidden flex-[1.45] lg:flex-[3] min-h-[210px] lg:min-h-0 lg:border-r border-zinc-800">
+        <div className="flex flex-col min-h-0 min-w-0 bg-black relative overflow-hidden flex-1 lg:flex-[3] min-h-[210px] lg:min-h-0 lg:border-r border-zinc-800">
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -3033,18 +3133,11 @@ export function ASRVideoAnnotator(props: {
                       : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-600 hover:bg-zinc-900/40",
                   )}
                 >
-                  <input
-                    type="file"
-                    accept="video/mp4,video/quicktime,video/webm,video/*"
-                    className="sr-only"
-                    onChange={handleFileInputChange}
-                  />
+                  <input type="file" accept="video/mp4,video/quicktime,video/webm,video/*" className="sr-only" onChange={handleFileInputChange} />
                   <span className="w-10 h-10 rounded-xl border border-zinc-800 bg-zinc-900 group-hover:border-zinc-600 text-zinc-200 group-hover:text-white inline-flex items-center justify-center transition-colors">
                     <Upload size={18} />
                   </span>
-                  <span className="text-sm font-semibold text-white">
-                    Add video
-                  </span>
+                  <span className="text-sm font-semibold text-white">Add video</span>
                   <span className="text-xs text-zinc-500 group-hover:text-zinc-300 transition-colors">
                     Click container or drop MP4 / MOV
                   </span>
@@ -3055,37 +3148,25 @@ export function ASRVideoAnnotator(props: {
                     type="button"
                     onClick={() => {
                       if (!props.sessionClip) return;
-                      if (
-                        props.sessionClip.courseName &&
-                        !courseName.trim()
-                      ) {
+                      if (props.sessionClip.courseName && !courseName.trim()) {
                         setCourseName(props.sessionClip.courseName);
                       }
+                      setReferenceMarks({ startSec: props.sessionClip.startSec, stopSec: props.sessionClip.stopSec });
+                      pendingInitialSeekRef.current = props.sessionClip.startSec;
                       loadVideoFile(props.sessionClip.file);
                     }}
                     className="min-h-[38px] px-3.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer shrink-0"
                   >
-                    <span className="truncate">
-                      Use {props.sessionClip.filename}
-                    </span>
+                    <span className="truncate">Use {props.sessionClip.filename}</span>
                   </button>
                 )}
 
                 {savedDraftAvailable && keyframes.length === 0 && (
                   <div className="w-full max-w-lg flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs text-zinc-300 text-left shrink-0">
                     <span className="min-w-0 truncate">
-                      Saved draft:{" "}
-                      <strong className="font-semibold text-white">
-                        {savedDraftAvailable.courseName ||
-                          savedDraftAvailable.sourceFilename}
-                      </strong>{" "}
-                      ({savedDraftAvailable.keyframes.length} checkpoints)
+                      Saved draft: <strong className="font-semibold text-white">{savedDraftAvailable.courseName || savedDraftAvailable.sourceFilename}</strong> ({savedDraftAvailable.keyframes.length} checkpoints)
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleDismissDraft}
-                      className="px-2.5 h-7 rounded-lg border border-zinc-700 text-zinc-400 hover:text-white cursor-pointer shrink-0"
-                    >
+                    <button type="button" onClick={handleDismissDraft} className="px-2.5 h-7 rounded-lg border border-zinc-700 text-zinc-400 hover:text-white cursor-pointer shrink-0">
                       Discard
                     </button>
                   </div>
@@ -3130,7 +3211,19 @@ export function ASRVideoAnnotator(props: {
                 } else {
                   setVideoDims({ width: v.videoWidth, height: v.videoHeight });
                   setVerticalSafeHud(v.videoHeight > v.videoWidth);
-                  primeVideoFirstFrame(v, 0, dur);
+                  const pendingSeek = pendingInitialSeekRef.current;
+                  pendingInitialSeekRef.current = null;
+                  const targetInitialTime =
+                    pendingSeek !== null &&
+                    pendingSeek > 0 &&
+                    pendingSeek <= dur &&
+                    keyframesRef.current.length === 0
+                      ? pendingSeek
+                      : 0;
+                  primeVideoFirstFrame(v, targetInitialTime, dur);
+                  if (targetInitialTime > 0) {
+                    setCurrentTime(targetInitialTime);
+                  }
                   renderFrame();
                 }
               }}
@@ -3180,18 +3273,9 @@ export function ASRVideoAnnotator(props: {
             {videoSrc && (
               <div
                 ref={stageScrollRef}
-                className={cn(
-                  "absolute inset-0",
-                  zoom > 1 ? "overflow-auto" : "overflow-hidden",
-                )}
+                className={cn("absolute inset-0", zoom > 1 ? "overflow-auto" : "overflow-hidden")}
               >
-                <div
-                  className="relative"
-                  style={{
-                    width: `${zoom * 100}%`,
-                    height: `${zoom * 100}%`,
-                  }}
-                >
+                <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
                   <canvas
                     ref={canvasRef}
                     onPointerDown={handleCanvasPointerDown}
@@ -3200,26 +3284,20 @@ export function ASRVideoAnnotator(props: {
                     onPointerCancel={(e) => {
                       stageTouchesRef.current.delete(e.pointerId);
                       stagePinchRef.current = null;
+                      emptyCanvasClickRef.current = null;
                     }}
                     onPointerLeave={() => {
-                      setCursorPoint(null);
-                      setHoveredVertex(null);
-                      setHoveredArrowMidId(null);
-                      setHoveredShapeId(null);
+                      setCursorPoint(null); setHoveredVertex(null);
+                      setHoveredArrowMidId(null); setHoveredShapeId(null);
                     }}
                     onDoubleClick={handleCanvasDoubleClick}
                     onContextMenu={handleCanvasContextMenu}
                     className={cn(
                       "absolute inset-0 w-full h-full object-contain touch-none select-none",
-                      panMode && zoom > 1
-                        ? "cursor-grab active:cursor-grabbing"
-                        : drawingState.active || eraserActive
-                          ? "cursor-crosshair"
-                          : hoveredVertex || hoveredArrowMidId
-                            ? "cursor-grab active:cursor-grabbing"
-                            : hoveredShapeId
-                              ? "cursor-move"
-                              : "cursor-pointer",
+                      panMode && zoom > 1 ? "cursor-grab active:cursor-grabbing"
+                        : drawingState.active || eraserActive ? "cursor-crosshair"
+                        : hoveredVertex || hoveredArrowMidId ? "cursor-grab active:cursor-grabbing"
+                        : hoveredShapeId ? "cursor-move" : "cursor-pointer",
                     )}
                   />
                 </div>
@@ -3231,39 +3309,27 @@ export function ASRVideoAnnotator(props: {
               <div
                 className={cn(
                   "absolute top-2 right-2 z-20 flex items-center gap-1 transition-opacity",
-                  (drawingState.active || eraserActive) &&
-                    cursorPoint &&
-                    cursorPoint.x > 0.65 &&
-                    cursorPoint.y < 0.22 &&
-                    "opacity-20 pointer-events-none",
+                  (drawingState.active || eraserActive) && cursorPoint && cursorPoint.x > 0.65 && cursorPoint.y < 0.22 && "opacity-20 pointer-events-none",
                 )}
               >
                 {zoom === 1 ? (
                   <button
-                    type="button"
-                    aria-label="Toggle 3x corner magnifier"
-                    onClick={() => setLoupeEnabled((v) => !v)}
+                    type="button" aria-label="Toggle 3x corner magnifier" onClick={() => setLoupeEnabled((v) => !v)}
                     title="3× corner magnifier while placing points (Key G)"
                     className={cn(
                       "inline-flex items-center justify-center w-7 h-7 rounded-lg border text-xs transition-colors cursor-pointer shadow-md",
-                      loupeEnabled
-                        ? "border-white bg-zinc-800 text-white"
-                        : "border-zinc-700/80 bg-zinc-950/85 text-zinc-300 hover:text-white hover:border-zinc-500",
+                      loupeEnabled ? "border-white bg-zinc-800 text-white" : "border-zinc-700/80 bg-zinc-950/85 text-zinc-300 hover:text-white hover:border-zinc-500",
                     )}
                   >
                     <ScanSearch size={13} />
                   </button>
                 ) : (
                   <button
-                    type="button"
-                    aria-label="Toggle pan mode"
-                    onClick={() => setPanMode((v) => !v)}
+                    type="button" aria-label="Toggle pan mode" onClick={() => setPanMode((v) => !v)}
                     title="Pan zoomed video (or hold Alt + drag)"
                     className={cn(
                       "inline-flex items-center justify-center w-7 h-7 rounded-lg border text-xs transition-colors cursor-pointer shadow-md",
-                      panMode
-                        ? "bg-white text-zinc-950 border-white font-semibold"
-                        : "border-zinc-700/80 bg-zinc-950/85 text-zinc-200 hover:border-zinc-500",
+                      panMode ? "bg-white text-zinc-950 border-white font-semibold" : "border-zinc-700/80 bg-zinc-950/85 text-zinc-200 hover:border-zinc-500",
                     )}
                   >
                     <Hand size={13} />
@@ -3272,29 +3338,19 @@ export function ASRVideoAnnotator(props: {
 
                 <div className="flex items-center h-7 rounded-lg border border-zinc-700/80 bg-zinc-950/85 text-zinc-200 overflow-hidden shadow-md">
                   <button
-                    type="button"
-                    aria-label="Zoom out"
-                    disabled={zoom === 1}
-                    onClick={() => stepZoom(-1)}
-                    title="Zoom out (-)"
+                    type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => stepZoom(-1)} title="Zoom out (-)"
                     className="px-1.5 h-full hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center"
                   >
                     <ZoomOut size={12} />
                   </button>
                   <button
-                    type="button"
-                    onClick={() => changeZoom(1)}
+                    type="button" onClick={() => changeZoom(1)} title="Fit video to screen (0)"
                     className="px-1.5 h-full text-[11px] font-mono tabular-nums hover:bg-zinc-800 cursor-pointer"
-                    title="Fit video to screen (0)"
                   >
                     {zoom === 1 ? "Fit" : `${zoom}x`}
                   </button>
                   <button
-                    type="button"
-                    aria-label="Zoom in"
-                    disabled={zoom === 4}
-                    onClick={() => stepZoom(1)}
-                    title="Zoom in (+ or Ctrl+scroll)"
+                    type="button" aria-label="Zoom in" disabled={zoom === 4} onClick={() => stepZoom(1)} title="Zoom in (+ or Ctrl+scroll)"
                     className="px-1.5 h-full hover:bg-zinc-800 disabled:opacity-30 cursor-pointer inline-flex items-center"
                   >
                     <ZoomIn size={12} />
@@ -3366,6 +3422,8 @@ export function ASRVideoAnnotator(props: {
             onScrubStateChange={(scrubbing) => { isScrubbingRef.current = scrubbing; }}
             keyframes={keyframes} selectedKeyframeId={selectedKeyframeId} seekToTime={seekToTime} stepFrames={stepFrames}
             handleSetTrimIn={handleSetTrimIn} handleSetTrimOut={handleSetTrimOut} handleResetTrim={handleResetTrim}
+            onAutoPadTrim={handleAutoPadTrim}
+            referenceStartSec={referenceMarks.startSec} referenceStopSec={referenceMarks.stopSec}
             jumpRelativeKeyframe={jumpRelativeKeyframe} isMuted={isMuted} setIsMuted={setIsMuted}
             playbackRate={playbackRate} setPlaybackRate={setPlaybackRate}
           />
@@ -3402,6 +3460,7 @@ export function ASRVideoAnnotator(props: {
           exportQuality={exportQuality} setExportQuality={setExportQuality}
           exportIncludeAudio={exportIncludeAudio} setExportIncludeAudio={setExportIncludeAudio}
           freezeSfx={freezeSfx} setFreezeSfx={setFreezeSfx}
+          showWatermark={showWatermark} setShowWatermark={setShowWatermark}
           fps={fps} setFps={setFps} nativeFps={sourceMeta?.snappedFps ?? null}
           mp4Progress={mp4Progress} mp4Error={mp4Error} mp4Result={mp4Result}
           onClearMp4Result={() => setMp4Result(null)} missingCoursesCount={missingCourses.length}

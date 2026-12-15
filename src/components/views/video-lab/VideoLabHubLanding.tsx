@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import {
   type AnnotatorProjectV2,
@@ -275,6 +275,7 @@ export interface VideoLabHubLandingProps {
     tool: Exclude<VideoLabToolId, "hub">,
     clip: VideoLabSharedClip,
   ) => void;
+  onClearSessionClip?: () => void;
 }
 
 export function VideoLabHubLanding({
@@ -283,7 +284,7 @@ export function VideoLabHubLanding({
   onQuickLoadCompareFiles,
   onQuickLoadCheckpointFile,
   sessionClip,
-  onOpenSessionClipInTool,
+  onClearSessionClip,
 }: VideoLabHubLandingProps) {
   const [dragTarget, setDragTarget] = useState<VideoLabToolId | null>(null);
 
@@ -355,14 +356,50 @@ export function VideoLabHubLanding({
   return (
     <main className="flex-1 min-h-0 overflow-y-auto bg-zinc-950 text-zinc-100 flex flex-col">
       <div className="w-full max-w-6xl mx-auto my-auto pt-4 sm:pt-8 pb-[max(1.25rem,calc(var(--safe-bottom)+0.75rem))] sm:pb-[max(2rem,calc(var(--safe-bottom)+1rem))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-8 flex flex-col justify-start gap-4 sm:gap-6 lg:gap-7">
-        {/* Compact left-aligned header */}
-        <section className="max-w-2xl space-y-1 sm:space-y-1.5 text-left shrink-0">
+        {/* Compact left-aligned header + 1-line active clip indicator */}
+        <section className="max-w-2xl space-y-1.5 text-left shrink-0">
           <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white text-balance">
             Cut speed runs in seconds.
           </h1>
           <p className="text-xs sm:text-base text-zinc-400 leading-snug sm:leading-relaxed max-w-xl">
             Time a run, compare athletes, or mark official course rules.
           </p>
+          {sessionClip && (
+            <div
+              aria-label="Loaded clip"
+              className="pt-1 inline-flex items-center gap-1.5 max-w-full rounded-lg border border-zinc-800 bg-zinc-900/70 pl-2.5 pr-1 h-8 text-xs text-zinc-300"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+              <span className="text-zinc-400 shrink-0">Loaded</span>
+              <span aria-hidden="true" className="text-zinc-600">
+                ·
+              </span>
+              <span className="font-medium text-white truncate max-w-[180px] sm:max-w-[280px]">
+                {sessionClip.courseName || sessionClip.filename}
+              </span>
+              {sessionDurationLabel && (
+                <>
+                  <span aria-hidden="true" className="text-zinc-600">
+                    ·
+                  </span>
+                  <span className="font-mono tabular-nums text-zinc-400 shrink-0">
+                    {sessionDurationLabel}
+                  </span>
+                </>
+              )}
+              {onClearSessionClip && (
+                <button
+                  type="button"
+                  onClick={onClearSessionClip}
+                  aria-label="Clear loaded clip"
+                  title="Clear loaded clip"
+                  className="w-6 h-6 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
         {/* 3 Visual 1-Click Tool Launchers */}
@@ -436,54 +473,6 @@ export function VideoLabHubLanding({
             );
           })}
         </section>
-
-        {sessionClip && onOpenSessionClipInTool && (
-          <section
-            aria-label="Loaded clip"
-            className="pt-2.5 sm:pt-3.5 border-t border-zinc-800/80 flex flex-col gap-2"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5 text-zinc-400 min-w-0">
-                <span className="text-zinc-500 shrink-0">Loaded clip</span>
-                <span aria-hidden="true" className="text-zinc-600">
-                  ·
-                </span>
-                <span className="font-medium text-zinc-200 truncate">
-                  {sessionClip.courseName || sessionClip.filename}
-                </span>
-                {sessionDurationLabel && (
-                  <>
-                    <span aria-hidden="true" className="text-zinc-600">
-                      ·
-                    </span>
-                    <span className="font-mono tabular-nums text-zinc-400 shrink-0">
-                      {sessionDurationLabel}
-                    </span>
-                  </>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {(
-                  [
-                    { id: "timer", label: "Open in Stopwatch" },
-                    { id: "compare", label: "Send to Compare" },
-                    { id: "checkpoints", label: "Mark Checkpoints" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onOpenSessionClipInTool(item.id, sessionClip)}
-                    className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </section>
-        )}
       </div>
     </main>
   );

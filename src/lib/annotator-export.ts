@@ -10,6 +10,7 @@ import {
   slugifyFilenamePart,
   sortKeyframes,
 } from "./annotator-utils";
+import { renderVideoLabAttributionWatermark } from "./video-lab-shared";
 
 export interface Mp4ExportProgress {
   phase: "preparing" | "audio" | "encoding" | "finalizing";
@@ -37,6 +38,7 @@ export interface Mp4ExportOptions {
   trimStart?: number;
   trimEnd?: number | null;
   showLiveTimer?: boolean;
+  showWatermark?: boolean;
   freezeSfx?: boolean;
   verticalSafeHud?: boolean;
   signal?: AbortSignal;
@@ -996,6 +998,9 @@ async function exportWithSequentialDecoder(
       sourceTimeSec: number,
       isFrozen: boolean,
     ) => {
+      if (options.showWatermark !== false) {
+        renderVideoLabAttributionWatermark(ctx, width, height, { courseName });
+      }
       if (showLiveTimer) {
         const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
         if (clock.visible) {
@@ -1426,6 +1431,9 @@ async function exportWithSeekFallback(
     sourceTimeSec: number,
     isFrozen: boolean,
   ) => {
+    if (options.showWatermark !== false) {
+      renderVideoLabAttributionWatermark(ctx, width, height, { courseName });
+    }
     if (showLiveTimer) {
       const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
       if (clock.visible) {
