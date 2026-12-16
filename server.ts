@@ -143,13 +143,22 @@ const adminRefreshRateLimiter = createTokenBucketChecker({ windowMs: 60_000, max
 const submitIpRateLimiter = createTokenBucketChecker({ windowMs: 10 * 60_000, maxRequests: 30 });
 const submitActorRateLimiter = createTokenBucketChecker({ windowMs: 10 * 60_000, maxRequests: 6 });
 const uploadInitRateLimiter = createTokenBucketChecker({ windowMs: 10 * 60_000, maxRequests: 15 });
-const uploadChunkRateLimiter = createTokenBucketChecker({ windowMs: 10 * 60_000, maxRequests: 240 });
+const uploadChunkRateLimiter = createTokenBucketChecker({ windowMs: 10 * 60_000, maxRequests: 360 });
+const uploadInvalidRelayIpLimiter = createTokenBucketChecker({ windowMs: 10 * 60_000, maxRequests: 40 });
 const uploadCompleteRateLimiter = createTokenBucketChecker({ windowMs: 10 * 60_000, maxRequests: 45 });
 const mapResolveRateLimiter = createTokenBucketChecker({ windowMs: 60_000, maxRequests: 25 });
 const videoExpandRateLimiter = createTokenBucketChecker({ windowMs: 60_000, maxRequests: 25 });
 
 const PRIMARY_SITE_ORIGIN = "https://apexspeedrun.com";
-const CHUNK_RELAY_SECRET = crypto.randomBytes(32);
+const CHUNK_RELAY_SECRET = (() => {
+  const seed =
+    String(process.env.APPS_SCRIPT_SECRET || "").trim() ||
+    String(process.env.R2_SECRET_ACCESS_KEY || "").trim() ||
+    String(process.env.GDRIVE_CLIENT_SECRET || "").trim();
+  return seed
+    ? crypto.createHmac("sha256", seed).update("asr-chunk-relay-v1").digest()
+    : crypto.randomBytes(32);
+})();
 const CHUNK_RELAY_TTL_MS = 60 * 60_000;
 
 function constantTimeTokenMatch(provided: string, expected: string): boolean {
@@ -231,6 +240,7 @@ interface UpstreamCapabilitiesSnapshot {
   };
 }
 
+const DEFAULT_UPSTREAM_SUBMIT_ORIGIN = "https://apexspeedrun.onrender.com";
 const UPSTREAM_CAPABILITIES_TTL_MS = 5 * 60_000;
 let upstreamCapabilitiesCache: UpstreamCapabilitiesSnapshot | null = null;
 let upstreamCapabilitiesInFlight: Promise<UpstreamCapabilitiesSnapshot["data"] | null> | null =
@@ -244,7 +254,9 @@ function resolveUpstreamSubmitOrigin(req?: express.Request): string | null {
   ) {
     return null;
   }
-  const rawCandidate = String(process.env.UPSTREAM_SUBMIT_ORIGIN || "").trim();
+  const rawCandidate = String(
+    process.env.UPSTREAM_SUBMIT_ORIGIN || DEFAULT_UPSTREAM_SUBMIT_ORIGIN,
+  ).trim();
   if (!rawCandidate) return null;
   const candidate = normalizeOrigin(rawCandidate);
   if (!candidate) return null;
@@ -1241,6 +1253,17 @@ async function startServer() {
       if (result.ok === false) {
         return res.status(result.status).json({ ok: false, error: result.error });
       }
+      if (
+        result.provider === "gdrive" &&
+        isValidGoogleDriveUploadSessionUrl(result.uploadUrl)
+      ) {
+        return res.json({
+          ...result,
+          chunkRelayUrl: "/api/submit/upload-chunk",
+          chunkRelayToken: signChunkRelayToken(result.uploadUrl),
+          preferDirectFirst: true,
+        });
+      }
       return res.json(result);
     }
 
@@ -1299,18 +1322,28 @@ async function startServer() {
   });
 
   app.put("/api/submit/upload-chunk", uploadChunkRawParser, async (req, res) => {
-    const rl = uploadChunkRateLimiter.allow(getClientIp(req));
-    if (!rl.allowed) {
-      res.setHeader("Retry-After", String(rl.retryAfterSec));
-      return res.status(429).json({ ok: false, error: "Too many upload chunks. Wait a moment." });
-    }
     const relayToken =
       typeof req.headers["x-upload-relay-token"] === "string"
         ? req.headers["x-upload-relay-token"].trim()
         : "";
     const targetDriveUrl = relayToken ? verifyChunkRelayToken(relayToken) : null;
     if (!targetDriveUrl) {
+      const badRl = uploadInvalidRelayIpLimiter.allow(getClientIp(req));
+      if (!badRl.allowed) {
+        res.setHeader("Retry-After", String(badRl.retryAfterSec));
+        return res.status(429).json({ ok: false, error: "Too many invalid upload requests." });
+      }
       return res.status(403).json({ ok: false, error: "Invalid or expired upload session." });
+    }
+    const sessionKey = crypto
+      .createHash("sha256")
+      .update(targetDriveUrl)
+      .digest("hex")
+      .slice(0, 24);
+    const rl = uploadChunkRateLimiter.allow(sessionKey);
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({ ok: false, error: "Too many upload chunks. Wait a moment." });
     }
     const contentRange =
       typeof req.headers["content-range"] === "string" ? req.headers["content-range"].trim() : "";
@@ -1584,7 +1617,7 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: "Select a course." });
     }
     if (!rawPlayer || rawPlayer.length < 2) {
-      return res.status(400).json({ ok: false, error: "Enter the runner's name." });
+      return res.status(400).json({ ok: false, error: "Enter the player's name." });
     }
 
     const timeCheck = parseAndValidateRunTime(
@@ -1779,7 +1812,7 @@ async function startServer() {
     if (courseRunMode === "official" && (!firstRunner || firstRunner.length < 2)) {
       return res
         .status(400)
-        .json({ ok: false, error: "Enter the athlete who ran the official 1st run." });
+        .json({ ok: false, error: "Enter the player who ran the official 1st run." });
     }
 
     let validatedTimeSec: number | undefined;
@@ -1884,8 +1917,8 @@ async function startServer() {
       startType,
       lengthM: sanitizeSheetCell(body.lengthM, 16),
       elevationM: sanitizeSheetCell(body.elevationM, 16),
-      textures: sanitizeSheetCell(body.textures, 12),
-      interfaces: sanitizeSheetCell(body.interfaces, 12),
+      textures: sanitizeSheetCell(body.textures, 160),
+      interfaces: sanitizeSheetCell(body.interfaces, 160),
       shape: sanitizeSheetCell(body.shape, 40),
       leadSetters,
       assistantSetters: sanitizeSheetCell(body.assistantSetters, 120),

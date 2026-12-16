@@ -6,10 +6,11 @@ import {
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
+  Plus,
 } from "lucide-react";
 import { ThemeContext } from "../../theme-context";
 import { CONFIG, forwardStoredUtms, trackEvent, cn } from "../../lib/asr-utils";
+import { useAppStore } from "../../store/useAppStore";
 import { ASRModalShell } from "./ASRModalShell";
 
 interface ASROnboardingProps {
@@ -19,6 +20,7 @@ interface ASROnboardingProps {
 
 export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
+  const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
   const [step, setStep] = useState(0);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -62,9 +64,10 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
                 })
               }
             >
-              Apex Skool
+              Apex Parkour Skool
             </a>{" "}
-            to access the global player network.
+            for free training programs, live coaching calls, &amp; the global
+            player community.
           </>
         ),
         icon: <MapPin />,
@@ -75,7 +78,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
           <>
             You versus the course. You against the clock. Film raw, uncut video
             (4K, 24–60fps preferred) with clean start/stop touches or it
-            doesn&apos;t count. Check{" "}
+            doesn&apos;t count. Study official filming standards in{" "}
             <a
               href={skoolUrl}
               target="_blank"
@@ -88,9 +91,9 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
                 })
               }
             >
-              Apex Skool
-            </a>{" "}
-            for official rules.
+              Apex Parkour Skool
+            </a>
+            .
           </>
         ),
         icon: <Video />,
@@ -99,27 +102,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         title: "3. Get verified",
         desc: (
           <>
-            Post your raw video proof in{" "}
-            <a
-              href={skoolUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline text-inherit hover:text-orange-500 transition-colors"
-              onClick={() =>
-                trackEvent("outbound_click", {
-                  link_url: skoolUrl,
-                  link_type: "onboarding_skool",
-                })
-              }
-            >
-              Apex Skool
-            </a>{" "}
-            for community audit. Run 3+ courses (Women) or 5+ (Men) in 2026 — or
-            4+ / 8+ All-Time — to earn your official global LQ rank.
+            Upload your raw video proof directly in the app for community
+            verification. Run 3+ courses (Women) or 5+ (Men) in 2026 — or 4+ /
+            8+ All-Time — to earn your official global LQ rank.
           </>
         ),
         icon: <ShieldCheck />,
-        action: "JOIN APEX SKOOL",
+        action: "SUBMIT A RUN",
       },
     ],
     [skoolUrl],
@@ -259,21 +248,20 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             )}
 
             {current.action ? (
-              <a
-                href={skoolUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  trackEvent("outbound_click", {
-                    link_url: skoolUrl,
-                    link_type: "onboarding_action",
-                  })
-                }
+              <button
+                type="button"
+                onClick={() => {
+                  trackEvent("select_content", {
+                    content_type: "onboarding_submit_cta",
+                  });
+                  onClose();
+                  setIsSubmitModalOpen(true);
+                }}
                 className="flex-1 min-h-[44px] px-4 py-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
+                <Plus className="w-4 h-4 shrink-0" strokeWidth={2.5} />
                 <span>{current.action}</span>
-                <ExternalLink className="w-4 h-4 shrink-0" strokeWidth={2.5} />
-              </a>
+              </button>
             ) : (
               <button
                 type="button"

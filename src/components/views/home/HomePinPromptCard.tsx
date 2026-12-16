@@ -129,12 +129,12 @@ export const HomePinPromptCard = React.memo(
             className="flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
           >
             <Pin size={12} className="shrink-0" />
-            <span className="truncate">Pin Athlete — Unlock LQ Boosts &amp; H2H</span>
+            <span className="truncate">Pin Player — Unlock LQ Boosts &amp; H2H</span>
           </button>
           <button
             type="button"
             onClick={handleDismiss}
-            aria-label="Dismiss pin athlete prompt"
+            aria-label="Dismiss pin player prompt"
             className={cn(
               "min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] -mr-1.5 sm:mr-0 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
               isDark
@@ -155,7 +155,7 @@ export const HomePinPromptCard = React.memo(
 
     return (
       <section
-        aria-label="Pin your athlete profile"
+        aria-label="Pin your player profile"
         className={cn("w-full", compact && "mt-1")}
       >
         <div
@@ -186,7 +186,7 @@ export const HomePinPromptCard = React.memo(
               <button
                 type="button"
                 onClick={handleDismiss}
-                aria-label="Dismiss pin athlete prompt"
+                aria-label="Dismiss pin player prompt"
                 className={cn(
                   "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   isDark
@@ -224,7 +224,7 @@ export const HomePinPromptCard = React.memo(
                     ? `search ${totalPlayerCount.toLocaleString()} players...`
                     : "search players..."
                 }
-                aria-label="Search athlete to pin"
+                aria-label="Search player to pin"
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -237,7 +237,7 @@ export const HomePinPromptCard = React.memo(
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  aria-label="Clear athlete search"
+                  aria-label="Clear player search"
                   className={cn(
                     "min-w-[44px] min-h-[44px] -mr-2 rounded-lg flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     isDark ? "text-zinc-400 hover:text-white" : "text-zinc-500 hover:text-black",
@@ -307,7 +307,7 @@ export const HomePinPromptCard = React.memo(
                     : "bg-zinc-50 border-black/[0.08] text-zinc-600",
                 )}
               >
-                Syncing verified athlete directory…
+                Syncing verified player directory…
               </div>
             )}
 

@@ -610,8 +610,8 @@ export const RegionDetails = React.memo(
                 hintTitle: "Regional Players",
                 hint:
                   rankedRegionalCount < regionalPlayers.length
-                    ? `${rankedRegionalCount} ranked · ${regionalPlayers.length - rankedRegionalCount} unranked (UR). Athletes from or competing on courses in this region.`
-                    : "Athletes from or competing on courses in this region.",
+                    ? `${rankedRegionalCount} ranked · ${regionalPlayers.length - rankedRegionalCount} unranked (UR). Players from or competing on courses in this region.`
+                    : "Players from or competing on courses in this region.",
                 active: uiTab === "players",
                 onClick: () => handleTabChange("players"),
               },
@@ -727,7 +727,7 @@ export const RegionDetails = React.memo(
                 <ASREmptyState
                   theme={theme}
                   title="No ranked players"
-                  message="No all-time ranked athletes match this filter yet."
+                  message="No all-time ranked players match this filter yet."
                 />
               )}
 

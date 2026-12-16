@@ -745,8 +745,8 @@ function doPost(e) {
         sanitizeOptionalNumber_(payload.elevationM, true, 12),    // E: Elevation (m)
         sanitizeCell_(payload.rating, 16),                        // F: Rating (🟢➖..⚫➕)
         sanitizeCell_(payload.type, 40),                          // G: Type (Street / Park / Campus)
-        sanitizeOptionalNumber_(payload.textures, false, 8),      // H: Textures
-        sanitizeOptionalNumber_(payload.interfaces, false, 8),    // I: Interfaces
+        sanitizeCell_(payload.textures, 160),                     // H: Textures
+        sanitizeCell_(payload.interfaces, 160),                   // I: Interfaces
         sanitizeCell_(payload.shape, 40),                         // J: Shape
         normLoc.city,                                             // K: City
         normLoc.state,                                            // L: State/Province

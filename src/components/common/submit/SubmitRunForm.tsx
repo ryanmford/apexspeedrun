@@ -2,11 +2,11 @@ import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
   Check,
-  ChevronDown,
   Copy,
   ExternalLink,
   LocateFixed,
   MapPin,
+  SlidersHorizontal,
   Timer,
   X,
 } from "lucide-react";
@@ -29,7 +29,6 @@ import {
   computeRunIncentivePreview,
   findNearbyCourses,
   formatLocalIsoDate,
-  formatLocalYesterdayIsoDate,
   parseAndValidateRunTime,
   type NearbyCourseMatch,
   type UploadedClipMeta,
@@ -38,12 +37,13 @@ import type { CourseData, CourseRecordEntry } from "../../../types";
 import { InspectorSegmentedControl } from "../ASRPrimitives";
 import { ASRSearchInput } from "../ASRSearchInput";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
+import {
+  QuickFrameTimerModal,
+  type QuickFrameTimerMarks,
+} from "./QuickFrameTimerModal";
 import { VideoProofField } from "./VideoProofField";
-import type {
-  UploadCapabilities,
-  UploadProgressSnapshot,
-  VideoMetaDetected,
-} from "./types";
+import type { UploadCapabilities } from "./types";
+import type { SlotUploadController } from "../../../lib/use-direct-video-upload";
 
 export interface SubmitRunFormProps {
   formId: string;
@@ -74,12 +74,11 @@ export interface SubmitRunFormProps {
   onShoesChange: (val: string) => void;
   camera: string;
   onCameraChange: (val: string) => void;
-  initialVideoFile?: File | null;
-  onInitialVideoFileConsumed?: () => void;
-  onActiveLocalFileChange?: (file: File | null) => void;
-  onUploadProgressSnapshot?: (snapshot: UploadProgressSnapshot) => void;
-  onUploadErrorChange?: (err: string | null) => void;
-  cancelUploadSignal?: number;
+  uploadController: SlotUploadController;
+  dateAutoFromClip?: boolean;
+  onClearDateAutoFromClip?: () => void;
+  timingMarks?: QuickFrameTimerMarks | null;
+  onTimingMarksChange?: (marks: QuickFrameTimerMarks | null) => void;
   hasLabDraft: boolean;
   onOpenVideoLab: () => void;
   capabilities: UploadCapabilities;
@@ -134,12 +133,11 @@ export function SubmitRunForm({
   onShoesChange,
   camera,
   onCameraChange,
-  initialVideoFile,
-  onInitialVideoFileConsumed,
-  onActiveLocalFileChange,
-  onUploadProgressSnapshot,
-  onUploadErrorChange,
-  cancelUploadSignal,
+  uploadController,
+  dateAutoFromClip = false,
+  onClearDateAutoFromClip,
+  timingMarks = null,
+  onTimingMarksChange,
   hasLabDraft,
   onOpenVideoLab,
   capabilities,
@@ -162,55 +160,88 @@ export function SubmitRunForm({
   bodyTextCls,
 }: SubmitRunFormProps) {
   const [courseQuery, setCourseQuery] = useState("");
-  const [nearbySuggestions, setNearbySuggestions] = useState<NearbyCourseMatch[]>([]);
-  const [detectedVideoCoords, setDetectedVideoCoords] = useState<string | null>(null);
+  const [highlightedCourseIdx, setHighlightedCourseIdx] = useState(0);
+  const [manualNearbySuggestions, setManualNearbySuggestions] = useState<
+    NearbyCourseMatch[]
+  >([]);
   const [gpsMatchedDistanceM, setGpsMatchedDistanceM] = useState<number | null>(null);
-  const [dateAutoFromClip, setDateAutoFromClip] = useState(false);
-  const [videoDurationSec, setVideoDurationSec] = useState<number | null>(
-    uploadedClipMeta?.durationSec ?? null,
-  );
   const [isLocatingNearMe, setIsLocatingNearMe] = useState(false);
   const [nearMeNote, setNearMeNote] = useState<string | null>(null);
-  const [showOptionalDetails, setShowOptionalDetails] = useState<boolean>(
-    () => Boolean(filmer || shoes || camera),
-  );
+  const [courseMenuOpen, setCourseMenuOpen] = useState(false);
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
+  const [isQuickTimerOpen, setIsQuickTimerOpen] = useState(false);
   const [copiedFallback, setCopiedFallback] = useState(false);
+  const autoMatchedCoordsKeyRef = React.useRef<string | null>(null);
+
+  const activeLocalFile = uploadController.state.file;
+  const videoDurationSec =
+    uploadController.state.durationSec ?? uploadedClipMeta?.durationSec ?? null;
+  const clipCoords = uploadController.state.detectedCoords;
+
+  const detectedVideoCoords = useMemo(
+    () =>
+      clipCoords
+        ? `${clipCoords.lat.toFixed(6)}, ${clipCoords.lng.toFixed(6)}`
+        : null,
+    [clipCoords],
+  );
+
+  const clipNearbySuggestions = useMemo<NearbyCourseMatch[]>(() => {
+    if (!clipCoords) return [];
+    return findNearbyCourses(
+      clipCoords.lat,
+      clipCoords.lng,
+      masterCourseList,
+      200,
+      4,
+    );
+  }, [clipCoords, masterCourseList]);
+
+  const nearbySuggestions =
+    manualNearbySuggestions.length > 0
+      ? manualNearbySuggestions
+      : clipNearbySuggestions;
+
+  // Auto-select nearest course once per clip GPS coordinate when within <= 60m
+  React.useEffect(() => {
+    if (!detectedVideoCoords) {
+      autoMatchedCoordsKeyRef.current = null;
+      return;
+    }
+    if (autoMatchedCoordsKeyRef.current === detectedVideoCoords) return;
+    autoMatchedCoordsKeyRef.current = detectedVideoCoords;
+    if (
+      !selectedCourseName &&
+      clipNearbySuggestions.length > 0 &&
+      clipNearbySuggestions[0].distanceMeters <= 60
+    ) {
+      onSelectCourse(
+        clipNearbySuggestions[0].course.name,
+        formatLocation(clipNearbySuggestions[0].course) || undefined,
+      );
+      setGpsMatchedDistanceM(clipNearbySuggestions[0].distanceMeters);
+    }
+  }, [
+    clipNearbySuggestions,
+    detectedVideoCoords,
+    onSelectCourse,
+    selectedCourseName,
+  ]);
 
   const todayIso = useMemo(() => formatLocalIsoDate(), []);
-  const yesterdayIso = useMemo(() => formatLocalYesterdayIsoDate(), []);
-
-  const handleVideoMetaDetected = (meta: VideoMetaDetected) => {
-    if (meta.recordedDate && (!runDate || runDate === todayIso)) {
-      onRunDateChange(meta.recordedDate);
-      if (meta.recordedDate !== todayIso) {
-        setDateAutoFromClip(true);
-      }
-    }
-    if (typeof meta.durationSec === "number" && meta.durationSec > 0) {
-      setVideoDurationSec(meta.durationSec);
-    }
-    if (meta.coords) {
-      const formatted = `${meta.coords.lat.toFixed(6)}, ${meta.coords.lng.toFixed(6)}`;
-      setDetectedVideoCoords(formatted);
-      const matches = findNearbyCourses(
-        meta.coords.lat,
-        meta.coords.lng,
-        masterCourseList,
-        200,
-        4,
-      );
-      if (matches.length > 0) {
-        setNearbySuggestions(matches);
-        if (!selectedCourseName && matches[0].distanceMeters <= 60) {
-          onSelectCourse(
-            matches[0].course.name,
-            formatLocation(matches[0].course) || undefined,
-          );
-          setGpsMatchedDistanceM(matches[0].distanceMeters);
-        }
-      }
-    }
-  };
+  const optionalFilledCount = useMemo(
+    () => [filmer.trim(), shoes.trim(), camera.trim()].filter(Boolean).length,
+    [filmer, shoes, camera],
+  );
+  const isExternalVideoLink = useMemo(
+    () =>
+      Boolean(
+        videoUrl.trim() &&
+          !activeLocalFile &&
+          (!uploadedClipMeta || videoUrl.trim() !== uploadedClipMeta.url),
+      ),
+    [activeLocalFile, uploadedClipMeta, videoUrl],
+  );
 
   const handleFindCoursesNearMe = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -229,13 +260,15 @@ export function SubmitRunForm({
           2500,
           5,
         );
-        setNearbySuggestions(matches);
+        setManualNearbySuggestions(matches);
+        setCourseMenuOpen(true);
         if (matches.length === 0) {
           setNearMeNote("No ASR courses within 2.5 km — set a new course.");
         }
       },
       () => {
         setIsLocatingNearMe(false);
+        setCourseMenuOpen(true);
         setNearMeNote("Could not read GPS. Search by course or city.");
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 30_000 },
@@ -381,16 +414,29 @@ export function SubmitRunForm({
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (showOptionalDetails) {
+      setShowOptionalDetails(false);
+      return;
+    }
     onPrimaryAction();
   };
 
+  const hasCoursePopoutContent = Boolean(
+    !selectedCourseName &&
+      courseMenuOpen &&
+      (matchingCourses.length > 0 ||
+        (courseQuery.trim().length >= 2 && matchingCourses.length === 0) ||
+        (nearbySuggestions.length > 0 && !courseQuery.trim()) ||
+        nearMeNote),
+  );
+
   return (
-    <form id={formId} onSubmit={handleFormSubmit} className="space-y-3" noValidate>
+    <form id={formId} onSubmit={handleFormSubmit} className="relative space-y-2.5" noValidate>
       {/* Contextual Locked Course Strip (when opened directly from a Course, Map, or Lab) */}
       {isCourseLocked && selectedCourseName && (
         <div
           className={cn(
-            "rounded-xl border px-3 py-2 flex items-center justify-between gap-2",
+            "rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2",
             isDark
               ? "bg-zinc-900/80 border-white/[0.08]"
               : "bg-zinc-50 border-black/[0.08]",
@@ -418,7 +464,7 @@ export function SubmitRunForm({
               setGpsMatchedDistanceM(null);
               onUnlockCourse?.();
             }}
-            className="min-h-[36px] px-2 -mr-1 rounded-lg font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            className="min-h-[34px] px-2 -mr-1 rounded-lg font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
           >
             Change
           </button>
@@ -436,18 +482,16 @@ export function SubmitRunForm({
         capabilities={capabilities}
         capabilitiesLoading={capabilitiesLoading}
         uploadedClipMeta={uploadedClipMeta}
-        onUploadedClipMetaChange={onUploadedClipMetaChange}
-        onVideoMetaDetected={handleVideoMetaDetected}
-        onLocalFileChange={onActiveLocalFileChange}
-        onVideoDurationChange={setVideoDurationSec}
-        onUploadProgressSnapshot={onUploadProgressSnapshot}
-        onUploadErrorChange={onUploadErrorChange}
-        cancelSignal={cancelUploadSignal}
+        onUploadedClipMetaChange={(nextMeta) => {
+          if (!nextMeta) {
+            onTimingMarksChange?.(null);
+          }
+          onUploadedClipMetaChange(nextMeta);
+        }}
+        uploadController={uploadController}
         onPreviewVideo={onPreviewVideo}
         courseContext={selectedCourseName}
         playerContext={playerName}
-        initialFile={initialVideoFile}
-        onInitialFileConsumed={onInitialVideoFileConsumed}
         isDark={isDark}
         inputCls={inputCls}
         labelCls={labelCls}
@@ -456,13 +500,13 @@ export function SubmitRunForm({
 
       {/* Target Course Selector (hidden when locked into a pre-selected course context) */}
       {!(isCourseLocked && selectedCourseName) && (
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="space-y-1">
+          <div className="min-h-[22px] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className={labelCls}>Course</span>
               {gpsMatchedDistanceM !== null && selectedCourseName && (
                 <span className={cn("text-[11px] truncate tabular-nums", bodyTextCls)}>
-                  · Matched via clip GPS · {gpsMatchedDistanceM}m
+                  · Clip GPS · {gpsMatchedDistanceM}m
                 </span>
               )}
             </div>
@@ -471,7 +515,7 @@ export function SubmitRunForm({
                 type="button"
                 onClick={handleFindCoursesNearMe}
                 disabled={isLocatingNearMe}
-                className="min-h-[36px] px-1 text-[11px] font-mono font-bold uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                className="min-h-[28px] px-1 text-[11px] font-mono font-bold uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
               >
                 <LocateFixed
                   size={12}
@@ -485,21 +529,25 @@ export function SubmitRunForm({
           {selectedCourseName ? (
             <div
               className={cn(
-                "rounded-xl border px-3 py-2 flex items-center justify-between gap-2",
+                "min-h-[42px] rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2",
                 isDark
                   ? "bg-orange-500/10 border-orange-500/30"
                   : "bg-orange-50 border-orange-200",
               )}
             >
-              <div className="min-w-0">
-                <div className="font-display text-sm font-black uppercase tracking-tight truncate">
+              <div className="min-w-0 flex items-center gap-1.5">
+                <span className="font-display text-sm font-black uppercase tracking-tight truncate">
                   {selectedCourseName}
-                </div>
+                </span>
                 {selectedCourseLocation && (
-                  <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider opacity-70 truncate">
-                    <MapPin size={10} className="shrink-0 text-orange-500" />
-                    <span className="truncate">{selectedCourseLocation}</span>
-                  </div>
+                  <>
+                    <span aria-hidden="true" className="opacity-35 shrink-0">
+                      ·
+                    </span>
+                    <span className={cn("text-[11px] truncate", bodyTextCls)}>
+                      {selectedCourseLocation}
+                    </span>
+                  </>
                 )}
               </div>
               <button
@@ -511,7 +559,7 @@ export function SubmitRunForm({
                 }}
                 aria-label="Change selected course"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  "min-w-[38px] min-h-[38px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   isDark
                     ? "text-zinc-400 hover:text-white hover:bg-white/10"
                     : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
@@ -521,121 +569,251 @@ export function SubmitRunForm({
               </button>
             </div>
           ) : (
-            <div className="space-y-1.5">
+            <div
+              className="relative"
+              onFocusCapture={() => setCourseMenuOpen(true)}
+              onBlurCapture={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  window.setTimeout(() => setCourseMenuOpen(false), 150);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && courseMenuOpen) {
+                  e.stopPropagation();
+                  setCourseMenuOpen(false);
+                }
+              }}
+            >
               <ASRSearchInput
                 value={courseQuery}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  setCourseQuery(e.target.value)
-                }
-                placeholder="Search course name or city..."
+                onChange={(
+                  e: React.ChangeEvent<HTMLInputElement> | { target: { value: string } },
+                ) => {
+                  setCourseQuery(e.target.value);
+                  setHighlightedCourseIdx(0);
+                  setNearMeNote(null);
+                  setCourseMenuOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (courseMenuOpen && matchingCourses.length > 0) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setHighlightedCourseIdx((i) => (i + 1) % matchingCourses.length);
+                      return;
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setHighlightedCourseIdx(
+                        (i) => (i - 1 + matchingCourses.length) % matchingCourses.length,
+                      );
+                      return;
+                    }
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const chosen =
+                        matchingCourses[
+                          Math.min(highlightedCourseIdx, matchingCourses.length - 1)
+                        ];
+                      if (chosen) {
+                        const loc = formatLocation(chosen);
+                        setGpsMatchedDistanceM(null);
+                        onSelectCourse(chosen.name, loc || undefined);
+                        setCourseQuery("");
+                        setCourseMenuOpen(false);
+                      }
+                      return;
+                    }
+                  } else if (
+                    e.key === "Enter" &&
+                    courseQuery.trim().length >= 2 &&
+                    matchingCourses.length === 0
+                  ) {
+                    e.preventDefault();
+                  }
+                }}
+                placeholder="search course name or city..."
                 ariaLabel="Search ASR courses"
                 theme={theme}
               />
 
-              {nearbySuggestions.length > 0 && !courseQuery.trim() && (
-                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                  {nearbySuggestions.map((m) => (
-                    <button
-                      key={m.course.name}
-                      type="button"
-                      onClick={() => {
-                        setGpsMatchedDistanceM(null);
-                        onSelectCourse(
-                          m.course.name,
-                          formatLocation(m.course) || undefined,
-                        );
-                      }}
-                      className={cn(
-                        "min-h-[40px] px-2.5 rounded-lg border font-mono text-[11px] font-bold uppercase tracking-tight inline-flex items-center gap-1.5 cursor-pointer transition-colors",
-                        isDark
-                          ? "bg-zinc-900 border-white/12 text-zinc-100 hover:border-orange-500/50"
-                          : "bg-zinc-100 border-black/12 text-zinc-900 hover:border-orange-500/50",
-                      )}
-                    >
-                      <MapPin size={11} className="text-orange-500 shrink-0" />
-                      <span className="truncate max-w-[180px]">{m.course.name}</span>
-                      <span className="opacity-60 tabular-nums">
-                        {m.distanceMeters >= 1000
-                          ? `${(m.distanceMeters / 1000).toFixed(1)}km`
-                          : `${m.distanceMeters}m`}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {nearMeNote && (
-                <p className={cn("text-[11px] px-0.5", bodyTextCls)}>{nearMeNote}</p>
-              )}
-
-              {matchingCourses.length > 0 && (
+              {/* Zero-Layout-Shift Floating Course & GPS Suggestions Overlay */}
+              {hasCoursePopoutContent && (
                 <div
                   className={cn(
-                    "rounded-xl border overflow-hidden divide-y",
+                    "absolute left-0 right-0 top-full mt-1 z-30 max-h-44 overflow-y-auto rounded-xl border divide-y shadow-2xl",
                     isDark
-                      ? "bg-zinc-950/90 border-white/[0.1] divide-white/[0.06]"
-                      : "bg-white border-black/[0.1] divide-black/[0.06]",
+                      ? "bg-zinc-950 border-white/[0.14] divide-white/[0.06]"
+                      : "bg-white border-black/[0.14] divide-black/[0.06]",
                   )}
                 >
-                  {matchingCourses.map((c) => {
+                  {nearbySuggestions.length > 0 &&
+                    !courseQuery.trim() &&
+                    nearbySuggestions.map((m) => {
+                      const loc = formatLocation(m.course);
+                      return (
+                        <button
+                          key={m.course.name}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setGpsMatchedDistanceM(null);
+                            onSelectCourse(m.course.name, loc || undefined);
+                            setCourseMenuOpen(false);
+                          }}
+                          className={cn(
+                            "w-full min-h-[42px] px-3 py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer",
+                            isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                          )}
+                        >
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <MapPin size={12} className="text-orange-500 shrink-0" />
+                            <span className="text-xs font-black uppercase tracking-tight truncate">
+                              {m.course.name}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] font-bold uppercase opacity-65 shrink-0 tabular-nums">
+                            {m.distanceMeters >= 1000
+                              ? `${(m.distanceMeters / 1000).toFixed(1)}km`
+                              : `${m.distanceMeters}m`}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                  {nearMeNote && !courseQuery.trim() && (
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                      <span className={cn("truncate", bodyTextCls)}>{nearMeNote}</span>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setCourseMenuOpen(false);
+                          onSwitchToNewCourse(undefined, detectedVideoCoords || undefined);
+                        }}
+                        className="shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer"
+                      >
+                        Set Course →
+                      </button>
+                    </div>
+                  )}
+
+                  {matchingCourses.map((c, idx) => {
                     const loc = formatLocation(c);
+                    const rawDivCr =
+                      division === "F"
+                        ? c.allTimeFRecord || c.fRecord
+                        : c.allTimeMRecord || c.mRecord;
+                    const hasDivCr =
+                      typeof rawDivCr === "number" &&
+                      Number.isFinite(rawDivCr) &&
+                      rawDivCr > 0;
+                    const isHighlighted = idx === highlightedCourseIdx;
                     return (
                       <button
                         key={c.name}
                         type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseEnter={() => setHighlightedCourseIdx(idx)}
                         onClick={() => {
                           setGpsMatchedDistanceM(null);
                           onSelectCourse(c.name, loc || undefined);
                           setCourseQuery("");
+                          setCourseMenuOpen(false);
                         }}
                         className={cn(
-                          "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
-                          isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                          "w-full min-h-[42px] px-3 py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
+                          isHighlighted
+                            ? isDark
+                              ? "bg-white/[0.07]"
+                              : "bg-black/[0.05]"
+                            : isDark
+                              ? "hover:bg-white/[0.05]"
+                              : "hover:bg-black/[0.03]",
                         )}
                       >
-                        <span className="text-xs font-black uppercase tracking-tight truncate">
-                          {c.name}
-                        </span>
-                        {loc && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 truncate max-w-[140px] shrink-0">
-                            {loc}
+                        <div className="min-w-0 flex items-center gap-1.5">
+                          <span className="text-xs font-black uppercase tracking-tight truncate">
+                            {c.name}
                           </span>
-                        )}
+                          {loc && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 truncate">
+                              · {loc}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-[10px] font-black uppercase tracking-wider tabular-nums",
+                            hasDivCr ? "text-emerald-500" : "text-orange-500",
+                          )}
+                        >
+                          {hasDivCr ? `${rawDivCr!.toFixed(2)} CR` : "UNRUN"}
+                        </span>
                       </button>
                     );
                   })}
+
+                  {courseQuery.trim().length >= 2 && matchingCourses.length === 0 && (
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                      <span className="opacity-75 truncate">
+                        No match for &ldquo;{courseQuery.trim()}&rdquo;.
+                      </span>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setCourseMenuOpen(false);
+                          onSwitchToNewCourse(
+                            courseQuery.trim(),
+                            detectedVideoCoords || undefined,
+                          );
+                        }}
+                        className="min-h-[36px] px-1.5 shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer"
+                      >
+                        Set New Course →
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {courseQuery.trim().length >= 2 && matchingCourses.length === 0 && (
-                <div className="px-1 flex items-center justify-between gap-2 text-xs">
-                  <span className="opacity-70 truncate">
-                    No match for &ldquo;{courseQuery.trim()}&rdquo;.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSwitchToNewCourse(
-                        courseQuery.trim(),
-                        detectedVideoCoords || undefined,
-                      )
-                    }
-                    className="min-h-[40px] px-2 shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+              {/* 1-Tap New-Course Bridge when Clip GPS detects an unmapped spot (>200m from all ASR courses) */}
+              {detectedVideoCoords &&
+                clipNearbySuggestions.length === 0 &&
+                !courseQuery.trim() && (
+                  <div
+                    className={cn(
+                      "mt-1 rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]",
+                      isDark
+                        ? "bg-orange-500/[0.08] border-orange-500/30 text-zinc-200"
+                        : "bg-orange-50 border-orange-200 text-zinc-800",
+                    )}
                   >
-                    Set New Course →
-                  </button>
-                </div>
-              )}
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <MapPin size={12} className="text-orange-500 shrink-0" />
+                      <span className="truncate">No ASR course at clip GPS</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSwitchToNewCourse(undefined, detectedVideoCoords)
+                      }
+                      className="shrink-0 font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer"
+                    >
+                      Set New Course Here →
+                    </button>
+                  </div>
+                )}
             </div>
           )}
         </div>
       )}
 
-      {/* Run Time + Zero-Layout-Shift Header Slot (Lab Stopwatch trigger OR Live Projected LQ / 🔥 / 🪙) */}
-      <div className="space-y-1.5">
-        <div className="min-h-[28px] flex items-center justify-between gap-2">
+      {/* Time + Zero-Layout-Shift Header Slot (Lab Stopwatch trigger OR Live Projected LQ / 🔥 / 🪙) */}
+      <div className="space-y-1">
+        <div className="min-h-[22px] flex items-center justify-between gap-2">
           <label htmlFor="asr-submit-run-time" className={cn(labelCls, "shrink-0")}>
-            Run Time
+            Time
           </label>
 
           {projectedRunPreview ? (
@@ -672,16 +850,16 @@ export function SubmitRunForm({
                 </>
               )}
             </div>
-          ) : !hasLabDraft ? (
+          ) : !hasLabDraft && !isExternalVideoLink ? (
             <button
               type="button"
-              onClick={onOpenVideoLab}
+              onClick={() => setIsQuickTimerOpen(true)}
               aria-label="Frame-time clip in ASR Video Lab"
-              title="Frame-time clip in ASR Video Lab"
+              title="Scrub clip frame-by-frame to mark Start and Stop contact"
               className="min-h-[32px] px-1.5 -mr-1 rounded-lg font-mono text-[11px] font-bold uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <Timer size={12} className="shrink-0" />
-              <span>Frame-time in Lab →</span>
+              <span>{activeLocalFile ? "Time Clip" : "Frame-Time Clip"}</span>
             </button>
           ) : null}
         </div>
@@ -700,9 +878,26 @@ export function SubmitRunForm({
               }
             }}
             placeholder="0.00"
-            aria-label="Run time in seconds"
-            className={cn(inputCls, "font-mono font-bold pr-12 tabular-nums")}
+            aria-label="Time in seconds"
+            className={cn(
+              inputCls,
+              "font-mono font-bold tabular-nums",
+              activeLocalFile && (projectedRunPreview || Boolean(runTimeText.trim()))
+                ? "pr-20"
+                : "pr-12",
+            )}
           />
+          {activeLocalFile && (projectedRunPreview || Boolean(runTimeText.trim())) && (
+            <button
+              type="button"
+              onClick={() => setIsQuickTimerOpen(true)}
+              aria-label="Re-open frame-by-frame clip timer"
+              title="Frame-time clip"
+              className="absolute right-11 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] rounded-lg flex items-center justify-center text-orange-500 hover:bg-orange-500/10 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            >
+              <Timer size={14} />
+            </button>
+          )}
           <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-xs font-black uppercase opacity-50">
             SEC
           </span>
@@ -719,7 +914,7 @@ export function SubmitRunForm({
             )}
           >
             <span className="leading-snug tabular-nums">
-              Run time ({parsedTime.ok ? parsedTime.formatted : runTimeText}) exceeds clip length ({durationSanity.clipDurationFormatted}).
+              Time ({parsedTime.ok ? parsedTime.formatted : runTimeText}) exceeds clip length ({durationSanity.clipDurationFormatted}).
             </span>
             {durationSanity.suggestedDecimal && (
               <button
@@ -734,14 +929,14 @@ export function SubmitRunForm({
         )}
       </div>
 
-      {/* Athlete & Division */}
-      <div className="space-y-1.5">
-        <label htmlFor="asr-submit-athlete-name" className={labelCls}>
-          Athlete
+      {/* Player & Division */}
+      <div className="space-y-1">
+        <label htmlFor="asr-submit-player-name" className={labelCls}>
+          Player
         </label>
         <div className="flex items-center gap-2">
           <PersonAutocompleteInput
-            id="asr-submit-athlete-name"
+            id="asr-submit-player-name"
             value={playerName}
             onChange={onPlayerNameChange}
             onSelectPerson={(person) => {
@@ -750,8 +945,9 @@ export function SubmitRunForm({
               }
             }}
             people={personSuggestions}
-            placeholder="Athlete name"
-            ariaLabel="Athlete name"
+            placeholder="Player name"
+            ariaLabel="Player name"
+            dropdownPlacement="top"
             isDark={isDark}
             inputCls={inputCls}
             className="flex-1 min-w-0"
@@ -771,84 +967,90 @@ export function SubmitRunForm({
         </div>
       </div>
 
-      {/* Collapsible Date & Credits */}
-      <div
-        className={cn(
-          "rounded-xl border px-3 py-1.5",
-          isDark
-            ? "bg-zinc-900/50 border-white/[0.08]"
-            : "bg-zinc-50 border-black/[0.08]",
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => setShowOptionalDetails((v) => !v)}
-          className="w-full min-h-[40px] flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
-        >
-          <span className="font-mono text-[11px] font-bold uppercase tracking-wider opacity-85 truncate tabular-nums">
-            Date, Filmer &amp; Gear{" "}
-            <span className="opacity-60 font-normal">
-              · {runDate || todayIso}
-              {dateAutoFromClip ? " · From clip" : ""}
-            </span>
-          </span>
-          <ChevronDown
-            size={15}
+      {/* Labeled Main-Screen Date + Zero-Scroll Optional Popout Trigger */}
+      <div className="space-y-1">
+        <div className="min-h-[18px] flex items-center justify-between gap-2">
+          <label htmlFor="asr-submit-run-date" className={cn(labelCls, "shrink-0")}>
+            Date
+            {dateAutoFromClip && (
+              <span className="text-emerald-500 font-normal"> · From Clip</span>
+            )}
+          </label>
+        </div>
+        <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+          <input
+            id="asr-submit-run-date"
+            type="date"
+            value={runDate}
+            max={todayIso}
+            onChange={(e) => {
+              onClearDateAutoFromClip?.();
+              onRunDateChange(e.target.value);
+            }}
+            aria-label="Run date"
+            title={
+              dateAutoFromClip
+                ? "Run date auto-detected from clip metadata"
+                : "Run date"
+            }
             className={cn(
-              "opacity-70 transition-transform shrink-0",
-              showOptionalDetails && "rotate-180",
+              inputCls,
+              "min-h-[42px] px-2.5 font-mono text-[16px]",
+              dateAutoFromClip && "border-emerald-500/45",
             )}
           />
-        </button>
+          <button
+            type="button"
+            onClick={() => setShowOptionalDetails(true)}
+            aria-label="Optional: Filmer, Shoes, & Camera"
+            className={cn(
+              "min-h-[42px] px-3 rounded-xl border font-mono text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 tabular-nums",
+              optionalFilledCount > 0
+                ? isDark
+                  ? "bg-orange-500/15 border-orange-500/35 text-orange-300"
+                  : "bg-orange-50 border-orange-300 text-orange-800"
+                : isDark
+                  ? "bg-zinc-900/90 border-white/[0.1] text-zinc-300 hover:border-white/[0.2]"
+                  : "bg-zinc-50 border-black/[0.1] text-zinc-700 hover:border-black/[0.2]",
+            )}
+          >
+            <SlidersHorizontal size={13} className="text-orange-500 shrink-0" />
+            <span>
+              {optionalFilledCount > 0
+                ? `Optional · +${optionalFilledCount}`
+                : "Optional"}
+            </span>
+          </button>
+        </div>
+      </div>
 
-        {showOptionalDetails && (
-          <div className="pt-2 pb-1 space-y-2.5">
-            <div className="flex items-center gap-1.5 flex-wrap">
+      {/* Upward Floating Overlay Popout for Filmer, Shoes, & Camera (0px modal height growth) */}
+      {showOptionalDetails && (
+        <>
+          <div
+            className="absolute -inset-2 z-30 rounded-xl bg-black/45"
+            onClick={() => setShowOptionalDetails(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label="Optional info"
+            className={cn(
+              "absolute inset-x-0 bottom-0 z-40 rounded-2xl border p-3 space-y-2 shadow-2xl",
+              isDark
+                ? "bg-zinc-950 border-white/[0.15]"
+                : "bg-white border-black/[0.15]",
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className={labelCls}>Optional info</span>
               <button
                 type="button"
-                onClick={() => {
-                  setDateAutoFromClip(false);
-                  onRunDateChange(todayIso);
-                }}
-                className={cn(
-                  "min-h-[40px] px-3 rounded-lg border font-mono text-[11px] font-black uppercase cursor-pointer",
-                  runDate === todayIso
-                    ? "bg-orange-600 border-orange-500 text-white"
-                    : isDark
-                      ? "bg-zinc-900 border-white/12 text-zinc-300"
-                      : "bg-white border-black/12 text-zinc-700",
-                )}
+                onClick={() => setShowOptionalDetails(false)}
+                className="min-h-[34px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
-                Today
+                Done
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDateAutoFromClip(false);
-                  onRunDateChange(yesterdayIso);
-                }}
-                className={cn(
-                  "min-h-[40px] px-3 rounded-lg border font-mono text-[11px] font-black uppercase cursor-pointer",
-                  runDate === yesterdayIso
-                    ? "bg-orange-600 border-orange-500 text-white"
-                    : isDark
-                      ? "bg-zinc-900 border-white/12 text-zinc-300"
-                      : "bg-white border-black/12 text-zinc-700",
-                )}
-              >
-                Yesterday
-              </button>
-              <input
-                type="date"
-                value={runDate}
-                max={todayIso}
-                onChange={(e) => {
-                  setDateAutoFromClip(false);
-                  onRunDateChange(e.target.value);
-                }}
-                aria-label="Run date"
-                className={cn(inputCls, "flex-1 min-w-[140px] font-mono")}
-              />
             </div>
 
             <PersonAutocompleteInput
@@ -856,33 +1058,57 @@ export function SubmitRunForm({
               value={filmer}
               onChange={onFilmerChange}
               people={personSuggestions}
-              placeholder="Filmer (optional)"
+              placeholder="Filmer"
               ariaLabel="Filmer name"
+              dropdownPlacement="top"
               isDark={isDark}
-              inputCls={inputCls}
+              inputCls={cn(inputCls, "min-h-[40px]")}
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
                 value={shoes}
                 onChange={(e) => onShoesChange(e.target.value)}
-                placeholder="Shoes (optional)"
+                placeholder="Shoes"
                 aria-label="Shoes worn"
-                className={inputCls}
+                className={cn(inputCls, "min-h-[40px]")}
               />
               <input
                 type="text"
                 value={camera}
                 onChange={(e) => onCameraChange(e.target.value)}
-                placeholder="Camera (optional)"
+                placeholder="Camera"
                 aria-label="Camera used"
-                className={inputCls}
+                className={cn(inputCls, "min-h-[40px]")}
               />
             </div>
           </div>
-        )}
-      </div>
+        </>
+      )}
+
+      <QuickFrameTimerModal
+        isOpen={isQuickTimerOpen}
+        file={activeLocalFile}
+        detectedFps={uploadController.state.detectedFps}
+        initialMarks={timingMarks}
+        onFileSelected={(chosen) => {
+          onTimingMarksChange?.(null);
+          void uploadController.startFileUpload(chosen, {
+            course: selectedCourseName,
+            player: playerName,
+          });
+        }}
+        onApplyTime={(formatted, marks) => {
+          onRunTimeChange(formatted);
+          onTimingMarksChange?.(marks);
+        }}
+        onOpenFullLab={() => {
+          setIsQuickTimerOpen(false);
+          onOpenVideoLab();
+        }}
+        onClose={() => setIsQuickTimerOpen(false)}
+      />
 
       {/* Error & Fallback Banner */}
       {submitError && (

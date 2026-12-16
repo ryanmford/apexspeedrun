@@ -345,7 +345,7 @@ export async function renderAthleteStoryCardBlob(
 
   // Athlete Name + Location
   const flags = getCombinedFlags(input.player).trim();
-  const rawName = (input.player.name || "ATHLETE").toUpperCase();
+  const rawName = (input.player.name || "PLAYER").toUpperCase();
   const headline = flags ? `${flags} ${rawName}` : rawName;
 
   let nameFontPx = 76;
@@ -512,7 +512,7 @@ export async function renderAthleteStoryCardBlob(
     });
   }
 
-  const slug = createSlug(input.player.name || "athlete") || "athlete";
+  const slug = createSlug(input.player.name || "player") || "player";
   drawStoryFooter(ctx, width, height, `apexspeedrun.com/players/${slug}`);
 
   return encodeCanvasPng(canvas);
@@ -996,7 +996,7 @@ export async function buildAthleteStoryCardPreview(
   input: StoryCardInput,
 ): Promise<StoryCardPreviewPayload> {
   const blob = await renderAthleteStoryCardBlob(input);
-  const slug = createSlug(input.player.name || "athlete") || "athlete";
+  const slug = createSlug(input.player.name || "player") || "player";
   return {
     blob,
     filename: `apex-speed-run-${slug}-${input.mode}.png`,
@@ -1136,7 +1136,7 @@ export async function renderRivalryStoryCardBlob(
       ? `#${input.playerA.currentRank}`
       : input.playerA.rank && input.playerA.rank !== "UR"
         ? `#${input.playerA.rank}`
-        : "ATHLETE A";
+        : "PLAYER A";
   ctx.font = `800 20px ${MONO_FONT}`;
   ctx.fillStyle = "#f99b52";
   ctx.fillText(
@@ -1145,7 +1145,7 @@ export async function renderRivalryStoryCardBlob(
     cardY + 52,
   );
 
-  const nameA = (input.playerA.name || "Athlete A").toUpperCase();
+  const nameA = (input.playerA.name || "Player A").toUpperCase();
   let nameAPx = 40;
   ctx.font = `800 ${nameAPx}px ${DISPLAY_FONT}`;
   while (nameAPx > 26 && ctx.measureText(nameA).width > cardW - 56) {
@@ -1177,7 +1177,7 @@ export async function renderRivalryStoryCardBlob(
       ? `#${input.playerB.currentRank}`
       : input.playerB.rank && input.playerB.rank !== "UR"
         ? `#${input.playerB.rank}`
-        : "ATHLETE B";
+        : "PLAYER B";
   ctx.textAlign = "right";
   ctx.font = `800 20px ${MONO_FONT}`;
   ctx.fillStyle = "#34d399";
@@ -1187,7 +1187,7 @@ export async function renderRivalryStoryCardBlob(
     cardY + 52,
   );
 
-  const nameB = (input.playerB.name || "Athlete B").toUpperCase();
+  const nameB = (input.playerB.name || "Player B").toUpperCase();
   let nameBPx = 40;
   ctx.font = `800 ${nameBPx}px ${DISPLAY_FONT}`;
   while (nameBPx > 26 && ctx.measureText(nameB).width > cardW - 56) {
@@ -1408,7 +1408,7 @@ export async function renderRivalryStoryCardBlob(
     });
   }
 
-  const slugA = createSlug(input.playerA.name || "athlete") || "athlete";
+  const slugA = createSlug(input.playerA.name || "player") || "player";
   const slugB = createSlug(input.playerB.name || "rival") || "rival";
   drawStoryFooter(
     ctx,
@@ -1424,7 +1424,7 @@ export async function buildRivalryStoryCardPreview(
   input: RivalryStoryCardInput,
 ): Promise<StoryCardPreviewPayload> {
   const blob = await renderRivalryStoryCardBlob(input);
-  const slugA = createSlug(input.playerA.name || "athlete") || "athlete";
+  const slugA = createSlug(input.playerA.name || "player") || "player";
   const slugB = createSlug(input.playerB.name || "rival") || "rival";
   const is2026 = input.mode === "2026";
   return {

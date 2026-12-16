@@ -106,6 +106,7 @@ export interface VideoMetaDetected {
   coords?: { lat: number; lng: number };
   durationSec?: number;
   sizeBytes?: number;
+  fps?: number;
 }
 
 export interface UploadProgressSnapshot {

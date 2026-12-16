@@ -1,5 +1,4 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -7,13 +6,12 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
-  Maximize2,
   Minimize2,
-  X,
 } from "lucide-react";
 import { fetchCourseDetail } from "../../hooks/useASRData";
 import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 import { consumeModalHistorySlotForNavigation } from "../../hooks/useModalBehavior";
+import { computeSimulatedPlacement } from "../../lib/asr-simulation";
 import {
   cn,
   createSlug,
@@ -23,9 +21,11 @@ import {
 import {
   buildPersonSuggestions,
   extractCoursePins,
+  reverseGeocodeMapbox,
 } from "../../lib/submit-geo";
 import {
   clearSubmitDraft,
+  computeRunIncentivePreview,
   createSubmissionId,
   createTimeoutSignal,
   formatLocalIsoDate,
@@ -50,16 +50,25 @@ import {
   type SubmitCapabilities,
   type UploadedClipMeta,
 } from "../../lib/submission-utils";
+import {
+  useModalVideoUploads,
+  type UploadSlotKey,
+} from "../../lib/use-direct-video-upload";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
 import { ASRModalShell } from "./ASRModalShell";
 import { InspectorSegmentedControl } from "./ASRPrimitives";
-import { SubmitConfirmation } from "./submit/SubmitConfirmation";
+import { MinimizedUploadPill } from "./submit/MinimizedUploadPill";
+import type { QuickFrameTimerMarks } from "./submit/QuickFrameTimerModal";
+import {
+  SubmitConfirmation,
+  type ReceiptImpactPreview,
+} from "./submit/SubmitConfirmation";
 import { SubmitCourseForm } from "./submit/SubmitCourseForm";
 import { SubmitReceiptsSection } from "./submit/SubmitReceiptsSection";
 import { SubmitRunForm } from "./submit/SubmitRunForm";
-import type { UploadProgressSnapshot } from "./submit/types";
+import type { VideoMetaDetected } from "./submit/types";
 
 export function splitLocationParts(raw: string): {
   city: string;
@@ -89,25 +98,6 @@ export function splitLocationParts(raw: string): {
     stateProv: "",
     country: "",
   };
-}
-
-const EMPTY_UPLOAD_SNAPSHOT: UploadProgressSnapshot = {
-  isUploading: false,
-  progress: null,
-  phase: null,
-  fileName: null,
-};
-
-function isSameUploadSnapshot(
-  a: UploadProgressSnapshot,
-  b: UploadProgressSnapshot,
-): boolean {
-  return (
-    a.isUploading === b.isUploading &&
-    a.progress === b.progress &&
-    a.phase === b.phase &&
-    a.fileName === b.fileName
-  );
 }
 
 export function ASRSubmitModal() {
@@ -161,24 +151,14 @@ export function ASRSubmitModal() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [webhookFallbackNeeded, setWebhookFallbackNeeded] = useState(false);
   const [queuedAutoSubmit, setQueuedAutoSubmit] = useState(false);
-  const [cancelUploadSignal, setCancelUploadSignal] = useState(0);
 
-  // Live upload snapshots & active local File objects
-  const [runUploadSnap, setRunUploadSnap] =
-    useState<UploadProgressSnapshot>(EMPTY_UPLOAD_SNAPSHOT);
-  const [courseUploadSnap, setCourseUploadSnap] =
-    useState<UploadProgressSnapshot>(EMPTY_UPLOAD_SNAPSHOT);
-  const handleRunUploadSnap = useCallback((next: UploadProgressSnapshot) => {
-    setRunUploadSnap((prev) => (isSameUploadSnapshot(prev, next) ? prev : next));
-  }, []);
-  const handleCourseUploadSnap = useCallback((next: UploadProgressSnapshot) => {
-    setCourseUploadSnap((prev) => (isSameUploadSnapshot(prev, next) ? prev : next));
-  }, []);
-  const [activeUploadError, setActiveUploadError] = useState<string | null>(null);
-  const [activeLocalRunFile, setActiveLocalRunFile] = useState<File | null>(null);
-  const [activeLocalCourseFile, setActiveLocalCourseFile] = useState<File | null>(
-    null,
-  );
+  const [runTimingMarks, setRunTimingMarks] =
+    useState<QuickFrameTimerMarks | null>(null);
+  const [courseTimingMarks, setCourseTimingMarks] =
+    useState<QuickFrameTimerMarks | null>(null);
+  const [runDateAutoFromClip, setRunDateAutoFromClip] = useState(false);
+  const [courseDateAutoFromClip, setCourseDateAutoFromClip] = useState(false);
+  const [courseGpsAutoFromClip, setCourseGpsAutoFromClip] = useState(false);
 
   // Run form state
   const [selectedCourseName, setSelectedCourseName] = useState("");
@@ -194,10 +174,6 @@ export function ASRSubmitModal() {
   const [filmer, setFilmer] = useState("");
   const [shoes, setShoes] = useState("");
   const [camera, setCamera] = useState("");
-  const [pendingLabRunFile, setPendingLabRunFile] = useState<File | null>(null);
-  const [pendingLabCourseFile, setPendingLabCourseFile] = useState<File | null>(
-    null,
-  );
 
   // New Course form state
   const [courseStep, setCourseStep] = useState<1 | 2 | 3>(1);
@@ -228,20 +204,125 @@ export function ASRSubmitModal() {
   const wasSessionOpenRef = useRef(false);
   const lastConsumedDraftRef = useRef<unknown>(null);
 
+  // Live refs for async clip-metadata auto-fill callbacks
+  const runDateRef = useRef(runDate);
+  runDateRef.current = runDate;
+  const dateSetRef = useRef(dateSet);
+  dateSetRef.current = dateSet;
+  const coordsInputRef = useRef(coordsInput);
+  coordsInputRef.current = coordsInput;
+  const locationInputRef = useRef(locationInput);
+  locationInputRef.current = locationInput;
+
+  const hydrateClipCoordsAndReverseGeocode = useCallback(
+    (lat: number, lng: number) => {
+      if (coordsInputRef.current.trim()) return;
+      const formatted = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      setCoordsInput(formatted);
+      setCourseGpsAutoFromClip(true);
+      if (!locationInputRef.current.trim()) {
+        void reverseGeocodeMapbox(lat, lng).then((geo) => {
+          if (geo?.formatted && !locationInputRef.current.trim()) {
+            setLocationInput(geo.formatted);
+          }
+        });
+      }
+    },
+    [],
+  );
+
+  const handleUploadMetaDetected = useCallback(
+    (slot: UploadSlotKey, meta: VideoMetaDetected) => {
+      const today = formatLocalIsoDate();
+      if (slot === "run") {
+        if (
+          meta.recordedDate &&
+          (!runDateRef.current || runDateRef.current === today)
+        ) {
+          setRunDate(meta.recordedDate);
+          if (meta.recordedDate !== today) {
+            setRunDateAutoFromClip(true);
+          }
+        }
+        return;
+      }
+
+      if (
+        meta.recordedDate &&
+        (!dateSetRef.current || dateSetRef.current === today)
+      ) {
+        setDateSet(meta.recordedDate);
+        if (meta.recordedDate !== today) {
+          setCourseDateAutoFromClip(true);
+        }
+      }
+      if (meta.coords) {
+        hydrateClipCoordsAndReverseGeocode(meta.coords.lat, meta.coords.lng);
+      }
+    },
+    [hydrateClipCoordsAndReverseGeocode],
+  );
+
+  const handleUploadComplete = useCallback(
+    (slot: UploadSlotKey, meta: UploadedClipMeta) => {
+      if (slot === "run") {
+        setUploadedClipMeta(meta);
+        setVideoUrl(meta.url);
+      } else {
+        setCourseUploadedMeta(meta);
+        setCourseVideoUrl(meta.url);
+      }
+    },
+    [],
+  );
+
+  const {
+    runController,
+    courseController,
+    runSnap,
+    courseSnap,
+    promoteSlot,
+    resetAllUploads,
+  } = useModalVideoUploads({
+    capabilities,
+    capabilitiesLoading,
+    onMetaDetected: handleUploadMetaDetected,
+    onUploadComplete: handleUploadComplete,
+  });
+
   const pinnedAthleteProfile = useMemo(() => {
     if (!pinnedPlayerKey) return undefined;
     return atMet?.[pinnedPlayerKey];
   }, [pinnedPlayerKey, atMet]);
 
-  const activeUploadSnap =
-    submitMode === "course" ? courseUploadSnap : runUploadSnap;
+  const activeUploadSnap = submitMode === "course" ? courseSnap : runSnap;
+  const displayUploadSnap = activeUploadSnap.isUploading
+    ? activeUploadSnap
+    : submitMode === "course"
+      ? runSnap
+      : courseSnap;
+  const activeUploadError =
+    submitMode === "course"
+      ? courseController.state.error
+      : runController.state.error;
 
   // Auto-expand minimized background pill if an upload or submit error happens
   useEffect(() => {
-    if (isMinimized && (submitError || activeUploadError)) {
+    if (
+      isMinimized &&
+      (submitError ||
+        runController.state.error ||
+        courseController.state.error)
+    ) {
       setIsMinimized(false);
     }
-  }, [isMinimized, submitError, activeUploadError, setIsMinimized]);
+  }, [
+    isMinimized,
+    submitError,
+    runController.state.error,
+    courseController.state.error,
+    setIsMinimized,
+  ]);
 
   // Prefetch direct-upload capabilities on mount & modal open
   useEffect(() => {
@@ -284,21 +365,23 @@ export function ASRSubmitModal() {
   // Hydrate form state when modal session starts (or when a fresh submitDraft arrives from /lab)
   useEffect(() => {
     if (!isOpen) {
+      const hadOpenSession = wasSessionOpenRef.current;
       wasSessionOpenRef.current = false;
       lastConsumedDraftRef.current = null;
-      setConfirmDiscard(false);
-      setSubmitError(null);
-      setActiveUploadError(null);
-      setWebhookFallbackNeeded(false);
-      setCompletedReceipt(null);
-      setReceiptsOnlyView(false);
-      setPendingLabRunFile(null);
-      setPendingLabCourseFile(null);
-      setActiveLocalRunFile(null);
-      setActiveLocalCourseFile(null);
-      setQueuedAutoSubmit(false);
-      setRunUploadSnap(EMPTY_UPLOAD_SNAPSHOT);
-      setCourseUploadSnap(EMPTY_UPLOAD_SNAPSHOT);
+      if (hadOpenSession) {
+        resetAllUploads();
+        setConfirmDiscard(false);
+        setSubmitError(null);
+        setWebhookFallbackNeeded(false);
+        setCompletedReceipt(null);
+        setReceiptsOnlyView(false);
+        setRunTimingMarks(null);
+        setCourseTimingMarks(null);
+        setRunDateAutoFromClip(false);
+        setCourseDateAutoFromClip(false);
+        setCourseGpsAutoFromClip(false);
+        setQueuedAutoSubmit(false);
+      }
       return;
     }
 
@@ -329,10 +412,12 @@ export function ASRSubmitModal() {
 
     setCompletedReceipt(null);
     setSubmitError(null);
-    setActiveUploadError(null);
     setWebhookFallbackNeeded(false);
     setConfirmDiscard(false);
     setQueuedAutoSubmit(false);
+    setRunDateAutoFromClip(false);
+    setCourseDateAutoFromClip(false);
+    setCourseGpsAutoFromClip(false);
 
     if (submitContext?.showReceipts) {
       setReceiptsOnlyView(true);
@@ -341,33 +426,87 @@ export function ASRSubmitModal() {
     }
 
     // Priority 1: Handoff from `/lab` Stopwatch (`mode: "run"`) or Checkpoints (`mode: "course"`)
+    // Merge onto any existing 6-hour savedDraft so date, filmer, gear, and already-uploaded URLs are never wiped.
     if (submitDraft) {
       lastConsumedDraftRef.current = submitDraft;
       if (submitDraft.mode === "course") {
         setSubmitMode("course");
         setIsCourseContextLocked(false);
         setHasLabRunTimeOrigin(false);
-        setCourseStep(1);
-        setCourseRunMode(submitDraft.courseRunMode || "demo");
-        setNewCourseName(submitDraft.courseName || "");
-        setFirstRunner(defaultName);
-        setFirstRunnerDivision(defaultDiv);
-        setLeadSetters(defaultName);
-        setCourseRunTimeText("");
-        setCourseVideoUrl("");
-        setCourseUploadedMeta(null);
-        setCourseStartAtText("");
-        setDateSet(today);
-        setPendingLabCourseFile(submitDraft.videoFile || null);
-        setPendingLabRunFile(null);
+        setCourseStep(savedDraft?.courseStep || 1);
+        setCourseRunMode(
+          submitDraft.courseRunMode || savedDraft?.courseRunMode || "demo",
+        );
+        const targetCourseName =
+          submitDraft.courseName || savedDraft?.newCourseName || "";
+        const targetRunner = savedDraft?.firstRunner || defaultName;
+        setNewCourseName(targetCourseName);
+        setFirstRunner(targetRunner);
+        setFirstRunnerDivision(
+          savedDraft?.firstRunnerDivision === "F" ? "F" : defaultDiv,
+        );
+        setLeadSetters(savedDraft?.leadSetters || defaultName);
+        setAssistantSetters(savedDraft?.assistantSetters || "");
+        setCourseRunTimeText(savedDraft?.courseRunTimeText || "");
+        setCoordsInput(savedDraft?.coordsInput || "");
+        const combinedLoc = [
+          savedDraft?.city,
+          savedDraft?.stateProv,
+          savedDraft?.country,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        setLocationInput(combinedLoc);
+        setCourseType(savedDraft?.courseType || "Street");
+        setStartType(savedDraft?.startType || "open");
+        setRating(savedDraft?.rating || "🔵");
+        setLengthM(savedDraft?.lengthM || "");
+        setElevationM(savedDraft?.elevationM || "");
+        setTextures(savedDraft?.textures || "");
+        setInterfaces(savedDraft?.interfaces || "");
+        setShape(savedDraft?.shape || "");
+        setCourseFilmer(savedDraft?.courseFilmer || "");
+        setDateSet(savedDraft?.dateSet || today);
+        if (submitDraft.videoFile) {
+          const matchesSavedCourseUpload = Boolean(
+            savedDraft?.courseVideoUrl &&
+              savedDraft?.courseUploadedMeta &&
+              savedDraft.courseUploadedMeta.fileName ===
+                submitDraft.videoFile.name &&
+              savedDraft.courseUploadedMeta.sizeBytes ===
+                submitDraft.videoFile.size,
+          );
+          if (matchesSavedCourseUpload) {
+            setCourseVideoUrl(savedDraft!.courseVideoUrl);
+            setCourseUploadedMeta(savedDraft!.courseUploadedMeta || null);
+            setCourseStartAtText(savedDraft?.courseStartAtText || "");
+            courseController.adoptHydratedFile(submitDraft.videoFile);
+          } else {
+            setCourseVideoUrl("");
+            setCourseUploadedMeta(null);
+            setCourseStartAtText("");
+            void courseController.startFileUpload(submitDraft.videoFile, {
+              course: targetCourseName || "new-course",
+              player: targetRunner,
+            });
+          }
+        } else {
+          setCourseVideoUrl(savedDraft?.courseVideoUrl || "");
+          setCourseUploadedMeta(savedDraft?.courseUploadedMeta || null);
+          setCourseStartAtText(savedDraft?.courseStartAtText || "");
+        }
         setSubmitDraft(null);
         return;
       }
 
       setSubmitMode("run");
       const resolved = resolveCanonicalCourse(
-        submitDraft.courseName || submitContext?.courseName,
-        submitDraft.location || submitContext?.location,
+        submitDraft.courseName ||
+          submitContext?.courseName ||
+          savedDraft?.selectedCourseName,
+        submitDraft.location ||
+          submitContext?.location ||
+          savedDraft?.selectedCourseLocation,
       );
       setSelectedCourseName(resolved.name);
       setSelectedCourseLocation(resolved.location);
@@ -380,20 +519,41 @@ export function ASRSubmitModal() {
         setRunTimeText(submitDraft.runTimeSec.toFixed(2));
         setHasLabRunTimeOrigin(true);
       } else {
-        setRunTimeText("");
+        setRunTimeText(savedDraft?.runTimeText || "");
         setHasLabRunTimeOrigin(false);
       }
-      setPlayerName(defaultName);
-      setDivision(defaultDiv);
-      setVideoUrl("");
-      setUploadedClipMeta(null);
-      setStartAtText("");
-      setRunDate(today);
-      setFilmer("");
-      setShoes("");
-      setCamera("");
-      setPendingLabRunFile(submitDraft.videoFile || null);
-      setPendingLabCourseFile(null);
+      const targetPlayer = savedDraft?.playerName || defaultName;
+      setPlayerName(targetPlayer);
+      setDivision(savedDraft?.division === "F" ? "F" : defaultDiv);
+      setRunDate(savedDraft?.runDate || today);
+      setFilmer(savedDraft?.filmer || "");
+      setShoes(savedDraft?.shoes || "");
+      setCamera(savedDraft?.camera || "");
+      if (submitDraft.videoFile) {
+        // Keep an already-completed upload if the exact same local file is returning from /lab
+        const matchesSavedUpload = Boolean(
+          savedDraft?.videoUrl &&
+            savedDraft?.runUploadedMeta &&
+            savedDraft.runUploadedMeta.fileName === submitDraft.videoFile.name &&
+            savedDraft.runUploadedMeta.sizeBytes === submitDraft.videoFile.size,
+        );
+        if (matchesSavedUpload) {
+          setVideoUrl(savedDraft!.videoUrl);
+          setUploadedClipMeta(savedDraft!.runUploadedMeta || null);
+          runController.adoptHydratedFile(submitDraft.videoFile);
+        } else {
+          setVideoUrl("");
+          setUploadedClipMeta(null);
+          void runController.startFileUpload(submitDraft.videoFile, {
+            course: resolved.name,
+            player: targetPlayer,
+          });
+        }
+      } else {
+        setVideoUrl(savedDraft?.videoUrl || "");
+        setUploadedClipMeta(savedDraft?.runUploadedMeta || null);
+      }
+      setStartAtText(savedDraft?.startAtText || "");
       setSubmitDraft(null);
       return;
     }
@@ -527,10 +687,13 @@ export function ASRSubmitModal() {
     setInterfaces("");
     setShape("");
   }, [
+    courseController,
     isOpen,
     pinnedAthleteProfile,
     pinnedPlayerKey,
+    resetAllUploads,
     resolveCanonicalCourse,
+    runController,
     setSubmitDraft,
     submitContext,
     submitDraft,
@@ -545,19 +708,7 @@ export function ASRSubmitModal() {
     }
   }, [isOpen, submitMode, selectedCourseName, snapshotKind, hydratedCourses]);
 
-  // Auto-persist 6-hour draft while editing (including edits made after /lab handoff)
-  useEffect(() => {
-    if (!isOpen || completedReceipt || receiptsOnlyView) return;
-    const hasMeaningfulInput = Boolean(
-      videoUrl.trim() ||
-        runTimeText.trim() ||
-        courseVideoUrl.trim() ||
-        newCourseName.trim() ||
-        coordsInput.trim() ||
-        courseRunTimeText.trim(),
-    );
-    if (!hasMeaningfulInput) return;
-
+  const persistCurrentSubmitDraft = useCallback(() => {
     const loc = splitLocationParts(locationInput);
     saveSubmitDraft({
       savedAt: Date.now(),
@@ -601,45 +752,106 @@ export function ASRSubmitModal() {
       courseFilmer,
     });
   }, [
-    isOpen,
-    completedReceipt,
-    receiptsOnlyView,
-    submitMode,
-    courseStep,
-    selectedCourseName,
-    selectedCourseLocation,
-    runTimeText,
-    playerName,
-    division,
-    videoUrl,
-    uploadedClipMeta,
-    startAtText,
-    runDate,
-    filmer,
-    shoes,
-    camera,
-    courseRunMode,
-    newCourseName,
-    coordsInput,
-    locationInput,
-    courseType,
-    startType,
-    rating,
-    lengthM,
-    elevationM,
-    textures,
-    interfaces,
-    shape,
-    leadSetters,
     assistantSetters,
+    camera,
+    coordsInput,
+    courseFilmer,
+    courseRunMode,
+    courseRunTimeText,
+    courseStartAtText,
+    courseStep,
+    courseType,
+    courseUploadedMeta,
+    courseVideoUrl,
+    dateSet,
+    division,
+    elevationM,
+    filmer,
     firstRunner,
     firstRunnerDivision,
-    courseRunTimeText,
-    courseVideoUrl,
-    courseUploadedMeta,
-    courseStartAtText,
-    dateSet,
+    interfaces,
+    leadSetters,
+    lengthM,
+    locationInput,
+    newCourseName,
+    playerName,
+    rating,
+    runDate,
+    runTimeText,
+    selectedCourseLocation,
+    selectedCourseName,
+    shape,
+    shoes,
+    startAtText,
+    startType,
+    submitMode,
+    textures,
+    uploadedClipMeta,
+    videoUrl,
+  ]);
+
+  // Auto-persist 6-hour draft while editing (including course, date, filmer, gear, or active upload)
+  useEffect(() => {
+    if (!isOpen || completedReceipt || receiptsOnlyView) return;
+    const today = formatLocalIsoDate();
+    const hasMeaningfulInput = Boolean(
+      videoUrl.trim() ||
+        runTimeText.trim() ||
+        selectedCourseName.trim() ||
+        filmer.trim() ||
+        shoes.trim() ||
+        camera.trim() ||
+        (runDate && runDate !== today) ||
+        runController.state.file ||
+        runSnap.isUploading ||
+        courseVideoUrl.trim() ||
+        newCourseName.trim() ||
+        coordsInput.trim() ||
+        locationInput.trim() ||
+        courseRunTimeText.trim() ||
+        assistantSetters.trim() ||
+        courseFilmer.trim() ||
+        lengthM.trim() ||
+        elevationM.trim() ||
+        textures.trim() ||
+        interfaces.trim() ||
+        shape.trim() ||
+        (dateSet && dateSet !== today) ||
+        courseController.state.file ||
+        courseSnap.isUploading,
+    );
+    if (!hasMeaningfulInput) return;
+
+    persistCurrentSubmitDraft();
+  }, [
+    assistantSetters,
+    camera,
+    completedReceipt,
+    coordsInput,
+    courseController.state.file,
     courseFilmer,
+    courseRunTimeText,
+    courseSnap.isUploading,
+    courseVideoUrl,
+    dateSet,
+    elevationM,
+    filmer,
+    interfaces,
+    isOpen,
+    lengthM,
+    locationInput,
+    newCourseName,
+    persistCurrentSubmitDraft,
+    receiptsOnlyView,
+    runController.state.file,
+    runDate,
+    runTimeText,
+    runSnap.isUploading,
+    selectedCourseName,
+    shape,
+    shoes,
+    textures,
+    videoUrl,
   ]);
 
   const personSuggestions = useMemo(
@@ -663,22 +875,27 @@ export function ASRSubmitModal() {
     isDark ? "text-zinc-300" : "text-zinc-700",
   );
   const inputCls = cn(
-    "w-full min-h-[44px] px-3 rounded-xl border text-[16px] font-medium outline-none transition-colors focus:border-orange-500/70 placeholder:opacity-45",
+    "w-full min-h-[42px] px-3 rounded-xl border text-[16px] font-medium outline-none transition-colors focus:border-orange-500/70 placeholder:opacity-45",
     isDark
       ? "bg-zinc-900/90 border-white/[0.1] text-white"
       : "bg-zinc-50 border-black/[0.1] text-zinc-900",
   );
 
   const handleOpenVideoLab = useCallback(() => {
-    if (activeLocalRunFile) {
+    persistCurrentSubmitDraft();
+    const localRunFile = runController.state.file;
+    if (localRunFile) {
       setPendingLabHandoff({
-        file: activeLocalRunFile,
+        file: localRunFile,
         tool: "timer",
         courseName: selectedCourseName || undefined,
+        label: playerName.trim() || undefined,
+        startSec: runTimingMarks?.startSec ?? null,
+        stopSec: runTimingMarks?.stopSec ?? null,
       });
     }
-    if (runUploadSnap.isUploading) {
-      setCancelUploadSignal((n) => n + 1);
+    if (runSnap.isUploading) {
+      runController.cancelUpload();
     }
     const targetLabUrl = selectedCourseName
       ? `/lab?tool=timer&course=${encodeURIComponent(selectedCourseName)}`
@@ -688,21 +905,57 @@ export function ASRSubmitModal() {
     setIsOpen(false);
     navigate(targetLabUrl, { replace: replaceSlot });
   }, [
-    activeLocalRunFile,
     navigate,
-    runUploadSnap.isUploading,
+    persistCurrentSubmitDraft,
+    playerName,
+    runController,
+    runSnap.isUploading,
+    runTimingMarks,
     selectedCourseName,
     setIsOpen,
     setPendingLabHandoff,
   ]);
 
-  const handleConsumeLabRunFile = useCallback(() => {
-    setPendingLabRunFile(null);
-  }, []);
-
-  const handleConsumeLabCourseFile = useCallback(() => {
-    setPendingLabCourseFile(null);
-  }, []);
+  const handleOpenReceiptInVideoLab = useCallback(
+    (tool: "timer" | "checkpoints") => {
+      if (!completedReceipt) return;
+      const isCourseReceipt = completedReceipt.kind === "course";
+      const receiptFile = isCourseReceipt
+        ? courseController.state.file
+        : runController.state.file;
+      const receiptMarks = isCourseReceipt ? courseTimingMarks : runTimingMarks;
+      const cleanName = completedReceipt.courseName
+        .replace(/\s*\(PENDING\)\s*$/i, "")
+        .trim();
+      if (receiptFile) {
+        setPendingLabHandoff({
+          file: receiptFile,
+          tool,
+          courseName: cleanName || undefined,
+          label: completedReceipt.playerName || undefined,
+          startSec: receiptMarks?.startSec ?? null,
+          stopSec: receiptMarks?.stopSec ?? null,
+        });
+      }
+      const targetLabUrl = cleanName
+        ? `/lab?tool=${tool}&course=${encodeURIComponent(cleanName)}`
+        : `/lab?tool=${tool}`;
+      const replaceSlot = consumeModalHistorySlotForNavigation("shell");
+      setConfirmDiscard(false);
+      setIsOpen(false);
+      navigate(targetLabUrl, { replace: replaceSlot });
+    },
+    [
+      completedReceipt,
+      courseController.state.file,
+      courseTimingMarks,
+      navigate,
+      runController.state.file,
+      runTimingMarks,
+      setIsOpen,
+      setPendingLabHandoff,
+    ],
+  );
 
   const validateRunNonVideoFields = useCallback((): string | null => {
     if (!selectedCourseName.trim()) {
@@ -713,7 +966,7 @@ export function ASRSubmitModal() {
       return timeCheck.error;
     }
     if (playerName.trim().length < 2) {
-      return "Enter the athlete's name.";
+      return "Enter the player's name.";
     }
     return null;
   }, [playerName, runTimeText, selectedCourseName]);
@@ -832,7 +1085,7 @@ export function ASRSubmitModal() {
         if (!resp.ok || !json || json.status !== "ok") {
           setSubmitError(
             json?.message ||
-              "Could not save your run right now. Copy details below and post in Apex Skool.",
+              "Could not save your run right now. Please try again or copy your run backup below.",
           );
           setWebhookFallbackNeeded(true);
           return;
@@ -871,7 +1124,7 @@ export function ASRSubmitModal() {
           }
           setSubmitError(
             json?.error ||
-              "Could not submit your run right now. Try again or post in Apex Skool.",
+              "Could not submit your run right now. Tap Submit Run to try again.",
           );
           return;
         }
@@ -911,7 +1164,7 @@ export function ASRSubmitModal() {
     } catch {
       setWebhookFallbackNeeded(true);
       setSubmitError(
-        "Network timeout while saving your run. Try again or copy details to Apex Skool.",
+        "Network timeout while saving your run. Tap Submit Run to retry or copy a backup below.",
       );
     } finally {
       setIsSubmitting(false);
@@ -1030,7 +1283,7 @@ export function ASRSubmitModal() {
           setWebhookFallbackNeeded(true);
           setSubmitError(
             json?.message ||
-              "Could not save this course right now. Copy details below and post in Apex Skool.",
+              "Could not save this course right now. Please try again or copy a backup below.",
           );
           return;
         }
@@ -1080,7 +1333,7 @@ export function ASRSubmitModal() {
           }
           setSubmitError(
             json?.error ||
-              "Could not submit this course right now. Try again or post in Apex Skool.",
+              "Could not submit this course right now. Tap Submit to try again.",
           );
           return;
         }
@@ -1128,7 +1381,7 @@ export function ASRSubmitModal() {
     } catch {
       setWebhookFallbackNeeded(true);
       setSubmitError(
-        "Network timeout while saving this course. Try again or copy details to Apex Skool.",
+        "Network timeout while saving this course. Tap Submit to retry or copy a backup below.",
       );
     } finally {
       setIsSubmitting(false);
@@ -1165,21 +1418,21 @@ export function ASRSubmitModal() {
   useEffect(() => {
     if (!queuedAutoSubmit) return;
     if (submitMode === "run") {
-      if (!runUploadSnap.isUploading && videoUrl.trim()) {
+      if (!runSnap.isUploading && videoUrl.trim()) {
         setQueuedAutoSubmit(false);
         void handleSubmitRun();
       }
-    } else if (!courseUploadSnap.isUploading && courseVideoUrl.trim()) {
+    } else if (!courseSnap.isUploading && courseVideoUrl.trim()) {
       setQueuedAutoSubmit(false);
       void handleSubmitCourse();
     }
   }, [
     queuedAutoSubmit,
     submitMode,
-    runUploadSnap.isUploading,
+    runSnap.isUploading,
     videoUrl,
     handleSubmitRun,
-    courseUploadSnap.isUploading,
+    courseSnap.isUploading,
     courseVideoUrl,
     handleSubmitCourse,
   ]);
@@ -1187,11 +1440,11 @@ export function ASRSubmitModal() {
   // Clear queuedAutoSubmit if upload was cancelled/failed with no URL
   useEffect(() => {
     if (!queuedAutoSubmit) return;
-    if (submitMode === "run" && !runUploadSnap.isUploading && !videoUrl.trim()) {
+    if (submitMode === "run" && !runSnap.isUploading && !videoUrl.trim()) {
       setQueuedAutoSubmit(false);
     } else if (
       submitMode === "course" &&
-      !courseUploadSnap.isUploading &&
+      !courseSnap.isUploading &&
       !courseVideoUrl.trim()
     ) {
       setQueuedAutoSubmit(false);
@@ -1199,64 +1452,52 @@ export function ASRSubmitModal() {
   }, [
     queuedAutoSubmit,
     submitMode,
-    runUploadSnap.isUploading,
+    runSnap.isUploading,
     videoUrl,
-    courseUploadSnap.isUploading,
+    courseSnap.isUploading,
     courseVideoUrl,
   ]);
 
   const handleRunPrimaryAction = useCallback(() => {
     setSubmitError(null);
-    if (runUploadSnap.isUploading) {
-      if (queuedAutoSubmit) {
-        setQueuedAutoSubmit(false);
-        return;
-      }
+    if (runSnap.isUploading) {
       const fieldError = validateRunNonVideoFields();
       if (fieldError) {
         setSubmitError(fieldError);
         return;
       }
+      // Keep armed on double-tap; explicit "Cancel Auto" button disarms if needed
       setQueuedAutoSubmit(true);
       return;
     }
     void handleSubmitRun();
-  }, [
-    handleSubmitRun,
-    queuedAutoSubmit,
-    runUploadSnap.isUploading,
-    validateRunNonVideoFields,
-  ]);
+  }, [handleSubmitRun, runSnap.isUploading, validateRunNonVideoFields]);
 
   const handleCoursePrimaryAction = useCallback(() => {
     setSubmitError(null);
-    if (courseUploadSnap.isUploading) {
-      if (queuedAutoSubmit) {
-        setQueuedAutoSubmit(false);
-        return;
-      }
+    if (courseSnap.isUploading) {
       const fieldError = validateCourseNonVideoFields();
       if (fieldError) {
         setSubmitError(fieldError);
         return;
       }
+      // Keep armed on double-tap; explicit "Cancel Auto" button disarms if needed
       setQueuedAutoSubmit(true);
       return;
     }
     void handleSubmitCourse();
-  }, [
-    courseUploadSnap.isUploading,
-    handleSubmitCourse,
-    queuedAutoSubmit,
-    validateCourseNonVideoFields,
-  ]);
+  }, [courseSnap.isUploading, handleSubmitCourse, validateCourseNonVideoFields]);
 
   const handleEditRejectedReceipt = useCallback(
     (r: LocalSubmissionReceipt) => {
+      resetAllUploads();
       setReceiptsOnlyView(false);
       setCompletedReceipt(null);
       setSubmitError(null);
       setWebhookFallbackNeeded(false);
+      setRunDateAutoFromClip(false);
+      setCourseDateAutoFromClip(false);
+      setCourseGpsAutoFromClip(false);
 
       if (r.kind === "course") {
         setSubmitMode("course");
@@ -1310,7 +1551,7 @@ export function ASRSubmitModal() {
         setCamera(r.camera || "");
       }
     },
-    [resolveCanonicalCourse],
+    [resetAllUploads, resolveCanonicalCourse],
   );
 
   const handleOpenCourseFromReceipt = useCallback(
@@ -1325,10 +1566,12 @@ export function ASRSubmitModal() {
   );
 
   const handleSubmitAnother = () => {
+    resetAllUploads();
     setCompletedReceipt(null);
     setSubmitError(null);
     setWebhookFallbackNeeded(false);
     setQueuedAutoSubmit(false);
+    setHasLabRunTimeOrigin(false);
     setVideoUrl("");
     setUploadedClipMeta(null);
     setStartAtText("");
@@ -1339,12 +1582,14 @@ export function ASRSubmitModal() {
     setCourseRunTimeText("");
     setNewCourseName("");
     setCourseStep(1);
-    setActiveLocalRunFile(null);
-    setActiveLocalCourseFile(null);
+    setRunTimingMarks(null);
+    setCourseTimingMarks(null);
+    setRunDateAutoFromClip(false);
+    setCourseDateAutoFromClip(false);
+    setCourseGpsAutoFromClip(false);
   };
 
-  const isAnyUploading =
-    runUploadSnap.isUploading || courseUploadSnap.isUploading;
+  const isAnyUploading = runSnap.isUploading || courseSnap.isUploading;
 
   const isDirty = useMemo(() => {
     if (completedReceipt || receiptsOnlyView) return false;
@@ -1388,13 +1633,17 @@ export function ASRSubmitModal() {
 
   const handleCancelUploadAndClose = () => {
     setQueuedAutoSubmit(false);
-    setCancelUploadSignal((n) => n + 1);
+    resetAllUploads();
     setConfirmDiscard(false);
     setIsOpen(false);
   };
 
   const modalTitle = completedReceipt
-    ? "Submission Queued"
+    ? completedReceipt.kind === "course"
+      ? completedReceipt.courseRunMode === "demo"
+        ? "Walkthrough Submitted"
+        : "Course Submitted"
+      : "Run Submitted"
     : receiptsOnlyView
       ? "Your Submissions"
       : submitMode === "course"
@@ -1406,6 +1655,36 @@ export function ASRSubmitModal() {
 
   const uploadPctText =
     activeUploadSnap.progress !== null ? `${activeUploadSnap.progress}%` : "...";
+  const pillUploadPctText =
+    displayUploadSnap.progress !== null ? `${displayUploadSnap.progress}%` : "...";
+
+  const showModeSwitcherInHeader =
+    !completedReceipt &&
+    !receiptsOnlyView &&
+    !(submitMode === "run" && isCourseContextLocked && selectedCourseName);
+
+  const headerLeftNode = useMemo(() => {
+    if (!showModeSwitcherInHeader) return undefined;
+    return (
+      <InspectorSegmentedControl<"run" | "course">
+        ariaLabel="Submission type"
+        roleVariant="tablist"
+        fullWidth
+        theme={theme}
+        value={submitMode}
+        onChange={(nextMode) => {
+          setSubmitMode(nextMode);
+          setQueuedAutoSubmit(false);
+          setSubmitError(null);
+          setWebhookFallbackNeeded(false);
+        }}
+        options={[
+          { value: "run", label: "LOG A RUN" },
+          { value: "course", label: "SET A COURSE" },
+        ]}
+      />
+    );
+  }, [showModeSwitcherInHeader, submitMode, theme]);
 
   const headerRightNode = useMemo(() => {
     if (completedReceipt || receiptsOnlyView || receipts.length === 0) {
@@ -1443,96 +1722,145 @@ export function ASRSubmitModal() {
         <span>{receipts.length}</span>
       </button>
     );
-  }, [completedReceipt, isDark, receiptCounts.pending, receiptCounts.rejected, receipts.length, receiptsOnlyView]);
+  }, [
+    completedReceipt,
+    isDark,
+    receiptCounts.pending,
+    receiptCounts.rejected,
+    receipts.length,
+    receiptsOnlyView,
+  ]);
 
   const stickyFooterNode = useMemo(() => {
     if (completedReceipt || receiptsOnlyView) return undefined;
 
     const isCourseIntermediateStep = submitMode === "course" && courseStep < 3;
+    const showArmedAutoHelper =
+      !isCourseIntermediateStep &&
+      activeUploadSnap.isUploading &&
+      queuedAutoSubmit;
 
     return (
-      <div className="flex items-center gap-2">
-        {submitMode === "course" && courseStep > 1 && (
-          <button
-            type="button"
-            onClick={() => setCourseStep((courseStep - 1) as 1 | 2)}
-            className={cn(
-              "min-h-[48px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-              isDark
-                ? "bg-zinc-900 border-white/12 text-zinc-200 hover:bg-zinc-800"
-                : "bg-zinc-100 border-black/12 text-zinc-800 hover:bg-zinc-200",
-            )}
-          >
-            <ArrowLeft size={14} />
-            <span>Back</span>
-          </button>
+      <div className="space-y-1.5">
+        {showArmedAutoHelper && (
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <span
+              className={cn(
+                "font-mono text-[10px] font-bold uppercase tracking-wider",
+                isDark ? "text-emerald-300" : "text-emerald-700",
+              )}
+            >
+              Auto-submits at 100% — safe to minimize
+            </span>
+            <button
+              type="button"
+              onClick={() => setQueuedAutoSubmit(false)}
+              className={cn(
+                "px-2 py-0.5 rounded-md border font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                isDark
+                  ? "bg-zinc-900 border-white/15 text-zinc-300 hover:text-white hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/15 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-200",
+              )}
+            >
+              Cancel Auto
+            </button>
+          </div>
         )}
 
-        <button
-          type="submit"
-          form={activeFormId}
-          disabled={isSubmitting}
-          className={cn(
-            "flex-1 min-h-[48px] px-4 rounded-xl font-mono text-xs sm:text-sm font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap truncate tabular-nums",
-            !isCourseIntermediateStep && queuedAutoSubmit
-              ? "bg-emerald-600 hover:bg-emerald-500 text-white"
-              : "bg-orange-600 hover:bg-orange-500 text-white",
+        <div className="flex items-center gap-2">
+          {submitMode === "course" && courseStep > 1 && (
+            <button
+              type="button"
+              onClick={() => setCourseStep((courseStep - 1) as 1 | 2)}
+              className={cn(
+                "min-h-[46px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                isDark
+                  ? "bg-zinc-900 border-white/12 text-zinc-200 hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/12 text-zinc-800 hover:bg-zinc-200",
+              )}
+            >
+              <ArrowLeft size={14} />
+              <span>Back</span>
+            </button>
           )}
-        >
-          {isCourseIntermediateStep ? (
-            <span>
-              {courseStep === 1 ? "Next: Name & Pin →" : "Next: Course DNA →"}
-            </span>
-          ) : isSubmitting ? (
-            <>
-              <Loader2 size={16} className="animate-spin shrink-0" />
-              <span>Submitting...</span>
-            </>
-          ) : activeUploadSnap.isUploading ? (
-            queuedAutoSubmit ? (
-              <>
-                <Loader2 size={15} className="animate-spin shrink-0" />
-                <span className="truncate">
-                  Uploading {uploadPctText} · Will Auto-Submit
+
+          <button
+            type="submit"
+            form={activeFormId}
+            disabled={isSubmitting}
+            className={cn(
+              "flex-1 min-h-[46px] px-4 rounded-xl font-mono text-xs sm:text-sm font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap truncate tabular-nums",
+              !isCourseIntermediateStep && queuedAutoSubmit
+                ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                : "bg-orange-600 hover:bg-orange-500 text-white",
+            )}
+          >
+            {isCourseIntermediateStep ? (
+              activeUploadSnap.isUploading ? (
+                <>
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                  <span className="truncate">
+                    {courseStep === 1
+                      ? `Uploading ${uploadPctText} · Next: Name & Pin →`
+                      : `Uploading ${uploadPctText} · Next: Course DNA →`}
+                  </span>
+                </>
+              ) : (
+                <span>
+                  {courseStep === 1 ? "Next: Name & Pin →" : "Next: Course DNA →"}
                 </span>
+              )
+            ) : isSubmitting ? (
+              <>
+                <Loader2 size={16} className="animate-spin shrink-0" />
+                <span>Submitting...</span>
               </>
-            ) : (
-              <span className="truncate">
-                {submitMode === "course"
-                  ? `Submit Course (${uploadPctText}) →`
-                  : `Submit Run (${uploadPctText}) →`}
+            ) : activeUploadSnap.isUploading ? (
+              queuedAutoSubmit ? (
+                <>
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                  <span className="truncate">
+                    Uploading {uploadPctText} · Will Auto-Submit
+                  </span>
+                </>
+              ) : (
+                <span className="truncate">
+                  {submitMode === "course"
+                    ? `Submit Course (${uploadPctText}) →`
+                    : `Submit Run (${uploadPctText}) →`}
+                </span>
+              )
+            ) : submitMode === "course" ? (
+              <span>
+                {courseRunMode === "official"
+                  ? "Submit Course & 1st Run →"
+                  : "Submit Walkthrough Demo →"}
               </span>
-            )
-          ) : submitMode === "course" ? (
-            <span>
-              {courseRunMode === "official"
-                ? "Submit Course & 1st Run →"
-                : "Submit Walkthrough Demo →"}
-            </span>
-          ) : (
-            <span>Submit Run →</span>
-          )}
-        </button>
-
-        {activeUploadSnap.isUploading && (
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmDiscard(false);
-              setIsMinimized(true);
-            }}
-            aria-label="Minimize upload to background"
-            title="Minimize upload to background"
-            className={cn(
-              "min-w-[48px] min-h-[48px] px-3 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-              isDark
-                ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800"
-                : "bg-zinc-100 border-black/15 text-zinc-800 hover:bg-zinc-200",
+            ) : (
+              <span>Submit Run →</span>
             )}
-          >
-            <Minimize2 size={15} />
           </button>
-        )}
+
+          {isAnyUploading && (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDiscard(false);
+                setIsMinimized(true);
+              }}
+              aria-label="Minimize upload to background"
+              title="Minimize upload to background"
+              className={cn(
+                "min-w-[48px] min-h-[48px] px-3 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                isDark
+                  ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800"
+                  : "bg-zinc-100 border-black/15 text-zinc-800 hover:bg-zinc-200",
+              )}
+            >
+              <Minimize2 size={15} />
+            </button>
+          )}
+        </div>
       </div>
     );
   }, [
@@ -1541,6 +1869,7 @@ export function ASRSubmitModal() {
     completedReceipt,
     courseRunMode,
     courseStep,
+    isAnyUploading,
     isDark,
     isSubmitting,
     queuedAutoSubmit,
@@ -1553,162 +1882,238 @@ export function ASRSubmitModal() {
   const canOpenReceiptCourse = Boolean(
     completedReceipt &&
       cMet?.[
-        completedReceipt.courseName.replace(/\s*\(PENDING\)\s*$/i, "").trim().toUpperCase()
+        completedReceipt.courseName
+          .replace(/\s*\(PENDING\)\s*$/i, "")
+          .trim()
+          .toUpperCase()
       ],
   );
 
-  const backgroundPillNode =
-    isMinimized && typeof document !== "undefined"
-      ? createPortal(
-          <div
-            className={cn(
-              "fixed right-3 sm:right-6 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-6 z-[190] flex items-center gap-1 rounded-2xl border shadow-2xl p-1",
-              isDark
-                ? "bg-zinc-950/95 border-white/15 text-zinc-100"
-                : "bg-white/95 border-black/15 text-zinc-900",
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => setIsMinimized(false)}
-              className="min-h-[44px] px-3 rounded-xl flex items-center gap-2 font-mono text-xs font-black uppercase tracking-wider tabular-nums cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-            >
-              {completedReceipt ? (
-                <>
-                  <CheckCircle2 size={15} className="text-emerald-500 shrink-0" />
-                  <span>Submitted · View Receipt</span>
-                </>
-              ) : isSubmitting ? (
-                <>
-                  <Loader2 size={15} className="animate-spin text-orange-500 shrink-0" />
-                  <span>Submitting...</span>
-                </>
-              ) : activeUploadSnap.isUploading ? (
-                <>
-                  <Loader2 size={15} className="animate-spin text-orange-500 shrink-0" />
-                  <span>
-                    Uploading {uploadPctText}
-                    {queuedAutoSubmit ? " · Auto-Submit" : ""}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 size={15} className="text-emerald-500 shrink-0" />
-                  <span>Clip Ready · Tap to Submit</span>
-                </>
-              )}
-              <Maximize2 size={13} className="opacity-65 shrink-0 ml-0.5" />
-            </button>
+  const completedReceiptImpact = useMemo<ReceiptImpactPreview | null>(() => {
+    if (!completedReceipt) return null;
+    const sec = completedReceipt.runTimeSec;
+    if (typeof sec !== "number" || !Number.isFinite(sec) || sec <= 0) {
+      return null;
+    }
 
-            {completedReceipt && (
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                aria-label="Dismiss submission notification"
-                className={cn(
-                  "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                  isDark
-                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
-                )}
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>,
-          document.body,
-        )
+    if (completedReceipt.kind === "course") {
+      if (completedReceipt.courseRunMode === "demo") return null;
+      const incentives = computeRunIncentivePreview({
+        seconds: sec,
+        division: completedReceipt.division,
+        hadPriorRun: false,
+        alreadyHeldCr: false,
+        isProjectedCr: true,
+      });
+      return {
+        isRecord: true,
+        fireEmojis: incentives.fireEmojis || null,
+      };
+    }
+
+    const cKey = completedReceipt.courseName
+      .replace(/\s*\(PENDING\)\s*$/i, "")
+      .trim()
+      .toUpperCase();
+    const matchedCourse =
+      cMet?.[cKey] ||
+      (masterCourseList || []).find((c) => c?.name?.toUpperCase() === cKey);
+    const records =
+      (completedReceipt.division === "F"
+        ? courseRecords_F_AT?.[cKey]
+        : courseRecords_M_AT?.[cKey]) || [];
+    const rawCr = matchedCourse
+      ? completedReceipt.division === "F"
+        ? matchedCourse.allTimeFRecord || matchedCourse.fRecord
+        : matchedCourse.allTimeMRecord || matchedCourse.mRecord
+      : undefined;
+    const existingCr =
+      typeof rawCr === "number" && Number.isFinite(rawCr) && rawCr > 0
+        ? rawCr
+        : records[0]?.time && records[0].time > 0
+          ? records[0].time
+          : undefined;
+
+    const beatsCr = Boolean(matchedCourse && (!existingCr || sec < existingCr));
+    const tiesCr = Boolean(
+      matchedCourse && existingCr && Math.abs(sec - existingCr) < 0.0001,
+    );
+    const effectiveCr = existingCr ? Math.min(existingCr, sec) : sec;
+    const projectedLq = Math.min(100, (effectiveCr / sec) * 100);
+    const projectedRank =
+      records.length > 0
+        ? computeSimulatedPlacement(sec, records, existingCr)
+        : beatsCr || tiesCr
+          ? 1
+          : null;
+
+    const pKey = completedReceipt.playerName
+      ? normalizeName(completedReceipt.playerName)
+      : "";
+    const prevDivTime = pKey
+      ? completedReceipt.division === "F"
+        ? lbAT?.F?.[cKey]?.[pKey]
+        : lbAT?.M?.[cKey]?.[pKey]
+      : undefined;
+    const alreadyHeldCr = Boolean(
+      typeof prevDivTime === "number" &&
+        typeof existingCr === "number" &&
+        Math.abs(prevDivTime - existingCr) < 0.0001,
+    );
+    const incentives = computeRunIncentivePreview({
+      seconds: sec,
+      division: completedReceipt.division,
+      hadPriorRun: Boolean(completedReceipt.hadPriorRun),
+      alreadyHeldCr,
+      isProjectedCr: beatsCr || tiesCr,
+    });
+
+    const placementLabel = matchedCourse
+      ? beatsCr
+        ? "PROJECTED NEW CR"
+        : tiesCr
+          ? "PROJECTED CR TIE"
+          : projectedRank !== null
+            ? `PROJECTED #${projectedRank}`
+            : null
       : null;
+
+    return {
+      placementLabel,
+      isRecord: beatsCr || tiesCr,
+      projectedLqFormatted: matchedCourse
+        ? `${projectedLq.toFixed(2)} LQ`
+        : null,
+      fireEmojis: incentives.fireEmojis || null,
+      coinDeltaFormatted: incentives.formattedCoinDelta
+        ? `${incentives.formattedCoinDelta} 🪙`
+        : null,
+    };
+  }, [
+    cMet,
+    completedReceipt,
+    courseRecords_F_AT,
+    courseRecords_M_AT,
+    lbAT,
+    masterCourseList,
+  ]);
 
   return (
     <>
-      {backgroundPillNode}
+      <MinimizedUploadPill
+        isOpen={isMinimized}
+        isDark={isDark}
+        hasCompletedReceipt={Boolean(completedReceipt)}
+        isSubmitting={isSubmitting}
+        isUploading={displayUploadSnap.isUploading}
+        uploadPctText={pillUploadPctText}
+        queuedAutoSubmit={queuedAutoSubmit}
+        onExpand={() => setIsMinimized(false)}
+        onDismissReceipt={() => setIsOpen(false)}
+      />
 
       <ASRModalShell
         isOpen={isOpen}
         isMinimized={isMinimized}
         onClose={handleRequestClose}
         title={modalTitle}
+        headerLeft={headerLeftNode}
         headerRight={headerRightNode}
         footer={stickyFooterNode}
         preventDismiss={
-          isSubmitting || ((isDirty || isAnyUploading) && !confirmDiscard)
+          isSubmitting ||
+          ((isDirty || isAnyUploading || Boolean(activeUploadError)) &&
+            !confirmDiscard)
         }
         onBlockedDismiss={handleBlockedDismiss}
         scrollResetKey={`${submitMode}:${courseStep}:${Boolean(completedReceipt)}:${receiptsOnlyView}`}
         theme={theme}
         maxWidthClass="max-w-md"
       >
-        <div className="p-3.5 sm:p-5 space-y-3">
+        <div className="relative p-3 sm:p-4 space-y-2.5">
           {confirmDiscard && (
-            <div
-              role="alert"
-              className={cn(
-                "rounded-xl border p-3 space-y-2.5",
-                isDark
-                  ? "bg-amber-500/12 border-amber-500/35 text-amber-200"
-                  : "bg-amber-50 border-amber-300 text-amber-950",
-              )}
-            >
-              <p className="text-xs font-bold leading-snug">
-                {isAnyUploading
-                  ? `Video upload in progress (${uploadPctText}). Minimize to keep uploading while you browse, or cancel the upload?`
-                  : "Close form? Your draft stays saved for 6 hours."}
-              </p>
-              <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDiscard(false)}
-                  className={cn(
-                    "min-h-[40px] px-3 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    isDark
-                      ? "bg-zinc-900 border-white/15 text-zinc-100 hover:bg-zinc-800"
-                      : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100",
-                  )}
-                >
-                  Stay
-                </button>
+            <>
+              <div
+                className="absolute inset-0 z-40 bg-black/45"
+                onClick={() => setConfirmDiscard(false)}
+                aria-hidden="true"
+              />
+              <div
+                role="alert"
+                className={cn(
+                  "absolute inset-x-3 top-3 z-50 rounded-xl border p-3 space-y-2.5 shadow-2xl",
+                  isDark
+                    ? "bg-zinc-950 border-amber-500/45 text-amber-200"
+                    : "bg-amber-50 border-amber-400 text-amber-950",
+                )}
+              >
+                <p className="text-xs font-bold leading-snug">
+                  {isAnyUploading
+                    ? `Video upload in progress (${pillUploadPctText}). Minimize to keep uploading while you browse, or cancel the upload?`
+                    : "Close form? Your draft stays saved for 6 hours."}
+                </p>
+                <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDiscard(false)}
+                    className={cn(
+                      "min-h-[40px] px-3 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      isDark
+                        ? "bg-zinc-900 border-white/15 text-zinc-100 hover:bg-zinc-800"
+                        : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100",
+                    )}
+                  >
+                    Stay
+                  </button>
 
-                {isAnyUploading ? (
-                  <>
+                  {isAnyUploading ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDiscard(false);
+                          setIsMinimized(true);
+                        }}
+                        className="min-h-[40px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                      >
+                        <Minimize2 size={13} />
+                        <span>Minimize</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCancelUploadAndClose}
+                        className="min-h-[40px] px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                      >
+                        Cancel Upload
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="button"
                       onClick={() => {
                         setConfirmDiscard(false);
-                        setIsMinimized(true);
+                        setIsOpen(false);
                       }}
-                      className="min-h-[40px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                      className="min-h-[40px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                     >
-                      <Minimize2 size={13} />
-                      <span>Minimize</span>
+                      Close
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleCancelUploadAndClose}
-                      className="min-h-[40px] px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                    >
-                      Cancel Upload
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmDiscard(false);
-                      setIsOpen(false);
-                    }}
-                    className="min-h-[40px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                  >
-                    Close
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           {completedReceipt ? (
             <SubmitConfirmation
               receipt={completedReceipt}
+              impactPreview={completedReceiptImpact}
+              localVideoFile={
+                completedReceipt.kind === "course"
+                  ? courseController.state.file
+                  : runController.state.file
+              }
+              onOpenInVideoLab={handleOpenReceiptInVideoLab}
               canOpenCourse={canOpenReceiptCourse}
               onOpenCourse={handleOpenCourseFromReceipt}
               isDark={isDark}
@@ -1737,26 +2142,6 @@ export function ASRSubmitModal() {
             />
           ) : (
             <>
-              {!(submitMode === "run" && isCourseContextLocked && selectedCourseName) && (
-                <InspectorSegmentedControl<"run" | "course">
-                  ariaLabel="Submission type"
-                  roleVariant="tablist"
-                  fullWidth
-                  theme={theme}
-                  value={submitMode}
-                  onChange={(nextMode) => {
-                    setSubmitMode(nextMode);
-                    setQueuedAutoSubmit(false);
-                    setSubmitError(null);
-                    setWebhookFallbackNeeded(false);
-                  }}
-                  options={[
-                    { value: "run", label: "LOG A RUN" },
-                    { value: "course", label: "SET A COURSE" },
-                  ]}
-                />
-              )}
-
               {submitMode === "run" ? (
                 <SubmitRunForm
                   formId="asr-submit-run-form"
@@ -1775,19 +2160,48 @@ export function ASRSubmitModal() {
                   }}
                   onSwitchToNewCourse={(prefillName, prefillGps) => {
                     if (prefillName) setNewCourseName(prefillName);
-                    if (prefillGps && !coordsInput) setCoordsInput(prefillGps);
-                    if (videoUrl && !courseVideoUrl) {
-                      setCourseVideoUrl(videoUrl);
-                      setCourseUploadedMeta(uploadedClipMeta);
-                    } else if (activeLocalRunFile && !courseVideoUrl) {
-                      setPendingLabCourseFile(activeLocalRunFile);
+                    if (prefillGps && !coordsInput.trim()) {
+                      const parsed = parseAndFormatCoordinates(prefillGps);
+                      if (parsed) {
+                        hydrateClipCoordsAndReverseGeocode(
+                          parsed.lat,
+                          parsed.lng,
+                        );
+                      } else {
+                        setCoordsInput(prefillGps);
+                      }
+                    }
+                    if (
+                      (videoUrl ||
+                        runController.state.file ||
+                        runSnap.isUploading) &&
+                      !courseVideoUrl &&
+                      !courseSnap.isUploading
+                    ) {
+                      if (videoUrl) {
+                        setCourseVideoUrl(videoUrl);
+                        setCourseUploadedMeta(uploadedClipMeta);
+                        setVideoUrl("");
+                        setUploadedClipMeta(null);
+                      }
+                      if (startAtText && !courseStartAtText) {
+                        setCourseStartAtText(startAtText);
+                        setStartAtText("");
+                      }
+                      promoteSlot("run", "course");
                     }
                     if (runTimeText && !courseRunTimeText) {
                       setCourseRunTimeText(runTimeText);
+                      if (runTimingMarks && !courseTimingMarks) {
+                        setCourseTimingMarks(runTimingMarks);
+                      }
                     }
                     if (playerName && !firstRunner) {
                       setFirstRunner(playerName);
                       setFirstRunnerDivision(division);
+                    }
+                    if (playerName && !leadSetters) {
+                      setLeadSetters(playerName);
                     }
                     setIsCourseContextLocked(false);
                     setQueuedAutoSubmit(false);
@@ -1814,12 +2228,11 @@ export function ASRSubmitModal() {
                   onShoesChange={setShoes}
                   camera={camera}
                   onCameraChange={setCamera}
-                  initialVideoFile={pendingLabRunFile}
-                  onInitialVideoFileConsumed={handleConsumeLabRunFile}
-                  onActiveLocalFileChange={setActiveLocalRunFile}
-                  onUploadProgressSnapshot={handleRunUploadSnap}
-                  onUploadErrorChange={setActiveUploadError}
-                  cancelUploadSignal={cancelUploadSignal}
+                  uploadController={runController}
+                  dateAutoFromClip={runDateAutoFromClip}
+                  onClearDateAutoFromClip={() => setRunDateAutoFromClip(false)}
+                  timingMarks={runTimingMarks}
+                  onTimingMarksChange={setRunTimingMarks}
                   hasLabDraft={hasLabRunTimeOrigin}
                   onOpenVideoLab={handleOpenVideoLab}
                   capabilities={capabilities}
@@ -1890,29 +2303,51 @@ export function ASRSubmitModal() {
                   onInterfacesChange={setInterfaces}
                   shape={shape}
                   onShapeChange={setShape}
-                  initialVideoFile={pendingLabCourseFile}
-                  onInitialVideoFileConsumed={handleConsumeLabCourseFile}
-                  onActiveLocalFileChange={setActiveLocalCourseFile}
-                  onUploadProgressSnapshot={handleCourseUploadSnap}
-                  onUploadErrorChange={setActiveUploadError}
-                  cancelUploadSignal={cancelUploadSignal}
+                  uploadController={courseController}
+                  gpsAutoFromClip={courseGpsAutoFromClip}
+                  onClearGpsAutoFromClip={() => setCourseGpsAutoFromClip(false)}
+                  dateAutoFromClip={courseDateAutoFromClip}
+                  onClearDateAutoFromClip={() =>
+                    setCourseDateAutoFromClip(false)
+                  }
+                  timingMarks={courseTimingMarks}
+                  onTimingMarksChange={setCourseTimingMarks}
                   capabilities={capabilities}
                   capabilitiesLoading={capabilitiesLoading}
                   masterCourseList={masterCourseList || []}
                   existingCoursePins={existingCoursePins}
                   personSuggestions={personSuggestions}
                   onSwitchToExistingCourse={(existingName) => {
-                    const resolved = resolveCanonicalCourse(existingName, undefined);
+                    const resolved = resolveCanonicalCourse(
+                      existingName,
+                      undefined,
+                    );
                     setSelectedCourseName(resolved.name);
                     setSelectedCourseLocation(resolved.location);
-                    if (courseVideoUrl && !videoUrl) {
-                      setVideoUrl(courseVideoUrl);
-                      setUploadedClipMeta(courseUploadedMeta);
-                    } else if (activeLocalCourseFile && !videoUrl) {
-                      setPendingLabRunFile(activeLocalCourseFile);
+                    if (
+                      (courseVideoUrl ||
+                        courseController.state.file ||
+                        courseSnap.isUploading) &&
+                      !videoUrl &&
+                      !runSnap.isUploading
+                    ) {
+                      if (courseVideoUrl) {
+                        setVideoUrl(courseVideoUrl);
+                        setUploadedClipMeta(courseUploadedMeta);
+                        setCourseVideoUrl("");
+                        setCourseUploadedMeta(null);
+                      }
+                      if (courseStartAtText && !startAtText) {
+                        setStartAtText(courseStartAtText);
+                        setCourseStartAtText("");
+                      }
+                      promoteSlot("course", "run");
                     }
                     if (courseRunTimeText && !runTimeText) {
                       setRunTimeText(courseRunTimeText);
+                      if (courseTimingMarks && !runTimingMarks) {
+                        setRunTimingMarks(courseTimingMarks);
+                      }
                     }
                     setQueuedAutoSubmit(false);
                     setSubmitMode("run");

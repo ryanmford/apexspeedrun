@@ -93,7 +93,7 @@ const CLUB_SORT_OPTIONS: ReadonlyArray<InspectorSortOption<ClubSortKey>> = [
   {
     value: "players",
     label: "ROSTER",
-    desc: "Active athletes on roster",
+    desc: "Active players on roster",
   },
 ];
 
@@ -428,7 +428,7 @@ export const RankingsView = React.memo(
             ? t.location
             : "";
         const subtitleParts = [
-          `${rosterCount} ${rosterCount === 1 ? "ATHLETE" : "ATHLETES"}`,
+          `${rosterCount} ${rosterCount === 1 ? "PLAYER" : "PLAYERS"}`,
           `${runsCount} ${runsCount === 1 ? "RUN" : "RUNS"}`,
           loc,
         ].filter(Boolean);
@@ -959,8 +959,8 @@ export const RankingsView = React.memo(
               ? "search setters, cities, countries..."
               : uiMode === "teams"
                 ? uiClubType === "teams"
-                  ? "search teams, crews, athletes..."
-                  : "search gyms, cities, athletes..."
+                  ? "search teams, crews, players..."
+                  : "search gyms, cities, players..."
                 : totalPlayerCount > 0
                   ? `search ${totalPlayerCount.toLocaleString()} players...`
                   : "search players..."

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Check,
   ClipboardPaste,
   ExternalLink,
   Layers,
@@ -12,7 +13,6 @@ import {
 } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import {
-  DEFAULT_MAPBOX_SATELLITE_STYLE,
   ensureMapboxPreconnect,
   getMapboxAccessToken,
   getMapboxGlStyleUrl,
@@ -40,6 +40,7 @@ interface CoursePinPickerProps {
   locationInput: string;
   onLocationChange: (next: string) => void;
   existingCoursePins: ReadonlyArray<NearbyCoursePin>;
+  onInteractiveMapOpenChange?: (open: boolean) => void;
   isDark: boolean;
   inputCls: string;
   bodyTextCls: string;
@@ -51,6 +52,7 @@ export function CoursePinPicker({
   locationInput,
   onLocationChange,
   existingCoursePins,
+  onInteractiveMapOpenChange,
   isDark,
   inputCls,
   bodyTextCls,
@@ -67,6 +69,20 @@ export function CoursePinPicker({
   );
   const [showRawCoordsInput, setShowRawCoordsInput] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+
+  const onMapOpenChangeRef = useRef(onInteractiveMapOpenChange);
+  onMapOpenChangeRef.current = onInteractiveMapOpenChange;
+
+  const setInteractiveMapOpen = useCallback((next: boolean) => {
+    setShowInteractiveMap(next);
+    onMapOpenChangeRef.current?.(next);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      onMapOpenChangeRef.current?.(false);
+    };
+  }, []);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<{
@@ -105,7 +121,7 @@ export function CoursePinPicker({
   ) => {
     const formatted = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
     onCoordsChange(formatted);
-    if (hint) {
+    if (hint !== undefined) {
       setStatusMessage(hint);
     }
     const seq = ++reverseSeqRef.current;
@@ -288,28 +304,20 @@ export function CoursePinPicker({
         marker.on("dragend", () => {
           const pos = marker.getLngLat();
           skipNextFlyToRef.current = true;
-          void applyApplyRef.current(
-            pos.lat,
-            pos.lng,
-            "Pinned start-block coordinates from satellite map.",
-          );
+          void applyApplyRef.current(pos.lat, pos.lng, "");
         });
 
         map.on("click", (evt) => {
           marker.setLngLat([evt.lngLat.lng, evt.lngLat.lat]);
           skipNextFlyToRef.current = true;
-          void applyApplyRef.current(
-            evt.lngLat.lat,
-            evt.lngLat.lng,
-            "Pinned start-block coordinates from satellite map.",
-          );
+          void applyApplyRef.current(evt.lngLat.lat, evt.lngLat.lng, "");
         });
 
         mapInstanceRef.current = map;
         markerRef.current = marker;
         setMapReady(true);
       } catch {
-        // Fallback to static preview / manual input if WebGL is unavailable
+        // Fallback to manual input if WebGL is unavailable
       }
     })();
 
@@ -397,22 +405,22 @@ export function CoursePinPicker({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setIsLocatingGps(false);
-        setShowInteractiveMap(true);
+        setInteractiveMapOpen(true);
         void applyCoordsAndReverseGeocode(
           pos.coords.latitude,
           pos.coords.longitude,
-          "Pinned start-block GPS. Drag pin on satellite to refine.",
+          "",
         );
       },
       (err) => {
         setIsLocatingGps(false);
         if (err.code === 1) {
           setStatusMessage(
-            "Location permission denied. Search the spot or tap Find on Map.",
+            "Location permission denied. Search the spot or tap Pin on Satellite.",
           );
         } else {
           setStatusMessage(
-            "Could not lock GPS signal. Search the spot or drop a pin on the map.",
+            "Could not lock GPS signal. Search the spot or tap Pin on Satellite.",
           );
         }
       },
@@ -429,19 +437,15 @@ export function CoursePinPicker({
     if (extracted) {
       setSearchOrLink("");
       setPlaceResults([]);
-      setShowInteractiveMap(true);
-      void applyCoordsAndReverseGeocode(
-        extracted.lat,
-        extracted.lng,
-        "Extracted coordinates. Verify exact start block on satellite.",
-      );
+      setInteractiveMapOpen(true);
+      void applyCoordsAndReverseGeocode(extracted.lat, extracted.lng, "");
       return true;
     }
     if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(rawText)) {
       const targetUrl = extractFirstUrlFromText(rawText) || rawText.trim();
       if (isStaticDeployWithoutApi()) {
         setStatusMessage(
-          "Short Maps link detected — open it and copy the full URL, or search the park/address above.",
+          "Short Maps link detected — open it and copy the full URL, or search above.",
         );
         return true;
       }
@@ -468,21 +472,17 @@ export function CoursePinPicker({
             typeof json.lat === "number" &&
             typeof json.lng === "number"
           ) {
-            setShowInteractiveMap(true);
-            await applyCoordsAndReverseGeocode(
-              json.lat,
-              json.lng,
-              "Resolved Google Maps pin. Drag on satellite to verify exact start block.",
-            );
+            setInteractiveMapOpen(true);
+            await applyCoordsAndReverseGeocode(json.lat, json.lng, "");
           } else {
             setStatusMessage(
               json?.error ||
-                "Could not expand that short Maps link. Search the park/address above or tap Pin on Satellite.",
+                "Could not expand that short Maps link. Search above or tap Pin on Satellite.",
             );
           }
         } catch {
           setStatusMessage(
-            "Could not expand that short Maps link. Search the park/address above or tap Pin on Satellite.",
+            "Could not expand that short Maps link. Search above or tap Pin on Satellite.",
           );
         }
       })();
@@ -491,16 +491,235 @@ export function CoursePinPicker({
     return false;
   };
 
-  const staticPinPreviewUrl = useMemo(() => {
-    if (!parsedCoords) return null;
-    const token = getMapboxAccessToken();
-    if (!token) return null;
-    return `https://api.mapbox.com/styles/v1/${DEFAULT_MAPBOX_SATELLITE_STYLE}/static/pin-s+f4792f(${parsedCoords.lng.toFixed(6)},${parsedCoords.lat.toFixed(6)})/${parsedCoords.lng.toFixed(6)},${parsedCoords.lat.toFixed(6)},18,0/600x220@2x?logo=false&attribution=false&access_token=${encodeURIComponent(token)}`;
-  }, [parsedCoords]);
-
   const verifyPinMapsUrl = parsedCoords
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parsedCoords.formatted)}`
     : null;
+
+  const handleClipboardPasteClick = async () => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.clipboard ||
+      typeof navigator.clipboard.readText !== "function"
+    ) {
+      setStatusMessage("Long-press the search box to paste your Google Maps link.");
+      return;
+    }
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) return;
+      if (!handleResolvePastedText(text)) {
+        const parsed = parseAndFormatCoordinates(text);
+        if (parsed) {
+          setInteractiveMapOpen(true);
+          void applyCoordsAndReverseGeocode(parsed.lat, parsed.lng, "");
+        } else {
+          setSearchOrLink(text);
+        }
+      }
+    } catch {
+      setStatusMessage("Tap inside the search box to paste your Google Maps link.");
+    }
+  };
+
+  const searchInputNode = (
+    <div className="relative">
+      <Search
+        size={14}
+        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50"
+      />
+      <input
+        type="text"
+        value={searchOrLink}
+        onChange={(e) => {
+          const val = e.target.value;
+          setSearchOrLink(val);
+          if (extractCoordsFromMapsUrl(val)) {
+            handleResolvePastedText(val);
+          }
+        }}
+        onPaste={(e) => {
+          const pasted = e.clipboardData?.getData("text")?.trim();
+          if (pasted && handleResolvePastedText(pasted)) {
+            e.preventDefault();
+          }
+        }}
+        placeholder="search spot or paste Maps URL..."
+        aria-label="Search course location or paste Google Maps URL"
+        className={cn(inputCls, "pl-9", searchOrLink ? "pr-10" : "pr-20")}
+      />
+      <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
+        {isSearchingPlaces ? (
+          <Loader2
+            size={14}
+            className="animate-spin text-orange-500 mr-2"
+          />
+        ) : searchOrLink ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOrLink("");
+              setPlaceResults([]);
+            }}
+            aria-label="Clear location search"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
+          >
+            <X size={14} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleClipboardPasteClick()}
+            aria-label="Paste Google Maps URL or address"
+            className={cn(
+              "min-h-[30px] px-2 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              isDark
+                ? "bg-zinc-950 border-white/[0.12] text-zinc-300 hover:border-orange-500/45 hover:text-white"
+                : "bg-white border-black/[0.12] text-zinc-700 hover:border-orange-500/45 hover:text-zinc-950",
+            )}
+          >
+            <ClipboardPaste size={11} className="text-orange-500 shrink-0" />
+            <span>Paste</span>
+          </button>
+        )}
+      </div>
+
+      {/* Zero-shift floating geocoded place dropdown */}
+      {placeResults.length > 0 && (
+        <div
+          className={cn(
+            "absolute left-0 right-0 top-full mt-1 z-30 max-h-44 overflow-y-auto rounded-xl border divide-y shadow-2xl",
+            isDark
+              ? "bg-zinc-950 border-white/[0.14] divide-white/[0.06]"
+              : "bg-white border-black/[0.14] divide-black/[0.06]",
+          )}
+        >
+          {placeResults.map((place) => (
+            <button
+              key={place.id}
+              type="button"
+              onClick={() => {
+                const formatted = `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}`;
+                onCoordsChange(formatted);
+                if (place.formattedLocation) {
+                  onLocationChange(place.formattedLocation);
+                } else {
+                  void applyCoordsAndReverseGeocode(place.lat, place.lng, "");
+                }
+                setSearchOrLink("");
+                setPlaceResults([]);
+                setInteractiveMapOpen(true);
+              }}
+              className={cn(
+                "w-full min-h-[42px] px-3 py-1.5 flex items-start gap-2 text-left cursor-pointer transition-colors",
+                isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.04]",
+              )}
+            >
+              <MapPin size={13} className="text-orange-500 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate">{place.name}</div>
+                <div className="text-[11px] opacity-65 truncate">
+                  {place.placeName}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const proximityAlertNode = closestExistingCourse ? (
+    <div
+      role="status"
+      className={cn(
+        "rounded-xl border px-2.5 py-1.5 text-[11px] flex items-center gap-2",
+        isDark
+          ? "bg-amber-500/12 border-amber-500/35 text-amber-200"
+          : "bg-amber-50 border-amber-400/50 text-amber-950",
+      )}
+    >
+      <AlertCircle size={13} className="text-amber-500 shrink-0" />
+      <span className="leading-snug truncate">
+        Existing {closestExistingCourse.meters}m away:{" "}
+        <strong className="font-display uppercase">
+          {closestExistingCourse.name}
+        </strong>{" "}
+        — verify distinct line.
+      </span>
+    </div>
+  ) : null;
+
+  // Dedicated single-screen Satellite Pin Picker view (swaps cleanly in-place with zero modal scroll)
+  if (showInteractiveMap) {
+    return (
+      <div className="space-y-2" data-no-swipe="true">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-1.5">
+            {isReverseGeocoding ? (
+              <Loader2 size={13} className="animate-spin text-orange-500 shrink-0" />
+            ) : (
+              <MapPin size={13} className="text-orange-500 shrink-0" />
+            )}
+            <span className="font-mono text-[11px] font-bold truncate tabular-nums">
+              {parsedCoords ? parsedCoords.formatted : "Tap start block on map"}
+              {locationInput.trim() ? ` · ${locationInput.trim()}` : ""}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInteractiveMapOpen(false)}
+            className="shrink-0 min-h-[36px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+          >
+            <Check size={13} />
+            <span>Lock Pin</span>
+          </button>
+        </div>
+
+        {searchInputNode}
+
+        <div className="relative rounded-xl overflow-hidden border border-orange-500/35">
+          <div
+            ref={mapContainerRef}
+            className="w-full h-44 sm:h-52 bg-zinc-900"
+          />
+          <div className="absolute top-2 right-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isLocatingGps}
+              onClick={handleCaptureCurrentGps}
+              aria-label="Center on current GPS"
+              className="min-h-[36px] px-2.5 rounded-lg bg-black/80 hover:bg-black/95 border border-white/15 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <LocateFixed
+                size={12}
+                className={cn("text-orange-400", isLocatingGps && "animate-spin")}
+              />
+              <span>GPS</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setMapStyleMode((m) =>
+                  m === "satellite" ? "street" : "satellite",
+                )
+              }
+              className="min-h-[36px] px-2.5 rounded-lg bg-black/80 hover:bg-black/95 border border-white/15 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Layers size={12} className="text-orange-400" />
+              <span>{mapStyleMode === "satellite" ? "Street" : "Satellite"}</span>
+            </button>
+          </div>
+        </div>
+
+        {proximityAlertNode || (
+          <p className={cn("text-[11px] leading-snug px-0.5 truncate", bodyTextCls)}>
+            Tap or drag orange pin onto exact start block.
+            {nearbyMapPins.length > 0 ? " Dark dots = nearby ASR courses." : ""}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2" data-no-swipe="true">
@@ -512,7 +731,7 @@ export function CoursePinPicker({
           onClick={handleCaptureCurrentGps}
           aria-label="Use current GPS coordinates"
           className={cn(
-            "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50",
+            "min-h-[40px] px-2.5 rounded-xl border font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50",
             isDark
               ? "bg-orange-500/12 border-orange-500/35 text-orange-200 hover:bg-orange-500/20"
               : "bg-orange-50 border-orange-500/35 text-orange-950 hover:bg-orange-100",
@@ -530,227 +749,87 @@ export function CoursePinPicker({
 
         <button
           type="button"
-          onClick={() => setShowInteractiveMap((v) => !v)}
+          onClick={() => setInteractiveMapOpen(true)}
           className={cn(
-            "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-            showInteractiveMap
-              ? "bg-orange-600 border-orange-500 text-white"
-              : isDark
-                ? "bg-zinc-900 border-white/[0.12] text-zinc-100 hover:bg-zinc-800"
-                : "bg-zinc-100 border-black/[0.12] text-zinc-900 hover:bg-zinc-200",
+            "min-h-[40px] px-2.5 rounded-xl border font-mono text-[10px] sm:text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+            isDark
+              ? "bg-zinc-900 border-white/[0.12] text-zinc-100 hover:bg-zinc-800"
+              : "bg-zinc-100 border-black/[0.12] text-zinc-900 hover:bg-zinc-200",
           )}
         >
-          <MapPin size={13} className="shrink-0" />
-          <span>{showInteractiveMap ? "Hide Map" : "Pin on Satellite"}</span>
+          <MapPin size={13} className="shrink-0 text-orange-500" />
+          <span>{parsedCoords ? "Adjust Pin" : "Pin on Satellite"}</span>
         </button>
       </div>
 
-      {/* Unified Place / Park / Google Maps Link / Coordinate Search */}
-      <div className="relative">
-        <Search
-          size={15}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50"
-        />
-        <input
-          type="text"
-          value={searchOrLink}
-          onChange={(e) => {
-            const val = e.target.value;
-            setSearchOrLink(val);
-            if (extractCoordsFromMapsUrl(val)) {
-              handleResolvePastedText(val);
-            }
-          }}
-          onPaste={(e) => {
-            const pasted = e.clipboardData?.getData("text")?.trim();
-            if (pasted && handleResolvePastedText(pasted)) {
-              e.preventDefault();
-            }
-          }}
-          placeholder="Search park/address or paste Google Maps URL..."
-          aria-label="Search course location or paste Google Maps URL"
-          className={cn(inputCls, "pl-9 pr-11")}
-        />
-        <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center">
-          {isSearchingPlaces ? (
-            <Loader2
-              size={15}
-              className="animate-spin text-orange-500 mr-2.5"
-            />
-          ) : searchOrLink ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchOrLink("");
-                setPlaceResults([]);
-              }}
-              aria-label="Clear location search"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
-            >
-              <X size={15} />
-            </button>
-          ) : null}
-        </div>
-      </div>
+      {searchInputNode}
 
-      {/* Geocoded Place Suggestions */}
-      {placeResults.length > 0 && (
+      {/* Compact single-line pinned start-block status bar */}
+      {parsedCoords && (
         <div
           className={cn(
-            "rounded-xl border divide-y overflow-hidden",
+            "min-h-[38px] px-2.5 py-1 rounded-xl border flex items-center justify-between gap-2",
             isDark
-              ? "bg-zinc-950 border-white/[0.12] divide-white/[0.06]"
-              : "bg-white border-black/[0.12] divide-black/[0.06]",
+              ? "bg-emerald-500/[0.08] border-emerald-500/30 text-zinc-100"
+              : "bg-emerald-50 border-emerald-300 text-zinc-900",
           )}
         >
-          {placeResults.map((place) => (
-            <button
-              key={place.id}
-              type="button"
-              onClick={() => {
-                const formatted = `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}`;
-                onCoordsChange(formatted);
-                if (place.formattedLocation) {
-                  onLocationChange(place.formattedLocation);
-                } else {
-                  void applyCoordsAndReverseGeocode(place.lat, place.lng);
-                }
-                setSearchOrLink("");
-                setPlaceResults([]);
-                setShowInteractiveMap(true);
-                setStatusMessage(
-                  "Drag the orange pin onto the exact start block.",
-                );
-              }}
-              className={cn(
-                "w-full min-h-[44px] px-3 py-2 flex items-start gap-2 text-left cursor-pointer transition-colors",
-                isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.04]",
-              )}
-            >
-              <MapPin size={14} className="text-orange-500 shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <div className="text-xs font-bold truncate">{place.name}</div>
-                <div className="text-[11px] opacity-65 truncate">
-                  {place.placeName}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* 25m Duplicate Course Proximity Guard (SKILL-035 parity) */}
-      {closestExistingCourse && (
-        <div
-          role="status"
-          className={cn(
-            "rounded-xl border px-3 py-2 text-xs flex items-start gap-2",
-            isDark
-              ? "bg-amber-500/12 border-amber-500/35 text-amber-200"
-              : "bg-amber-50 border-amber-400/50 text-amber-950",
-          )}
-        >
-          <AlertCircle size={14} className="text-amber-500 shrink-0 mt-0.5" />
-          <span className="leading-snug">
-            Existing course {closestExistingCourse.meters}m away:{" "}
-            <strong className="font-display uppercase">
-              {closestExistingCourse.name}
-            </strong>
-            {closestExistingCourse.length
-              ? ` (${closestExistingCourse.length})`
-              : ""}{" "}
-            — verify this is a distinct start/stop line.
+          <span className="min-w-0 inline-flex items-center gap-1.5 font-mono text-[11px] font-bold truncate tabular-nums">
+            <MapPin size={13} className="text-emerald-500 shrink-0" />
+            <span className="truncate">{parsedCoords.formatted}</span>
           </span>
-        </div>
-      )}
-
-      {/* Interactive Satellite Start-Block Pin Map */}
-      {showInteractiveMap && (
-        <div className="space-y-1.5">
-          <div className="relative rounded-xl overflow-hidden border border-orange-500/35">
-            <div
-              ref={mapContainerRef}
-              className="w-full h-48 sm:h-52 bg-zinc-900"
-            />
+          <div className="shrink-0 flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() =>
-                setMapStyleMode((m) =>
-                  m === "satellite" ? "street" : "satellite",
-                )
-              }
-              className="absolute top-2 right-2 min-h-[44px] px-2.5 rounded-lg bg-black/80 hover:bg-black/95 border border-white/15 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setInteractiveMapOpen(true)}
+              className="min-h-[28px] px-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer"
             >
-              <Layers size={12} className="text-orange-400" />
-              <span>
-                {mapStyleMode === "satellite" ? "Street" : "Satellite"}
-              </span>
-            </button>
-          </div>
-          <p className={cn("text-[11px] leading-snug px-0.5", bodyTextCls)}>
-            Tap or drag the orange pin onto the exact start block.
-            {nearbyMapPins.length > 0
-              ? " Dark dots mark existing ASR courses nearby."
-              : ""}
-          </p>
-        </div>
-      )}
-
-      {/* Collapsed Static Satellite Preview Card */}
-      {!showInteractiveMap && staticPinPreviewUrl && (
-        <div className="relative overflow-hidden rounded-xl border border-orange-500/35">
-          <img
-            src={staticPinPreviewUrl}
-            alt="Pinned course start-block satellite preview"
-            referrerPolicy="no-referrer"
-            className="w-full h-24 object-cover"
-          />
-          <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowInteractiveMap(true)}
-              className="min-h-[44px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
-            >
-              <MapPin size={12} />
-              <span>Adjust Pin</span>
+              Refine
             </button>
             {verifyPinMapsUrl && (
               <a
                 href={verifyPinMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] px-2.5 rounded-lg bg-black/80 hover:bg-black/95 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1"
+                className={cn(
+                  "min-h-[28px] px-2 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1",
+                  isDark
+                    ? "bg-zinc-950 border-white/15 text-zinc-200 hover:bg-zinc-900"
+                    : "bg-white border-black/15 text-zinc-800 hover:bg-zinc-100",
+                )}
               >
                 <span>Maps</span>
-                <ExternalLink size={11} />
+                <ExternalLink size={10} />
               </a>
             )}
           </div>
         </div>
       )}
 
+      {proximityAlertNode}
+
       {statusMessage && (
         <p
           role="status"
           className={cn(
-            "text-[11px] leading-snug px-0.5 flex items-center gap-1.5",
+            "text-[11px] leading-snug px-0.5 flex items-center gap-1.5 truncate",
             bodyTextCls,
           )}
         >
           {isReverseGeocoding && (
             <Loader2 size={12} className="animate-spin text-orange-500 shrink-0" />
           )}
-          <span>{statusMessage}</span>
+          <span className="truncate">{statusMessage}</span>
         </p>
       )}
 
-      {/* City, Country + Optional Raw GPS Coordinate Override */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {/* City, Country + Optional Raw GPS Coordinate Override (single 2-col row on all viewports) */}
+      <div className="grid grid-cols-2 gap-2">
         <input
           type="text"
           value={locationInput}
           onChange={(e) => onLocationChange(e.target.value)}
-          placeholder="City, Country (auto-filled from pin)"
+          placeholder="City, Country"
           aria-label="City and country"
           className={inputCls}
         />
@@ -764,11 +843,11 @@ export function CoursePinPicker({
               if (p) {
                 onCoordsChange(p.formatted);
                 if (!locationInput.trim()) {
-                  void applyCoordsAndReverseGeocode(p.lat, p.lng);
+                  void applyCoordsAndReverseGeocode(p.lat, p.lng, "");
                 }
               }
             }}
-            placeholder="GPS (e.g. 39.739200, -104.990300)"
+            placeholder="39.7392, -104.9903"
             aria-label="GPS coordinates"
             className={cn(inputCls, "font-mono")}
           />
@@ -777,14 +856,14 @@ export function CoursePinPicker({
             type="button"
             onClick={() => setShowRawCoordsInput(true)}
             className={cn(
-              "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              "min-h-[42px] px-2.5 rounded-xl border font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
               isDark
                 ? "bg-zinc-900/60 border-white/[0.08] text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900"
                 : "bg-zinc-100/70 border-black/[0.08] text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/70",
             )}
           >
             <ClipboardPaste size={12} className="text-orange-500 shrink-0" />
-            <span>Type Raw Lat / Lng</span>
+            <span className="truncate">Raw Lat / Lng</span>
           </button>
         )}
       </div>

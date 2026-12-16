@@ -750,7 +750,7 @@ describe("Activity consistency streaks & audit post templates", () => {
       checkpointCount: 5,
     });
 
-    expect(template).toContain("Athlete: Joey Adrian");
+    expect(template).toContain("Player: Joey Adrian");
     expect(template).toContain("Course: TIVOLI");
     expect(template).toContain("Location: Denver, CO, USA");
     expect(template).toContain("Time: 14.20");

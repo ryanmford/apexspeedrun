@@ -1176,7 +1176,7 @@ export const CourseDetails = React.memo(
             const athleteProfile = rec.pKey ? atMet[rec.pKey] : undefined;
             return {
               athleteName: String(
-                athleteProfile?.name || rec.name || rec.athlete || "Athlete",
+                athleteProfile?.name || rec.name || rec.athlete || "Player",
               ),
               flags: athleteProfile ? getCombinedFlags(athleteProfile) : "",
               timeSec: Number(rec.time || 0),

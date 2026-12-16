@@ -1512,14 +1512,14 @@ export function ASRStopwatchTool({
 
             <div className="flex items-center gap-1 shrink-0">
               {netRunSec !== null && (
-                <div className="inline-flex items-stretch h-5 rounded border border-emerald-500/40 bg-emerald-500/15 overflow-hidden">
+                <div className="inline-flex items-stretch h-7 rounded-lg border border-emerald-500/40 bg-emerald-500/15 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => {
                       if (stopSec !== null) seekTo(stopSec, false);
                     }}
                     title="Net elapsed run time (Start to Stop) — click to jump to Stop"
-                    className="px-1.5 font-mono tabular-nums text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer whitespace-nowrap"
+                    className="px-2 font-mono tabular-nums text-xs font-bold text-emerald-300 hover:text-white cursor-pointer whitespace-nowrap"
                   >
                     {formatAnnotatorTimer(netRunSec)}
                   </button>
@@ -1527,11 +1527,11 @@ export function ASRStopwatchTool({
                     type="button"
                     onClick={handleLogTimedRun}
                     aria-label="Log timed run"
-                    title="Log timed run"
-                    className="px-1 border-l border-emerald-500/30 text-[10px] font-semibold text-white hover:bg-emerald-500/25 inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                    title="Send exact run time & video clip to Log a Run"
+                    className="px-2 bg-orange-600 hover:bg-orange-500 text-[11px] font-mono font-black uppercase tracking-wider text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
                   >
-                    <span>Log</span>
-                    <ArrowUpRight size={10} />
+                    <span>Log Run</span>
+                    <ArrowUpRight size={11} />
                   </button>
                 </div>
               )}

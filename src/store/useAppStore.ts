@@ -25,6 +25,9 @@ export interface PendingLabHandoff {
   file: File;
   tool: "timer" | "checkpoints";
   courseName?: string;
+  label?: string;
+  startSec?: number | null;
+  stopSec?: number | null;
 }
 
 export interface SubmitContext {

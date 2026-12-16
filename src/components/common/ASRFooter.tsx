@@ -72,8 +72,8 @@ export const ASRFooter = React.memo(() => {
             and verification records required to compute public leaderboards.
           </p>
           <p>
-            Your data is never sold. Raw videos submitted for community audit in
-            Apex Skool are public record. Contact the league administrators to
+            Your data is never sold. Raw videos submitted to APEX SPEED RUN for
+            verification are public record. Contact the league administrators to
             request profile removal.
           </p>
         </div>

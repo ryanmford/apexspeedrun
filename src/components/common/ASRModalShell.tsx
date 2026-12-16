@@ -14,6 +14,7 @@ interface ASRModalShellProps {
   theme: "light" | "dark";
   maxWidthClass?: string;
   zLayer?: string;
+  headerLeft?: React.ReactNode;
   headerRight?: React.ReactNode;
   footer?: React.ReactNode;
   hideHeader?: boolean;
@@ -33,6 +34,7 @@ export const ASRModalShell = ({
   theme,
   maxWidthClass = "max-w-lg",
   zLayer = "z-[200]",
+  headerLeft,
   headerRight,
   footer,
   hideHeader = false,
@@ -86,7 +88,8 @@ export const ASRModalShell = ({
       role={isMinimized ? undefined : "dialog"}
       aria-modal={isMinimized ? undefined : "true"}
       aria-hidden={isMinimized ? "true" : undefined}
-      aria-labelledby={!isMinimized && title ? titleId : undefined}
+      aria-labelledby={!isMinimized && title && !headerLeft ? titleId : undefined}
+      aria-label={!isMinimized && title && headerLeft ? title : undefined}
     >
       <div
         ref={backdropRef}
@@ -110,7 +113,7 @@ export const ASRModalShell = ({
         {/* Mobile grab bar */}
         <div
           data-swipe-handle="true"
-          className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0 touch-none"
+          className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0 touch-none"
         >
           <div
             className={cn(
@@ -124,28 +127,34 @@ export const ASRModalShell = ({
           <div
             data-swipe-handle="true"
             className={cn(
-              "flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 border-b shrink-0 max-sm:touch-none",
+              "flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 border-b shrink-0 max-sm:touch-none",
               theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
             )}
           >
-            <div className="min-w-0">
-              {title && (
-                <h2
-                  id={titleId}
-                  className="font-display text-base sm:text-lg font-black tracking-tight uppercase leading-tight"
-                >
-                  {title}
-                </h2>
-              )}
-              {subtitle && (
-                <p
-                  className={cn(
-                    "text-xs mt-0.5 leading-snug",
-                    theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+            <div className="min-w-0 flex-1">
+              {headerLeft ? (
+                headerLeft
+              ) : (
+                <>
+                  {title && (
+                    <h2
+                      id={titleId}
+                      className="font-display text-base sm:text-lg font-black tracking-tight uppercase leading-tight"
+                    >
+                      {title}
+                    </h2>
                   )}
-                >
-                  {subtitle}
-                </p>
+                  {subtitle && (
+                    <p
+                      className={cn(
+                        "text-xs mt-0.5 leading-snug",
+                        theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+                      )}
+                    >
+                      {subtitle}
+                    </p>
+                  )}
+                </>
               )}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -156,7 +165,7 @@ export const ASRModalShell = ({
                 disabled={preventDismiss && !onBlockedDismiss}
                 aria-label="Close modal"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed",
+                  "min-w-[44px] min-h-[44px] -mr-1 flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed",
                   theme === "dark"
                     ? "text-zinc-400 hover:text-white hover:bg-white/10"
                     : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
@@ -176,7 +185,7 @@ export const ASRModalShell = ({
         {footer && (
           <div
             className={cn(
-              "shrink-0 border-t px-4 sm:px-6 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:py-3.5",
+              "shrink-0 border-t px-3.5 sm:px-5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:py-3",
               theme === "dark"
                 ? "border-white/[0.08] bg-zinc-950"
                 : "border-black/[0.08] bg-white",

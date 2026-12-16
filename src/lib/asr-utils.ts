@@ -2440,7 +2440,7 @@ export const buildAuditPostTemplate = (opts: {
   checkpointCount?: number;
 }): string => {
   const lines: string[] = [
-    `Athlete: ${opts.athleteName?.trim() || "[Your Name]"}`,
+    `Player: ${opts.athleteName?.trim() || "[Your Name]"}`,
     `Course: ${opts.courseName?.trim() || "[Course Name]"}`,
   ];
   if (opts.division === "M" || opts.division === "F") {

@@ -467,7 +467,7 @@ export const PlayerDetails = React.memo(
       setModalStoryAction({
         label: isSetterStoryContext
           ? "9:16 Setter Story"
-          : "9:16 Athlete Story",
+          : "9:16 Player Story",
         status: storyStatus,
         onTrigger: () => {
           void exportStoryRef.current();
@@ -1586,7 +1586,7 @@ export const PlayerDetails = React.memo(
                     <ASREmptyState
                       theme={theme}
                       title="No verified sets"
-                      message="No official courses set by this athlete yet."
+                      message="No official courses set by this player yet."
                     />
                   )}
                 </InspectorTabContainer>

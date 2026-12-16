@@ -74,10 +74,10 @@ export function getSubmitApiUrl(apiPath: string): string {
 }
 
 export function getSubmitRequestTimeoutMs(
-  sameOriginMs = 25_000,
-  externalOriginMs = 55_000,
+  sameOriginMs = 55_000,
+  externalOriginMs = 60_000,
 ): number {
-  return getSubmitApiOrigin() ? externalOriginMs : sameOriginMs;
+  return getSubmitApiOrigin() ? externalOriginMs : Math.max(sameOriginMs, 55_000);
 }
 
 export function isStaticDeployWithoutApi(): boolean {
@@ -235,16 +235,13 @@ export function getCachedSubmitCapabilities(): {
       // ignore storage errors
     }
   }
-  if (getSubmitApiOrigin()) {
-    return {
-      capabilities: {
-        ...DEFAULT_SUBMIT_CAPABILITIES,
-        directUpload: true,
-      },
-      isHydrated: false,
-    };
-  }
-  return { capabilities: DEFAULT_SUBMIT_CAPABILITIES, isHydrated: false };
+  return {
+    capabilities: {
+      ...DEFAULT_SUBMIT_CAPABILITIES,
+      directUpload: true,
+    },
+    isHydrated: false,
+  };
 }
 
 export function prefetchSubmitCapabilities(
@@ -267,9 +264,8 @@ export function prefetchSubmitCapabilities(
 
   const run = (async (): Promise<SubmitCapabilities | null> => {
     try {
-      const isExternalApi = Boolean(getSubmitApiOrigin());
-      const timeoutMs = isExternalApi ? 60_000 : 15_000;
-      const maxAttempts = isExternalApi ? 2 : 1;
+      const timeoutMs = 60_000;
+      const maxAttempts = 2;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
@@ -474,14 +470,14 @@ export function parseAndValidateRunTime(
   raw: string | number | null | undefined,
 ): { ok: true; seconds: number; formatted: string } | { ok: false; error: string } {
   if (raw === null || raw === undefined || String(raw).trim() === "") {
-    return { ok: false, error: "Enter your run time in seconds (e.g. 14.20)." };
+    return { ok: false, error: "Enter your time in seconds (e.g. 14.20)." };
   }
   const num = cleanNumeric(raw);
   if (num === null || !Number.isFinite(num) || num <= 0) {
-    return { ok: false, error: "Enter a valid run time in seconds (e.g. 14.20)." };
+    return { ok: false, error: "Enter a valid time in seconds (e.g. 14.20)." };
   }
   if (num < 0.5 || num > 600) {
-    return { ok: false, error: "Run time must be between 0.50s and 600.00s." };
+    return { ok: false, error: "Time must be between 0.50s and 600.00s." };
   }
   const rounded = Number(num.toFixed(2));
   return {

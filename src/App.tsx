@@ -82,6 +82,7 @@ import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
 import { hasBlockingModalForSearch } from "./hooks/useModalBehavior";
 import { preloadRouteChunk } from "./lib/route-preload";
+import { prefetchSubmitCapabilities } from "./lib/submission-utils";
 
 import {
   CONFIG,
@@ -278,21 +279,24 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     }
   }, [isSearchOpen]);
 
-  // Warm ASRGlobalSearch chunk during browser idle time on fast connections
+  // Warm ASRGlobalSearch chunk & direct-upload capabilities during browser idle time
   useEffect(() => {
-    if (typeof window === "undefined" || isSlowConnection()) return;
+    if (typeof window === "undefined") return;
+    const warm = () => {
+      void prefetchSubmitCapabilities();
+      if (!isSlowConnection()) {
+        preloadRouteChunk("search");
+      }
+    };
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(
-        () => preloadRouteChunk("search"),
-        { timeout: 2500 },
-      );
+      const idleId = win.requestIdleCallback(warm, { timeout: 2500 });
       return () => win.cancelIdleCallback?.(idleId);
     }
-    const timer = window.setTimeout(() => preloadRouteChunk("search"), 1800);
+    const timer = window.setTimeout(warm, 1800);
     return () => window.clearTimeout(timer);
   }, []);
 

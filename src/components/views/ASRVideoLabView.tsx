@@ -179,16 +179,42 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
 
   useEffect(() => {
     if (!pendingLabHandoff) return;
+    const hasTimingMarks =
+      typeof pendingLabHandoff.startSec === "number" ||
+      typeof pendingLabHandoff.stopSec === "number";
     if (pendingLabHandoff.tool === "checkpoints") {
       setPendingCheckpointFile(pendingLabHandoff.file);
       if (pendingLabHandoff.courseName) {
         setPendingCheckpointCourse(pendingLabHandoff.courseName);
       }
+      if (hasTimingMarks) {
+        setPendingCheckpointMarks({
+          startSec: pendingLabHandoff.startSec ?? null,
+          stopSec: pendingLabHandoff.stopSec ?? null,
+        });
+      }
       if (activeTool !== "checkpoints") {
         navigateToTool("checkpoints");
       }
     } else {
-      setPendingTimerFile(pendingLabHandoff.file);
+      if (hasTimingMarks || pendingLabHandoff.courseName || pendingLabHandoff.label) {
+        setPromotedTimerClip({
+          file: pendingLabHandoff.file,
+          objectUrl: "",
+          filename: pendingLabHandoff.file.name,
+          meta: null,
+          durationSec: 0,
+          width: 1920,
+          height: 1080,
+          fps: 60,
+          startSec: pendingLabHandoff.startSec ?? null,
+          stopSec: pendingLabHandoff.stopSec ?? null,
+          label: pendingLabHandoff.label,
+          courseName: pendingLabHandoff.courseName,
+        });
+      } else {
+        setPendingTimerFile(pendingLabHandoff.file);
+      }
       if (activeTool !== "timer") {
         navigateToTool("timer");
       }

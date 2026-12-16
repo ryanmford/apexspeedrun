@@ -285,10 +285,10 @@ async function run() {
       ogFile: "rankings.png",
       ogHeadline: "GLOBAL RANKINGS",
       ogTitle: "GLOBAL RANKINGS",
-      ogSubline: "ATHLETES · SETTERS · GYMS · TEAMS",
+      ogSubline: "PLAYERS · SETTERS · GYMS · TEAMS",
       ogEyebrow: "LEADERBOARDS",
       title: "GLOBAL RANKINGS — APEX SPEED RUN",
-      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
+      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour players, setters, teams, and gyms.`,
       canonicalUrl: `${BASE_URL}/rankings`,
     },
     {
@@ -405,7 +405,7 @@ async function run() {
       segments: ["stats"],
       title: "GLOBAL RANKINGS — APEX SPEED RUN",
       ogTitle: "GLOBAL RANKINGS",
-      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
+      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour players, setters, teams, and gyms.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
     },
@@ -429,7 +429,7 @@ async function run() {
       segments: ["teams"],
       title: "TEAMS & GYMS — APEX SPEED RUN",
       ogTitle: "TEAMS & GYMS",
-      description: `Official speed parkour team and gym standings across ${totalPlayers} athletes and ${totalCourses} verified courses.`,
+      description: `Official speed parkour team and gym standings across ${totalPlayers} players and ${totalCourses} verified courses.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
     },
@@ -437,7 +437,7 @@ async function run() {
       segments: ["gyms"],
       title: "GYMS — APEX SPEED RUN",
       ogTitle: "GYMS",
-      description: `Official speed parkour gym standings across ${totalPlayers} athletes and ${totalCourses} verified courses.`,
+      description: `Official speed parkour gym standings across ${totalPlayers} players and ${totalCourses} verified courses.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
     },
@@ -445,7 +445,7 @@ async function run() {
       segments: ["players"],
       title: "GLOBAL RANKINGS — APEX SPEED RUN",
       ogTitle: "GLOBAL RANKINGS",
-      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`,
+      description: `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour players, setters, teams, and gyms.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
     },
@@ -453,7 +453,7 @@ async function run() {
       segments: ["regions"],
       title: "REGIONS — APEX SPEED RUN",
       ogTitle: "REGIONS",
-      description: `Verified speed parkour courses and athletes across ${totalCountries} countries.`,
+      description: `Verified speed parkour courses and players across ${totalCountries} countries.`,
       canonicalUrl: `${BASE_URL}/rankings`,
       ogFile: "rankings.png",
     },
@@ -648,7 +648,7 @@ async function run() {
     const pngBuffer = await generateOgPngBuffer({
       title,
       desc,
-      eyebrow: "ATHLETE PROFILE",
+      eyebrow: "PLAYER PROFILE",
       fontData,
       type: "player",
       stats,
@@ -969,7 +969,7 @@ async function run() {
     const pureRegionTitle = `${reg.flag ? `${reg.flag} ` : ""}${reg.name.toUpperCase()}`;
     const title = `${pureRegionTitle} — APEX SPEED RUN`;
     const ogSubline = `COURSES: ${reg.courses} · VERIFIED RUNS: ${Math.round(reg.runs)}`;
-    const desc = `Explore verified speed parkour courses and athletes in ${reg.name} on Apex Speed Run.`;
+    const desc = `Explore verified speed parkour courses and players in ${reg.name} on Apex Speed Run.`;
     const mapImageDataUri = await getMapBackground(
       backdropLookup.getCountryCoords(reg.name),
       { cacheDir: ogBackdropCacheDir },

@@ -496,11 +496,11 @@ export function resolvePageMeta(
         ogTitle = "GLOBAL RANKINGS";
         ogHeadline = "GLOBAL RANKINGS";
         ogEyebrow = "LEADERBOARDS";
-        ogSubline = "ATHLETES · SETTERS · GYMS · TEAMS";
+        ogSubline = "PLAYERS · SETTERS · GYMS · TEAMS";
         ogStats = globalOgStats;
         description =
           totalPlayers > 0
-            ? `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour athletes, setters, teams, and gyms.`
+            ? `Official Locomotive Quotient (LQ) rankings for ${totalPlayers} speed parkour players, setters, teams, and gyms.`
             : "Global speed parkour leaderboards, Locomotive Quotient (LQ) ratings, setters, teams, and regions.";
       } else if (section === "setters") {
         title = "COURSE SETTERS — APEX SPEED RUN";
@@ -599,7 +599,7 @@ export function resolvePageMeta(
           title: "PLAYER NOT FOUND — APEX SPEED RUN",
           ogTitle: "PLAYER NOT FOUND",
           ogHeadline: "PLAYER NOT FOUND",
-          description: "This athlete profile could not be found on Apex Speed Run.",
+          description: "This player profile could not be found on Apex Speed Run.",
           jsonLd: defaultJsonLd,
           notFound: true,
         };
@@ -610,7 +610,7 @@ export function resolvePageMeta(
       title = `${titlePrefix}${player.name.toUpperCase()}`;
       ogTitle = title;
       ogHeadline = title;
-      ogEyebrow = isAllTime ? "ATHLETE PROFILE" : "2026 SEASON";
+      ogEyebrow = isAllTime ? "PLAYER PROFILE" : "2026 SEASON";
 
       const leaderboards = isAllTime
         ? state.playerLB_AT
@@ -933,7 +933,7 @@ export function resolvePageMeta(
         regionCoursesCount > 0
           ? `COURSES: ${regionCoursesCount} · VERIFIED RUNS: ${Math.round(regionRunsCount)}`
           : "VERIFIED SPEED PARKOUR REGION";
-      description = `Explore verified speed parkour courses and athletes in ${regionName} on Apex Speed Run.`;
+      description = `Explore verified speed parkour courses and players in ${regionName} on Apex Speed Run.`;
       if (regionCoursesCount > 0) {
         ogStats = [
           { value: String(regionCoursesCount), label: "COURSES" },

@@ -513,7 +513,7 @@ export const ASRGlobalSearch = React.memo(
             id: "jump-rankings",
             section: "Quick jumps",
             label: "Stats",
-            meta: "Players, setters, teams & Hall of Fame",
+            meta: "Players, setters, teams, & Hall of Fame",
             icon: <Trophy size={15} className="opacity-65" />,
             prefetchRouteKey: "rankings",
             onSelect: () => {
@@ -546,7 +546,7 @@ export const ASRGlobalSearch = React.memo(
             id: "jump-hof",
             section: "Quick jumps",
             label: "Hall of Fame (HOF)",
-            meta: "All-time milestones, streaks & country medals",
+            meta: "All-time milestones, streaks, & country medals",
             icon: <Trophy size={15} className="text-orange-500" />,
             prefetchRouteKey: "hof",
             onSelect: () => {
@@ -557,7 +557,7 @@ export const ASRGlobalSearch = React.memo(
             id: "jump-video-lab",
             section: "Quick jumps",
             label: "ASR Video Lab",
-            meta: "Stopwatch, run compare & checkpoint overlays",
+            meta: "Stopwatch, run compare, & checkpoint overlays",
             icon: <Video size={15} className="text-emerald-500" />,
             prefetchRouteKey: "lab",
             onSelect: () => {
@@ -568,7 +568,7 @@ export const ASRGlobalSearch = React.memo(
             id: "jump-submit",
             section: "Quick jumps",
             label: "Submit a run or course",
-            meta: "Raw video proof & Apex Skool audit",
+            meta: "Upload raw video proof or set a new course",
             icon: <Plus size={15} className="text-zinc-800 dark:text-white" />,
             prefetchRouteKey: "submit",
             onSelect: () => {
@@ -636,7 +636,7 @@ export const ASRGlobalSearch = React.memo(
         id: "jump-video-lab",
         section: "Quick jumps",
         label: "ASR Video Lab",
-        meta: "Stopwatch, run compare & checkpoint overlays",
+        meta: "Stopwatch, run compare, & checkpoint overlays",
         icon: <Video size={15} className="text-emerald-500" />,
         prefetchRouteKey: "lab",
         onSelect: () => {
@@ -776,7 +776,7 @@ export const ASRGlobalSearch = React.memo(
         );
         out.push({
           id: `player-${p.pKey || p.name}`,
-          section: "Athletes",
+          section: "Players",
           label: p.name,
           meta: `${Number(p.rating || 0).toFixed(2)} LQ · ${p.runs || 0} runs`,
           icon: <User size={15} className="text-orange-400" />,
@@ -841,8 +841,8 @@ export const ASRGlobalSearch = React.memo(
       if (matchedPlayers.length > 10) {
         out.push({
           id: `player-overflow-${q}`,
-          section: "Athletes",
-          label: `View all ${matchedPlayers.length} matching athletes in stats`,
+          section: "Players",
+          label: `View all ${matchedPlayers.length} matching players in stats`,
           meta: `Filter stats by "${trimmed}"`,
           icon: <Users size={15} className="text-orange-400" />,
           onSelect: () => {
@@ -1263,7 +1263,7 @@ export const ASRGlobalSearch = React.memo(
                 <ASREmptyState
                   theme={theme}
                   title="NO RESULTS FOUND"
-                  message="Try a course, athlete, setter, team, or city."
+                  message="Try a course, player, setter, team, or city."
                 />
               </div>
             )}

@@ -790,7 +790,7 @@ export const ASRCompareDrawer = React.memo(
 
             <div className="text-[10px] font-black uppercase tracking-widest opacity-50 px-1">
               {searchQuery.trim()
-                ? "Matching Athletes"
+                ? "Matching Players"
                 : "Closest LQ Rivals"}
             </div>
 
@@ -842,7 +842,7 @@ export const ASRCompareDrawer = React.memo(
                 <div className="col-span-full">
                   <ASREmptyState
                     theme={theme}
-                    title="No matching athletes"
+                    title="No matching players"
                     message="Try another name or clear your search."
                   />
                 </div>
@@ -856,7 +856,7 @@ export const ASRCompareDrawer = React.memo(
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                 <div className="min-w-0">
                   <div className="text-[10px] font-black uppercase tracking-widest text-orange-500">
-                    Athlete A
+                    Player A
                   </div>
                   <div className="text-xs font-black uppercase truncate mt-0.5">
                     {baseRecord.name}
@@ -898,7 +898,7 @@ export const ASRCompareDrawer = React.memo(
 
                 <div className="min-w-0 text-right">
                   <div className="text-[10px] font-black uppercase tracking-widest text-emerald-500">
-                    Athlete B
+                    Player B
                   </div>
                   <button
                     type="button"
@@ -1343,7 +1343,7 @@ export const ASRCompareDrawer = React.memo(
                     <ASREmptyState
                       theme={theme}
                       title="No shared courses"
-                      message="No overlapping courses logged between these two athletes yet."
+                      message="No overlapping courses logged between these two players yet."
                     />
                   )
                 ) : (

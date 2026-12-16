@@ -605,7 +605,7 @@ export function getOgImageSvg(
   const accentHex = visualOpts?.accentHex || "#f4792f";
   const accentLightHex = visualOpts?.accentLightHex || "#f99b52";
   const defaultEyebrow =
-    type === "course" ? "SPEED COURSE" : type === "player" ? "ATHLETE PROFILE" : "";
+    type === "course" ? "SPEED COURSE" : type === "player" ? "PLAYER PROFILE" : "";
   const eyebrowText = String(visualOpts?.eyebrow ?? defaultEyebrow).trim();
 
   const safeTitle = clampOgText(title, 54);

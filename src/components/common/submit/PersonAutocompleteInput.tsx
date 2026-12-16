@@ -19,6 +19,7 @@ interface PersonAutocompleteInputProps {
   inputCls: string;
   className?: string;
   showClear?: boolean;
+  dropdownPlacement?: "bottom" | "top";
 }
 
 export function PersonAutocompleteInput({
@@ -34,6 +35,7 @@ export function PersonAutocompleteInput({
   inputCls,
   className,
   showClear = true,
+  dropdownPlacement = "bottom",
 }: PersonAutocompleteInputProps) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -185,7 +187,8 @@ export function PersonAutocompleteInput({
           id={listboxId}
           role="listbox"
           className={cn(
-            "absolute left-0 right-0 z-30 mt-1 rounded-xl border divide-y overflow-hidden shadow-xl",
+            "absolute left-0 right-0 z-40 max-h-44 overflow-y-auto rounded-xl border divide-y shadow-2xl",
+            dropdownPlacement === "top" ? "bottom-full mb-1" : "top-full mt-1",
             isDark
               ? "bg-zinc-950 border-white/[0.12] divide-white/[0.06] text-zinc-100"
               : "bg-white border-black/[0.12] divide-black/[0.06] text-zinc-900",

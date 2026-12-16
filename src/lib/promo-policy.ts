@@ -249,7 +249,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       id: "parkour-skool",
       tier: "free",
       title: "Apex Parkour Skool",
-      subtitle: "Free community, training library & run audits",
+      subtitle: "Free community, training programs, & live coaching calls",
       href: appendPromoUtm(CONFIG.SKOOL_LINK, "parkour-skool", scope),
       icon: "network",
       accent: "orange",
@@ -285,7 +285,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       subtitle:
         scope === "course"
           ? "Open this spot on Apex Parkour World"
-          : "Unified career levels, spots & coaches",
+          : "Unified career levels, spots, & coaches",
       href: apwHref,
       icon: "globe",
       accent: "zinc",

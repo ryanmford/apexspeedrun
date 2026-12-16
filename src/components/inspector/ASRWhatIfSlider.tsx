@@ -537,7 +537,7 @@ export const ASRWhatIfSlider = ({
               </div>
               <button
                 type="button"
-                aria-label="Clear simulated athlete"
+                aria-label="Clear simulated player"
                 onClick={() => {
                   userDismissedPinnedRef.current = true;
                   setSelectedAthlete(null);
@@ -608,7 +608,7 @@ export const ASRWhatIfSlider = ({
                     ))
                   ) : (
                     <div className="p-3 text-xs opacity-50 text-center font-medium">
-                      No athletes found.
+                      No players found.
                     </div>
                   )}
                 </div>

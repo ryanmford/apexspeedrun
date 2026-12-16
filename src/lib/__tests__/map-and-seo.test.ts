@@ -1306,7 +1306,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       division: "F",
       videoUrl: "https://drive.google.com/file/d/example123/view",
     });
-    expect(fullAuditPost).toContain("Athlete: Taylor Greene");
+    expect(fullAuditPost).toContain("Player: Taylor Greene");
     expect(fullAuditPost).toContain("Division: Women's");
     expect(fullAuditPost).toContain("Time: 16.50");
     expect(fullAuditPost).not.toContain("Time: 16.50s");

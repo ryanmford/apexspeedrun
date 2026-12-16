@@ -143,14 +143,14 @@ function ToolStagePreview({
           <div className="relative overflow-hidden ring-1 ring-inset ring-white/10">
             <ResilientPosterImage
               src="/posters/lab-compare-a.webp"
-              alt="Faster athlete run frame in side-by-side comparison"
+              alt="Faster player run frame in side-by-side comparison"
               className="w-full h-full object-cover object-center opacity-95 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
             />
           </div>
           <div className="relative overflow-hidden ring-1 ring-inset ring-white/10">
             <ResilientPosterImage
               src="/posters/lab-compare-b.webp"
-              alt="Trailing athlete run frame 4 frames behind in side-by-side comparison"
+              alt="Trailing player run frame 4 frames behind in side-by-side comparison"
               className="w-full h-full object-cover object-center opacity-95 group-hover:scale-[1.03] transition-transform duration-200 ease-out motion-reduce:transform-none"
             />
           </div>
@@ -362,7 +362,7 @@ export function VideoLabHubLanding({
             Cut speed runs in seconds.
           </h1>
           <p className="text-xs sm:text-base text-zinc-400 leading-snug sm:leading-relaxed max-w-xl">
-            Time a run, compare athletes, or mark official course rules.
+            Time a run, compare players, or mark official course rules.
           </p>
           {sessionClip && (
             <div

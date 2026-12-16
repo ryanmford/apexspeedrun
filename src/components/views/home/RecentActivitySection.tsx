@@ -286,7 +286,7 @@ export const RecentActivitySection = React.memo(
                               >
                                 <button
                                   type="button"
-                                  aria-label={`View athlete profile for ${playerName}`}
+                                  aria-label={`View player profile for ${playerName}`}
                                   onFocus={() => {
                                     if (runPlayerKey)
                                       prefetchPlayerDetail(runPlayerKey);

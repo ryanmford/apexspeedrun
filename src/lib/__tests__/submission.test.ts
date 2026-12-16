@@ -9,11 +9,14 @@ import { processLiveFeedData, processSetListData } from "../asr-data";
 import { cleanNumeric, normalizeName } from "../asr-utils";
 import { buildProductionCsp, isPrivateOrLoopbackHost } from "../server-utils";
 import {
+  __resetSubmitCapabilitiesCacheForTests,
   checkRunTimeAgainstClipDuration,
   computeRunIncentivePreview,
   createSubmissionId,
   extractCoordsFromMapsUrl,
   findNearbyCourses,
+  getCachedSubmitCapabilities,
+  getSubmitRequestTimeoutMs,
   hasCommaSeparatedToken,
   matchesCourseReceipt,
   parseAndValidateRunTime,
@@ -24,7 +27,11 @@ import {
   validateAndNormalizeVideoUrl,
   type LocalSubmissionReceipt,
 } from "../submission-utils";
-import { parseIso6709Coords, parseMp4MoovMetadata } from "../video-metadata";
+import {
+  parseIso6709Coords,
+  parseMp4MoovMetadata,
+  snapDetectedVideoFps,
+} from "../video-metadata";
 
 describe("Speed Run In-App Video Submission Pipeline", () => {
   describe("cleanNumeric formula-safe pending/rejected isolation", () => {
@@ -367,5 +374,229 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
         expect(composeCourseRating(base, modifier)).toBe(tier.value);
       }
     });
+
+    it("defaults unhydrated submit capabilities optimistically to directUpload: true and enforces cold-start-tolerant timeouts", () => {
+      __resetSubmitCapabilitiesCacheForTests();
+      try {
+        window.localStorage?.removeItem("asr_speed_submit_capabilities_v1");
+      } catch {
+        // ignore in node environment without localStorage
+      }
+      const initial = getCachedSubmitCapabilities();
+      expect(initial.isHydrated).toBe(false);
+      expect(initial.capabilities.directUpload).toBe(true);
+      expect(getSubmitRequestTimeoutMs()).toBeGreaterThanOrEqual(55_000);
+      expect(getSubmitRequestTimeoutMs(18_000)).toBeGreaterThanOrEqual(55_000);
+    });
+
+    it("enforces zero text truncation on SubmitConfirmation, cohesive receipt isolation header + separate Skool card, labeled Date + Optional row without Today/Yest buttons, and QuickFrameTimerMarks handoff", async () => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const readSrc = (rel: string) =>
+        fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+
+      const confirmationSrc = readSrc(
+        "src/components/common/submit/SubmitConfirmation.tsx",
+      );
+      expect(confirmationSrc).not.toMatch(/\btruncate\b/);
+      expect(confirmationSrc).not.toMatch(/\bline-clamp-/);
+      expect(confirmationSrc).not.toContain("SKOOL_AUDIT");
+      expect(confirmationSrc).toContain("CONFIG.SKOOL_LINK");
+      expect(confirmationSrc).toContain(
+        "Saved to the ASR master ledger, isolated from live leaderboards until verified. Track run status on Home.",
+      );
+      expect(confirmationSrc).toContain("JOIN APEX PARKOUR SKOOL APP");
+      expect(confirmationSrc).toContain(
+        "ASR worldwide community forums, training programs, live calls, and more!",
+      );
+      // Master-ledger isolation status must sit inside the receipt header BEFORE the external Skool card
+      expect(
+        confirmationSrc.indexOf("isolated from live leaderboards until verified"),
+      ).toBeLessThan(confirmationSrc.indexOf("JOIN APEX PARKOUR SKOOL APP"));
+
+      const videoProofSrc = readSrc(
+        "src/components/common/submit/VideoProofField.tsx",
+      );
+      const runFormSrc = readSrc(
+        "src/components/common/submit/SubmitRunForm.tsx",
+      );
+      const courseFormSrc = readSrc(
+        "src/components/common/submit/SubmitCourseForm.tsx",
+      );
+      const submitModalSrc = readSrc(
+        "src/components/common/ASRSubmitModal.tsx",
+      );
+
+      const pinPickerSrc = readSrc(
+        "src/components/common/submit/CoursePinPicker.tsx",
+      );
+
+      expect(videoProofSrc).not.toContain("Uncut start");
+      expect(videoProofSrc).toContain(
+        "Camera roll MP4/MOV · Frame-accurate · {capabilities.maxMb}MB",
+      );
+      expect(videoProofSrc).not.toContain(
+        'cn("text-[11px] truncate", bodyTextCls)',
+      );
+
+      expect(runFormSrc).toContain("QuickFrameTimerModal");
+      expect(runFormSrc).toContain('placeholder="search course name or city..."');
+      expect(pinPickerSrc).toContain('placeholder="search spot or paste Maps URL..."');
+      expect(runFormSrc).toContain('type="date"');
+      expect(runFormSrc).not.toContain("formatLocalYesterdayIsoDate");
+      expect(runFormSrc).not.toContain(">\n          Today\n");
+      expect(runFormSrc).not.toContain(">\n          Yest\n");
+      expect(runFormSrc).not.toContain("optionalSummaryText");
+      expect(runFormSrc).not.toContain('|| "Filmer, Shoes, & Camera"');
+      expect(runFormSrc).not.toContain(">\n            Run Time\n");
+      expect(runFormSrc).toContain(">\n            Time\n");
+      expect(runFormSrc).not.toContain(">\n          Athlete\n");
+      expect(runFormSrc).toContain(">\n          Player\n");
+      expect(runFormSrc).toContain('placeholder="Player name"');
+      expect(runFormSrc).toContain('aria-label="Optional: Filmer, Shoes, & Camera"');
+      expect(runFormSrc).toContain(">Optional info<");
+      expect(runFormSrc).toContain('placeholder="Filmer"');
+      expect(runFormSrc).not.toContain("Filmer (optional)");
+
+      expect(courseFormSrc).toContain("QuickFrameTimerModal");
+      expect(courseFormSrc).toContain('type="date"');
+      expect(courseFormSrc).not.toContain("formatLocalYesterdayIsoDate");
+      expect(courseFormSrc).not.toContain("1st Run Time");
+      expect(courseFormSrc).toContain('placeholder="Player name"');
+      expect(courseFormSrc).not.toContain(">\n                Distance, Surface, &amp; Filmer\n");
+      expect(courseFormSrc).toContain(
+        'aria-label="Optional: Distance, Surface, & Filmer"',
+      );
+      expect(courseFormSrc).toContain(">Optional info<");
+
+      expect(submitModalSrc).toContain("runTimingMarks");
+      expect(submitModalSrc).toContain("courseTimingMarks");
+      expect(submitModalSrc).toContain("completedReceiptImpact");
+      expect(submitModalSrc).toContain("Enter the player's name.");
+    });
+
+    it("parses native clip FPS from MP4 video trak (mdhd + hdlr('vide') + stts) while ignoring audio tracks and snapping NTSC rates", () => {
+      expect(snapDetectedVideoFps(23.976)).toBe(24);
+      expect(snapDetectedVideoFps(29.97)).toBe(30);
+      expect(snapDetectedVideoFps(59.94)).toBe(60);
+      expect(snapDetectedVideoFps(119.88)).toBe(120);
+      expect(snapDetectedVideoFps(240)).toBe(240);
+      expect(snapDetectedVideoFps(0)).toBeUndefined();
+
+      const concatBytes = (...chunks: Uint8Array[]): Uint8Array => {
+        const total = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          out.set(c, offset);
+          offset += c.byteLength;
+        }
+        return out;
+      };
+
+      const buildBox = (type: string, payload: Uint8Array): Uint8Array => {
+        const box = new Uint8Array(8 + payload.byteLength);
+        const dv = new DataView(box.buffer);
+        dv.setUint32(0, box.byteLength, false);
+        for (let i = 0; i < 4; i++) {
+          box[4 + i] = type.charCodeAt(i);
+        }
+        box.set(payload, 8);
+        return box;
+      };
+
+      const buildTrak = (
+        handlerType: "vide" | "soun",
+        timescale: number,
+        sampleCount: number,
+        sampleDelta: number,
+      ): Uint8Array => {
+        const mdhdPayload = new Uint8Array(24);
+        new DataView(mdhdPayload.buffer).setUint32(12, timescale, false);
+        const mdhd = buildBox("mdhd", mdhdPayload);
+
+        const hdlrPayload = new Uint8Array(24);
+        for (let i = 0; i < 4; i++) {
+          hdlrPayload[8 + i] = handlerType.charCodeAt(i);
+        }
+        const hdlr = buildBox("hdlr", hdlrPayload);
+
+        const sttsPayload = new Uint8Array(16);
+        const sttsDv = new DataView(sttsPayload.buffer);
+        sttsDv.setUint32(4, 1, false); // 1 entry
+        sttsDv.setUint32(8, sampleCount, false);
+        sttsDv.setUint32(12, sampleDelta, false);
+        const stts = buildBox("stts", sttsPayload);
+
+        const stbl = buildBox("stbl", stts);
+        const minf = buildBox("minf", stbl);
+        const mdia = buildBox("mdia", concatBytes(mdhd, hdlr, minf));
+        return buildBox("trak", mdia);
+      };
+
+      // Audio track first (~46.875 Hz AAC packets) + NTSC 59.94 fps video track second -> must ignore audio & snap video to 60 fps
+      const moov60 = buildBox(
+        "moov",
+        concatBytes(
+          buildTrak("soun", 48_000, 200, 1024),
+          buildTrak("vide", 60_000, 300, 1001),
+        ),
+      );
+      expect(parseMp4MoovMetadata(moov60.buffer).fps).toBe(60);
+
+      // NTSC 29.97 fps -> snaps to 30 fps
+      const moov30 = buildBox("moov", buildTrak("vide", 30_000, 180, 1001));
+      expect(parseMp4MoovMetadata(moov30.buffer).fps).toBe(30);
+
+      // Cinema 23.976 fps -> snaps to 24 fps
+      const moov24 = buildBox("moov", buildTrak("vide", 24_000, 120, 1001));
+      expect(parseMp4MoovMetadata(moov24.buffer).fps).toBe(24);
+    });
+
+    it("enforces 160-char Course DNA schema parity, modal-root upload continuity, instant Drive chunk-0 failover, and tactile QuickFrameTimerModal scrubbing", async () => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const readSrc = (rel: string) =>
+        fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+
+      const serverSrc = readSrc("server.ts");
+      const appsScriptSrc = readSrc("scripts/google-apps-script/Code.gs");
+      const uploadHookSrc = readSrc("src/lib/use-direct-video-upload.ts");
+      const quickTimerSrc = readSrc(
+        "src/components/common/submit/QuickFrameTimerModal.tsx",
+      );
+      const runFormSrc = readSrc(
+        "src/components/common/submit/SubmitRunForm.tsx",
+      );
+      const confirmationSrc = readSrc(
+        "src/components/common/submit/SubmitConfirmation.tsx",
+      );
+
+      // 160-char Textures & Interfaces Course DNA schema parity across Express + Apps Script
+      expect(serverSrc).toContain("sanitizeSheetCell(body.textures, 160)");
+      expect(serverSrc).toContain("sanitizeSheetCell(body.interfaces, 160)");
+      expect(serverSrc).toContain("preferDirectFirst: true");
+      expect(serverSrc).toContain("asr-chunk-relay-v1");
+      expect(appsScriptSrc).toContain("sanitizeCell_(payload.textures, 160)");
+      expect(appsScriptSrc).toContain("sanitizeCell_(payload.interfaces, 160)");
+      expect(appsScriptSrc).not.toContain("sanitizeOptionalNumber_(payload.textures");
+
+      // Modal-root upload engine + instant chunk-0 failover + Wake Lock re-acquisition
+      expect(uploadHookSrc).toContain("promoteSlot");
+      expect(uploadHookSrc).toContain("preferDirectFirst");
+      expect(uploadHookSrc).toContain("visibilitychange");
+
+      // Tactile QuickFrameTimerModal scrubbing + native FPS + press-and-hold repeat
+      expect(quickTimerSrc).toContain("usePressHoldRepeat");
+      expect(quickTimerSrc).toContain("detectedFps");
+      expect(quickTimerSrc).toContain("handleStagePointerMove");
+
+      // Unmatched clip-GPS 1-tap bridge & instant local Blob receipt playback
+      expect(runFormSrc).toContain("No ASR course at clip GPS");
+      expect(runFormSrc).toContain("Set New Course Here →");
+      expect(confirmationSrc).toContain("localBlobUrl");
+      expect(confirmationSrc).toContain("/map?");
+    });
   });
 });
+

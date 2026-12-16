@@ -66,7 +66,7 @@ export const STAT_DEFINITIONS = {
   setterImpact: {
     title: "Setter Impact",
     description:
-      "Total verified runs logged by all athletes across the courses you set.",
+      "Total verified runs logged by all players across the courses you set.",
   },
   teamImpact: {
     title: "Roster Setter Impact",
@@ -101,17 +101,17 @@ export const STAT_DEFINITIONS = {
   teamPoints: {
     title: "Roster Points",
     description:
-      "Combined LQ points earned across unique courses by affiliated athletes.",
+      "Combined LQ points earned across unique courses by affiliated players.",
   },
   teamRuns: {
     title: "Roster Runs",
     description:
-      "Total video-verified runs logged by affiliated roster athletes.",
+      "Total video-verified runs logged by affiliated roster players.",
   },
   teamPlayers: {
     title: "Active Roster",
     description:
-      "Affiliated athletes with verified runs recorded on the board.",
+      "Affiliated players with verified runs recorded on the board.",
   },
   teamSetters: {
     title: "Roster Setters",

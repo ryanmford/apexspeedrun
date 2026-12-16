@@ -142,7 +142,7 @@ export const HomePinnedCard = React.memo(
         (playerList_M_AT?.length || 0) + (playerList_F_AT?.length || 0) > 0;
       if (isLoading && !hasLoadedPlayers) {
         return (
-          <section aria-label="Loading pinned athlete" className="w-full">
+          <section aria-label="Loading pinned player" className="w-full">
             <div
               className={cn(
                 "rounded-2xl border p-5 sm:p-6 h-[168px] animate-pulse",
@@ -224,7 +224,7 @@ export const HomePinnedCard = React.memo(
 
     return (
       <section
-        aria-label="Pinned athlete record"
+        aria-label="Pinned player record"
         className="w-full"
       >
         <div
@@ -248,7 +248,7 @@ export const HomePinnedCard = React.memo(
               <div className="flex flex-wrap items-center gap-2 pr-11 sm:pr-0">
                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
                   <Pin size={12} className="fill-orange-500 shrink-0" />
-                  <span>Pinned Athlete</span>
+                  <span>Pinned Player</span>
                 </div>
                 {streaks.currentMonthStreak > 0 && (
                   <span

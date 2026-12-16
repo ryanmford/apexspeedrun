@@ -1587,7 +1587,7 @@ export const MapCoursesView = React.memo(
                 return (
                   <div
                     role="group"
-                    aria-label={`Filter courses by pinned athlete ${pinnedDisplayName}`}
+                    aria-label={`Filter courses by pinned player ${pinnedDisplayName}`}
                     className={cn(
                       "flex flex-col gap-1 rounded-2xl border p-1.5",
                       isDark
@@ -1663,7 +1663,7 @@ export const MapCoursesView = React.memo(
                             <button
                               type="button"
                               onClick={() => setMapFilterMode("all")}
-                              aria-label="Show all courses while keeping athlete pinned"
+                              aria-label="Show all courses while keeping player pinned"
                               className={cn(
                                 "px-2 min-h-[40px] sm:min-h-[28px] rounded-xl text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                                 isDark
@@ -1710,7 +1710,7 @@ export const MapCoursesView = React.memo(
                       value={mapFilterMode}
                       onChange={setMapFilterMode}
                       theme={theme}
-                      ariaLabel="Pinned athlete course filter"
+                      ariaLabel="Pinned player course filter"
                       size="sm"
                       fullWidth
                     />
