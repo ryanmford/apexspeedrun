@@ -7,6 +7,7 @@ import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 interface ASRModalShellProps {
   isOpen: boolean;
+  isMinimized?: boolean;
   onClose: () => void;
   title?: string;
   subtitle?: string;
@@ -25,6 +26,7 @@ interface ASRModalShellProps {
 
 export const ASRModalShell = ({
   isOpen,
+  isMinimized = false,
   onClose,
   title,
   subtitle,
@@ -44,8 +46,9 @@ export const ASRModalShell = ({
   const backdropRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const isVisible = isOpen && !isMinimized;
 
-  useModalBehavior(isOpen, onClose, containerRef, {
+  useModalBehavior(isVisible, onClose, containerRef, {
     allowGlobalSearch,
     enableBackClose: true,
     preventDismiss,
@@ -53,17 +56,17 @@ export const ASRModalShell = ({
   });
 
   useEffect(() => {
-    if (!isOpen || scrollResetKey === undefined) return;
+    if (!isVisible || scrollResetKey === undefined) return;
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
     }
-  }, [isOpen, scrollResetKey]);
+  }, [isVisible, scrollResetKey]);
 
   const swipeHandlers = useSwipeSheet({
     panelRef: containerRef,
     scrollRef,
     backdropRef,
-    enabled: isOpen && !preventDismiss,
+    enabled: isVisible && !preventDismiss,
     maxWidthPx: 640,
     dismissDistancePx: 95,
     dismissVelocityPxPerMs: 0.45,
@@ -75,12 +78,15 @@ export const ASRModalShell = ({
   const modalNode = (
     <div
       className={cn(
-        "fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-hidden pointer-events-auto",
+        isMinimized
+          ? "hidden"
+          : "fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-hidden pointer-events-auto",
         zLayer,
       )}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={title ? titleId : undefined}
+      role={isMinimized ? undefined : "dialog"}
+      aria-modal={isMinimized ? undefined : "true"}
+      aria-hidden={isMinimized ? "true" : undefined}
+      aria-labelledby={!isMinimized && title ? titleId : undefined}
     >
       <div
         ref={backdropRef}

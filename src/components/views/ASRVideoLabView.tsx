@@ -4,6 +4,7 @@ import type {
   VideoLabSharedClip,
   VideoLabToolId,
 } from "../../lib/video-lab-export";
+import { useAppStore } from "../../store/useAppStore";
 import {
   VideoLabHeader,
   type VideoLabHeaderConfig,
@@ -171,6 +172,29 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
     },
     [searchParams, setSearchParams],
   );
+
+  // Consume zero-reupload File handoff sent from ASRSubmitModal ("Frame-time in Lab →")
+  const pendingLabHandoff = useAppStore((s) => s.pendingLabHandoff);
+  const setPendingLabHandoff = useAppStore((s) => s.setPendingLabHandoff);
+
+  useEffect(() => {
+    if (!pendingLabHandoff) return;
+    if (pendingLabHandoff.tool === "checkpoints") {
+      setPendingCheckpointFile(pendingLabHandoff.file);
+      if (pendingLabHandoff.courseName) {
+        setPendingCheckpointCourse(pendingLabHandoff.courseName);
+      }
+      if (activeTool !== "checkpoints") {
+        navigateToTool("checkpoints");
+      }
+    } else {
+      setPendingTimerFile(pendingLabHandoff.file);
+      if (activeTool !== "timer") {
+        navigateToTool("timer");
+      }
+    }
+    setPendingLabHandoff(null);
+  }, [activeTool, navigateToTool, pendingLabHandoff, setPendingLabHandoff]);
 
   const handleOpenClipInTool = useCallback(
     (targetTool: Exclude<VideoLabToolId, "hub">, clip: VideoLabSharedClip) => {

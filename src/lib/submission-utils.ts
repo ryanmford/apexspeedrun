@@ -491,6 +491,118 @@ export function parseAndValidateRunTime(
   };
 }
 
+export interface RunIncentivePreview {
+  fireCount: 0 | 1 | 2 | 3;
+  fireEmojis: string;
+  coinDelta: number;
+  formattedCoinDelta: string | null;
+}
+
+/**
+ * Computes speed Fire badges (🔥) and projected Contribution Coin delta (🪙)
+ * for a prospective run per STAT_DEFINITIONS.fires and STAT_DEFINITIONS.coins.
+ */
+export function computeRunIncentivePreview(params: {
+  seconds: number;
+  division: "M" | "F";
+  hadPriorRun: boolean;
+  alreadyHeldCr?: boolean;
+  isProjectedCr: boolean;
+}): RunIncentivePreview {
+  const { seconds, division, hadPriorRun, alreadyHeldCr = false, isProjectedCr } = params;
+  let fireCount: 0 | 1 | 2 | 3 = 0;
+  if (Number.isFinite(seconds) && seconds > 0) {
+    if (division === "F") {
+      if (seconds < 9) fireCount = 3;
+      else if (seconds < 10) fireCount = 2;
+      else if (seconds < 11) fireCount = 1;
+    } else {
+      if (seconds < 7) fireCount = 3;
+      else if (seconds < 8) fireCount = 2;
+      else if (seconds < 9) fireCount = 1;
+    }
+  }
+
+  let coinDelta = 0;
+  if (!hadPriorRun) {
+    coinDelta += 0.1;
+  }
+  if (isProjectedCr && !alreadyHeldCr) {
+    coinDelta += 0.1;
+  }
+  const roundedCoins = Number(coinDelta.toFixed(2));
+
+  return {
+    fireCount,
+    fireEmojis: fireCount > 0 ? "🔥".repeat(fireCount) : "",
+    coinDelta: roundedCoins,
+    formattedCoinDelta: roundedCoins > 0 ? `+${roundedCoins.toFixed(2)}` : null,
+  };
+}
+
+/**
+ * Flags probable decimal-point omissions when a run time exceeds the raw local video clip duration.
+ */
+export function checkRunTimeAgainstClipDuration(
+  runTimeSec: number | null | undefined,
+  videoDurationSec: number | null | undefined,
+  graceSec: number = 0.5,
+): { mismatch: boolean; clipDurationFormatted?: string; suggestedDecimal?: string } {
+  if (
+    typeof runTimeSec !== "number" ||
+    !Number.isFinite(runTimeSec) ||
+    runTimeSec <= 0 ||
+    typeof videoDurationSec !== "number" ||
+    !Number.isFinite(videoDurationSec) ||
+    videoDurationSec <= 0
+  ) {
+    return { mismatch: false };
+  }
+  if (runTimeSec <= videoDurationSec + graceSec) {
+    return { mismatch: false };
+  }
+  // Check if dividing by 10 or 100 produces a plausible sub-clip run time (e.g. 142 -> 14.20 or 1420 -> 14.20)
+  let suggestedDecimal: string | undefined;
+  for (const divisor of [10, 100]) {
+    const candidate = Number((runTimeSec / divisor).toFixed(2));
+    if (candidate >= 0.5 && candidate <= videoDurationSec + graceSec) {
+      suggestedDecimal = candidate.toFixed(2);
+      break;
+    }
+  }
+  return {
+    mismatch: true,
+    clipDurationFormatted: videoDurationSec.toFixed(2),
+    suggestedDecimal,
+  };
+}
+
+/**
+ * Toggles a canonical token inside a comma-separated input field while preserving custom user entries.
+ */
+export function toggleCommaSeparatedToken(current: string, token: string): string {
+  const cleanToken = token.trim();
+  if (!cleanToken) return current;
+  const parts = current
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const targetLower = cleanToken.toLowerCase();
+  const exists = parts.some((p) => p.toLowerCase() === targetLower);
+  const next = exists
+    ? parts.filter((p) => p.toLowerCase() !== targetLower)
+    : [...parts, cleanToken];
+  return next.join(", ");
+}
+
+export function hasCommaSeparatedToken(current: string, token: string): boolean {
+  const targetLower = token.trim().toLowerCase();
+  if (!targetLower) return false;
+  return current
+    .split(",")
+    .some((p) => p.trim().toLowerCase() === targetLower);
+}
+
 export function parseAndFormatCoordinates(
   raw: string | null | undefined,
 ): { lat: number; lng: number; formatted: string } | null {

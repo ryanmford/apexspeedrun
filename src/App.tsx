@@ -812,12 +812,13 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
 function LazyGlobalModals({ theme }: { theme: "light" | "dark" }) {
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+  const isSubmitMinimized = useAppStore((s) => s.isSubmitMinimized);
   const storyCardPreview = useAppStore((s) => s.storyCardPreview);
 
   return (
     <React.Suspense fallback={null}>
       {playingVideoUrl && <ASRVideoModal />}
-      {isSubmitModalOpen && <ASRSubmitModal />}
+      {(isSubmitModalOpen || isSubmitMinimized) && <ASRSubmitModal />}
       {storyCardPreview && <StoryCardPreviewModal theme={theme} />}
     </React.Suspense>
   );

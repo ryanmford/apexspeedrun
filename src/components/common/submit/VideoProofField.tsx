@@ -25,7 +25,11 @@ import {
   type UploadedClipMeta,
 } from "../../../lib/submission-utils";
 import { extractVideoFileMetadata } from "../../../lib/video-metadata";
-import type { UploadCapabilities, VideoMetaDetected } from "./types";
+import type {
+  UploadCapabilities,
+  UploadProgressSnapshot,
+  VideoMetaDetected,
+} from "./types";
 
 const GDRIVE_SMALL_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB (multiple of 256 KiB)
 const GDRIVE_LARGE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB (multiple of 256 KiB)
@@ -51,8 +55,12 @@ export interface VideoProofFieldProps {
   uploadedClipMeta?: UploadedClipMeta | null;
   onUploadedClipMetaChange?: (next: UploadedClipMeta | null) => void;
   onVideoMetaDetected?: (meta: VideoMetaDetected) => void;
+  onLocalFileChange?: (file: File | null) => void;
+  onVideoDurationChange?: (durationSec: number | null) => void;
   onUploadingChange?: (uploading: boolean) => void;
+  onUploadProgressSnapshot?: (snapshot: UploadProgressSnapshot) => void;
   onUploadErrorChange?: (error: string | null) => void;
+  cancelSignal?: number;
   onPreviewVideo?: (url: string, title?: string) => void;
   courseContext?: string;
   playerContext?: string;
@@ -127,14 +135,18 @@ export function VideoProofField({
   uploadedClipMeta,
   onUploadedClipMetaChange,
   onVideoMetaDetected,
+  onLocalFileChange,
+  onVideoDurationChange,
   onUploadingChange,
+  onUploadProgressSnapshot,
   onUploadErrorChange,
+  cancelSignal,
   onPreviewVideo,
   courseContext,
   playerContext,
   initialFile,
   onInitialFileConsumed,
-  filmingHint = "Raw, uncut video (4K, 24–60fps). Keep start, checkpoints, and stop touches in frame.",
+  filmingHint = "Keep start contact, checkpoints, and stop contact in one uncut frame.",
   isDark,
   inputCls,
   labelCls,
@@ -147,6 +159,7 @@ export function VideoProofField({
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const durationRef = useRef<number | null>(null);
   const consumedInitialFileRef = useRef<File | null>(null);
+  const prevCancelSignalRef = useRef<number | undefined>(cancelSignal);
 
   const [uploadPhase, setUploadPhase] = useState<UploadPhase>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -180,9 +193,29 @@ export function VideoProofField({
 
   const isUploading = uploadPhase !== null;
 
+  const onUploadingChangeRef = useRef(onUploadingChange);
+  onUploadingChangeRef.current = onUploadingChange;
+  const onUploadProgressSnapshotRef = useRef(onUploadProgressSnapshot);
+  onUploadProgressSnapshotRef.current = onUploadProgressSnapshot;
+  const onVideoDurationChangeRef = useRef(onVideoDurationChange);
+  onVideoDurationChangeRef.current = onVideoDurationChange;
+
   useEffect(() => {
-    onUploadingChange?.(isUploading);
-  }, [isUploading, onUploadingChange]);
+    onUploadingChangeRef.current?.(isUploading);
+  }, [isUploading]);
+
+  useEffect(() => {
+    onUploadProgressSnapshotRef.current?.({
+      isUploading,
+      progress: uploadProgress,
+      phase: uploadPhase,
+      fileName: uploadedFileName,
+    });
+  }, [isUploading, uploadProgress, uploadPhase, uploadedFileName]);
+
+  useEffect(() => {
+    onVideoDurationChangeRef.current?.(videoDurationSec);
+  }, [videoDurationSec]);
 
   const setUploadErrorSynced = (msg: string | null) => {
     setUploadError(msg);
@@ -605,6 +638,7 @@ export function VideoProofField({
     setUploadedFileSize(file.size);
     setUploadedBytes(0);
     setVideoDurationSec(null);
+    onLocalFileChange?.(file);
 
     // Extract recording date + GPS from MP4/MOV header in parallel
     void extractVideoFileMetadata(file).then((meta) => {
@@ -874,6 +908,8 @@ export function VideoProofField({
       activeXhrRef.current = null;
     }
     clearLocalClipState();
+    onLocalFileChange?.(null);
+    setVideoDurationSec(null);
     setUploadPhase(null);
     setUploadProgress(null);
     setUploadStatusNote(null);
@@ -881,8 +917,23 @@ export function VideoProofField({
     void releaseWakeLock();
   };
 
+  const cancelUploadRef = useRef(handleCancelUpload);
+  cancelUploadRef.current = handleCancelUpload;
+
+  useEffect(() => {
+    if (
+      cancelSignal !== undefined &&
+      prevCancelSignalRef.current !== undefined &&
+      cancelSignal !== prevCancelSignalRef.current
+    ) {
+      cancelUploadRef.current();
+    }
+    prevCancelSignalRef.current = cancelSignal;
+  }, [cancelSignal]);
+
   const handleClearUploadedClip = () => {
     clearLocalClipState();
+    onLocalFileChange?.(null);
     onUploadedClipMetaChange?.(null);
     onUrlChange("");
     setUploadedFileName(null);
@@ -1007,7 +1058,7 @@ export function VideoProofField({
                 Pick Video From Camera Roll
               </div>
               <div className={cn("text-xs truncate", bodyTextCls)}>
-                MP4 / iPhone MOV up to {capabilities.maxMb} MB · Uploads in background
+                Raw uncut take · MP4 or MOV up to {capabilities.maxMb} MB
               </div>
             </div>
           </div>
@@ -1021,7 +1072,7 @@ export function VideoProofField({
       {isUploading && (
         <div
           className={cn(
-            "rounded-2xl border p-3.5 space-y-2.5",
+            "rounded-2xl border p-3 space-y-2",
             isDark
               ? "bg-orange-500/[0.08] border-orange-500/35"
               : "bg-orange-50 border-orange-300",
@@ -1031,13 +1082,13 @@ export function VideoProofField({
             <div className="flex items-center gap-2 min-w-0">
               <Loader2 size={16} className="animate-spin text-orange-500 shrink-0" />
               <div className="min-w-0">
-                <div className="font-mono text-xs font-black uppercase tracking-wider truncate">
+                <div className="font-mono text-xs font-black uppercase tracking-wider truncate tabular-nums">
                   {uploadStatusNote ||
                     (uploadPhase === "finalizing"
                       ? "Finalizing video..."
-                      : `Uploading clip (${uploadProgress ?? 0}%)`)}
+                      : `Uploading clip · ${uploadProgress ?? 0}%`)}
                 </div>
-                <div className={cn("text-[11px] truncate", bodyTextCls)}>
+                <div className={cn("text-[11px] truncate tabular-nums", bodyTextCls)}>
                   {uploadedFileName || "run.mp4"}
                   {uploadedFileSize
                     ? ` · ${formatFileSizeMb(uploadedBytes)} / ${formatFileSizeMb(uploadedFileSize)}`
@@ -1051,7 +1102,7 @@ export function VideoProofField({
               onClick={handleCancelUpload}
               aria-label="Cancel video upload"
               className={cn(
-                "min-h-[38px] px-2.5 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                "min-h-[40px] px-2.5 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 isDark
                   ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800"
                   : "bg-white border-black/15 text-zinc-800 hover:bg-zinc-100",
@@ -1062,7 +1113,7 @@ export function VideoProofField({
           </div>
           <div
             className={cn(
-              "h-2 w-full rounded-full overflow-hidden",
+              "h-1.5 w-full rounded-full overflow-hidden",
               isDark ? "bg-zinc-900" : "bg-orange-200/60",
             )}
           >
@@ -1071,9 +1122,6 @@ export function VideoProofField({
               style={{ width: `${Math.max(4, uploadProgress ?? 4)}%` }}
             />
           </div>
-          <p className={cn("text-[11px] leading-snug", bodyTextCls)}>
-            Fill out the rest of the form while this finishes — you can queue auto-submit below.
-          </p>
         </div>
       )}
 
@@ -1454,7 +1502,9 @@ export function VideoProofField({
         </div>
       )}
 
-      <p className={cn("text-xs leading-snug", bodyTextCls)}>{filmingHint}</p>
+      {!isUploading && !isUploadedClip && !hasValidLink && filmingHint && (
+        <p className={cn("text-xs leading-snug", bodyTextCls)}>{filmingHint}</p>
+      )}
     </div>
   );
 }

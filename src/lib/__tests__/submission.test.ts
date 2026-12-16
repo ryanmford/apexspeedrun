@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { splitLocationParts } from "../../components/common/ASRSubmitModal";
+import {
+  COURSE_RATING_TIERS,
+  composeCourseRating,
+  decomposeCourseRating,
+} from "../../components/common/submit/types";
 import { processLiveFeedData, processSetListData } from "../asr-data";
 import { cleanNumeric, normalizeName } from "../asr-utils";
 import { buildProductionCsp, isPrivateOrLoopbackHost } from "../server-utils";
 import {
+  checkRunTimeAgainstClipDuration,
+  computeRunIncentivePreview,
   createSubmissionId,
   extractCoordsFromMapsUrl,
   findNearbyCourses,
+  hasCommaSeparatedToken,
   matchesCourseReceipt,
   parseAndValidateRunTime,
   resolveReceiptStatus,
   sanitizeSheetCell,
   summarizeReceipts,
+  toggleCommaSeparatedToken,
   validateAndNormalizeVideoUrl,
   type LocalSubmissionReceipt,
 } from "../submission-utils";
@@ -266,6 +275,97 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
       expect(csp).toContain("https://www.googleapis.com");
       expect(csp).toContain("https://*.r2.cloudflarestorage.com");
       expect(csp).toContain("https://api.apexspeedrun.com");
+    });
+  });
+
+  describe("Submission UX polish helpers (incentive preview, clip duration guard, DNA chips, 3+3 rating)", () => {
+    it("computes Men (<9/<8/<7) and Women (<11/<10/<9) speed fires and exact 2-decimal Contribution Coin deltas", () => {
+      // Men first clear + new CR under 7s -> 🔥🔥🔥 + +0.20 🪙
+      expect(
+        computeRunIncentivePreview({
+          seconds: 6.85,
+          division: "M",
+          hadPriorRun: false,
+          alreadyHeldCr: false,
+          isProjectedCr: true,
+        }),
+      ).toEqual({
+        fireCount: 3,
+        fireEmojis: "🔥🔥🔥",
+        coinDelta: 0.2,
+        formattedCoinDelta: "+0.20",
+      });
+
+      // Women rerun beating own existing CR at 9.40s -> 🔥🔥 + 0.00 🪙
+      expect(
+        computeRunIncentivePreview({
+          seconds: 9.4,
+          division: "F",
+          hadPriorRun: true,
+          alreadyHeldCr: true,
+          isProjectedCr: true,
+        }),
+      ).toEqual({
+        fireCount: 2,
+        fireEmojis: "🔥🔥",
+        coinDelta: 0,
+        formattedCoinDelta: null,
+      });
+
+      // Women first clear without CR at 10.75s -> 🔥 + +0.10 🪙
+      expect(
+        computeRunIncentivePreview({
+          seconds: 10.75,
+          division: "F",
+          hadPriorRun: false,
+          isProjectedCr: false,
+        }),
+      ).toEqual({
+        fireCount: 1,
+        fireEmojis: "🔥",
+        coinDelta: 0.1,
+        formattedCoinDelta: "+0.10",
+      });
+    });
+
+    it("detects decimal-omission typos when runTimeSec exceeds local clip duration and offers 2-decimal suggestion", () => {
+      expect(checkRunTimeAgainstClipDuration(14.2, 18.4)).toEqual({
+        mismatch: false,
+      });
+      // Within 0.50s grace tolerance
+      expect(checkRunTimeAgainstClipDuration(18.75, 18.4)).toEqual({
+        mismatch: false,
+      });
+      // Forgotten decimal: 142 on an 18.40s clip -> suggests "14.20"
+      expect(checkRunTimeAgainstClipDuration(142, 18.4)).toEqual({
+        mismatch: true,
+        clipDurationFormatted: "18.40",
+        suggestedDecimal: "14.20",
+      });
+      // Forgotten decimal (hundredths): 1425 on an 18.40s clip -> suggests "14.25"
+      expect(checkRunTimeAgainstClipDuration(1425, 18.4)).toEqual({
+        mismatch: true,
+        clipDurationFormatted: "18.40",
+        suggestedDecimal: "14.25",
+      });
+    });
+
+    it("toggles canonical Course DNA tokens case-insensitively while preserving custom entries", () => {
+      let val = "Sandstone";
+      val = toggleCommaSeparatedToken(val, "Concrete");
+      expect(val).toBe("Sandstone, Concrete");
+      expect(hasCommaSeparatedToken(val, "concrete")).toBe(true);
+
+      val = toggleCommaSeparatedToken(val, "CONCRETE");
+      expect(val).toBe("Sandstone");
+      expect(hasCommaSeparatedToken(val, "Concrete")).toBe(false);
+    });
+
+    it("round-trips all 9 canonical course difficulty ratings through the 3+3 base/modifier decomposition", () => {
+      for (const tier of COURSE_RATING_TIERS) {
+        const { base, modifier } = decomposeCourseRating(tier.value);
+        expect(composeCourseRating(base, modifier)).toBe(tier.value);
+      }
     });
   });
 });

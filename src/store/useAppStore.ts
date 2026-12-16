@@ -8,6 +8,8 @@ export interface RecentSearchItem {
 }
 
 export interface SubmitDraft {
+  mode?: "run" | "course";
+  courseRunMode?: "official" | "demo";
   courseName?: string;
   location?: string;
   runTimeSec?: number;
@@ -17,6 +19,12 @@ export interface SubmitDraft {
   checkpointCount?: number;
   notes?: string;
   videoFile?: File | null;
+}
+
+export interface PendingLabHandoff {
+  file: File;
+  tool: "timer" | "checkpoints";
+  courseName?: string;
 }
 
 export interface SubmitContext {
@@ -55,8 +63,12 @@ export interface AppState {
   setShowOnboarding: (show: boolean) => void;
   isSubmitModalOpen: boolean;
   setIsSubmitModalOpen: (val: boolean) => void;
+  isSubmitMinimized: boolean;
+  setIsSubmitMinimized: (val: boolean) => void;
   submitDraft: SubmitDraft | null;
   setSubmitDraft: (draft: SubmitDraft | null) => void;
+  pendingLabHandoff: PendingLabHandoff | null;
+  setPendingLabHandoff: (handoff: PendingLabHandoff | null) => void;
   submitContext: SubmitContext | null;
   openSubmitModal: (context?: SubmitContext | null) => void;
   isSearchOpen: boolean;
@@ -203,17 +215,27 @@ export const useAppStore = create<AppState>((set) => ({
   setIsSubmitModalOpen: (isSubmitModalOpen) =>
     set((prev) => ({
       isSubmitModalOpen,
+      isSubmitMinimized: false,
       submitDraft: isSubmitModalOpen ? prev.submitDraft : null,
       submitContext: isSubmitModalOpen ? prev.submitContext : null,
     })),
+  isSubmitMinimized: false,
+  setIsSubmitMinimized: (isSubmitMinimized) =>
+    set((prev) => ({
+      isSubmitMinimized,
+      isSubmitModalOpen: isSubmitMinimized ? true : prev.isSubmitModalOpen,
+    })),
   submitDraft: null,
   setSubmitDraft: (submitDraft) => set({ submitDraft }),
+  pendingLabHandoff: null,
+  setPendingLabHandoff: (pendingLabHandoff) => set({ pendingLabHandoff }),
   submitContext: null,
   openSubmitModal: (context = null) =>
-    set({
+    set((prev) => ({
       isSubmitModalOpen: true,
-      submitContext: context,
-    }),
+      isSubmitMinimized: false,
+      submitContext: context ?? prev.submitContext,
+    })),
   isSearchOpen: false,
   setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
   openSearch: () => set({ isSearchOpen: true }),

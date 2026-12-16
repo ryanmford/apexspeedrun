@@ -1,6 +1,7 @@
 import React from "react";
 import {
   ArrowRight,
+  ArrowUpRight,
   ChevronDown,
   FileJson,
   Image as ImageIcon,
@@ -15,7 +16,32 @@ import type {
   Mp4ExportResult,
 } from "../../../lib/annotator-export";
 import { saveVideoLabExportPrefs } from "../../../lib/video-lab-shared";
+import { useAppStore } from "../../../store/useAppStore";
 import { VideoLabExportModal } from "../video-lab/VideoLabExportModal";
+
+export function openCourseSubmitFromAnnotator(params: {
+  courseName: string;
+  checkpointCount: number;
+  fps: 24 | 30 | 60;
+  mp4Result: { result: Mp4ExportResult; url: string } | null;
+  sourceFile: File | null;
+}): void {
+  const exportedFile = params.mp4Result
+    ? new File([params.mp4Result.result.blob], params.mp4Result.result.filename, {
+        type: params.mp4Result.result.blob.type || "video/mp4",
+      })
+    : params.sourceFile;
+  const store = useAppStore.getState();
+  store.setSubmitDraft({
+    mode: "course",
+    courseRunMode: "demo",
+    courseName: params.courseName.trim() || undefined,
+    checkpointCount: params.checkpointCount,
+    fps: params.fps,
+    videoFile: exportedFile,
+  });
+  store.openSubmitModal({ mode: "course" });
+}
 
 export interface AnnotatorExportModalProps {
   exportTargetTag: string;
@@ -48,6 +74,8 @@ export interface AnnotatorExportModalProps {
   onClearMp4Result: () => void;
   missingCoursesCount: number;
   onNextMissingAfterExport: () => void;
+  canSubmitCourse?: boolean;
+  onSubmitAsCourse?: () => void;
   showMoreExportOptions: boolean;
   setShowMoreExportOptions: React.Dispatch<React.SetStateAction<boolean>>;
   isExportingCover: boolean;
@@ -90,6 +118,8 @@ export const AnnotatorExportModal = React.memo(
     onClearMp4Result,
     missingCoursesCount,
     onNextMissingAfterExport,
+    canSubmitCourse,
+    onSubmitAsCourse,
     showMoreExportOptions,
     setShowMoreExportOptions,
     isExportingCover,
@@ -178,19 +208,44 @@ export const AnnotatorExportModal = React.memo(
         onCancelExport={onCancelMp4Export}
         onClose={onClose}
         extraFinishedAction={
-          missingCoursesCount > 0 ? (
-            <button
-              type="button"
-              onClick={onNextMissingAfterExport}
-              className="min-h-[44px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <span>Next course</span>
-              <ArrowRight size={13} />
-            </button>
+          onSubmitAsCourse || missingCoursesCount > 0 ? (
+            <>
+              {onSubmitAsCourse && (
+                <button
+                  type="button"
+                  onClick={onSubmitAsCourse}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Set Course</span>
+                  <ArrowUpRight size={13} />
+                </button>
+              )}
+              {missingCoursesCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onNextMissingAfterExport}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <span>Next course</span>
+                  <ArrowRight size={13} />
+                </button>
+              )}
+            </>
           ) : null
         }
         footerSlot={
-          <div className="pt-2 border-t border-zinc-800">
+          <div className="pt-2 border-t border-zinc-800 flex flex-col gap-2">
+            {!mp4Result && !mp4Progress && canSubmitCourse && onSubmitAsCourse && (
+              <button
+                type="button"
+                onClick={onSubmitAsCourse}
+                className="w-full min-h-[40px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>Set Course with Source Clip</span>
+                <ArrowUpRight size={13} />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowMoreExportOptions((v) => !v)}
@@ -207,7 +262,7 @@ export const AnnotatorExportModal = React.memo(
             </button>
 
             {showMoreExportOptions && (
-              <div className="mt-2.5 flex flex-wrap gap-2">
+              <div className="mt-0.5 flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={isExportingCover}

@@ -1,13 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import {
-  AlertTriangle,
-  Hand,
-  ScanSearch,
-  Upload,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Hand, ScanSearch, Upload, ZoomIn, ZoomOut } from "lucide-react";
 import { cn, createSlug } from "../../lib/asr-utils";
 import {
   type AnnotatorKeyframe, type AnnotatorMask, type AnnotatorProjectV2,
@@ -37,21 +30,16 @@ import {
   playFreezeCuePreview, probeVideoFile, triggerBlobDownload,
 } from "../../lib/annotator-export";
 import { useDataStore } from "../../store/useDataStore";
-import {
-  AnnotatorStageToolbar, ZOOM_LEVELS, type ZoomLevel, type AnnotatorDrawingState,
-} from "./annotator/AnnotatorStageToolbar";
+import { AnnotatorStageToolbar, ZOOM_LEVELS, type ZoomLevel, type AnnotatorDrawingState } from "./annotator/AnnotatorStageToolbar";
 import { AnnotatorTransportBar } from "./annotator/AnnotatorTransportBar";
 import { AnnotatorSidebar } from "./annotator/AnnotatorSidebar";
-import { AnnotatorExportModal } from "./annotator/AnnotatorExportModal";
+import { AnnotatorExportModal, openCourseSubmitFromAnnotator } from "./annotator/AnnotatorExportModal";
 import { AnnotatorTopBar } from "./annotator/AnnotatorTopBar";
 import { useAnnotatorHotkeys } from "./annotator/useAnnotatorHotkeys";
 import type { VideoLabSharedClip } from "../../lib/video-lab-export";
 import {
-  type VideoLabSpeedRate,
-  loadVideoLabExportPrefs,
-  OFFSCREEN_DECODER_VIDEO_CLASS,
-  primeVideoFirstFrame,
-  renderVideoLabAttributionWatermark,
+  type VideoLabSpeedRate, loadVideoLabExportPrefs, OFFSCREEN_DECODER_VIDEO_CLASS,
+  primeVideoFirstFrame, renderVideoLabAttributionWatermark,
 } from "../../lib/video-lab-shared";
 
 const DRAFT_STORAGE_KEY = "asr_annotator_draft_v2";
@@ -2932,20 +2920,25 @@ export function ASRVideoAnnotator(props: {
     }
   };
 
-  const handleCancelMp4Export = () => {
-    exportAbortRef.current?.abort();
-  };
+  const handleCancelMp4Export = () => { exportAbortRef.current?.abort(); };
+
+  const handleSetCourseFromAnnotator = useCallback(() => {
+    clearFreezeTimer();
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+      videoRef.current.muted = true;
+    }
+    setIsPlaying(false);
+    setShowExportModal(false);
+    setToastMessage(null);
+    openCourseSubmitFromAnnotator({ courseName, checkpointCount: qa.checkpointCount, fps, mp4Result, sourceFile });
+  }, [clearFreezeTimer, courseName, fps, mp4Result, qa.checkpointCount, sourceFile]);
 
   const handleExportGuideSheet = async () => {
     if (!videoSrc || keyframes.length === 0) return;
     setIsExportingGuide(true);
     try {
-      const { blob, filename } = await exportCheckpointGuideSheetPng({
-        videoUrl: videoSrc,
-        keyframes,
-        showHudOverlay,
-        courseName,
-      });
+      const { blob, filename } = await exportCheckpointGuideSheetPng({ videoUrl: videoSrc, keyframes, showHudOverlay, courseName });
       triggerBlobDownload(blob, filename);
       showToast("Exported checkpoint guide PNG.");
     } catch (err) {
@@ -2959,11 +2952,7 @@ export function ASRVideoAnnotator(props: {
     if (!videoSrc || keyframes.length === 0) return;
     setIsExportingCover(true);
     try {
-      const { blob, filename } = await exportCoverFramePng({
-        videoUrl: videoSrc,
-        keyframes,
-        courseName,
-      });
+      const { blob, filename } = await exportCoverFramePng({ videoUrl: videoSrc, keyframes, courseName });
       triggerBlobDownload(blob, filename);
       showToast("Exported course cover PNG.");
     } catch (err) {
@@ -2977,12 +2966,7 @@ export function ASRVideoAnnotator(props: {
     if (!videoSrc) return;
     try {
       const { blob, filename } = await exportSingleKeyframePng({
-        videoUrl: videoSrc,
-        keyframe: kf,
-        allKeyframes: keyframes,
-        showHudOverlay,
-        courseName,
-        verticalSafeHud,
+        videoUrl: videoSrc, keyframe: kf, allKeyframes: keyframes, showHudOverlay, courseName, verticalSafeHud,
       });
       triggerBlobDownload(blob, filename);
       showToast(`Saved ${kf.label || "checkpoint"} still.`);
@@ -3366,10 +3350,20 @@ export function ASRVideoAnnotator(props: {
               </div>
             )}
 
-            {/* Non-blocking toast feedback */}
+            {/* Non-blocking toast feedback (with 1-tap Set Course action after MP4 export) */}
             {toastMessage && (
-              <div className="pointer-events-none absolute top-3 left-3 z-30 px-3 py-2 rounded-lg bg-zinc-950/95 border border-zinc-700 text-zinc-100 text-xs font-medium shadow-lg">
-                {toastMessage}
+              <div className="absolute top-3 left-3 z-30 px-3 py-2 rounded-lg bg-zinc-950/95 border border-zinc-700 text-zinc-100 text-xs font-medium shadow-lg inline-flex items-center gap-2">
+                <span className="pointer-events-none">{toastMessage}</span>
+                {mp4Result && (
+                  <button
+                    type="button"
+                    onClick={handleSetCourseFromAnnotator}
+                    className="pointer-events-auto pl-2 border-l border-zinc-700 text-emerald-300 hover:text-white font-semibold inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Set Course</span>
+                    <ArrowUpRight size={12} />
+                  </button>
+                )}
               </div>
             )}
 
@@ -3469,6 +3463,8 @@ export function ASRVideoAnnotator(props: {
             setSourceFile(null); setSourceMeta(null); setVideoDims(null);
             handleAdvanceNextMissingCourse();
           }}
+          canSubmitCourse={Boolean(mp4Result || sourceFile)}
+          onSubmitAsCourse={handleSetCourseFromAnnotator}
           showMoreExportOptions={showMoreExportOptions} setShowMoreExportOptions={setShowMoreExportOptions}
           isExportingCover={isExportingCover} isExportingGuide={isExportingGuide}
           onClose={() => { if (!mp4Progress) setShowExportModal(false); }}
