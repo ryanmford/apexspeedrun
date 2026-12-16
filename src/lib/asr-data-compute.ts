@@ -8,6 +8,7 @@ import type {
   RawBestRun,
   SearchLocationItem,
   SetterProfile,
+  SubmissionStatusEntry,
   TeamProfile,
   TeamsAggregated,
 } from "../types.ts";
@@ -66,10 +67,13 @@ export function computeAllState(payload: {
     initialMetadata[p.pKey] = { ...p, gender: "F" };
   });
 
+  const setSubmissionStatuses: Record<string, SubmissionStatusEntry> = {};
+  const courseSetMap = processSetListData(rSet || "", setSubmissionStatuses);
   const processed = processLiveFeedData(
     rLive || "",
     initialMetadata,
-    processSetListData(rSet || ""),
+    courseSetMap,
+    setSubmissionStatuses,
   );
 
   const assignRanks = (
@@ -155,6 +159,7 @@ export function computeAllState(payload: {
     season26RawBest: processed.season26RawBest,
     recentFeed: processed.recentFeed,
     courseRunsHistory: processed.courseRunsHistory,
+    submissionStatuses: processed.submissionStatuses,
     hasError: hasTotalError,
     hasPartialError,
     lastUpdated: Date.now(),

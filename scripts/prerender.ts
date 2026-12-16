@@ -70,6 +70,8 @@ const GIDS = CONFIG.SHEET_GIDS;
 const BASE_URL = (process.env.SITE_ORIGIN || process.env.APP_URL || "https://apexspeedrun.com").replace(/\/+$/, "");
 const STATIC_CSP_OPTIONS = {
   apiOrigin: process.env.VITE_API_ORIGIN || null,
+  uploadPublicOrigin: process.env.VITE_UPLOAD_PUBLIC_ORIGIN || null,
+  appsScriptWebhookUrl: process.env.VITE_APPS_SCRIPT_WEBHOOK_URL || null,
 };
 
 async function fetchWithRetry(

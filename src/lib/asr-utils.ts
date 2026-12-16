@@ -701,7 +701,14 @@ export const cleanNumeric = (v: string | number | null | undefined) => {
   if (typeof v === "number") return isNaN(v) ? null : v;
   if (v === undefined || v === null || v === "") return null;
   const str = String(v);
-  if (str.includes("#")) return null;
+  if (
+    str.includes("#") ||
+    str.includes("⏳") ||
+    str.includes("❌") ||
+    /\b(?:PENDING|REJECTED)\b/i.test(str)
+  ) {
+    return null;
+  }
 
   const timeVal = str.replace(/[^\d:.-]/g, "").trim();
   if (timeVal.includes(":")) {

@@ -611,6 +611,7 @@ export interface DirectorySnapshotWire {
   searchLocations: ComputedASRState["searchLocations"];
   weeklyRunActivity: WeeklyActivityPoint[];
   recentFeed: CompactFeedItem[];
+  submissionStatuses?: ComputedASRState["submissionStatuses"];
 }
 
 /**
@@ -643,6 +644,7 @@ export function serializeDirectorySnapshot(
     searchLocations: compact.searchLocations || [],
     weeklyRunActivity: extractWeeklyRunActivity(state),
     recentFeed: (compact.recentFeed || []).slice(0, 60),
+    submissionStatuses: compact.submissionStatuses || {},
   };
 }
 
@@ -837,6 +839,7 @@ export function hydrateDirectorySnapshot(
     recentFeed,
     courseRunsHistory: {},
     weeklyRunActivity: raw.weeklyRunActivity || [],
+    submissionStatuses: raw.submissionStatuses || {},
     masterCourseList,
     searchLocations: raw.searchLocations || [],
     kpiStats: raw.kpiStats ?? null,

@@ -257,8 +257,15 @@ export function getSnapshotHealth() {
   };
 }
 
-export async function getSnapshotBundle(): Promise<SnapshotBundle | null> {
-  const data = await ensureCachedData();
+export async function getSnapshotBundle(opts?: {
+  forceRefresh?: boolean;
+}): Promise<SnapshotBundle | null> {
+  const data = opts?.forceRefresh
+    ? await triggerRefresh().catch((e) => {
+        console.error("Forced snapshot refresh failed:", e);
+        return cachedData;
+      })
+    : await ensureCachedData();
   if (!data) return null;
   if (!cachedBundle || cachedBundle.state !== data) {
     cachedBundle = await buildSnapshotBundle(data);

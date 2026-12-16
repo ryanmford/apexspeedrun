@@ -14,6 +14,9 @@ import {
   Heart,
   Bookmark,
   Video,
+  Clock,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import {
   cn,
@@ -63,6 +66,12 @@ import {
 import { CourseData, ASRDataContext } from "../../types";
 import { SetterDisplay } from "./SetterDisplay";
 import { shareOrDownloadCourseStoryCard } from "../../lib/asr-story-card";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
+import {
+  matchesCourseReceipt,
+  resolveReceiptStatus,
+} from "../../lib/submission-utils";
+import { normalizeName } from "../../lib/asr-utils";
 
 interface CourseDetailsProps {
   course: CourseData;
@@ -1069,6 +1078,40 @@ export const CourseDetails = React.memo(
       cName,
     ]);
 
+    const { receipts: localReceipts } = useLocalReceiptsSummary();
+    const courseLocalReceiptStatus = useMemo(() => {
+      if (!cName || localReceipts.length === 0) return null;
+      const matching = localReceipts.find((r) => matchesCourseReceipt(r, cName));
+      if (!matching) return null;
+      const pKey = normalizeName(matching.playerName);
+      const history = courseRunsHistory?.[cName] || [];
+      const lbM = dataContext.lbAT_Courses?.M?.[cName];
+      const lbF = dataContext.lbAT_Courses?.F?.[cName];
+      const verifiedByRecords =
+        (matching.kind === "course" &&
+          matching.courseRunMode === "demo" &&
+          Boolean(cMet?.[cName])) ||
+        history.some((h) => h.pKey === pKey) ||
+        Boolean(lbM && lbM[pKey] !== undefined) ||
+        Boolean(lbF && lbF[pKey] !== undefined);
+      const resolved = resolveReceiptStatus(
+        matching,
+        dataContext.submissionStatuses,
+        verifiedByRecords,
+      );
+      return {
+        receipt: matching,
+        ...resolved,
+      };
+    }, [
+      cName,
+      localReceipts,
+      courseRunsHistory,
+      dataContext.lbAT_Courses,
+      dataContext.submissionStatuses,
+      cMet,
+    ]);
+
     const handleViewOnMap = () => {
       setMapFilterMode("all");
       setActiveCourseId(meta.name || course.name || cName);
@@ -1415,9 +1458,64 @@ export const CourseDetails = React.memo(
           )}
         </div>
 
-        {/* Slim Contextual Strips (pinned status, active bounty, or paid sponsor) */}
-        {(pinnedCourseStatus || meta.bountyAmount || hasPaidSponsor) && (
+        {/* Slim Contextual Strips (local submission receipt, pinned status, active bounty, or paid sponsor) */}
+        {(courseLocalReceiptStatus ||
+          pinnedCourseStatus ||
+          meta.bountyAmount ||
+          hasPaidSponsor) && (
           <div className="px-4 pb-3 flex flex-col gap-2">
+            {courseLocalReceiptStatus && (
+              <button
+                type="button"
+                onClick={() => openSubmitModal({ showReceipts: true })}
+                className={cn(
+                  "w-full rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-left text-[11px] cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  courseLocalReceiptStatus.state === "rejected"
+                    ? isDark
+                      ? "bg-rose-500/[0.09] border-rose-500/30 text-rose-200 hover:border-rose-500/50"
+                      : "bg-rose-50 border-rose-200 text-rose-900 hover:border-rose-300"
+                    : courseLocalReceiptStatus.state === "approved"
+                      ? isDark
+                        ? "bg-emerald-500/[0.08] border-emerald-500/25 text-emerald-200 hover:border-emerald-500/45"
+                        : "bg-emerald-50 border-emerald-200 text-emerald-900 hover:border-emerald-300"
+                      : isDark
+                        ? "bg-amber-500/[0.08] border-amber-500/25 text-amber-200 hover:border-amber-500/45"
+                        : "bg-amber-50 border-amber-200 text-amber-950 hover:border-amber-300",
+                )}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {courseLocalReceiptStatus.state === "rejected" ? (
+                    <XCircle size={13} className="text-rose-500 shrink-0" />
+                  ) : courseLocalReceiptStatus.state === "approved" ? (
+                    <CheckCircle2 size={13} className="text-emerald-500 shrink-0" />
+                  ) : (
+                    <Clock size={13} className="text-amber-500 shrink-0" />
+                  )}
+                  <span className="font-black uppercase tracking-tight truncate">
+                    {courseLocalReceiptStatus.state === "rejected"
+                      ? `Needs Fix · ${courseLocalReceiptStatus.receipt.runId}`
+                      : courseLocalReceiptStatus.state === "approved"
+                        ? `Verified Live · ${courseLocalReceiptStatus.receipt.runId}`
+                        : `Pending Audit · ${courseLocalReceiptStatus.receipt.runId}`}
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] font-black uppercase tracking-wider shrink-0 tabular-nums">
+                  {typeof (
+                    courseLocalReceiptStatus.timeSec ??
+                    courseLocalReceiptStatus.receipt.runTimeSec
+                  ) === "number" &&
+                  Number(
+                    courseLocalReceiptStatus.timeSec ??
+                      courseLocalReceiptStatus.receipt.runTimeSec,
+                  ) > 0
+                    ? `${Number(
+                        courseLocalReceiptStatus.timeSec ??
+                          courseLocalReceiptStatus.receipt.runTimeSec,
+                      ).toFixed(2)} →`
+                    : "Inspect →"}
+                </span>
+              </button>
+            )}
             {pinnedCourseStatus && (
               <div
                 className={cn(

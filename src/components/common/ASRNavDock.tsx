@@ -4,6 +4,7 @@ import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { preloadRouteChunk } from "../../lib/route-preload";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 
 interface ASRNavDockProps {
   currentView: string;
@@ -45,6 +46,7 @@ export const ASRNavDock = React.memo(
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
     const triggerMapReset = useAppStore((s) => s.triggerMapReset);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+    const { indicatorTone } = useLocalReceiptsSummary();
 
     // Optimistic active tab so the sliding GPU pill responds on frame 0
     const [optimisticView, setOptimisticView] = useState<string | null>(null);
@@ -304,6 +306,19 @@ export const ASRNavDock = React.memo(
                           : "",
                       )}
                     />
+                    {item.id === "submit" && indicatorTone && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "absolute top-2.5 right-3.5 w-1.5 h-1.5 rounded-full",
+                          indicatorTone === "rose"
+                            ? "bg-rose-500"
+                            : indicatorTone === "emerald"
+                              ? "bg-emerald-500"
+                              : "bg-amber-400",
+                        )}
+                      />
+                    )}
                   </div>
                 </button>
               );

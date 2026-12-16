@@ -299,6 +299,13 @@ export interface ActivityStreakSummary {
   bestMonthStreak: number;
 }
 
+export interface SubmissionStatusEntry {
+  status: "approved" | "pending" | "rejected";
+  note?: string;
+  course?: string;
+  timeSec?: number;
+}
+
 export interface ComputedASRState {
   lbAT?: GenderedCourseBoards;
   lbSeason26?: GenderedCourseBoards;
@@ -313,6 +320,7 @@ export interface ComputedASRState {
   recentFeed?: RecentFeedItem[];
   courseRunsHistory?: Record<string, CourseRunEntry[]>;
   weeklyRunActivity?: WeeklyActivityPoint[];
+  submissionStatuses?: Record<string, SubmissionStatusEntry>;
   setterMet?: Record<string, SetterProfile>;
   masterCourseList?: CourseData[];
   searchLocations?: SearchLocationItem[];
@@ -355,6 +363,7 @@ export interface ASRDataContext {
   pRaw?: Record<string, Record<string, PlayerPerformance[]>>;
   atRawBest?: Record<string, Record<string, RawBestRun>>;
   courseRunsHistory?: Record<string, CourseRunEntry[]>;
+  submissionStatuses?: Record<string, SubmissionStatusEntry>;
   setterMet?: Record<string, SetterProfile>;
   lbAT_Courses?: GenderedCourseBoards;
   lbSeason26_Courses?: GenderedCourseBoards;

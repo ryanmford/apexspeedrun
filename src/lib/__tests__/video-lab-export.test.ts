@@ -618,10 +618,12 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       path.join(root, "src/components/inspector/CourseDetails.tsx"),
       "utf8",
     );
-    const submitModalSrc = fs.readFileSync(
-      path.join(root, "src/components/common/ASRSubmitModal.tsx"),
-      "utf8",
-    );
+    const submitModalSrc = [
+      "src/components/common/ASRSubmitModal.tsx",
+      "src/components/common/submit/SubmitRunForm.tsx",
+    ]
+      .map((rel) => fs.readFileSync(path.join(root, rel), "utf8"))
+      .join("\n");
     expect(searchSrc).toContain('label: "ASR Video Lab"');
     expect(searchSrc).not.toContain("Apex Video Lab");
     expect(footerSrc).toContain("ASR Video Lab");

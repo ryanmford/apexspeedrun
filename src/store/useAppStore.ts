@@ -16,11 +16,16 @@ export interface SubmitDraft {
   fps?: number;
   checkpointCount?: number;
   notes?: string;
+  videoFile?: File | null;
 }
 
 export interface SubmitContext {
   courseName?: string;
   location?: string;
+  mode?: "run" | "course";
+  showReceipts?: boolean;
+  prefillCity?: string;
+  prefillCoords?: string;
 }
 
 export interface PendingMapFocus {

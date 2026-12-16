@@ -14,6 +14,7 @@ import type { CourseData, PlayerProfile } from "../../types";
 import { FEATURED_DATE_OVERRIDES } from "./home/featuredOverrides";
 import { ASRLiveTicker } from "../common/ASRLiveTicker";
 import { HomeHero } from "./home/HomeHero";
+import { HomeSubmissionBanner } from "./home/HomeSubmissionBanner";
 import { HomePinnedCard } from "./home/HomePinnedCard";
 import { HomePinPromptCard } from "./home/HomePinPromptCard";
 import {
@@ -391,6 +392,8 @@ export const HomeView = React.memo(() => {
       </div>
 
       <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 flex flex-col gap-3 sm:gap-5">
+        <HomeSubmissionBanner theme={theme} />
+
         {pinnedPlayerKey ? (
           <HomePinnedCard theme={theme} />
         ) : (

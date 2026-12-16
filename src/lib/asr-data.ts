@@ -27,6 +27,7 @@ import type {
   RawBestRun,
   RecentFeedItem,
   SetterProfile,
+  SubmissionStatusEntry,
 } from "../types.ts";
 
 const parseSafeDate = (dStr: string | null | undefined): Date | null =>
@@ -159,6 +160,7 @@ const SET_LIST_MAPPING = {
   startType: ["start"],
   sponsorName: ["sponsor", "sponsor name", "course sponsor sponsor"],
   sponsorLink: ["sponsor link"],
+  runId: ["run id", "send id", "submission id"],
 };
 
 const SETTER_MAPPING = {
@@ -189,6 +191,24 @@ const LIVE_FEED_MAPPING = {
   proof: ["video proof", "proof", "video", "link", "url"],
   fire: ["🔥"],
   filmer: ["filmer", "videographer", "filmed by"],
+  runId: ["run id", "send id", "submission id"],
+  status: ["status", "audit", "✅ / ❌", "verified"],
+  reviewNote: ["review note", "note", "audit note", "reason"],
+};
+
+const SUBMISSION_RECEIPT_ID_RE = /^(?:RUN|CRS)-[A-Z0-9]{4,12}$/;
+
+const extractClaimedTimeSec = (raw: string | number | null | undefined): number | null => {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const direct = cleanNumeric(raw);
+  if (direct !== null && direct > 0) return direct;
+  const stripped = String(raw)
+    .replace(/[⏳❌]/g, "")
+    .replace(/\b(?:PENDING|REJECTED)\b/gi, "")
+    .trim();
+  if (!stripped) return null;
+  const parsed = cleanNumeric(stripped);
+  return parsed !== null && parsed > 0 ? parsed : null;
 };
 
 export interface ProcessLiveFeedResult {
@@ -207,6 +227,7 @@ export interface ProcessLiveFeedResult {
   season26RawBest: Record<string, Record<string, RawBestRun>>;
   filmerCredits: Record<string, number>;
   recentFeed: RecentFeedItem[];
+  submissionStatuses: Record<string, SubmissionStatusEntry>;
 }
 
 export const processRankingData = (csv: string, gender: "M" | "F"): PlayerProfile[] => {
@@ -275,26 +296,68 @@ export const processRankingData = (csv: string, gender: "M" | "F"): PlayerProfil
     .filter((p): p is PlayerProfile => p !== null);
 };
 
-export const processSetListData = (csv: string): Record<string, CourseData> => {
+export const processSetListData = (
+  csv: string,
+  outSubmissionStatuses?: Record<string, SubmissionStatusEntry>,
+): Record<string, CourseData> => {
   const dataRows = csvToObjects(csv, SET_LIST_MAPPING);
   const map: Record<string, CourseData> = {};
   dataRows.forEach((vals) => {
-    const course = (vals.course || "").trim().toUpperCase();
-    if (course) {
-      const fixed = fixCountryEntity(vals.country || "", vals.flag || "");
+    const rawCourse = (vals.course || "").trim().toUpperCase();
+    if (rawCourse) {
       const isOpenRaw = vals.isOpen ? String(vals.isOpen).toUpperCase().trim() : "";
       const is2026Raw = vals.is2026 ? String(vals.is2026).toUpperCase().trim() : "";
       const isAllTimeRaw = vals.isAllTime ? String(vals.isAllTime).toUpperCase().trim() : "";
+
+      const isOpenCourse = isOpenRaw === "YES" || isOpenRaw === "TRUE" || isOpenRaw.includes("OPEN");
+      const is2026Course = is2026Raw === "YES" || is2026Raw === "TRUE" || is2026Raw.includes("2026");
+      const isAllTimeCourse = isAllTimeRaw === "YES" || isAllTimeRaw === "TRUE" || isAllTimeRaw.includes("ALL");
+
+      const isPendingName = /\(PENDING\)\s*$/i.test(rawCourse);
+      const cleanCourseName = rawCourse.replace(/\s*\(PENDING\)\s*$/i, "").trim();
+      const rawRunId = (vals.runId || "").trim().toUpperCase();
+      const hasReceiptId = SUBMISSION_RECEIPT_ID_RE.test(rawRunId);
+
+      const isExplicitPending =
+        isPendingName ||
+        isAllTimeRaw === "PENDING" ||
+        is2026Raw === "PENDING" ||
+        isAllTimeRaw.includes("⏳") ||
+        is2026Raw.includes("⏳");
+      const hasLifecycleValue = Boolean(isAllTimeRaw || is2026Raw);
+      const isApprovedSet = !isExplicitPending && (!hasLifecycleValue || isAllTimeCourse || is2026Course);
+
+      if (hasReceiptId && outSubmissionStatuses) {
+        if (isExplicitPending) {
+          outSubmissionStatuses[rawRunId] = {
+            status: "pending",
+            course: cleanCourseName || undefined,
+          };
+        } else if (!isApprovedSet) {
+          outSubmissionStatuses[rawRunId] = {
+            status: "rejected",
+            course: cleanCourseName || undefined,
+          };
+        } else {
+          outSubmissionStatuses[rawRunId] = {
+            status: "approved",
+            course: cleanCourseName || rawCourse,
+          };
+        }
+      }
+
+      if (!isApprovedSet) {
+        return;
+      }
+
+      const course = cleanCourseName || rawCourse;
+      const fixed = fixCountryEntity(vals.country || "", vals.flag || "");
       const rulesVideoFromCol = (vals.demo || "").trim();
       const sponsorName = (vals.sponsorName || "").trim();
       const sponsorLink = sanitizeExternalUrl(vals.sponsorLink) || "";
       const setterTipUrl = sanitizeExternalUrl(vals.setterTipUrl) || undefined;
       const bountyAmount = (vals.bountyAmount || "").trim() || undefined;
       const bountyUrl = sanitizeExternalUrl(vals.bountyUrl) || undefined;
-
-      const isOpenCourse = isOpenRaw === "YES" || isOpenRaw === "TRUE" || isOpenRaw.includes("OPEN");
-      const is2026Course = is2026Raw === "YES" || is2026Raw === "TRUE" || is2026Raw.includes("2026");
-      const isAllTimeCourse = isAllTimeRaw === "YES" || isAllTimeRaw === "TRUE" || isAllTimeRaw.includes("ALL");
       const leadsRaw = (vals.leads || "").trim();
       const assistsRaw = (vals.assists || "").trim();
       const coordsRaw = (vals.coords || "").trim();
@@ -396,7 +459,11 @@ export const processLiveFeedData = (
   csv: string,
   athleteMetadata: Record<string, PlayerProfile> = {},
   courseSetMap: Record<string, CourseData> = {},
+  initialSubmissionStatuses: Record<string, SubmissionStatusEntry> = {},
 ): ProcessLiveFeedResult => {
+  const submissionStatuses: Record<string, SubmissionStatusEntry> = {
+    ...initialSubmissionStatuses,
+  };
   const result: ProcessLiveFeedResult = {
     allTimePerformances: {},
     season26Performances: {},
@@ -413,6 +480,7 @@ export const processLiveFeedData = (
     season26RawBest: {},
     filmerCredits: {},
     recentFeed: [],
+    submissionStatuses,
   };
   if (!csv) return result;
   const lines = csv
@@ -429,6 +497,7 @@ export const processLiveFeedData = (
   if (hIdx === -1) return result;
 
   const dataRows = csvToObjects(csv, LIVE_FEED_MAPPING, hIdx);
+  const hasCourseCatalog = Object.keys(courseSetMap).length > 0;
   const allTimeAthleteBestTimes: Record<string, Record<string, RawBestRun>> = {};
   const allTimeCourseLeaderboards: GenderedCourseBoards = { M: {}, F: {} };
   const allTimeAthleteTotalSubmissions: Record<string, number> = {};
@@ -439,12 +508,81 @@ export const processLiveFeedData = (
   const filmerCreditsCount: Record<string, number> = {};
   const courseRunsHistory: Record<string, CourseRunEntry[]> = {};
   const season26CourseRunsCount: Record<string, number> = {};
+  const approvedRowIndices = new Set<number>();
 
   dataRows.forEach((vals, rowIdx) => {
     const pName = (vals.athlete || "").trim();
     const rawCourse = (vals.course || "").trim();
+    const normC = rawCourse.toUpperCase();
+    const cleanCourseName = normC.replace(/\s*\(PENDING\)\s*$/i, "").trim();
+    const rawRunId = (vals.runId || "").trim().toUpperCase();
+    const hasReceiptId = SUBMISSION_RECEIPT_ID_RE.test(rawRunId);
+    const rawStatus = (vals.status || "").trim().toUpperCase();
+    const rawResultStr = String(vals.result ?? "").trim();
+    const reviewNote = (vals.reviewNote || "").trim() || undefined;
     const numericValue = cleanNumeric(vals.result);
-    if (!pName || !rawCourse || numericValue === null || numericValue <= 0) return;
+    const claimedTimeSec = extractClaimedTimeSec(vals.result);
+
+    const priorSetStatus = hasReceiptId ? submissionStatuses[rawRunId] : undefined;
+    const isRejectedRow =
+      rawStatus.includes("❌") ||
+      rawStatus === "REJECTED" ||
+      rawStatus === "NO" ||
+      rawResultStr.includes("❌") ||
+      /\bREJECTED\b/i.test(rawResultStr) ||
+      priorSetStatus?.status === "rejected";
+
+    const isUnpublishedNewCourse =
+      /\(PENDING\)\s*$/i.test(normC) ||
+      priorSetStatus?.status === "pending" ||
+      (rawRunId.startsWith("CRS-") && hasCourseCatalog && !courseSetMap[normC]);
+
+    const isPendingRow =
+      !isRejectedRow &&
+      (rawStatus.includes("⏳") ||
+        rawStatus === "PENDING" ||
+        rawResultStr.includes("⏳") ||
+        /\bPENDING\b/i.test(rawResultStr) ||
+        isUnpublishedNewCourse);
+
+    if (hasReceiptId) {
+      const resolvedCourse = priorSetStatus?.course || cleanCourseName || undefined;
+      if (isRejectedRow) {
+        submissionStatuses[rawRunId] = {
+          status: "rejected",
+          note: reviewNote,
+          course: resolvedCourse,
+          timeSec: claimedTimeSec ?? undefined,
+        };
+      } else if (isPendingRow || numericValue === null || numericValue <= 0) {
+        submissionStatuses[rawRunId] = {
+          status: "pending",
+          note: reviewNote,
+          course: resolvedCourse,
+          timeSec: claimedTimeSec ?? undefined,
+        };
+      } else {
+        submissionStatuses[rawRunId] = {
+          status: "approved",
+          note: reviewNote,
+          course: normC || resolvedCourse,
+          timeSec: numericValue,
+        };
+      }
+    }
+
+    if (
+      !pName ||
+      !rawCourse ||
+      isRejectedRow ||
+      isPendingRow ||
+      numericValue === null ||
+      numericValue <= 0
+    ) {
+      return;
+    }
+
+    approvedRowIndices.add(rowIdx);
 
     const rawGenderValue = (vals.gender || "").toUpperCase().trim();
     const baseKey = normalizeName(pName);
@@ -460,7 +598,6 @@ export const processLiveFeedData = (
       pKey = `${baseKey}-${pGender.toLowerCase()}`;
     }
 
-    const normC = rawCourse.toUpperCase();
     const isPlaceholder = isPlaceholderPlayer(pName);
     const parsedDateIso = vals.date
       ? normalizeCalendarDateString(vals.date) || null
@@ -670,10 +807,10 @@ export const processLiveFeedData = (
 
   const chronologicalRuns = dataRows
     .map((run, feedOrder) => ({ run, feedOrder }))
-    .filter(({ run }) => {
+    .filter(({ run, feedOrder }) => {
+      if (!approvedRowIndices.has(feedOrder)) return false;
       const pName = (run.athlete || "").trim();
-      const cName = (run.course || "").trim();
-      return Boolean(pName && cName && cleanNumeric(run.result) !== null && !isPlaceholderPlayer(pName));
+      return !isPlaceholderPlayer(pName);
     })
     .sort((a, b) => {
       const dateA = a.run.date ? parseSafeDate(a.run.date)?.getTime() || 0 : 0;

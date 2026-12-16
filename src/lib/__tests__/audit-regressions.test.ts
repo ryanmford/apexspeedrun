@@ -853,11 +853,17 @@ describe("[SPEED-091] Cross-ecosystem audit parity: frame-ancestors HTTP CSP, 5m
       suggestions.find((s) => s.name === "Taylor Carpenter")?.gender,
     ).toBe("F");
 
-    // Verify Low-Lift submission boundary: no in-app video upload endpoints in ASRSubmitModal
-    const submitSrc = readRepoFile("src/components/common/ASRSubmitModal.tsx");
+    // Verify modular in-app submission architecture (SPEED-091 + SPEED-097)
+    const submitSrc = [
+      readRepoFile("src/components/common/ASRSubmitModal.tsx"),
+      readRepoFile("src/components/common/submit/SubmitRunForm.tsx"),
+      readRepoFile("src/components/common/submit/SubmitCourseForm.tsx"),
+    ].join("\n");
     expect(submitSrc).toContain("CoursePinPicker");
     expect(submitSrc).toContain("PersonAutocompleteInput");
-    expect(submitSrc).not.toContain("/api/submit");
+    expect(submitSrc).toContain("VideoProofField");
+    expect(submitSrc).toContain("/api/submit/run");
+    expect(submitSrc).toContain("/api/submit/course");
   });
 
   it("synchronizes ?v=2 Frame-0 hero poster URLs across HomeHero, index.html, and injectHomeHeroPreload", () => {

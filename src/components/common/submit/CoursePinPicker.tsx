@@ -27,6 +27,12 @@ import {
   type NearbyCoursePin,
   type PlaceSearchResult,
 } from "../../../lib/submit-geo";
+import {
+  createTimeoutSignal,
+  extractFirstUrlFromText,
+  getSubmitApiUrl,
+  isStaticDeployWithoutApi,
+} from "../../../lib/submission-utils";
 
 interface CoursePinPickerProps {
   coordsInput: string;
@@ -432,9 +438,54 @@ export function CoursePinPicker({
       return true;
     }
     if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(rawText)) {
-      setStatusMessage(
-        "Short Maps link detected — open it and copy the full URL, or search the park/address above.",
-      );
+      const targetUrl = extractFirstUrlFromText(rawText) || rawText.trim();
+      if (isStaticDeployWithoutApi()) {
+        setStatusMessage(
+          "Short Maps link detected — open it and copy the full URL, or search the park/address above.",
+        );
+        return true;
+      }
+      setSearchOrLink("");
+      setPlaceResults([]);
+      setStatusMessage("Resolving shortened Google Maps link...");
+      void (async () => {
+        try {
+          const resp = await fetch(getSubmitApiUrl("/api/resolve-map-link"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: targetUrl }),
+            signal: createTimeoutSignal(12_000),
+          });
+          const json = (await resp.json().catch(() => null)) as {
+            ok?: boolean;
+            lat?: number;
+            lng?: number;
+            error?: string;
+          } | null;
+          if (
+            resp.ok &&
+            json?.ok &&
+            typeof json.lat === "number" &&
+            typeof json.lng === "number"
+          ) {
+            setShowInteractiveMap(true);
+            await applyCoordsAndReverseGeocode(
+              json.lat,
+              json.lng,
+              "Resolved Google Maps pin. Drag on satellite to verify exact start block.",
+            );
+          } else {
+            setStatusMessage(
+              json?.error ||
+                "Could not expand that short Maps link. Search the park/address above or tap Pin on Satellite.",
+            );
+          }
+        } catch {
+          setStatusMessage(
+            "Could not expand that short Maps link. Search the park/address above or tap Pin on Satellite.",
+          );
+        }
+      })();
       return true;
     }
     return false;

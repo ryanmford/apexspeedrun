@@ -13,6 +13,7 @@ import type {
   RecentFeedItem,
   SearchLocationItem,
   SetterProfile,
+  SubmissionStatusEntry,
   TeamProfile,
   TeamsAggregated,
   WeeklyActivityPoint,
@@ -39,6 +40,7 @@ export interface ASRDataState {
   recentFeed: RecentFeedItem[];
   courseRunsHistory: Record<string, CourseRunEntry[]>;
   weeklyRunActivity: WeeklyActivityPoint[];
+  submissionStatuses: Record<string, SubmissionStatusEntry>;
 
   // Computed Data
   masterCourseList: CourseData[];
@@ -112,6 +114,7 @@ export const useDataStore = create<ASRDataState>((set) => ({
   recentFeed: [],
   courseRunsHistory: {},
   weeklyRunActivity: [],
+  submissionStatuses: {},
 
   masterCourseList: [],
   searchLocations: [],
@@ -207,6 +210,10 @@ export const useDataStore = create<ASRDataState>((set) => ({
           courseRunsHistory: {
             ...(payload.courseRunsHistory || {}),
             ...state.courseRunsHistory,
+          },
+          submissionStatuses: {
+            ...state.submissionStatuses,
+            ...(payload.submissionStatuses || {}),
           },
           courseRecords_M_AT: {
             ...(payload.courseRecords_M_AT || {}),

@@ -160,8 +160,45 @@ export function normalizeCspConnectOrigin(raw?: string | null): string | null {
   }
 }
 
+export function isPrivateOrLoopbackHost(rawHostname: string): boolean {
+  const host = String(rawHostname || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "::" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    return true;
+  }
+  if (/^::ffff:/i.test(host)) {
+    return isPrivateOrLoopbackHost(host.replace(/^::ffff:/i, ""));
+  }
+  if (/^(?:fe80:|f[cd][0-9a-f]{2}:)/i.test(host)) {
+    return true;
+  }
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
 export interface StaticCspOptions {
   apiOrigin?: string | null;
+  uploadPublicOrigin?: string | null;
+  appsScriptWebhookUrl?: string | null;
   /**
    * Only valid in HTTP `Content-Security-Policy` response headers.
    * Always omit (`false`) inside `<meta http-equiv="Content-Security-Policy">`.
@@ -213,11 +250,34 @@ export function buildProductionCsp(
       ? options.apiOrigin
       : process.env.VITE_API_ORIGIN,
   );
+  const resolvedUploadOrigin = normalizeCspConnectOrigin(
+    options?.uploadPublicOrigin !== undefined
+      ? options.uploadPublicOrigin
+      : process.env.VITE_UPLOAD_PUBLIC_ORIGIN,
+  );
+  const rawAppsScript =
+    options?.appsScriptWebhookUrl !== undefined
+      ? options.appsScriptWebhookUrl
+      : process.env.VITE_APPS_SCRIPT_WEBHOOK_URL;
+  let hasAppsScriptDirect = false;
+  if (rawAppsScript) {
+    try {
+      const parsed = new URL(String(rawAppsScript).trim());
+      hasAppsScriptDirect =
+        parsed.protocol === "https:" &&
+        (parsed.hostname === "script.google.com" ||
+          parsed.hostname === "script.googleusercontent.com");
+    } catch {
+      hasAppsScriptDirect = false;
+    }
+  }
   const connectOrigins = Array.from(
     new Set([
       "'self'",
       "https://docs.google.com",
       "https://*.googleusercontent.com",
+      "https://www.googleapis.com",
+      "https://*.r2.cloudflarestorage.com",
       "https://api.mapbox.com",
       "https://*.tiles.mapbox.com",
       "https://events.mapbox.com",
@@ -227,6 +287,10 @@ export function buildProductionCsp(
       "https://region1.google-analytics.com",
       "https://raw.githubusercontent.com",
       ...(resolvedApiOrigin ? [resolvedApiOrigin] : []),
+      ...(resolvedUploadOrigin ? [resolvedUploadOrigin] : []),
+      ...(hasAppsScriptDirect
+        ? ["https://script.google.com", "https://script.googleusercontent.com"]
+        : []),
     ]),
   ).join(" ");
   return [
