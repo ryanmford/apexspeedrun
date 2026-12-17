@@ -132,14 +132,17 @@ export const HOFSkeleton = ({ theme }: { theme: "light" | "dark" }) => {
       aria-label="Loading Hall of Fame"
       className="flex flex-col gap-6 pt-3 pb-24 w-full max-w-6xl mx-auto px-3 sm:px-6 asr-fade-in"
     >
-      {/* Compact horizontal TOC bar skeleton */}
-      <div className="flex items-center gap-2 overflow-hidden py-1">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className={cn("h-10 w-24 rounded-xl animate-pulse shrink-0", barBg)}
-          />
-        ))}
+      {/* Compact horizontal quick-jump pill skeleton */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 overflow-hidden py-1">
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <div
+              key={i}
+              className={cn("h-8 w-20 rounded-full animate-pulse shrink-0", barBg)}
+            />
+          ))}
+        </div>
+        <div className={cn("h-2.5 w-36 rounded animate-pulse", barSubtle)} />
       </div>
 
       {/* 2x2 hairline board skeletons */}

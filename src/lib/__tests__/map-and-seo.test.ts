@@ -1131,10 +1131,11 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "views", "ASRHOF.tsx"),
       "utf-8",
     );
-    expect(hofSrc).toMatch(
-      /RECORD_CATEGORY_OPTIONS[\s\S]*?\{\s*value:\s*"all",\s*label:\s*"ALL 15"\s*\}/,
-    );
-    expect(hofSrc).toContain(': "highlights";');
+    expect(hofSrc).not.toContain("RECORD_CATEGORY_OPTIONS");
+    expect(hofSrc).not.toContain("HOF_DIVISION_OPTIONS");
+    expect(hofSrc).toContain("* 10+ COURSES TO QUALIFY");
+    expect(hofSrc).toContain("rounded-full");
+    expect(hofSrc).toContain("hof-medals");
     // Explicit preservation of Top 10 rows per HOF board (never truncated to Top 3)
     expect(hofSrc).toContain("visibleCounts[sec.k] || 10");
     expect(hofSrc).not.toContain("visibleCounts[sec.k] || 3");

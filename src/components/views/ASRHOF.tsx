@@ -60,72 +60,100 @@ type HOFEntry = (PlayerProfile | SetterProfile) & {
   impact?: number;
 };
 
-type RecordCategory =
-  | "highlights"
-  | "dominance"
-  | "explorer"
-  | "volume"
-  | "all";
-
-type HOFDivision = "ALL" | "M" | "F";
-
-const HOF_DIVISION_OPTIONS: ReadonlyArray<{
-  value: HOFDivision;
-  label: string;
+const HOF_SECTIONS: ReadonlyArray<{
+  l: string;
+  pill: string;
+  subtitle: React.ReactNode;
+  k: HOFStatKey;
+  ariaLabel?: string;
 }> = [
-  { value: "ALL", label: "ALL" },
-  { value: "M", label: "MEN" },
-  { value: "F", label: "WOMEN" },
+  {
+    l: "TOP LQ",
+    pill: "TOP LQ",
+    subtitle: "AVERAGE COURSE LQ (100.00 = COURSE RECORD PACE)",
+    k: "rating",
+  },
+  {
+    l: "MOST COURSES",
+    pill: "COURSES",
+    subtitle: "TOTAL COURSES COMPLETED",
+    k: "courses",
+  },
+  {
+    l: "MOST RUNS",
+    pill: "RUNS",
+    subtitle: "TOTAL VERIFIED RUNS",
+    k: "runs",
+  },
+  {
+    l: "MOST RERUNS",
+    pill: "RERUNS",
+    subtitle: "TOTAL VERIFIED RERUNS",
+    k: "reruns",
+  },
+  {
+    l: "MOST CITIES",
+    pill: "CITIES",
+    subtitle: "TOTAL CITIES RUN IN",
+    k: "cities",
+  },
+  {
+    l: "MOST COUNTRIES",
+    pill: "COUNTRIES",
+    subtitle: "TOTAL COUNTRIES RUN IN",
+    k: "countries",
+  },
+  {
+    l: "MOST CR",
+    pill: "MOST CR",
+    subtitle: "TOTAL COURSE RECORDS",
+    k: "wins",
+    ariaLabel: "Jump to Most Course Records",
+  },
+  {
+    l: "HIGHEST CR %",
+    pill: "CR %",
+    subtitle: "TOTAL COURSE RECORDS / TOTAL COURSES COMPLETED",
+    k: "winPercentage",
+    ariaLabel: "Jump to Highest CR %",
+  },
+  {
+    l: "MOST 🪙",
+    pill: "MOST 🪙",
+    subtitle:
+      "CONTRIBUTION COINS (+0.10 COURSE · +0.10 CR · +0.20 LEAD · +0.10 ASSIST)",
+    k: "contributionScore",
+    ariaLabel: "Jump to Most Contribution Coins",
+  },
+  {
+    l: "MOST 🔥",
+    pill: "MOST 🔥",
+    subtitle: (
+      <>
+        <span className="block whitespace-nowrap">
+          M: &lt;9.00 🔥, &lt;8.00 🔥🔥, &lt;7.00 🔥🔥🔥
+        </span>
+        <span className="block mt-0.5 whitespace-nowrap">
+          W: &lt;11.00 🔥, &lt;10.00 🔥🔥, &lt;9.00 🔥🔥🔥
+        </span>
+      </>
+    ),
+    k: "totalFireCount",
+    ariaLabel: "Jump to Most Fire Runs",
+  },
+  {
+    l: "MOST IMPACT",
+    pill: "IMPACT",
+    subtitle: "TOTAL RUNS ON ALL COURSES SET",
+    k: "impact",
+  },
+  {
+    l: "MOST SETS",
+    pill: "SETS",
+    subtitle: "TOTAL SETS",
+    k: "sets",
+  },
 ];
-
-const RECORD_CATEGORY_OPTIONS: ReadonlyArray<{
-  value: RecordCategory;
-  label: string;
-}> = [
-  { value: "highlights", label: "TOP" },
-  { value: "dominance", label: "SPEED" },
-  { value: "explorer", label: "TRAVEL" },
-  { value: "volume", label: "VOLUME" },
-  { value: "all", label: "ALL 15" },
-];
-
-const CATEGORY_STAT_ORDER: Record<
-  Exclude<RecordCategory, "all">,
-  ReadonlyArray<HOFStatKey>
-> = {
-  highlights: ["rating", "winPercentage", "countries"],
-  dominance: ["rating", "winPercentage", "wins", "totalFireCount"],
-  explorer: ["countries", "cities"],
-  volume: ["courses", "runs", "reruns", "contributionScore", "impact", "sets"],
-};
-
-function isValidRecordCategory(val: string | null): val is RecordCategory {
-  return (
-    val === "highlights" ||
-    val === "dominance" ||
-    val === "explorer" ||
-    val === "volume" ||
-    val === "all"
-  );
-}
-
-function isHashVisibleInCategory(cat: RecordCategory, hashId: string): boolean {
-  if (cat === "all") return true;
-  if (hashId === "hof-medals") {
-    return cat === "highlights" || cat === "explorer";
-  }
-  if (hashId === "hof-active") {
-    return cat === "explorer";
-  }
-  if (hashId === "hof-streaks") {
-    return cat === "highlights" || cat === "explorer";
-  }
-  if (hashId.startsWith("hof-")) {
-    const statKey = hashId.slice(4) as HOFStatKey;
-    return CATEGORY_STAT_ORDER[cat].includes(statKey);
-  }
-  return true;
-}
 
 interface ASRHOFProps {
   onEntityClick: (
@@ -341,45 +369,7 @@ export const ASRHOF = React.memo(
     const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>(
       {},
     );
-    const rawCat = searchParams.get("cat");
-    const recCat: RecordCategory = isValidRecordCategory(rawCat)
-      ? rawCat
-      : "highlights";
-
-    const rawDiv = (searchParams.get("div") || "").toUpperCase();
-    const hofDiv: HOFDivision =
-      rawDiv === "F" || rawDiv === "W" ? "F" : rawDiv === "M" ? "M" : "ALL";
-
-    const handleCategoryChange = useCallback(
-      (nextCat: RecordCategory) => {
-        setSearchParams(
-          (prev) => {
-            const params = new URLSearchParams(prev);
-            if (nextCat === "highlights") params.delete("cat");
-            else params.set("cat", nextCat);
-            return params;
-          },
-          { replace: true, preventScrollReset: true },
-        );
-      },
-      [setSearchParams],
-    );
-
-    const handleDivisionChange = useCallback(
-      (nextDiv: HOFDivision) => {
-        setVisibleCounts({});
-        setSearchParams(
-          (prev) => {
-            const params = new URLSearchParams(prev);
-            if (nextDiv === "ALL") params.delete("div");
-            else params.set("div", nextDiv);
-            return params;
-          },
-          { replace: true, preventScrollReset: true },
-        );
-      },
-      [setSearchParams],
-    );
+    const [activeJumpId, setActiveJumpId] = useState<string | null>(null);
 
     const activeWindow: "30d" | "year" =
       searchParams.get("window") === "30d" ? "30d" : "year";
@@ -469,7 +459,6 @@ export const ASRHOF = React.memo(
         settersWithImpact,
         cMet,
         courseRunsHistory,
-        hofDiv,
       );
     }, [
       data,
@@ -481,7 +470,6 @@ export const ASRHOF = React.memo(
       cMet,
       courseRunsHistory,
       isDirectoryOnly,
-      hofDiv,
     ]);
 
     const activityBoards = useMemo(() => {
@@ -531,8 +519,6 @@ export const ASRHOF = React.memo(
       for (const [pKey, runs] of runsByPlayer.entries()) {
         const player = atMet?.[pKey];
         if (!player) continue;
-        if (hofDiv === "F" && player.gender !== "F") continue;
-        if (hofDiv === "M" && player.gender === "F") continue;
         const summary = computeActivityStreaks(runs, now);
         rows.push({
           player,
@@ -570,20 +556,23 @@ export const ASRHOF = React.memo(
         byBestStreak,
         byCurrentStreak,
       };
-    }, [courseRunsHistory, atPerfs, atMet, isDirectoryOnly, hofDiv]);
+    }, [courseRunsHistory, atPerfs, atMet, isDirectoryOnly]);
 
     const scrollToSection = useCallback((id: string) => {
       const el = document.getElementById(id);
       if (!el) return;
 
       const header = document.querySelector("header");
-      const tocBar = document.getElementById("hof-toc-bar");
       const headerHeight = header ? header.getBoundingClientRect().height : 64;
-      const tocHeight =
-        tocBar && window.getComputedStyle(tocBar).position === "sticky"
-          ? tocBar.getBoundingClientRect().height
+      const stickySubheader = el
+        .closest(".max-w-5xl")
+        ?.querySelector<HTMLElement>(".sm\\:sticky");
+      const subheaderHeight =
+        stickySubheader &&
+        window.getComputedStyle(stickySubheader).position === "sticky"
+          ? stickySubheader.getBoundingClientRect().height
           : 0;
-      const extraPadding = 12;
+      const extraPadding = 16;
 
       const elementTop =
         el.getBoundingClientRect().top +
@@ -593,7 +582,7 @@ export const ASRHOF = React.memo(
           0);
       const targetScrollY = Math.max(
         0,
-        elementTop - headerHeight - tocHeight - extraPadding,
+        elementTop - headerHeight - subheaderHeight - extraPadding,
       );
 
       try {
@@ -609,23 +598,13 @@ export const ASRHOF = React.memo(
     useEffect(() => {
       if (!stats || isHydratingFullData) return;
       const hashId = location.hash ? location.hash.slice(1) : "";
-      if (!hashId) return;
-      if (!isHashVisibleInCategory(recCat, hashId)) {
-        handleCategoryChange("all");
-        return;
-      }
+      if (!hashId || !hashId.startsWith("hof-") || hashId === "hof-top") return;
+      setActiveJumpId(hashId);
       const raf = requestAnimationFrame(() => {
         scrollToSection(hashId);
       });
       return () => cancelAnimationFrame(raf);
-    }, [
-      location.hash,
-      stats,
-      isHydratingFullData,
-      recCat,
-      handleCategoryChange,
-      scrollToSection,
-    ]);
+    }, [location.hash, stats, isHydratingFullData, scrollToSection]);
 
     if (!stats || isHydratingFullData || (isDirectoryOnly && !isOnline)) {
       if (hasError) {
@@ -661,104 +640,27 @@ export const ASRHOF = React.memo(
         : "bg-white border-black/[0.08] divide-black/[0.06]",
     );
 
-    const sections: Array<{
-      l: string;
-      subtitle: React.ReactNode;
-      k: HOFStatKey;
-    }> = [
-      {
-        l: "TOP LQ",
-        subtitle: "AVERAGE COURSE LQ (100.00 = COURSE RECORD PACE)",
-        k: "rating",
-      },
-      {
-        l: "MOST COURSES",
-        subtitle: "TOTAL COURSES COMPLETED",
-        k: "courses",
-      },
-      { l: "MOST RUNS", subtitle: "TOTAL VERIFIED RUNS", k: "runs" },
-      { l: "MOST RERUNS", subtitle: "TOTAL VERIFIED RERUNS", k: "reruns" },
-      { l: "MOST CITIES", subtitle: "TOTAL CITIES RUN IN", k: "cities" },
-      {
-        l: "MOST COUNTRIES",
-        subtitle: "TOTAL COUNTRIES RUN IN",
-        k: "countries",
-      },
-      { l: "MOST CR", subtitle: "TOTAL COURSE RECORDS", k: "wins" },
-      {
-        l: "HIGHEST CR %",
-        subtitle: "TOTAL COURSE RECORDS / TOTAL COURSES COMPLETED",
-        k: "winPercentage",
-      },
-      {
-        l: "MOST 🪙",
-        subtitle:
-          "CONTRIBUTION COINS (+0.10 COURSE · +0.10 CR · +0.20 LEAD · +0.10 ASSIST)",
-        k: "contributionScore",
-      },
-      {
-        l: "MOST 🔥",
-        subtitle: (
-          <>
-            <span className="block whitespace-nowrap">
-              M: &lt;9.00 🔥, &lt;8.00 🔥🔥, &lt;7.00 🔥🔥🔥
-            </span>
-            <span className="block mt-0.5 whitespace-nowrap">
-              W: &lt;11.00 🔥, &lt;10.00 🔥🔥, &lt;9.00 🔥🔥🔥
-            </span>
-          </>
-        ),
-        k: "totalFireCount",
-      },
-      {
-        l: "MOST IMPACT",
-        subtitle: "TOTAL RUNS ON ALL COURSES SET",
-        k: "impact",
-      },
-      { l: "MOST SETS", subtitle: "TOTAL SETS", k: "sets" },
-    ];
-
-    const sectionByKey = new Map(sections.map((s) => [s.k, s]));
-    const visibleSections =
-      recCat === "all"
-        ? sections
-        : CATEGORY_STAT_ORDER[recCat]
-            .map((k) => sectionByKey.get(k))
-            .filter(Boolean) as typeof sections;
-
-    const showActiveBoard = recCat === "explorer" || recCat === "all";
-    const showStreaksBoard =
-      recCat === "highlights" || recCat === "explorer" || recCat === "all";
-    const showMedalsTable =
-      recCat === "highlights" || recCat === "explorer" || recCat === "all";
-
-    const tocLabelMap: Partial<Record<HOFStatKey, string>> = {
-      contributionScore: "🪙",
-      totalFireCount: "🔥",
-      impact: "IMPACT",
-      sets: "SETS",
-      winPercentage: "CR %",
-      wins: "COURSE RECORDS",
-    };
-
-    const tocAriaLabelMap: Partial<Record<HOFStatKey, string>> = {
-      contributionScore: "Jump to Most Contribution Coins (🪙)",
-      totalFireCount: "Jump to Most Fire Runs (🔥)",
-    };
-
-    const visibleTocItems: Array<{
-      l: string;
+    const quickJumpItems: ReadonlyArray<{
       id: string;
-      ariaLabel?: string;
+      label: string;
+      ariaLabel: string;
     }> = [
-      ...visibleSections.map((sec) => ({
-        l: tocLabelMap[sec.k] || sec.l,
+      ...HOF_SECTIONS.map((sec) => ({
         id: `hof-${sec.k}`,
-        ariaLabel: tocAriaLabelMap[sec.k],
+        label: sec.pill,
+        ariaLabel: sec.ariaLabel || `Jump to ${sec.l}`,
       })),
-      ...(showActiveBoard ? [{ l: "MOST ACTIVE", id: "hof-active" }] : []),
-      ...(showStreaksBoard ? [{ l: "STREAKS", id: "hof-streaks" }] : []),
-      ...(showMedalsTable ? [{ l: "COUNTRY MEDALS 🥇", id: "hof-medals" }] : []),
+      { id: "hof-active", label: "ACTIVE", ariaLabel: "Jump to Most Active" },
+      {
+        id: "hof-streaks",
+        label: "STREAKS",
+        ariaLabel: "Jump to Most Consistent",
+      },
+      {
+        id: "hof-medals",
+        label: "MEDALS 🥇",
+        ariaLabel: "Jump to Worldwide Medal Count",
+      },
     ];
 
     const activeItems =
@@ -818,83 +720,73 @@ export const ASRHOF = React.memo(
       <div
         id="hof-top"
         className={cn(
-          "flex flex-col gap-5 sm:gap-7 asr-fade-in w-full max-w-6xl mx-auto",
-          embedded ? "pb-4" : "pb-32",
+          "flex flex-col gap-4 sm:gap-6 asr-fade-in w-full mx-auto",
+          embedded ? "pb-6 max-w-5xl" : "pb-32 max-w-6xl",
         )}
       >
-        {/* 5-Category Records Filter Bar (replaces 15-pill horizontal wall by default; All 15 reveals quick-jump pills) */}
+        {/* Sleek Individual Pill Quick-Jump Rail */}
         <div
           id="hof-toc-bar"
-          className="w-full transition-colors"
+          className={cn(
+            "w-full flex flex-col gap-1.5",
+            embedded ? "px-3 sm:px-4 pt-0.5" : "px-4 sm:px-6 pt-3",
+          )}
         >
-          <div className="px-3 sm:px-6 pt-1 pb-2 sm:py-0 flex flex-col gap-2">
-            {!embedded && (
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-bold text-zinc-400 tracking-wider uppercase select-none">
-                  Career HOF minimum: {hofDiv === "F" ? "4+" : "10+"} courses for Top LQ &amp; CR % boards
-                </p>
-              </div>
-            )}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <InspectorSegmentedControl<RecordCategory>
-                ariaLabel="HOF categories"
-                roleVariant="tablist"
-                theme={theme}
-                fullWidth
-                className="w-full sm:max-w-[440px]"
-                value={recCat}
-                onChange={handleCategoryChange}
-                options={RECORD_CATEGORY_OPTIONS}
-              />
-              <InspectorSegmentedControl<HOFDivision>
-                ariaLabel="HOF division filter"
-                roleVariant="tablist"
-                theme={theme}
-                value={hofDiv}
-                onChange={handleDivisionChange}
-                options={HOF_DIVISION_OPTIONS}
-                className="w-full sm:w-auto shrink-0"
-              />
-            </div>
-
-            {visibleTocItems.length > 1 && (
-              <nav
-                aria-label="Jump to record board"
-                className={cn(
-                  "flex sm:flex-wrap items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain sm:overflow-visible no-scrollbar -mx-3 px-3 sm:mx-0 sm:p-2 sm:rounded-2xl sm:border",
-                  isDark
-                    ? "sm:bg-zinc-950/70 sm:border-white/[0.08]"
-                    : "sm:bg-white sm:border-black/[0.08]",
-                )}
-              >
-                {visibleTocItems.map((item) => (
+          <div className="relative">
+            <nav
+              aria-label="Hall of Fame quick jumps"
+              className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar overscroll-x-contain py-1.5 pr-8 sm:pr-0"
+            >
+              {quickJumpItems.map((item) => {
+                const isSelected = activeJumpId === item.id;
+                return (
                   <button
                     key={item.id}
                     type="button"
                     aria-label={item.ariaLabel}
                     title={item.ariaLabel}
-                    onClick={() => scrollToSection(item.id)}
+                    onClick={() => {
+                      setActiveJumpId(item.id);
+                      scrollToSection(item.id);
+                    }}
                     className={cn(
-                      item.l === "🔥" || item.l === "🪙"
-                        ? "text-xs tracking-normal"
-                        : "text-[10px] font-black uppercase tracking-wider",
-                      "shrink-0 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg transition-colors select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 border whitespace-nowrap",
-                      isDark
-                        ? "bg-zinc-900/60 hover:bg-white/[0.08] text-zinc-300 hover:text-white border-white/[0.06]"
-                        : "bg-zinc-50 hover:bg-zinc-100 text-zinc-600 hover:text-zinc-950 border-black/[0.06]",
+                      "relative before:content-[''] before:absolute before:-inset-y-1.5 before:inset-x-0 h-8 px-3.5 rounded-full border text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-[0.07em] leading-none whitespace-nowrap shrink-0 transition-colors duration-150 active:scale-[0.97] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 select-none",
+                      isSelected
+                        ? isDark
+                          ? "bg-orange-500/15 border-orange-500/50 text-orange-400"
+                          : "bg-orange-500 border-orange-500 text-white"
+                        : isDark
+                          ? "bg-white/[0.035] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-orange-500/10 hover:border-orange-500/40"
+                          : "bg-black/[0.025] border-black/[0.08] text-zinc-600 hover:text-zinc-950 hover:bg-orange-500/[0.08] hover:border-orange-500/35",
                     )}
                   >
-                    {item.l}
+                    {item.label}
                   </button>
-                ))}
-              </nav>
-            )}
+                );
+              })}
+            </nav>
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none sm:hidden absolute right-0 inset-y-0 w-8 bg-gradient-to-l to-transparent",
+                isDark ? "from-[#030303]" : "from-[#FAFAFA]",
+              )}
+            />
           </div>
+
+          <p className="text-[10px] font-bold text-zinc-500 tracking-[0.12em] uppercase select-none">
+            * 10+ COURSES TO QUALIFY
+          </p>
         </div>
 
         {/* Leaderboard Grids */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 px-3 sm:px-6">
-          {visibleSections.map((sec) => {
+        <div
+          className={cn(
+            "grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6",
+            embedded ? "px-3 sm:px-4" : "px-4 sm:px-6",
+          )}
+        >
+          {HOF_SECTIONS.map((sec) => {
             const limit = visibleCounts[sec.k] || 10;
             const items = (stats.topStats[sec.k] || []) as HOFEntry[];
             const isSetterBoard = sec.k === "impact" || sec.k === "sets";
@@ -969,11 +861,10 @@ export const ASRHOF = React.memo(
           })}
 
           {/* MOST ACTIVE (30D / CURRENT YEAR) */}
-          {showActiveBoard && (
-            <div
-              id="hof-active"
-              className="scroll-mt-[calc(var(--asr-header-h,64px)+5.5rem)] sm:scroll-mt-24 flex flex-col gap-2"
-            >
+          <div
+            id="hof-active"
+            className="scroll-mt-[calc(var(--asr-header-h,64px)+5.5rem)] sm:scroll-mt-24 flex flex-col gap-2"
+          >
               <div className="flex flex-wrap items-end justify-between gap-2 pt-1 pb-1">
                 <ASRSectionHeading
                   title="MOST ACTIVE"
@@ -1014,14 +905,12 @@ export const ASRHOF = React.memo(
                 />
               </div>
             </div>
-          )}
 
           {/* MOST CONSISTENT (MONTHLY STREAKS) */}
-          {showStreaksBoard && (
-            <div
-              id="hof-streaks"
-              className="scroll-mt-[calc(var(--asr-header-h,64px)+5.5rem)] sm:scroll-mt-24 flex flex-col gap-2"
-            >
+          <div
+            id="hof-streaks"
+            className="scroll-mt-[calc(var(--asr-header-h,64px)+5.5rem)] sm:scroll-mt-24 flex flex-col gap-2"
+          >
               <div className="flex flex-wrap items-end justify-between gap-2 pt-1 pb-1">
                 <ASRSectionHeading
                   title="MOST CONSISTENT"
@@ -1062,15 +951,16 @@ export const ASRHOF = React.memo(
                 />
               </div>
             </div>
-          )}
         </div>
 
         {/* Medal Table */}
-        {showMedalsTable && (
-          <div
-            id="hof-medals"
-            className="scroll-mt-[calc(var(--asr-header-h,64px)+5.5rem)] sm:scroll-mt-24 px-3 sm:px-6 flex flex-col gap-2"
-          >
+        <div
+          id="hof-medals"
+          className={cn(
+            "scroll-mt-[calc(var(--asr-header-h,64px)+5.5rem)] sm:scroll-mt-24 flex flex-col gap-2",
+            embedded ? "px-3 sm:px-4" : "px-4 sm:px-6",
+          )}
+        >
             <ASRSectionHeading
               title="WORLDWIDE MEDAL COUNT"
               theme={theme}
@@ -1231,7 +1121,6 @@ export const ASRHOF = React.memo(
               </div>
             </div>
           </div>
-        )}
 
         {!embedded && (
           <div className="px-3 sm:px-6 mt-2">
