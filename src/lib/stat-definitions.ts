@@ -1,7 +1,11 @@
+import { ACTIVE_SEASON_LABEL } from "./asr-utils";
+
 export interface StatDefinition {
   title: string;
   description: string;
 }
+
+export type StatContext = "player" | "setter" | "team" | "region" | "course";
 
 /**
  * Canonical definitions for official APEX SPEED RUN stats and course metrics.
@@ -11,12 +15,12 @@ export const STAT_DEFINITIONS = {
   rank: {
     title: "Global Rank",
     description:
-      "Division standing sorted by LQ. Requires 8+ unique courses All-Time (4+ Women) or 5+ in 2026 (3+ Women).",
+      `Division standing sorted by LQ. Requires 8+ unique courses All-Time (4+ Women) or 5+ in ${ACTIVE_SEASON_LABEL} (3+ Women).`,
   },
   rankUnqualified: {
     title: "Unranked (UR)",
     description:
-      "Complete 8+ unique courses All-Time (4+ Women) or 5+ in 2026 (3+ Women) to unlock an official global rank.",
+      `Complete 8+ unique courses All-Time (4+ Women) or 5+ in ${ACTIVE_SEASON_LABEL} (3+ Women) to unlock an official global rank.`,
   },
   lq: {
     title: "Locomotive Quotient (LQ)",
@@ -99,9 +103,9 @@ export const STAT_DEFINITIONS = {
       "Date of your earliest verified run or course set recorded in Apex Speed Run.",
   },
   teamPoints: {
-    title: "Roster Points",
+    title: "Top-5 Squad Points",
     description:
-      "Combined LQ points earned across unique courses by affiliated players.",
+      "Combined LQ points from the top 5 active affiliated players. Requires 3+ active players to earn an official team or gym rank; ties break by Top-5 avg LQ, then full roster points.",
   },
   teamRuns: {
     title: "Roster Runs",
@@ -111,7 +115,7 @@ export const STAT_DEFINITIONS = {
   teamPlayers: {
     title: "Active Roster",
     description:
-      "Affiliated players with verified runs recorded on the board.",
+      "Affiliated players with verified runs recorded on the board. 3+ active players required to qualify for official standings.",
   },
   teamSetters: {
     title: "Roster Setters",
@@ -204,3 +208,64 @@ export function isEmojiOnlyStatLabel(label: string): boolean {
   const trimmed = label.trim();
   return trimmed === "🔥" || trimmed === "🪙";
 }
+
+/**
+ * Resolves a canonical stat definition for compact KPI strips and spec grids
+ * when an item omits explicit hintTitle/hint, scoped by entity context.
+ */
+export function resolveStatDefinition(
+  label: string,
+  context?: StatContext,
+): StatDefinition | undefined {
+  const key = label.trim().toUpperCase();
+  if (!key) return undefined;
+
+  if (key === "LQ" || key === "LQ RATING") return STAT_DEFINITIONS.lq;
+  if (key === "RANK" || key === "GLOBAL RANK") return STAT_DEFINITIONS.rank;
+  if (key === "UR" || key === "UNRANKED") return STAT_DEFINITIONS.rankUnqualified;
+  if (key === "CR" || key === "CRS" || key === "COURSE RECORDS") return STAT_DEFINITIONS.cr;
+  if (key === "CR %" || key === "CR RATE") return STAT_DEFINITIONS.crRate;
+  if (key === "🔥" || key === "FIRES" || key === "FIRE RUNS") return STAT_DEFINITIONS.fires;
+  if (key === "🪙" || key === "COINS") return STAT_DEFINITIONS.coins;
+  if (key === "SETS" || key === "COURSES SET") return STAT_DEFINITIONS.sets;
+  if (key === "LEAD / ASSIST" || key === "LEAD/ASSIST") return STAT_DEFINITIONS.leadAssistSets;
+  if (key === "FILMS" || key === "VERIFIED FILMS") return STAT_DEFINITIONS.films;
+  if (key === "AVG LENGTH" || key === "AVG SET LENGTH") return STAT_DEFINITIONS.avgSetLength;
+  if (key === "JOINED" || key === "SINCE") return STAT_DEFINITIONS.joined;
+  if (key === "SETTER LVL" || key === "LEVEL" || key === "DIFFICULTY") {
+    return context === "course" ? STAT_DEFINITIONS.courseDifficulty : STAT_DEFINITIONS.setterLevel;
+  }
+  if (key === "IMPACT" || key === "SETTER IMPACT") {
+    return context === "team" ? STAT_DEFINITIONS.teamImpact : STAT_DEFINITIONS.setterImpact;
+  }
+  if (key === "POINTS" || key === "PTS" || key === "SQUAD POINTS" || key === "TOTAL POINTS") {
+    return context === "team" ? STAT_DEFINITIONS.teamPoints : STAT_DEFINITIONS.totalPoints;
+  }
+  if (key === "RUNS" || key === "VERIFIED RUNS" || key === "TOTAL RUNS") {
+    if (context === "team") return STAT_DEFINITIONS.teamRuns;
+    if (context === "region") return STAT_DEFINITIONS.regionRuns;
+    return STAT_DEFINITIONS.verifiedRuns;
+  }
+  if (key === "COURSES") {
+    return context === "region" ? STAT_DEFINITIONS.regionCourses : STAT_DEFINITIONS.courses;
+  }
+  if (key === "PLAYERS" || key === "ACTIVE ROSTER") {
+    return context === "team" ? STAT_DEFINITIONS.teamPlayers : undefined;
+  }
+  if (key === "SETTERS") {
+    return context === "team" ? STAT_DEFINITIONS.teamSetters : undefined;
+  }
+  if (key === "LENGTH") return STAT_DEFINITIONS.courseLength;
+  if (key === "ELEVATION") return STAT_DEFINITIONS.courseElevation;
+  if (key === "ALTITUDE") return STAT_DEFINITIONS.courseAltitude;
+  if (key === "CHECKPOINTS") return STAT_DEFINITIONS.courseCheckpoints;
+  if (key === "TYPE" || key === "TERRAIN") return STAT_DEFINITIONS.courseType;
+  if (key === "START" || key === "START CONTACT") return STAT_DEFINITIONS.courseStart;
+  if (key === "SHAPE") return STAT_DEFINITIONS.courseShape;
+  if (key === "DATE SET") return STAT_DEFINITIONS.courseDateSet;
+  if (key === "TEXTURES") return STAT_DEFINITIONS.courseTextures;
+  if (key === "INTERFACES") return STAT_DEFINITIONS.courseInterfaces;
+
+  return undefined;
+}
+

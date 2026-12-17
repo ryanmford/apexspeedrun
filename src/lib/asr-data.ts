@@ -16,6 +16,8 @@ import {
   createTimeoutSignal,
   parseCalendarDate,
   normalizeCalendarDateString,
+  parseCanonicalDayMs,
+  resolveActiveSeasonYear,
 } from "./asr-utils.ts";
 import type {
   CourseData,
@@ -33,13 +35,6 @@ import type {
 const parseSafeDate = (dStr: string | null | undefined): Date | null =>
   parseCalendarDate(dStr);
 
-const toTimestamp = (d?: Date | string): number => {
-  if (!d) return Infinity;
-  const parsed = parseCalendarDate(d);
-  const t = parsed ? parsed.getTime() : NaN;
-  return isNaN(t) ? Infinity : t;
-};
-
 const comparePlayersByTiebreaker = (a: PlayerProfile, b: PlayerProfile): number => {
   if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
     return (b.rating || 0) - (a.rating || 0);
@@ -47,7 +42,7 @@ const comparePlayersByTiebreaker = (a: PlayerProfile, b: PlayerProfile): number 
   if ((b.runs || 0) !== (a.runs || 0)) {
     return (b.runs || 0) - (a.runs || 0);
   }
-  return toTimestamp(a.latestRunDate) - toTimestamp(b.latestRunDate);
+  return parseCanonicalDayMs(a.latestRunDate) - parseCanonicalDayMs(b.latestRunDate);
 };
 
 const isFootwearTeam = (name: string, shoeField?: string): boolean => {
@@ -460,7 +455,14 @@ export const processLiveFeedData = (
   athleteMetadata: Record<string, PlayerProfile> = {},
   courseSetMap: Record<string, CourseData> = {},
   initialSubmissionStatuses: Record<string, SubmissionStatusEntry> = {},
+  seasonYear?: number,
 ): ProcessLiveFeedResult => {
+  const activeSeasonYear =
+    typeof seasonYear === "number" && Number.isFinite(seasonYear) && seasonYear >= 2026
+      ? Math.trunc(seasonYear)
+      : resolveActiveSeasonYear();
+  const activeSeasonYearStr = String(activeSeasonYear);
+  const activeSeasonTwoDigit = activeSeasonYearStr.slice(-2);
   const submissionStatuses: Record<string, SubmissionStatusEntry> = {
     ...initialSubmissionStatuses,
   };
@@ -499,9 +501,11 @@ export const processLiveFeedData = (
   const dataRows = csvToObjects(csv, LIVE_FEED_MAPPING, hIdx);
   const hasCourseCatalog = Object.keys(courseSetMap).length > 0;
   const allTimeAthleteBestTimes: Record<string, Record<string, RawBestRun>> = {};
+  const allTimeCourseRunCounts: Record<string, Record<string, number>> = {};
   const allTimeCourseLeaderboards: GenderedCourseBoards = { M: {}, F: {} };
   const allTimeAthleteTotalSubmissions: Record<string, number> = {};
   const season26AthleteBestTimes: Record<string, Record<string, RawBestRun>> = {};
+  const season26CourseRunCounts: Record<string, Record<string, number>> = {};
   const season26CourseLeaderboards: GenderedCourseBoards = { M: {}, F: {} };
   const season26AthleteTotalSubmissions: Record<string, number> = {};
   const athleteDisplayNameMap: Record<string, string> = {};
@@ -577,7 +581,8 @@ export const processLiveFeedData = (
       isRejectedRow ||
       isPendingRow ||
       numericValue === null ||
-      numericValue <= 0
+      numericValue <= 0 ||
+      (hasCourseCatalog && !courseSetMap[normC])
     ) {
       return;
     }
@@ -649,6 +654,9 @@ export const processLiveFeedData = (
         athleteDisplayNameMap[pKey] = pName;
       }
 
+      if (!allTimeCourseRunCounts[pKey]) allTimeCourseRunCounts[pKey] = {};
+      allTimeCourseRunCounts[pKey][normC] = (allTimeCourseRunCounts[pKey][normC] || 0) + 1;
+
       if (!allTimeAthleteBestTimes[pKey]) allTimeAthleteBestTimes[pKey] = {};
       const prevAtBest = allTimeAthleteBestTimes[pKey][normC];
       if (!prevAtBest || numericValue <= prevAtBest.num) {
@@ -661,7 +669,10 @@ export const processLiveFeedData = (
           videoUrl: proofUrl || (isExactTie ? prevAtBest?.videoUrl || "" : ""),
           date: parsedDateIso ?? (isExactTie ? prevAtBest?.date ?? null : null),
           feedOrder: rowIdx,
+          runCount: allTimeCourseRunCounts[pKey][normC],
         };
+      } else {
+        prevAtBest.runCount = allTimeCourseRunCounts[pKey][normC];
       }
     }
 
@@ -676,22 +687,33 @@ export const processLiveFeedData = (
     }
 
     const tagString = (vals.tag || "").toUpperCase();
-    let is2026 = false;
-    if (tagString.includes("2026")) {
-      is2026 = true;
+    let isActiveSeasonRun = false;
+    if (tagString.includes(activeSeasonYearStr)) {
+      isActiveSeasonRun = true;
     } else if (vals.date) {
       const dateStr = String(vals.date).trim();
-      if (dateStr.includes("2026") || /\/(?:20)?26(?:\s|$)/.test(dateStr) || dateStr.endsWith("/26")) {
-        is2026 = true;
+      const slashSuffixRe = new RegExp(`\\/(?:20)?${activeSeasonTwoDigit}(?:\\s|$)`);
+      if (
+        dateStr.includes(activeSeasonYearStr) ||
+        slashSuffixRe.test(dateStr) ||
+        dateStr.endsWith(`/${activeSeasonTwoDigit}`)
+      ) {
+        isActiveSeasonRun = true;
       } else {
         const d = parseSafeDate(dateStr);
-        if (d && d.getFullYear() === 2026) is2026 = true;
+        if (d && d.getFullYear() === activeSeasonYear) isActiveSeasonRun = true;
       }
     }
 
-    const isCourse2026 = courseSetMap[normC]?.is2026Course !== false;
-    if (is2026 && isCourse2026) {
+    const isCourseInSeason =
+      activeSeasonYear > 2026
+        ? courseSetMap[normC]?.is2026Course !== false || Boolean(courseSetMap[normC]?.isAllTimeCourse)
+        : courseSetMap[normC]?.is2026Course !== false;
+    if (isActiveSeasonRun && isCourseInSeason) {
       if (!isPlaceholder) {
+        if (!season26CourseRunCounts[pKey]) season26CourseRunCounts[pKey] = {};
+        season26CourseRunCounts[pKey][normC] = (season26CourseRunCounts[pKey][normC] || 0) + 1;
+
         if (!season26AthleteBestTimes[pKey]) season26AthleteBestTimes[pKey] = {};
         const prev26Best = season26AthleteBestTimes[pKey][normC];
         if (!prev26Best || numericValue <= prev26Best.num) {
@@ -703,7 +725,10 @@ export const processLiveFeedData = (
             videoUrl: proofUrl || (isExact26Tie ? prev26Best?.videoUrl || "" : ""),
             date: parsedDateIso ?? (isExact26Tie ? prev26Best?.date ?? null : null),
             feedOrder: rowIdx,
+            runCount: season26CourseRunCounts[pKey][normC],
           };
+        } else {
+          prev26Best.runCount = season26CourseRunCounts[pKey][normC];
         }
         season26AthleteTotalSubmissions[pKey] = (season26AthleteTotalSubmissions[pKey] || 0) + 1;
         season26CourseRunsCount[normC] = (season26CourseRunsCount[normC] || 0) + 1;
@@ -776,6 +801,7 @@ export const processLiveFeedData = (
           country: courseMeta?.country,
           location: courseMeta?.city || courseMeta?.country,
           feedOrder: data.feedOrder,
+          ...(data.runCount && data.runCount > 1 ? { runCount: data.runCount } : {}),
         };
       });
 
@@ -865,13 +891,20 @@ export const processLiveFeedData = (
     };
   });
 
-  const getLatestRunDate = (perfs: PlayerPerformance[]): Date =>
-    perfs.reduce((latest: Date, p) => {
-      if (!p.date) return latest;
-      const runDate = parseCalendarDate(p.date);
-      if (!runDate || isNaN(runDate.getTime())) return latest;
-      return runDate > latest ? runDate : latest;
-    }, new Date(0));
+  const getLatestRunDate = (perfs: PlayerPerformance[]): string | undefined => {
+    let latestMs = -Infinity;
+    let latestIso: string | undefined;
+    for (const p of perfs) {
+      if (!p.date) continue;
+      const ms = parseCanonicalDayMs(p.date);
+      if (!Number.isFinite(ms)) continue;
+      if (ms > latestMs) {
+        latestMs = ms;
+        latestIso = normalizeCalendarDateString(p.date) || undefined;
+      }
+    }
+    return latestIso;
+  };
 
   result.season26Rankings = Object.keys(athleteMetadata)
     .filter((k) => {

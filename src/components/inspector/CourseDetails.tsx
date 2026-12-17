@@ -17,8 +17,10 @@ import {
   CheckCircle2,
   XCircle,
   Globe,
+  Eye,
 } from "lucide-react";
 import {
+  ACTIVE_SEASON_LABEL,
   CONFIG,
   buildApwEntityPath,
   buildSisterAppUrl,
@@ -39,7 +41,7 @@ import {
   type CourseRatingTierId,
 } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
-import { computeDistanceKm } from "../../lib/geo-utils";
+import { buildStreetViewPanoUrl, computeDistanceKm } from "../../lib/geo-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import {
@@ -698,6 +700,7 @@ export const CourseDetails = React.memo(
       : meta.coordinates
         ? String(meta.coordinates).trim()
         : null;
+    const streetViewUrl = buildStreetViewPanoUrl(resolvedCoords);
 
     const handleCopyGps = useCallback(async () => {
       if (!destinationParam) return;
@@ -910,32 +913,52 @@ export const CourseDetails = React.memo(
               <span className="font-mono tabular-nums truncate">
                 {destinationParam}
               </span>
-              <button
-                type="button"
-                onClick={handleCopyGps}
-                aria-label="Copy course GPS coordinates"
-                className={cn(
-                  "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
-                  copiedGps
-                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
-                    : isDark
-                      ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]"
-                      : "bg-black/[0.04] border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.07]",
+              <div className="flex items-center gap-1.5 shrink-0">
+                {streetViewUrl && (
+                  <a
+                    href={streetViewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open 360 degree Street View for ${cName}`}
+                    title="Curb-level 360° Street View"
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                      isDark
+                        ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]"
+                        : "bg-black/[0.04] border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.07]",
+                    )}
+                  >
+                    <Eye size={11} className="text-orange-500" />
+                    <span>360°</span>
+                  </a>
                 )}
-              >
-                {copiedGps ? (
-                  <Check size={11} className="text-emerald-500" />
-                ) : (
-                  <Copy size={11} />
-                )}
-                <span>{copiedGps ? "Copied" : "Copy GPS"}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={handleCopyGps}
+                  aria-label="Copy course GPS coordinates"
+                  className={cn(
+                    "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                    copiedGps
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                      : isDark
+                        ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.08]"
+                        : "bg-black/[0.04] border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.07]",
+                  )}
+                >
+                  {copiedGps ? (
+                    <Check size={11} className="text-emerald-500" />
+                  ) : (
+                    <Copy size={11} />
+                  )}
+                  <span>{copiedGps ? "Copied" : "Copy GPS"}</span>
+                </button>
+              </div>
             </div>
           ),
         });
       }
       return items;
-    }, [meta, parsedCourseMetrics, destinationParam, handleCopyGps, copiedGps, isDark]);
+    }, [meta, parsedCourseMetrics, destinationParam, streetViewUrl, cName, handleCopyGps, copiedGps, isDark]);
 
     const directionsUrl = destinationParam
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
@@ -1660,6 +1683,7 @@ export const CourseDetails = React.memo(
               {/* 3. Above-the-Fold 4-Cell Course DNA Strip (mirrors Apex Skill Run) */}
               <CompactKpiStrip
                 theme={theme}
+                statContext="course"
                 items={[
                   {
                     label: "LEVEL",
@@ -1727,7 +1751,7 @@ export const CourseDetails = React.memo(
                     label: "RUNS",
                     value: activeTotalRuns,
                     hintTitle: STAT_DEFINITIONS.verifiedRuns.title,
-                    hint: `${activeTotalRuns} verified runs across ${activeTotalPlayers} players (${contentMode === "2026" ? "2026 season" : "All-Time"}).`,
+                    hint: `${activeTotalRuns} verified runs across ${activeTotalPlayers} players (${contentMode === "2026" ? `${ACTIVE_SEASON_LABEL} season` : "All-Time"}).`,
                   },
                 ]}
               />
@@ -1954,7 +1978,7 @@ export const CourseDetails = React.memo(
                     className="shrink-0"
                     options={[
                       { value: "all-time", label: "ALL-TIME" },
-                      { value: "2026", label: "2026" },
+                      { value: "2026", label: ACTIVE_SEASON_LABEL },
                     ]}
                   />
 
@@ -2057,7 +2081,7 @@ export const CourseDetails = React.memo(
                   theme={theme}
                   title={
                     contentMode === "2026"
-                      ? `NO 2026 ${division === "M" ? "MEN'S" : "WOMEN'S"} RUNS YET`
+                      ? `NO ${ACTIVE_SEASON_LABEL} ${division === "M" ? "MEN'S" : "WOMEN'S"} RUNS YET`
                       : `NO ${division === "M" ? "MEN'S" : "WOMEN'S"} RUNS YET`
                   }
                   message="Clock is open. Set the benchmark on this course."
@@ -2070,7 +2094,7 @@ export const CourseDetails = React.memo(
                       <Plus size={14} strokeWidth={2.75} />
                       <span>
                         {contentMode === "2026"
-                          ? "Submit First 2026 Run"
+                          ? `Submit First ${ACTIVE_SEASON_LABEL} Run`
                           : "Submit First Run"}
                       </span>
                     </button>
@@ -2116,7 +2140,11 @@ export const CourseDetails = React.memo(
               {courseSpecs.length > 0 && (
                 <div className="flex flex-col gap-2.5">
                   <SectionTitle noPadding>Course Specs</SectionTitle>
-                  <InspectorSpecGrid items={courseSpecs} theme={theme} />
+                  <InspectorSpecGrid
+                    items={courseSpecs}
+                    theme={theme}
+                    statContext="course"
+                  />
                 </div>
               )}
 

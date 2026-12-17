@@ -69,7 +69,7 @@ export interface SubmitCourseFormProps {
   onCourseStartAtChange: (val: string) => void;
   firstRunner: string;
   onFirstRunnerChange: (val: string) => void;
-  firstRunnerDivision: "M" | "F";
+  firstRunnerDivision: "M" | "F" | "";
   onFirstRunnerDivisionChange: (div: "M" | "F") => void;
   courseRunTimeText: string;
   onCourseRunTimeChange: (val: string) => void;
@@ -348,6 +348,10 @@ export function SubmitCourseForm({
         setStepError("Enter the 1st runner's name.");
         return false;
       }
+      if (firstRunnerDivision !== "M" && firstRunnerDivision !== "F") {
+        setStepError("Select MEN or WOMEN division for the 1st runner.");
+        return false;
+      }
       const parsed = parseAndValidateRunTime(courseRunTimeText);
       if (parsed.ok === false) {
         setStepError(parsed.error);
@@ -433,7 +437,7 @@ export function SubmitCourseForm({
       lengthMeters: lengthM.trim() || undefined,
       elevationMeters: elevationM.trim() || undefined,
     });
-    const ok = await copyTextWithFallback(text);
+    const ok = await copyTextWithFallback(text, { syncFirst: true });
     if (ok) {
       setCopiedFallback(true);
       window.setTimeout(() => setCopiedFallback(false), 2000);
@@ -623,6 +627,7 @@ export function SubmitCourseForm({
                   theme={theme}
                   value={firstRunnerDivision}
                   onChange={onFirstRunnerDivisionChange}
+                  highlightUnselected
                   className="shrink-0"
                   options={[
                     { value: "M", label: "MEN" },

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pin, Plus, Search, X } from "lucide-react";
+import { ChevronUp, Pin, Plus, Search, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import {
@@ -16,12 +16,24 @@ import {
 import type { PlayerProfile } from "../../../types";
 
 const PIN_PROMPT_DISMISSED_KEY = "asr_pin_prompt_dismissed_v1";
+const HOME_PIN_COLLAPSED_KEY = "asr_home_pin_prompt_collapsed_v1";
 
 function getInitialDismissed(): boolean {
   try {
     return (
       typeof localStorage !== "undefined" &&
       localStorage.getItem(PIN_PROMPT_DISMISSED_KEY) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getInitialHomeCollapsed(): boolean {
+  try {
+    return (
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem(HOME_PIN_COLLAPSED_KEY) === "1"
     );
   } catch {
     return false;
@@ -44,6 +56,9 @@ export const HomePinPromptCard = React.memo(
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const [dismissed, setDismissed] = useState<boolean>(getInitialDismissed);
+    const [isHomeCollapsed, setIsHomeCollapsed] = useState<boolean>(
+      getInitialHomeCollapsed,
+    );
     const [isExpanded, setIsExpanded] = useState<boolean>(!compact);
     const [query, setQuery] = useState("");
     const isDark = theme === "dark";
@@ -106,12 +121,55 @@ export const HomePinPromptCard = React.memo(
       }
     };
 
+    const handleToggleHomeCollapsed = (next: boolean) => {
+      setIsHomeCollapsed(next);
+      try {
+        if (next) {
+          localStorage.setItem(HOME_PIN_COLLAPSED_KEY, "1");
+        } else {
+          localStorage.removeItem(HOME_PIN_COLLAPSED_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
     const handlePin = (p: PlayerProfile) => {
       const key = p.pKey || normalizeName(p.name);
       if (!key) return;
       setPinnedPlayerKey(key);
       setQuery("");
     };
+
+    if (!compact && isHomeCollapsed) {
+      return (
+        <div
+          className={cn(
+            "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl border transition-colors",
+            isDark
+              ? "bg-zinc-950/80 border-white/[0.08] text-zinc-200"
+              : "bg-white border-black/[0.08] text-zinc-800",
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => handleToggleHomeCollapsed(false)}
+            className="flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[10px] font-black uppercase tracking-widest text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+          >
+            <Pin size={12} className="shrink-0" />
+            <span className="truncate">PIN YOUR PROFILE</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsSubmitModalOpen(true)}
+            className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
+          >
+            <Plus size={12} strokeWidth={2.75} />
+            <span>Submit 1st Run</span>
+          </button>
+        </div>
+      );
+    }
 
     if (compact && !isExpanded) {
       return (
@@ -182,7 +240,7 @@ export const HomePinPromptCard = React.memo(
                 Unlock personalized training tools, tips, and head-to-head matchups.
               </p>
             </div>
-            {compact && (
+            {compact ? (
               <button
                 type="button"
                 onClick={handleDismiss}
@@ -195,6 +253,21 @@ export const HomePinPromptCard = React.memo(
                 )}
               >
                 <X size={15} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleToggleHomeCollapsed(true)}
+                aria-label="Minimize pin profile card"
+                title="Minimize"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  isDark
+                    ? "text-zinc-500 hover:text-white hover:bg-white/10"
+                    : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
+                )}
+              >
+                <ChevronUp size={15} />
               </button>
             )}
           </div>

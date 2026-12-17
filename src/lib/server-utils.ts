@@ -120,8 +120,8 @@ export function isValidSheetGid(gid: unknown): gid is string {
 export function buildCanonicalQueryString(params: URLSearchParams): string {
   const clean = new URLSearchParams();
   const eventType = params.get("eventType")?.trim().toLowerCase();
-  if (eventType === "2026") {
-    clean.set("eventType", eventType);
+  if (eventType === "2026" || eventType === "season" || /^20\d{2}$/.test(eventType || "")) {
+    clean.set("eventType", eventType === "season" ? "2026" : eventType!);
   }
   return clean.toString();
 }
@@ -206,15 +206,13 @@ export interface StaticCspOptions {
   includeFrameAncestors?: boolean;
 }
 
-const PREVIEW_IFRAME_HOST_SUFFIXES = [".run.app", ".googleusercontent.com"];
+const PREVIEW_IFRAME_HOST_SUFFIXES = [
+  ".run.app",
+  ".googleusercontent.com",
+  ".aistudio.google.com",
+];
 
-/**
- * Emits `frame-ancestors 'self'` on production custom-domain origins (e.g. apexspeedrun.com)
- * while allowing framing on local dev and cloud preview hosts (e.g. AI Studio `.run.app` preview iframe).
- */
-export function shouldIncludeFrameAncestorsForHost(
-  rawHost?: string | string[] | null,
-): boolean {
+function isLocalOrPreviewHostHeader(rawHost?: string | string[] | null): boolean {
   const first = Array.isArray(rawHost) ? rawHost[0] : rawHost;
   const candidate = String(first || "")
     .split(",")[0]
@@ -222,15 +220,59 @@ export function shouldIncludeFrameAncestorsForHost(
     .toLowerCase();
   const hostname = candidate.split(":")[0];
   if (!hostname) return false;
-  if (hostname === "localhost" || hostname === "127.0.0.1") return false;
-  if (
-    PREVIEW_IFRAME_HOST_SUFFIXES.some(
-      (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
-    )
-  ) {
-    return false;
-  }
-  return true;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return true;
+  return PREVIEW_IFRAME_HOST_SUFFIXES.some(
+    (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
+  );
+}
+
+export interface FrameAncestorsHostOptions {
+  host?: string | string[] | null;
+  forwardedHost?: string | string[] | null;
+}
+
+/**
+ * Emits `frame-ancestors 'self'` on production custom-domain origins (e.g. apexspeedrun.com)
+ * while allowing framing on local dev and cloud preview hosts (e.g. AI Studio `.run.app` preview iframe).
+ * Dual-header validation resists forged `X-Forwarded-Host: *.run.app` clickjacking downgrades.
+ */
+export function shouldIncludeFrameAncestorsForHost(
+  hostOrOpts?: string | string[] | null | FrameAncestorsHostOptions,
+  forwardedHostArg?: string | string[] | null,
+): boolean {
+  const isOptsObj =
+    typeof hostOrOpts === "object" &&
+    hostOrOpts !== null &&
+    !Array.isArray(hostOrOpts);
+  const hostVal: string | string[] | null | undefined = isOptsObj
+    ? hostOrOpts.host
+    : (hostOrOpts as string | string[] | null | undefined);
+  const forwardedVal: string | string[] | null | undefined = isOptsObj
+    ? hostOrOpts.forwardedHost
+    : forwardedHostArg;
+
+  const hasHost = Boolean(
+    Array.isArray(hostVal) ? hostVal[0]?.trim() : String(hostVal || "").trim(),
+  );
+  const hasForwarded = Boolean(
+    Array.isArray(forwardedVal)
+      ? forwardedVal[0]?.trim()
+      : String(forwardedVal || "").trim(),
+  );
+
+  if (!hasHost && !hasForwarded) return true;
+  if (hasHost && !isLocalOrPreviewHostHeader(hostVal)) return true;
+  if (hasForwarded && !isLocalOrPreviewHostHeader(forwardedVal)) return true;
+  return false;
+}
+
+export function isHttpsForwardedProto(rawProto?: string | string[] | null): boolean {
+  const first = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+  const proto = String(first || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return proto === "https";
 }
 
 export function buildProductionCsp(

@@ -715,7 +715,8 @@ describe("[SPEED-091] Cross-ecosystem audit parity: frame-ancestors HTTP CSP, 5m
     expect(shouldIncludeFrameAncestorsForHost("127.0.0.1:3000")).toBe(false);
     expect(shouldIncludeFrameAncestorsForHost("ais-dev-demo.us-west2.run.app")).toBe(false);
     expect(shouldIncludeFrameAncestorsForHost("preview.googleusercontent.com")).toBe(false);
-    expect(shouldIncludeFrameAncestorsForHost("")).toBe(false);
+    expect(shouldIncludeFrameAncestorsForHost("foo.aistudio.google.com")).toBe(false);
+    expect(shouldIncludeFrameAncestorsForHost("")).toBe(true);
 
     const lockedHeaderCsp = buildProductionCsp(["'sha256-abc='"], {
       includeFrameAncestors: true,

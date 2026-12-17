@@ -18,6 +18,7 @@ import {
   Play,
 } from "lucide-react";
 import {
+  ACTIVE_SEASON_LABEL,
   cn,
   CONFIG,
   createSlug,
@@ -1062,6 +1063,7 @@ export const PlayerDetails = React.memo(
                 {showHeaderKpis && (
                   <CompactKpiStrip
                     theme={theme}
+                    statContext={isSetterKpiActive ? "setter" : "player"}
                     items={
                       isSetterKpiActive
                         ? [
@@ -1104,7 +1106,7 @@ export const PlayerDetails = React.memo(
                                 rawRankStr === "UR"
                                   ? STAT_DEFINITIONS.rankUnqualified.title
                                   : contentMode === "2026"
-                                    ? "2026 Division Rank"
+                                    ? `${ACTIVE_SEASON_LABEL} Division Rank`
                                     : STAT_DEFINITIONS.rank.title,
                               hint:
                                 rawRankStr === "UR"
@@ -1124,7 +1126,7 @@ export const PlayerDetails = React.memo(
                               hintTitle: STAT_DEFINITIONS.cr.title,
                               hint:
                                 contentMode === "2026"
-                                  ? `2026 course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`
+                                  ? `${ACTIVE_SEASON_LABEL} course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`
                                   : `All-Time course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`,
                             },
                             {
@@ -1281,7 +1283,7 @@ export const PlayerDetails = React.memo(
                       }}
                       options={[
                         { value: "all-time", label: "ALL-TIME" },
-                        { value: "2026", label: "2026" },
+                        { value: "2026", label: ACTIVE_SEASON_LABEL },
                       ]}
                     />
 
@@ -1455,10 +1457,14 @@ export const PlayerDetails = React.memo(
                   ) : (
                     <ASREmptyState
                       theme={theme}
-                      title={contentMode === "2026" ? "No 2026 runs yet" : "No verified runs"}
+                      title={
+                        contentMode === "2026"
+                          ? `No ${ACTIVE_SEASON_LABEL} runs yet`
+                          : "No verified runs"
+                      }
                       message={
                         contentMode === "2026"
-                          ? "No verified runs logged in the 2026 season."
+                          ? `No verified runs logged in the ${ACTIVE_SEASON_LABEL} season.`
                           : "No official runs on the board yet."
                       }
                     />
@@ -1620,7 +1626,11 @@ export const PlayerDetails = React.memo(
                   {/* Secondary Career Stats */}
                   <div className="flex flex-col gap-2.5">
                     <SectionTitle noPadding>Career Details</SectionTitle>
-                    <InspectorSpecGrid items={careerSpecs} theme={theme} />
+                    <InspectorSpecGrid
+                      items={careerSpecs}
+                      theme={theme}
+                      statContext="player"
+                    />
                   </div>
 
                   {/* Socials & Affiliations */}

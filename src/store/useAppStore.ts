@@ -44,6 +44,14 @@ export interface PendingMapFocus {
   zoom?: number;
 }
 
+export interface CircuitElevationStats {
+  gainMeters: number;
+  lossMeters: number;
+  minMeters: number;
+  maxMeters: number;
+  sampledStops: number;
+}
+
 export interface StoryCardPreviewPayload {
   blob: Blob;
   filename: string;
@@ -107,6 +115,8 @@ export interface AppState {
   setMapFilterMode: (mode: "all" | "boost" | "cleared" | "unrun") => void;
   courseSortMode: "runs" | "nearest";
   setCourseSortMode: (mode: "runs" | "nearest") => void;
+  circuitElevation: CircuitElevationStats | null;
+  setCircuitElevation: (stats: CircuitElevationStats | null) => void;
 
   // Pinned Athlete (persisted in localStorage)
   pinnedPlayerKey: string | null;
@@ -279,6 +289,8 @@ export const useAppStore = create<AppState>((set) => ({
   setMapFilterMode: (mapFilterMode) => set({ mapFilterMode }),
   courseSortMode: "runs",
   setCourseSortMode: (courseSortMode) => set({ courseSortMode }),
+  circuitElevation: null,
+  setCircuitElevation: (circuitElevation) => set({ circuitElevation }),
 
   pinnedPlayerKey: getInitialPinnedPlayerKey(),
   setPinnedPlayerKey: (pinnedPlayerKey) => {

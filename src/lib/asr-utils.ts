@@ -1227,6 +1227,89 @@ export const robustSort = (a: Record<string, unknown>, b: Record<string, unknown
   return (aStr === bStr ? 0 : aStr < bStr ? -1 : 1) * dir; // Much faster than localeCompare
 };
 
+export const INAUGURAL_SEASON_YEAR = 2026;
+
+export const resolveActiveSeasonYear = (
+  now: Date | number = Date.now(),
+): number => {
+  const dt = typeof now === "number" ? new Date(now) : now;
+  if (!(dt instanceof Date) || isNaN(dt.getTime())) return INAUGURAL_SEASON_YEAR;
+  try {
+    const yearStr = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Denver",
+      year: "numeric",
+    }).format(dt);
+    const parsed = parseInt(yearStr, 10);
+    if (Number.isFinite(parsed) && parsed >= INAUGURAL_SEASON_YEAR) {
+      return parsed;
+    }
+  } catch {
+    // Fallback to UTC year if Intl timeZone is unavailable
+  }
+  return Math.max(INAUGURAL_SEASON_YEAR, dt.getUTCFullYear());
+};
+
+export const ACTIVE_SEASON_YEAR = resolveActiveSeasonYear();
+export const ACTIVE_SEASON_LABEL = String(ACTIVE_SEASON_YEAR);
+
+export const normalizeDivisionParam = (
+  raw: string | null | undefined,
+  activeYear: number = ACTIVE_SEASON_YEAR,
+): "all-time" | "2026" => {
+  const cleaned = String(raw || "").trim().toLowerCase();
+  if (!cleaned || cleaned === "all-time" || cleaned === "alltime") {
+    return "all-time";
+  }
+  if (
+    cleaned === "2026" ||
+    cleaned === "season" ||
+    cleaned === String(activeYear)
+  ) {
+    return "2026";
+  }
+  return "all-time";
+};
+
+export const formatDivisionLabel = (
+  mode: string | boolean | null | undefined,
+  activeYear: number = ACTIVE_SEASON_YEAR,
+): string => {
+  if (mode === "2026" || mode === String(activeYear) || mode === "season") {
+    return String(activeYear);
+  }
+  return "All-Time";
+};
+
+export const TEAM_SQUAD_SCORING_LIMIT = 5;
+export const TEAM_QUALIFICATION_PLAYERS_REQUIRED = 3;
+export const UNRANKED_TEAM_DIVIDER_LABEL =
+  "FIELD 3+ ACTIVE PLAYERS TO GET RANKED";
+
+export const isQualifiedTeam = (
+  t:
+    | number
+    | {
+        playersCount?: number;
+        players?: unknown[];
+        name?: string;
+        isDivider?: boolean;
+      }
+    | null
+    | undefined,
+): boolean => {
+  if (typeof t === "number") {
+    return Number.isFinite(t) && t >= TEAM_QUALIFICATION_PLAYERS_REQUIRED;
+  }
+  if (!t || t.isDivider) return false;
+  const count =
+    typeof t.playersCount === "number"
+      ? t.playersCount
+      : Array.isArray(t.players)
+        ? t.players.length
+        : 0;
+  return count >= TEAM_QUALIFICATION_PLAYERS_REQUIRED;
+};
+
 export const isQualifiedAthlete = (
   p: { runs?: number; courses?: number; allTimeFireCount?: number; gender?: string; name?: string },
   mode?: string | boolean,
@@ -1469,8 +1552,35 @@ export const formatYYYYMMDD = (date: Date): string => {
 export const normalizeCalendarDateString = (
   raw: string | number | Date | null | undefined,
 ): string => {
+  if (raw instanceof Date && !isNaN(raw.getTime()) && raw.getTime() <= 0) {
+    return "";
+  }
+  if (typeof raw === "number" && raw <= 0) {
+    return "";
+  }
   const parsed = parseCalendarDate(raw);
-  return parsed ? formatYYYYMMDD(parsed) : "";
+  if (!parsed || parsed.getTime() <= 0) return "";
+  return formatYYYYMMDD(parsed);
+};
+
+/**
+ * Timezone-invariant UTC midnight epoch (ms) for calendar dates.
+ * Maps null, invalid, and <= 0 (`1970-01-01`) sentinels to `Infinity`
+ * so undated legacy rows never beat real dated runs in chronological tiebreakers.
+ */
+export const parseCanonicalDayMs = (raw: unknown): number => {
+  if (raw === null || raw === undefined || raw === "") return Infinity;
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? raw : Infinity;
+  }
+  const ymd = normalizeCalendarDateString(raw as string | Date);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return Infinity;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const utcMs = Date.UTC(year, month - 1, day);
+  return Number.isFinite(utcMs) && utcMs > 0 ? utcMs : Infinity;
 };
 
 export type CourseRatingTierId = "1-19" | "20-39" | "40-59" | "60-79" | "80-100";
@@ -2393,16 +2503,7 @@ export const getSearchShortcutLabel = (): string => {
   return /mac|iphone|ipad|ipod/.test(platform) ? "⌘K" : "Ctrl K";
 };
 
-export const copyTextWithFallback = async (text: string): Promise<boolean> => {
-  if (!text) return false;
-  try {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fall through to textarea copy fallback
-  }
+const copyTextSyncExecCommand = (text: string): boolean => {
   try {
     if (typeof document === "undefined") return false;
     const ta = document.createElement("textarea");
@@ -2420,6 +2521,25 @@ export const copyTextWithFallback = async (text: string): Promise<boolean> => {
   } catch {
     return false;
   }
+};
+
+export const copyTextWithFallback = async (
+  text: string,
+  options?: { syncFirst?: boolean },
+): Promise<boolean> => {
+  if (!text) return false;
+  if (options?.syncFirst && copyTextSyncExecCommand(text)) {
+    return true;
+  }
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to textarea copy fallback
+  }
+  return copyTextSyncExecCommand(text);
 };
 
 interface NetworkInformationLike {

@@ -10,7 +10,9 @@ import {
   fixCountryEntity,
   normalizeCountryName,
   isPlaceholderPlayer,
+  isQualifiedTeam,
   matchesRegionTarget,
+  normalizeDivisionParam,
   createTimeoutSignal,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
@@ -410,7 +412,7 @@ export function resolvePageMeta(
     const parts = cleanedPath ? cleanedPath.split("/") : [""];
     const section = parts[0] || "";
     const rawEvent = searchParams.get("eventType");
-    const eventType: "all-time" | "2026" = rawEvent === "2026" ? "2026" : "all-time";
+    const eventType: "all-time" | "2026" = normalizeDivisionParam(rawEvent);
 
     if (cleanedPath === "lab" || (parts.length === 1 && section === "lab")) {
       return {
@@ -829,14 +831,24 @@ export function resolvePageMeta(
           notFound: true,
         };
       }
-      const tieRanks = computeTieAwareTeamRanks(activeList);
-      const teamRank = tieRanks[matchedIdx] || matchedIdx + 1;
-      const teamFlag = String(team.flag || "").trim();
-      const pureTeamTitle = `${teamFlag && teamFlag !== "🏳️" ? `${teamFlag} ` : ""}${team.name.toUpperCase()}`;
-      const ptsStr = Number(team.pts || 0).toFixed(2);
       const membersCount = Math.round(
         Number(team.playersCount || team.players?.length || 0),
       );
+      const teamQualified = isQualifiedTeam(membersCount);
+      const qualifiedTeams = activeList.filter((t) =>
+        isQualifiedTeam(Number(t.playersCount || t.players?.length || 0)),
+      );
+      const qualifiedIdx = teamQualified
+        ? qualifiedTeams.findIndex(matchTeam)
+        : -1;
+      const tieRanks = computeTieAwareTeamRanks(qualifiedTeams);
+      const teamRankLabel =
+        teamQualified && qualifiedIdx >= 0
+          ? `#${tieRanks[qualifiedIdx] || qualifiedIdx + 1}`
+          : "UR";
+      const teamFlag = String(team.flag || "").trim();
+      const pureTeamTitle = `${teamFlag && teamFlag !== "🏳️" ? `${teamFlag} ` : ""}${team.name.toUpperCase()}`;
+      const ptsStr = Number(team.pts || 0).toFixed(2);
       const runsCount = Math.round(Number(team.runsCount || 0));
 
       title = `${team.name.toUpperCase()} — APEX SPEED RUN`;
@@ -844,10 +856,10 @@ export function resolvePageMeta(
       ogHeadline = pureTeamTitle;
       ogEyebrow = isGym ? "GYM STANDINGS" : "TEAM STANDINGS";
       ogSubline = `MEMBERS: ${membersCount}${runsCount > 0 ? ` · RUNS: ${runsCount}` : ""}${team.location ? ` · ${String(team.location).toUpperCase()}` : ""}`;
-      description = `Members: ${membersCount} | Score: ${ptsStr} pts on Apex Speed Run.`;
+      description = `Members: ${membersCount} | Top-5 Squad Score: ${ptsStr} pts on Apex Speed Run.`;
       ogStats = [
         { value: ptsStr, label: "SCORE" },
-        { value: `#${teamRank}`, label: "RANK" },
+        { value: teamRankLabel, label: "RANK" },
       ];
       ogMapCoords = backdropLookup.getTeamCoords(team);
     } else if (section === "regions") {

@@ -13,6 +13,7 @@ import {
   formatCountryDisplayName,
   formatLocation,
   normalizeCountryKey,
+  normalizeDivisionParam,
 } from "../lib/asr-utils";
 import { CourseData, PlayerProfile, SetterProfile, TeamProfile } from "../types";
 import { consumeModalHistorySlotForNavigation } from "./useModalBehavior";
@@ -23,7 +24,8 @@ export const useURLState = () => {
   const rawEventType = searchParams.get("eventType");
   const rawMode = searchParams.get("mode");
   const eventType: "all-time" | "2026" =
-    rawEventType === "2026" || (!rawEventType && rawMode === "2026")
+    normalizeDivisionParam(rawEventType) === "2026" ||
+    (!rawEventType && normalizeDivisionParam(rawMode) === "2026")
       ? "2026"
       : "all-time";
   const isAllTimeContext = eventType === "all-time";
@@ -35,7 +37,8 @@ export const useURLState = () => {
           (prev) => {
             const next = new URLSearchParams(prev);
             next.set("eventType", nextType);
-            if (next.get("mode") === "2026" || next.get("mode") === "all-time") {
+            const prevMode = next.get("mode");
+            if (prevMode && (normalizeDivisionParam(prevMode) === "2026" || prevMode === "all-time")) {
               next.delete("mode");
             }
             return next;

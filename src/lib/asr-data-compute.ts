@@ -20,10 +20,11 @@ import {
   normalizeCountryKey,
   normalizeName,
   normalizeForSearch,
-  parseCalendarDate,
+  parseCanonicalDayMs,
   resolvePlayerCountries,
   parseCoords,
   splitNameList,
+  TEAM_SQUAD_SCORING_LIMIT,
 } from "./asr-utils.ts";
 import {
   processRankingData,
@@ -39,13 +40,6 @@ import {
   sortAthletesWithTiebreakers,
 } from "./asr-snapshot.ts";
 
-const toTimestamp = (d?: Date | string): number => {
-  if (!d) return Infinity;
-  const parsed = parseCalendarDate(d);
-  const t = parsed ? parsed.getTime() : NaN;
-  return isNaN(t) ? Infinity : t;
-};
-
 export function computeAllState(payload: {
   rM: string;
   rF: string;
@@ -53,8 +47,9 @@ export function computeAllState(payload: {
   rSet: string;
   hasTotalError: boolean;
   hasPartialError: boolean;
+  seasonYear?: number;
 }) {
-  const { rM, rF, rLive, rSet, hasTotalError, hasPartialError } = payload;
+  const { rM, rF, rLive, rSet, hasTotalError, hasPartialError, seasonYear } = payload;
 
   const pM = processRankingData(rM || "", "M");
   const pF = processRankingData(rF || "", "F");
@@ -74,6 +69,7 @@ export function computeAllState(payload: {
     initialMetadata,
     courseSetMap,
     setSubmissionStatuses,
+    seasonYear,
   );
 
   const assignRanks = (
@@ -95,7 +91,7 @@ export function computeAllState(payload: {
       qualifiedArr.forEach((q, i) => {
         const r = q.rating || 0;
         const runs = q.runs || 0;
-        const date = toTimestamp(q.latestRunDate);
+        const date = parseCanonicalDayMs(q.latestRunDate);
 
         const diffRating = Math.abs(r - prevRating) > 0.000001;
         const diffRuns = runs !== prevRuns;
@@ -754,8 +750,30 @@ export function computeAllState(payload: {
 
     Object.values(aggregated).forEach((t) => {
       t.playersCount = t.players.length;
-      t.players.sort((a, b) => (b.contribution || 0) - (a.contribution || 0));
-      t.bestPlayers = t.players.slice(0, 5);
+      t.players.sort(
+        (a, b) =>
+          (b.contribution || 0) - (a.contribution || 0) ||
+          (b.rating || 0) - (a.rating || 0) ||
+          (b.runs || 0) - (a.runs || 0) ||
+          parseCanonicalDayMs(a.latestRunDate) - parseCanonicalDayMs(b.latestRunDate),
+      );
+      t.bestPlayers = t.players.slice(0, TEAM_SQUAD_SCORING_LIMIT);
+      const fullRosterPts = t.players.reduce(
+        (sum, p) => sum + (p.contribution || 0),
+        0,
+      );
+      const topSquadPts = t.bestPlayers.reduce(
+        (sum, p) => sum + (p.contribution || 0),
+        0,
+      );
+      const squadRating =
+        t.bestPlayers.length > 0
+          ? t.bestPlayers.reduce((sum, p) => sum + (p.rating || 0), 0) /
+            t.bestPlayers.length
+          : 0;
+      t.totalRosterPts = fullRosterPts;
+      t.pts = topSquadPts;
+      t.squadRating = squadRating;
       if (t.playersCount > 0) {
         let majorityFlag = t.players[0].gymFlag || t.players[0].townFlag;
         for (const p of t.players) {
@@ -770,7 +788,13 @@ export function computeAllState(payload: {
       }
     });
 
-    return Object.values(aggregated).sort((a, b) => b.pts - a.pts);
+    return Object.values(aggregated).sort(
+      (a, b) =>
+        (b.pts || 0) - (a.pts || 0) ||
+        (b.squadRating || 0) - (a.squadRating || 0) ||
+        (b.totalRosterPts ?? b.pts ?? 0) - (a.totalRosterPts ?? a.pts ?? 0) ||
+        (b.runsCount || 0) - (a.runsCount || 0),
+    );
   };
 
   const teamsAggregated: TeamsAggregated = {
@@ -826,6 +850,7 @@ export function computeAllState(payload: {
           time: num,
           pts: num > 0 ? (record / num) * 100 : 0,
           videoUrl: rawBestSector?.[pKey]?.[cName]?.videoUrl,
+          runCount: rawBestSector?.[pKey]?.[cName]?.runCount,
           date: run?.date,
           isInterim,
           name: isInterim ? "INTERIM TOP TIME" : undefined,

@@ -58,7 +58,7 @@ export interface SubmitRunFormProps {
   onRunTimeChange: (val: string) => void;
   playerName: string;
   onPlayerNameChange: (val: string) => void;
-  division: "M" | "F";
+  division: "M" | "F" | "";
   onDivisionChange: (div: "M" | "F") => void;
   videoUrl: string;
   onVideoUrlChange: (val: string) => void;
@@ -323,7 +323,7 @@ export function SubmitRunForm({
   );
 
   const projectedRunPreview = useMemo(() => {
-    if (!matchedCourseData?.name || !parsedTime.ok) return null;
+    if (!matchedCourseData?.name || !parsedTime.ok || (division !== "M" && division !== "F")) return null;
     const sec = parsedTime.seconds;
     const cKey = matchedCourseData.name.toUpperCase();
     const records =
@@ -402,10 +402,10 @@ export function SubmitRunForm({
       courseName: selectedCourseName || undefined,
       location: selectedCourseLocation || undefined,
       runTimeSec: parsedTime.ok ? parsedTime.seconds : undefined,
-      division,
+      division: division === "F" ? "F" : "M",
       videoUrl: videoUrl.trim() || undefined,
     });
-    const ok = await copyTextWithFallback(text);
+    const ok = await copyTextWithFallback(text, { syncFirst: true });
     if (ok) {
       setCopiedFallback(true);
       window.setTimeout(() => setCopiedFallback(false), 2000);
@@ -958,6 +958,7 @@ export function SubmitRunForm({
             theme={theme}
             value={division}
             onChange={onDivisionChange}
+            highlightUnselected
             className="shrink-0"
             options={[
               { value: "M", label: "MEN" },

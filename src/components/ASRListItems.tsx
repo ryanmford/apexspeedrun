@@ -1,6 +1,6 @@
 import React, { useContext } from "react";
 import { Play, MapPin } from "lucide-react";
-import { THEME, cn, trackEvent, formatFlagsWithSpace } from "../lib/asr-utils";
+import { THEME, cn, trackEvent, formatFlagsWithSpace, ACTIVE_SEASON_LABEL } from "../lib/asr-utils";
 import { ThemeContext } from "../theme-context";
 import { useAppStore } from "../store/useAppStore";
 
@@ -44,7 +44,7 @@ export const ASRRankBadge = React.memo(
       <span
         title={
           isUnranked
-            ? "Unranked (UR) — complete 8+ courses All-Time (4+ Women) or 5+ in 2026 (3+ Women) to unlock official rank"
+            ? `Unranked (UR) — complete 8+ courses All-Time (4+ Women) or 5+ in ${ACTIVE_SEASON_LABEL} (3+ Women) to unlock official rank`
             : undefined
         }
         style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}

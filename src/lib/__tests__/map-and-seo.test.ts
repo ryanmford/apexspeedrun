@@ -1341,7 +1341,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       "utf-8",
     );
     expect(derivedSrc).toContain("jumpBackSteps");
-    expect(derivedSrc).toContain("!rawEventType && rawMode === \"2026\"");
+    expect(derivedSrc).toContain('!rawEventType && normalizeDivisionParam(rawMode) === "2026"');
 
     const rankingsSrc = fs.readFileSync(
       path.join(root, "src", "components", "views", "RankingsView.tsx"),

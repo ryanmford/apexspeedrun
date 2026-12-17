@@ -6,13 +6,18 @@ import type {
   Polygon,
 } from "geojson";
 import type { CourseData } from "../../../types";
-import { computeDistanceKm } from "../../../lib/geo-utils";
+import {
+  buildStreetViewPanoUrl,
+  computeDistanceKm,
+} from "../../../lib/geo-utils";
 import {
   getCourseRating,
   getCourseTierConfig,
   parseCourseRatingRangesList,
   type CourseRatingTierId,
 } from "../../../lib/asr-utils";
+
+export { buildStreetViewPanoUrl };
 
 export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
@@ -102,6 +107,18 @@ export interface CourseGeoProperties {
   clearedCount: number;
   isBoost: boolean;
   boostCount: number;
+  tierEntryCount: number;
+  tierCoreCount: number;
+  tierSolidCount: number;
+  tierHardCount: number;
+  tierApexCount: number;
+  videoUrl: string;
+  lengthMeters: number;
+  elevationMeters: number;
+  hasElevation: boolean;
+  isSignedElevation: boolean;
+  spotType: string;
+  textures: string;
   stackCount: number;
   isStackTop: boolean;
 }
@@ -180,6 +197,32 @@ export function buildCoursesGeoJson(
         )
       : 0;
     const hasBoost = boostCount > 0;
+    let tierEntryCount = 0;
+    let tierCoreCount = 0;
+    let tierSolidCount = 0;
+    let tierHardCount = 0;
+    let tierApexCount = 0;
+    for (const item of stack) {
+      const rating = getCourseRating(item);
+      if (rating <= 0) continue;
+      const tierId = getCourseTierConfig(rating).id;
+      if (tierId === "1-19") tierEntryCount += 1;
+      else if (tierId === "20-39") tierCoreCount += 1;
+      else if (tierId === "40-59") tierSolidCount += 1;
+      else if (tierId === "60-79") tierHardCount += 1;
+      else if (tierId === "80-100") tierApexCount += 1;
+    }
+
+    const rawVideo = String(top.demoVideo || top.videoUrl || "").trim();
+    const videoUrl =
+      rawVideo && rawVideo !== "-" && rawVideo.toUpperCase() !== "N/A"
+        ? rawVideo
+        : "";
+    const lengthMeters = parseCourseMeters(top.length);
+    const parsedElev = parseSignedElevationMeters(top.elevation);
+    const spotType = String(top.type || "").trim();
+    const textures = String(top.textures || "").trim();
+
     const rawShort = getCourseDisplayName(top.name || "");
     const upperShort = (rawShort || top.name || "").toUpperCase();
     const compactShort =
@@ -210,6 +253,18 @@ export function buildCoursesGeoJson(
         clearedCount,
         isBoost: hasBoost,
         boostCount,
+        tierEntryCount,
+        tierCoreCount,
+        tierSolidCount,
+        tierHardCount,
+        tierApexCount,
+        videoUrl,
+        lengthMeters,
+        elevationMeters: parsedElev.meters,
+        hasElevation: parsedElev.hasElevation,
+        isSignedElevation: parsedElev.isSignedDelta,
+        spotType,
+        textures,
         stackCount: stack.length,
         isStackTop: true,
       },
@@ -245,6 +300,60 @@ export function buildSelectedCourseGeoJson(
           coordinates: [lng, lat],
         },
         properties: { name: course.name || "" },
+      },
+    ],
+  };
+}
+
+/**
+ * Generates a meter-accurate geodesic footprint ring polygon whose full diameter
+ * matches the course's assigned `length` in meters (clamped to [3m, 200m] diameter),
+ * giving street/satellite zoom users an exact physical span against the metric scale bar.
+ */
+export function buildSelectedFootprintGeoJson(
+  course: CourseData | null | undefined,
+  steps = 48,
+): FeatureCollection<Polygon, { name: string; lengthMeters: number }> {
+  if (!course?.parsedCoords || course.parsedCoords.length !== 2) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const [lat, lng] = course.parsedCoords;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const lengthMeters = parseCourseMeters(course.length);
+  if (lengthMeters <= 0) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const radiusMeters = Math.min(100, Math.max(1.5, lengthMeters / 2));
+  const clampedSteps = Math.max(16, Math.min(96, Math.round(steps)));
+  const distanceKm = radiusMeters / 1000;
+  const latDelta = distanceKm / 111.32;
+  const lngDelta =
+    distanceKm / (111.32 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+
+  const ring: Array<[number, number]> = [];
+  for (let i = 0; i <= clampedSteps; i++) {
+    const theta = (i / clampedSteps) * 2 * Math.PI;
+    ring.push([
+      lng + lngDelta * Math.cos(theta),
+      lat + latDelta * Math.sin(theta),
+    ]);
+  }
+
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [ring],
+        },
+        properties: {
+          name: course.name || "",
+          lengthMeters,
+        },
       },
     ],
   };
@@ -418,6 +527,94 @@ export function parseCourseMeters(raw?: string | number | null): number {
   return Number.isFinite(val) && val > 0 ? val : 0;
 }
 
+export function parseSignedElevationMeters(raw?: string | number | null): {
+  meters: number;
+  hasElevation: boolean;
+  isSignedDelta: boolean;
+} {
+  if (raw === null || raw === undefined) {
+    return { meters: 0, hasElevation: false, isSignedDelta: false };
+  }
+  const trimmed = String(raw).trim();
+  if (!trimmed || trimmed === "-" || trimmed.toUpperCase() === "N/A") {
+    return { meters: 0, hasElevation: false, isSignedDelta: false };
+  }
+  const cleaned = trimmed.replace(/[^0-9.+-]/g, "");
+  if (!cleaned) {
+    return { meters: 0, hasElevation: false, isSignedDelta: false };
+  }
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed)) {
+    return { meters: 0, hasElevation: false, isSignedDelta: false };
+  }
+  const isSignedDelta = trimmed.startsWith("+") || trimmed.startsWith("-");
+  return { meters: parsed, hasElevation: true, isSignedDelta };
+}
+
+export function formatCourseMicroSpecs(input: {
+  lengthMeters?: number;
+  elevationMeters?: number;
+  hasElevation?: boolean;
+  isSignedElevation?: boolean;
+  spotType?: string;
+  textures?: string;
+  length?: string | number;
+  elevation?: string | number;
+  type?: string;
+}): string {
+  const parts: string[] = [];
+  const lengthVal =
+    typeof input.lengthMeters === "number" && input.lengthMeters > 0
+      ? input.lengthMeters
+      : parseCourseMeters(input.length);
+  if (lengthVal > 0) {
+    const rounded = Number.isInteger(lengthVal)
+      ? `${lengthVal}M`
+      : `${Number(lengthVal.toFixed(1))}M`;
+    parts.push(rounded);
+  }
+
+  let hasElev = Boolean(input.hasElevation);
+  let elevVal = typeof input.elevationMeters === "number" ? input.elevationMeters : 0;
+  let isSigned = Boolean(input.isSignedElevation);
+  if (!hasElev && input.elevation !== undefined) {
+    const parsed = parseSignedElevationMeters(input.elevation);
+    hasElev = parsed.hasElevation;
+    elevVal = parsed.meters;
+    isSigned = parsed.isSignedDelta;
+  }
+  if (hasElev && Number.isFinite(elevVal)) {
+    const absStr = Number.isInteger(elevVal)
+      ? `${Math.abs(elevVal)}M`
+      : `${Number(Math.abs(elevVal).toFixed(1))}M`;
+    if (isSigned) {
+      parts.push(elevVal > 0 ? `+${absStr}` : elevVal < 0 ? `-${absStr}` : "0M");
+    } else {
+      parts.push(`${absStr} ALT`);
+    }
+  }
+
+  const rawType = String(input.spotType || input.type || "").trim();
+  if (rawType && rawType.toUpperCase() !== "STANDARD") {
+    parts.push(rawType.toUpperCase());
+  }
+
+  const rawTextures = String(input.textures || "").trim();
+  if (rawTextures && rawTextures !== "-") {
+    const firstTextures = rawTextures
+      .split(/[,/|]+/)
+      .map((t) => t.trim().toUpperCase())
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(", ");
+    if (firstTextures) {
+      parts.push(firstTextures);
+    }
+  }
+
+  return parts.join(" · ");
+}
+
 export function getCourseDifficultyTier(
   raw?: string | number | null,
 ): CourseRatingTierId | null {
@@ -536,5 +733,540 @@ export function buildSessionRouteGeoJson(stops: SessionRouteStop[] = []): {
       type: "FeatureCollection",
       features: stopFeatures,
     },
+  };
+}
+
+export const CLUSTER_RING_PREFIX_TIERS = "asr-cl-t:";
+export const CLUSTER_RING_PREFIX_PINNED = "asr-cl-p:";
+
+interface ClusterBucketGeometry {
+  logicalSize: number;
+  ringRadius: number;
+  ringThickness: number;
+}
+
+const CLUSTER_BUCKET_GEOMETRY: Record<number, ClusterBucketGeometry> = {
+  0: { logicalSize: 38, ringRadius: 13, ringThickness: 2.8 },
+  1: { logicalSize: 44, ringRadius: 15.5, ringThickness: 3.0 },
+  2: { logicalSize: 50, ringRadius: 18, ringThickness: 3.2 },
+  3: { logicalSize: 56, ringRadius: 21, ringThickness: 3.4 },
+};
+
+const TIER_RING_RGB: ReadonlyArray<readonly [number, number, number]> = [
+  [16, 185, 129], // 1–19 ENTRY (#10b981)
+  [14, 165, 233], // 20–39 CORE (#0ea5e9)
+  [245, 158, 11], // 40–59 SOLID (#f59e0b)
+  [244, 63, 94], // 60–79 HARD (#f43f5e)
+  [168, 85, 247], // 80–100 APEX (#a855f7)
+];
+const UNRATED_RING_RGB: readonly [number, number, number] = [161, 161, 170]; // #a1a1aa
+const EMERALD_RING_RGB: readonly [number, number, number] = [16, 185, 129]; // #10b981
+// Speed Run brand accent: Flame Orange (#f4792f) for pinned LQ Boost beacon pip
+const FLAME_BOOST_RGB: readonly [number, number, number] = [244, 121, 47];
+
+export type ParsedClusterRingSprite =
+  | {
+      mode: "tiers";
+      isDarkSurface: boolean;
+      sizeBucket: 0 | 1 | 2 | 3;
+      tierWeights: [number, number, number, number, number];
+    }
+  | {
+      mode: "pinned";
+      isDarkSurface: boolean;
+      sizeBucket: 0 | 1 | 2 | 3;
+      clearedStep: number; // 0..20
+      hasBoost: boolean;
+    };
+
+/**
+ * Builds a bounded Mapbox GL JS style expression for `icon-image` on cluster rings:
+ * - Unpinned: `asr-cl-t:<d|l>:<0..3>:<e>:<c>:<s>:<h>:<a>` (5-tier level proportions quantized 0..20)
+ * - Pinned:   `asr-cl-p:<d|l>:<0..3>:<0..20>:<0|1>` (emerald completion arc + Flame Orange LQ boost pip)
+ */
+export function buildClusterRingIconExpression(
+  hasPinnedPlayer: boolean,
+  isDarkSurface: boolean,
+): unknown[] {
+  const surfaceTag = isDarkSurface ? "d" : "l";
+  const totalExpr = [
+    "max",
+    1,
+    ["coalesce", ["get", "totalCourses"], ["get", "point_count"], 1],
+  ];
+  const sizeBucketExpr = ["step", totalExpr, "0", 10, "1", 35, "2", 100, "3"];
+
+  if (hasPinnedPlayer) {
+    const clearedExpr = ["coalesce", ["get", "clearedCourses"], 0];
+    const clearedStepExpr = [
+      "case",
+      ["<=", clearedExpr, 0],
+      "0",
+      [">=", clearedExpr, totalExpr],
+      "20",
+      [
+        "to-string",
+        [
+          "max",
+          1,
+          ["min", 19, ["floor", ["*", 20, ["/", clearedExpr, totalExpr]]]],
+        ],
+      ],
+    ];
+    const boostFlagExpr = [
+      "case",
+      [">", ["coalesce", ["get", "boostCourses"], 0], 0],
+      "1",
+      "0",
+    ];
+    return [
+      "concat",
+      CLUSTER_RING_PREFIX_PINNED,
+      surfaceTag,
+      ":",
+      sizeBucketExpr,
+      ":",
+      clearedStepExpr,
+      ":",
+      boostFlagExpr,
+    ];
+  }
+
+  const tierStep = (propName: string) => [
+    "to-string",
+    [
+      "min",
+      20,
+      [
+        "max",
+        0,
+        ["round", ["*", 20, ["/", ["coalesce", ["get", propName], 0], totalExpr]]],
+      ],
+    ],
+  ];
+
+  return [
+    "concat",
+    CLUSTER_RING_PREFIX_TIERS,
+    surfaceTag,
+    ":",
+    sizeBucketExpr,
+    ":",
+    tierStep("tierEntry"),
+    ":",
+    tierStep("tierCore"),
+    ":",
+    tierStep("tierSolid"),
+    ":",
+    tierStep("tierHard"),
+    ":",
+    tierStep("tierApex"),
+  ];
+}
+
+export function parseClusterRingSpriteId(
+  id: string,
+): ParsedClusterRingSprite | null {
+  if (typeof id !== "string") return null;
+
+  if (id.startsWith(CLUSTER_RING_PREFIX_TIERS)) {
+    const parts = id.slice(CLUSTER_RING_PREFIX_TIERS.length).split(":");
+    if (parts.length !== 7) return null;
+    const isDarkSurface =
+      parts[0] === "d" ? true : parts[0] === "l" ? false : null;
+    const bucket = Number(parts[1]);
+    if (
+      isDarkSurface === null ||
+      !Number.isInteger(bucket) ||
+      bucket < 0 ||
+      bucket > 3
+    ) {
+      return null;
+    }
+    const weights: number[] = [];
+    for (let i = 2; i < 7; i++) {
+      const v = Number(parts[i]);
+      if (!Number.isFinite(v) || v < 0 || v > 40) return null;
+      weights.push(Math.round(v));
+    }
+    return {
+      mode: "tiers",
+      isDarkSurface,
+      sizeBucket: bucket as 0 | 1 | 2 | 3,
+      tierWeights: weights as [number, number, number, number, number],
+    };
+  }
+
+  if (id.startsWith(CLUSTER_RING_PREFIX_PINNED)) {
+    const parts = id.slice(CLUSTER_RING_PREFIX_PINNED.length).split(":");
+    if (parts.length !== 4) return null;
+    const isDarkSurface =
+      parts[0] === "d" ? true : parts[0] === "l" ? false : null;
+    const bucket = Number(parts[1]);
+    const clearedStep = Number(parts[2]);
+    const boostRaw = parts[3];
+    if (
+      isDarkSurface === null ||
+      !Number.isInteger(bucket) ||
+      bucket < 0 ||
+      bucket > 3 ||
+      !Number.isInteger(clearedStep) ||
+      clearedStep < 0 ||
+      clearedStep > 20 ||
+      (boostRaw !== "0" && boostRaw !== "1")
+    ) {
+      return null;
+    }
+    return {
+      mode: "pinned",
+      isDarkSurface,
+      sizeBucket: bucket as 0 | 1 | 2 | 3,
+      clearedStep,
+      hasBoost: boostRaw === "1",
+    };
+  }
+
+  return null;
+}
+
+export interface RenderedClusterSprite {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+function blendPixelOver(
+  buf: Uint8Array,
+  idx: number,
+  r: number,
+  g: number,
+  b: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.002) return;
+  const srcA = clamp01(alpha);
+  const dstA = buf[idx + 3] / 255;
+  const outA = srcA + dstA * (1 - srcA);
+  if (outA <= 0) return;
+  const dstR = buf[idx];
+  const dstG = buf[idx + 1];
+  const dstB = buf[idx + 2];
+  buf[idx] = Math.round((r * srcA + dstR * dstA * (1 - srcA)) / outA);
+  buf[idx + 1] = Math.round((g * srcA + dstG * dstA * (1 - srcA)) / outA);
+  buf[idx + 2] = Math.round((b * srcA + dstB * dstA * (1 - srcA)) / outA);
+  buf[idx + 3] = Math.round(outA * 255);
+}
+
+/**
+ * Synthesizes an antialiased @2x Retina RGBA sprite for Mapbox `map.addImage(..., { pixelRatio: 2 })`.
+ * Uses analytical signed-distance-field (SDF) rasterization so sprites render identically across
+ * iOS Safari, desktop WebGL, and headless Node/Vitest without Canvas 2D subpixel arc seams.
+ */
+export function renderClusterRingSprite(
+  id: string,
+): RenderedClusterSprite | null {
+  const parsed = parseClusterRingSpriteId(id);
+  if (!parsed) return null;
+
+  const geom = CLUSTER_BUCKET_GEOMETRY[parsed.sizeBucket];
+  const scale = 2; // @2x Retina pixelRatio
+  const width = geom.logicalSize * scale;
+  const height = geom.logicalSize * scale;
+  const data = new Uint8Array(width * height * 4);
+  const cx = width / 2;
+  const cy = height / 2;
+  const rMid = geom.ringRadius * scale;
+  const halfThick = (geom.ringThickness * scale) / 2;
+  const casingPad = 1.4; // @2x contrast halo around ring
+
+  const casingRgb: readonly [number, number, number] = parsed.isDarkSurface
+    ? [9, 9, 11]
+    : [255, 255, 255];
+  const trackRgb: readonly [number, number, number] = parsed.isDarkSurface
+    ? [63, 63, 70]
+    : [212, 212, 216];
+
+  const TWO_PI = Math.PI * 2;
+  const segments: Array<{
+    start: number;
+    end: number;
+    rgb: readonly [number, number, number];
+  }> = [];
+
+  if (parsed.mode === "tiers") {
+    const activeTiers: Array<{
+      weight: number;
+      rgb: readonly [number, number, number];
+    }> = [];
+    for (let i = 0; i < 5; i++) {
+      if (parsed.tierWeights[i] > 0) {
+        activeTiers.push({
+          weight: parsed.tierWeights[i],
+          rgb: TIER_RING_RGB[i],
+        });
+      }
+    }
+    if (activeTiers.length === 0) {
+      segments.push({ start: 0, end: TWO_PI, rgb: UNRATED_RING_RGB });
+    } else if (activeTiers.length === 1) {
+      segments.push({ start: 0, end: TWO_PI, rgb: activeTiers[0].rgb });
+    } else {
+      const weightSum = activeTiers.reduce((acc, t) => acc + t.weight, 0);
+      const gapHalfRad = Math.min(0.06, 0.85 / rMid);
+      let cursor = 0;
+      for (const t of activeTiers) {
+        const span = (t.weight / weightSum) * TWO_PI;
+        const s = cursor + gapHalfRad;
+        const e = cursor + span - gapHalfRad;
+        if (e > s) {
+          segments.push({ start: s, end: e, rgb: t.rgb });
+        }
+        cursor += span;
+      }
+    }
+  } else if (parsed.clearedStep >= 20) {
+    segments.push({ start: 0, end: TWO_PI, rgb: EMERALD_RING_RGB });
+  } else if (parsed.clearedStep > 0) {
+    segments.push({
+      start: 0,
+      end: (parsed.clearedStep / 20) * TWO_PI,
+      rgb: EMERALD_RING_RGB,
+    });
+  }
+
+  const maxBound = rMid + halfThick + casingPad + 2;
+  const minPx = Math.max(0, Math.floor(cx - maxBound));
+  const maxPx = Math.min(width - 1, Math.ceil(cx + maxBound));
+  const minPy = Math.max(0, Math.floor(cy - maxBound));
+  const maxPy = Math.min(height - 1, Math.ceil(cy + maxBound));
+  const minBound = Math.max(0, rMid - halfThick - casingPad - 2);
+
+  for (let py = minPy; py <= maxPy; py++) {
+    const dy = py + 0.5 - cy;
+    for (let px = minPx; px <= maxPx; px++) {
+      const dx = px + 0.5 - cx;
+      const dist = Math.hypot(dx, dy);
+      if (dist < minBound || dist > maxBound) continue;
+
+      const ringSdf = Math.abs(dist - rMid) - halfThick;
+      const casingSdf = ringSdf - casingPad;
+      if (casingSdf >= 0.5) continue;
+
+      const idx = (py * width + px) * 4;
+      const casingAlpha =
+        clamp01(0.5 - casingSdf) * (parsed.isDarkSurface ? 0.9 : 0.96);
+      blendPixelOver(
+        data,
+        idx,
+        casingRgb[0],
+        casingRgb[1],
+        casingRgb[2],
+        casingAlpha,
+      );
+
+      const ringAlpha = clamp01(0.5 - ringSdf);
+      if (ringAlpha <= 0.002) continue;
+
+      let angle = Math.atan2(dx, -dy);
+      if (angle < 0) angle += TWO_PI;
+
+      if (parsed.mode === "pinned") {
+        const baseTrackRgb =
+          parsed.clearedStep === 0 && parsed.hasBoost
+            ? FLAME_BOOST_RGB
+            : trackRgb;
+        const baseTrackOpacity =
+          parsed.clearedStep === 0 && parsed.hasBoost ? 0.55 : 0.85;
+        blendPixelOver(
+          data,
+          idx,
+          baseTrackRgb[0],
+          baseTrackRgb[1],
+          baseTrackRgb[2],
+          ringAlpha * baseTrackOpacity,
+        );
+        if (segments.length > 0) {
+          const seg = segments[0];
+          const arcCoverage =
+            parsed.clearedStep >= 20
+              ? 1
+              : clamp01((seg.end - angle) * rMid + 0.5) *
+                clamp01((angle - seg.start) * rMid + 0.5);
+          if (arcCoverage > 0.002) {
+            blendPixelOver(
+              data,
+              idx,
+              seg.rgb[0],
+              seg.rgb[1],
+              seg.rgb[2],
+              ringAlpha * arcCoverage,
+            );
+          }
+        }
+      } else {
+        for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+          const seg = segments[sIdx];
+          const isFullCircle =
+            segments.length === 1 && seg.end - seg.start >= TWO_PI - 1e-4;
+          const arcCoverage = isFullCircle
+            ? 1
+            : clamp01((seg.end - angle) * rMid + 0.5) *
+              clamp01((angle - seg.start) * rMid + 0.5);
+          if (arcCoverage > 0.002) {
+            blendPixelOver(
+              data,
+              idx,
+              seg.rgb[0],
+              seg.rgb[1],
+              seg.rgb[2],
+              ringAlpha * arcCoverage,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // Pinned Mode Top-Right Flame Orange LQ Boost Beacon Pip (45° NE)
+  if (parsed.mode === "pinned" && parsed.hasBoost) {
+    const diag = Math.SQRT1_2;
+    const pipOrbit = rMid + 1.0;
+    const pipCx = cx + diag * pipOrbit;
+    const pipCy = cy - diag * pipOrbit;
+    const pipCoreR = 5.4;
+    const pipHaloR = 7.8;
+    const pMinX = Math.max(0, Math.floor(pipCx - pipHaloR - 1));
+    const pMaxX = Math.min(width - 1, Math.ceil(pipCx + pipHaloR + 1));
+    const pMinY = Math.max(0, Math.floor(pipCy - pipHaloR - 1));
+    const pMaxY = Math.min(height - 1, Math.ceil(pipCy + pipHaloR + 1));
+
+    for (let py = pMinY; py <= pMaxY; py++) {
+      const dy = py + 0.5 - pipCy;
+      for (let px = pMinX; px <= pMaxX; px++) {
+        const dx = px + 0.5 - pipCx;
+        const d = Math.hypot(dx, dy);
+        if (d >= pipHaloR + 0.5) continue;
+        const idx = (py * width + px) * 4;
+        const haloAlpha = clamp01(0.5 - (d - pipHaloR));
+        blendPixelOver(
+          data,
+          idx,
+          casingRgb[0],
+          casingRgb[1],
+          casingRgb[2],
+          haloAlpha,
+        );
+        const coreAlpha = clamp01(0.5 - (d - pipCoreR));
+        if (coreAlpha > 0.002) {
+          blendPixelOver(
+            data,
+            idx,
+            FLAME_BOOST_RGB[0],
+            FLAME_BOOST_RGB[1],
+            FLAME_BOOST_RGB[2],
+            coreAlpha,
+          );
+        }
+      }
+    }
+  }
+
+  return { width, height, data };
+}
+
+export interface TerrainClimbStatsResult {
+  gainMeters: number;
+  lossMeters: number;
+  minMeters: number;
+  maxMeters: number;
+  sampledStops: number;
+}
+
+/**
+ * Samples Mapbox DEM terrain elevation across an ordered Session Circuit ([lat, lng] stops),
+ * including intermediate points along each leg to capture intermediate hills/valleys,
+ * with a 1.5m DEM noise deadband and strict integer-meter rounding.
+ */
+export function computeCircuitTerrainStats(
+  coordsList: ReadonlyArray<[number, number] | null | undefined>,
+  queryElevation: (lngLat: [number, number]) => number | null | undefined,
+  samplesPerLeg = 8,
+): TerrainClimbStatsResult | null {
+  const validStops: Array<[number, number]> = [];
+  for (const c of coordsList) {
+    if (
+      Array.isArray(c) &&
+      c.length === 2 &&
+      Number.isFinite(c[0]) &&
+      Number.isFinite(c[1])
+    ) {
+      validStops.push([c[0], c[1]]);
+    }
+  }
+  if (validStops.length < 2) return null;
+
+  const legSteps = Math.max(1, Math.min(20, Math.round(samplesPerLeg)));
+  const elevations: number[] = [];
+  let sampledStops = 0;
+
+  for (let i = 0; i < validStops.length; i++) {
+    const [latA, lngA] = validStops[i];
+    const stopElev = queryElevation([lngA, latA]);
+    if (typeof stopElev === "number" && Number.isFinite(stopElev)) {
+      sampledStops += 1;
+      elevations.push(stopElev);
+    }
+    if (i < validStops.length - 1) {
+      const [latB, lngB] = validStops[i + 1];
+      for (let s = 1; s < legSteps; s++) {
+        const t = s / legSteps;
+        const midLat = latA + (latB - latA) * t;
+        const midLng = lngA + (lngB - lngA) * t;
+        const midElev = queryElevation([midLng, midLat]);
+        if (typeof midElev === "number" && Number.isFinite(midElev)) {
+          elevations.push(midElev);
+        }
+      }
+    }
+  }
+
+  if (sampledStops < 2 || elevations.length < 2) return null;
+
+  const NOISE_DEADBAND_METERS = 1.5;
+  let gain = 0;
+  let loss = 0;
+  let anchor = elevations[0];
+  let minElev = elevations[0];
+  let maxElev = elevations[0];
+
+  for (let i = 1; i < elevations.length; i++) {
+    const cur = elevations[i];
+    if (cur < minElev) minElev = cur;
+    if (cur > maxElev) maxElev = cur;
+    const diff = cur - anchor;
+    if (diff >= NOISE_DEADBAND_METERS) {
+      gain += diff;
+      anchor = cur;
+    } else if (diff <= -NOISE_DEADBAND_METERS) {
+      loss += -diff;
+      anchor = cur;
+    }
+  }
+
+  const gainMeters = Math.max(0, Math.round(gain));
+  const lossMeters = Math.max(0, Math.round(loss));
+  const minMeters = Math.round(minElev) || 0;
+  const maxMeters = Math.round(maxElev) || 0;
+
+  return {
+    gainMeters,
+    lossMeters,
+    minMeters,
+    maxMeters,
+    sampledStops,
   };
 }

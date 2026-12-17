@@ -33,6 +33,10 @@ import {
   type PromoId,
   type PromoScope,
 } from "../../lib/promo-policy";
+import {
+  resolveStatDefinition,
+  type StatContext,
+} from "../../lib/stat-definitions";
 import { useAppStore } from "../../store/useAppStore";
 
 export { InstagramIcon, YoutubeIcon } from "./SocialIcons";
@@ -241,10 +245,12 @@ export const CompactKpiStrip = React.memo(
     items,
     theme,
     className,
+    statContext,
   }: {
     items: KpiStripItem[];
     theme: "light" | "dark";
     className?: string;
+    statContext?: StatContext;
   }) => {
     const [pinnedKey, setPinnedKey] = useState<string | null>(null);
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
@@ -252,11 +258,26 @@ export const CompactKpiStrip = React.memo(
     const rootRef = useRef<HTMLDivElement>(null);
     const isDark = theme === "dark";
 
+    const enrichedItems = useMemo(
+      () =>
+        items.map((item) => {
+          if (item.hint) return item;
+          const def = resolveStatDefinition(item.label, statContext);
+          if (!def) return item;
+          return {
+            ...item,
+            hintTitle: item.hintTitle || def.title,
+            hint: def.description,
+          };
+        }),
+      [items, statContext],
+    );
+
     const activeKey = pinnedKey ?? hoveredKey;
     const activeIndex = activeKey
-      ? items.findIndex((i) => i.label === activeKey && Boolean(i.hint))
+      ? enrichedItems.findIndex((i) => i.label === activeKey && Boolean(i.hint))
       : -1;
-    const activeItem = activeIndex >= 0 ? items[activeIndex] : null;
+    const activeItem = activeIndex >= 0 ? enrichedItems[activeIndex] : null;
 
     useEffect(() => {
       if (!pinnedKey) return;
@@ -312,7 +333,7 @@ export const CompactKpiStrip = React.memo(
               : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
           )}
         >
-          {items.map((item) => {
+          {enrichedItems.map((item) => {
             const hasAction = Boolean(item.onClick);
             const hasHint = Boolean(item.hint);
             const clickable = hasAction || hasHint;
@@ -789,9 +810,10 @@ export function InspectorSegmentedControl<T extends string>({
   roleVariant = "group",
   tone = "primary",
   size = "md",
+  highlightUnselected = false,
 }: {
   options: ReadonlyArray<SegmentedOption<T>>;
-  value: T;
+  value: T | "";
   onChange: (next: T) => void;
   theme: "light" | "dark";
   ariaLabel: string;
@@ -800,10 +822,12 @@ export function InspectorSegmentedControl<T extends string>({
   roleVariant?: "group" | "tablist";
   tone?: "primary" | "subtle";
   size?: "sm" | "md";
+  highlightUnselected?: boolean;
 }) {
   const isDark = theme === "dark";
   const isTablist = roleVariant === "tablist";
   const isSubtle = tone === "subtle";
+  const isUnselected = !options.some((opt) => opt.value === value);
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
@@ -826,11 +850,15 @@ export function InspectorSegmentedControl<T extends string>({
       role={isTablist ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
-        "items-center rounded-xl p-0.5 border",
+        "items-center rounded-xl p-0.5 border transition-colors",
         fullWidth ? "flex w-full" : "inline-flex",
-        isDark
-          ? "bg-zinc-900 border-white/[0.08]"
-          : "bg-zinc-100 border-black/[0.08]",
+        highlightUnselected && isUnselected
+          ? isDark
+            ? "bg-orange-500/10 border-orange-500/65 ring-1 ring-orange-500/35"
+            : "bg-orange-50 border-orange-500/65 ring-1 ring-orange-500/25"
+          : isDark
+            ? "bg-zinc-900 border-white/[0.08]"
+            : "bg-zinc-100 border-black/[0.08]",
         className,
       )}
     >
@@ -846,7 +874,9 @@ export function InspectorSegmentedControl<T extends string>({
             role={isTablist ? "tab" : undefined}
             aria-selected={isTablist ? isActive : undefined}
             aria-pressed={!isTablist ? isActive : undefined}
-            tabIndex={isTablist ? (isActive ? 0 : -1) : undefined}
+            tabIndex={
+              isTablist ? (isActive || (isUnselected && idx === 0) ? 0 : -1) : undefined
+            }
             aria-label={opt.ariaLabel}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
@@ -897,16 +927,33 @@ export const InspectorSpecGrid = React.memo(
     items,
     theme,
     className,
+    statContext,
   }: {
     items: ReadonlyArray<InspectorSpecItem>;
     theme: "light" | "dark";
     className?: string;
+    statContext?: StatContext;
   }) => {
     const [pinnedKey, setPinnedKey] = useState<string | null>(null);
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
     const [openUpward, setOpenUpward] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const isDark = theme === "dark";
+
+    const enrichedItems = useMemo(
+      () =>
+        (items || []).map((item) => {
+          if (item.hint) return item;
+          const def = resolveStatDefinition(item.label, statContext);
+          if (!def) return item;
+          return {
+            ...item,
+            hintTitle: item.hintTitle || def.title,
+            hint: def.description,
+          };
+        }),
+      [items, statContext],
+    );
 
     const activeKey = pinnedKey ?? hoveredKey;
 
@@ -934,10 +981,10 @@ export const InspectorSpecGrid = React.memo(
       };
     }, [pinnedKey]);
 
-    if (!items?.length) return null;
+    if (!enrichedItems.length) return null;
 
-    const regular = items.filter((item) => !item.fullWidth);
-    const wide = items.filter((item) => item.fullWidth);
+    const regular = enrichedItems.filter((item) => !item.fullWidth);
+    const wide = enrichedItems.filter((item) => item.fullWidth);
 
     const renderLabel = (item: InspectorSpecItem) => {
       const isEmojiOnly =

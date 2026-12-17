@@ -14,6 +14,7 @@ import {
 import { useDebounce } from "../../hooks/useDataHooks";
 import { useAppStore } from "../../store/useAppStore";
 import {
+  ACTIVE_SEASON_LABEL,
   COURSE_LEVEL_TIERS,
   cn,
   createSlug,
@@ -24,6 +25,7 @@ import {
   normalizeForSearch,
   parseCourseRatingRangesList,
   pruneOrphanedDividers,
+  resolveVideoThumbnailUrl,
   scrollToTopSmooth,
   toggleCourseTierParam,
 } from "../../lib/asr-utils";
@@ -44,9 +46,11 @@ import {
   Coins,
   Navigation,
   Compass,
+  Eye,
   MapPin,
   Pin,
   Play,
+  Plus,
   SlidersHorizontal,
   User,
   X,
@@ -63,7 +67,9 @@ import {
   SessionQueuePanel,
 } from "./map/SessionQueuePanel";
 import {
+  buildStreetViewPanoUrl,
   courseHasActiveBounty,
+  formatCourseMicroSpecs,
   hasActiveCourseDnaFilter,
   matchesCourseDnaFilter,
   type CourseDifficultyTier,
@@ -273,6 +279,8 @@ export const MapCoursesView = React.memo(
     const listRefMobile = useRef<ASRDataTableRef>(null);
     const scrollContainerRefDesktop = React.useRef<HTMLDivElement>(null);
     const scrollContainerRefMobile = React.useRef<HTMLDivElement>(null);
+    const savedScrollTopDesktopRef = React.useRef<number>(0);
+    const savedScrollTopMobileRef = React.useRef<number>(0);
     const mapRef = useRef<ASRMapHandle>(null);
     const [visibleBounds, setVisibleBounds] = React.useState<MapBounds | null>(
       null,
@@ -284,6 +292,8 @@ export const MapCoursesView = React.memo(
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
     const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
     const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const mapViewport = useAppStore((s) => s.mapViewport);
     const setIsNavCompact = useAppStore((s) => s.setIsNavCompact);
     const userLocation = useAppStore((s) => s.userLocation);
     const isMapLocating = useAppStore((s) => s.isMapLocating);
@@ -296,6 +306,9 @@ export const MapCoursesView = React.memo(
     const isDesktop = useIsDesktop();
     const [confirmUnpin, setConfirmUnpin] = React.useState(false);
     const [previewCapNotice, setPreviewCapNotice] = React.useState(false);
+    const [failedPreviewThumbs, setFailedPreviewThumbs] = React.useState<
+      Record<string, boolean>
+    >({});
     const framedDirectCourseRef = useRef<string | null>(null);
 
     React.useEffect(() => {
@@ -480,6 +493,20 @@ export const MapCoursesView = React.memo(
       });
       return () => window.cancelAnimationFrame(raf);
     }, [isActive]);
+
+    // Preserve course list scroll position across Circuit Drawer & tab transitions
+    React.useLayoutEffect(() => {
+      if (!isActive || isCircuitDrawerOpen) return;
+      const targetEl = isDesktop
+        ? scrollContainerRefDesktop.current
+        : scrollContainerRefMobile.current;
+      const savedTop = isDesktop
+        ? savedScrollTopDesktopRef.current
+        : savedScrollTopMobileRef.current;
+      if (targetEl && savedTop > 0 && Math.abs(targetEl.scrollTop - savedTop) > 2) {
+        targetEl.scrollTop = savedTop;
+      }
+    }, [isActive, isCircuitDrawerOpen, isDesktop]);
 
     React.useEffect(() => {
       if (!isActive) {
@@ -1274,6 +1301,22 @@ export const MapCoursesView = React.memo(
       }
     }, [isDesktop, snap, previewCourse, stackedCourses.length]);
 
+    const handleSetCourseHere = React.useCallback(() => {
+      const cityLabel = [urlCity, urlCountry].filter(Boolean).join(", ").trim() || debouncedSearch.trim();
+      const coordsSource = userLocation || mapViewport?.center || null;
+      const prefillCoords =
+        coordsSource &&
+        Number.isFinite(coordsSource[0]) &&
+        Number.isFinite(coordsSource[1])
+          ? `${coordsSource[0].toFixed(5)}, ${coordsSource[1].toFixed(5)}`
+          : undefined;
+      openSubmitModal({
+        mode: "course",
+        prefillCity: cityLabel || undefined,
+        prefillCoords,
+      });
+    }, [urlCity, urlCountry, debouncedSearch, userLocation, mapViewport, openSubmitModal]);
+
     const renderListContent = (
       currentSnap: number,
       scrollRef: React.RefObject<HTMLDivElement | null>,
@@ -1469,9 +1512,9 @@ export const MapCoursesView = React.memo(
                           ariaLabel: "All-Time courses",
                         },
                         {
-                          label: "2026",
+                          label: ACTIVE_SEASON_LABEL,
                           value: "2026",
-                          ariaLabel: "2026 season courses",
+                          ariaLabel: `${ACTIVE_SEASON_LABEL} season courses`,
                         },
                       ]}
                       value={eventType}
@@ -1603,7 +1646,7 @@ export const MapCoursesView = React.memo(
                     className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl border border-orange-500/35 bg-orange-500/12 text-orange-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-orange-500/20 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                   >
                     0 IN VIEW · FIT {searchedRealCoursesCount}
-                    {eventType === "2026" ? " · 2026" : ""}
+                    {eventType === "2026" ? ` · ${ACTIVE_SEASON_LABEL}` : ""}
                   </button>
                 ) : hasAnyResettableFilter ? (
                   <button
@@ -1625,7 +1668,7 @@ export const MapCoursesView = React.memo(
                 ) : (
                   <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 tabular-nums">
                     {visibleRealCoursesCount} IN VIEW
-                    {eventType === "2026" ? " · 2026" : ""}
+                    {eventType === "2026" ? ` · ${ACTIVE_SEASON_LABEL}` : ""}
                   </span>
                 )}
               </div>
@@ -1758,7 +1801,7 @@ export const MapCoursesView = React.memo(
                             <>
                               <span className="text-[10px] font-black uppercase tracking-[0.12em] text-zinc-500 tabular-nums whitespace-nowrap">
                                 {visibleRealCoursesCount} IN VIEW
-                                {eventType === "2026" ? " · 2026" : ""}
+                                {eventType === "2026" ? ` · ${ACTIVE_SEASON_LABEL}` : ""}
                               </span>
                               {activeFilterCount > 0 && (
                                 <button
@@ -1842,8 +1885,13 @@ export const MapCoursesView = React.memo(
             ref={scrollRef}
             data-sheet-scrollable="true"
             onScroll={(e) => {
+              const target = e.target as HTMLDivElement;
+              if (scrollRef === scrollContainerRefDesktop) {
+                savedScrollTopDesktopRef.current = target.scrollTop;
+              } else if (scrollRef === scrollContainerRefMobile) {
+                savedScrollTopMobileRef.current = target.scrollTop;
+              }
               if (window.innerWidth < 768) {
-                const target = e.target as HTMLDivElement;
                 window.dispatchEvent(
                   new CustomEvent("asr-scroll", {
                     detail: { scrollTop: target.scrollTop },
@@ -1935,6 +1983,14 @@ export const MapCoursesView = React.memo(
                             SHOW ALL
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={handleSetCourseHere}
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                        >
+                          <Plus size={12} strokeWidth={2.75} />
+                          <span>SET A COURSE HERE</span>
+                        </button>
                       </div>
                     }
                   />
@@ -1943,21 +1999,62 @@ export const MapCoursesView = React.memo(
                 !(isPinnedHydrating && mapFilterMode !== "all") &&
                 searchedRealCoursesCount === 0 ? (
                 <div className="mt-2">
-                  <ASREmptyState
-                    theme={theme}
-                    icon={<Compass size={22} strokeWidth={2} />}
-                    title="NO MATCHING COURSES"
-                    message="No courses match your active search or filters."
-                    action={
-                      <button
-                        type="button"
-                        onClick={clearAllFilters}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                      >
-                        RESET FILTERS
-                      </button>
-                    }
-                  />
+                  {(() => {
+                    const emptyPlaceLabel = (
+                      urlCity ||
+                      urlCountry ||
+                      debouncedSearch ||
+                      ""
+                    ).trim();
+                    const compactPlace =
+                      emptyPlaceLabel.length > 22
+                        ? `${emptyPlaceLabel.slice(0, 21).trimEnd()}…`
+                        : emptyPlaceLabel;
+                    return (
+                      <ASREmptyState
+                        theme={theme}
+                        icon={<Compass size={22} strokeWidth={2} />}
+                        title={
+                          compactPlace
+                            ? `NO COURSES IN ${compactPlace.toUpperCase()} YET`
+                            : "NO MATCHING COURSES"
+                        }
+                        message={
+                          compactPlace
+                            ? "You own the map. Set the first verified course here."
+                            : "No courses match your active search or filters."
+                        }
+                        action={
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleSetCourseHere}
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                            >
+                              <Plus size={12} strokeWidth={2.75} />
+                              <span>
+                                {compactPlace
+                                  ? `SET 1ST COURSE IN ${compactPlace.toUpperCase()}`
+                                  : "SET A COURSE HERE"}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={clearAllFilters}
+                              className={cn(
+                                "min-h-[44px] px-4 py-2 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                                isDark
+                                  ? "border-white/20 text-white hover:bg-white/10"
+                                  : "border-black/20 text-zinc-900 hover:bg-black/5",
+                              )}
+                            >
+                              RESET FILTERS
+                            </button>
+                          </div>
+                        }
+                      />
+                    );
+                  })()}
                 </div>
               ) : (
                 <ASRDataTable
@@ -2138,6 +2235,22 @@ export const MapCoursesView = React.memo(
           const previewFlag = getCombinedFlags(previewMeta).trim();
           const previewLvl = getCourseRating(previewMeta);
           const previewTier = getCourseTierConfig(previewLvl);
+          const previewRawThumb = previewVideo
+            ? resolveVideoThumbnailUrl(previewVideo, "sm")
+            : null;
+          const previewThumbUrl =
+            previewRawThumb && !failedPreviewThumbs[previewRawThumb]
+              ? previewRawThumb
+              : null;
+          const previewMicroSpecs = formatCourseMicroSpecs({
+            length: previewMeta.length,
+            elevation: previewMeta.elevation,
+            type: previewMeta.type,
+            textures: previewMeta.textures,
+          });
+          const previewStreetViewUrl = buildStreetViewPanoUrl(
+            previewMeta.parsedCoords || previewCourse.parsedCoords,
+          );
 
           return (
             <div
@@ -2153,14 +2266,50 @@ export const MapCoursesView = React.memo(
               className={cn(
                 "pointer-events-auto absolute z-30 rounded-2xl border shadow-2xl p-3 flex flex-col gap-2.5 asr-fade-in transition-[bottom] duration-200 ease-out motion-reduce:transition-none",
                 isDesktop
-                  ? "bottom-5 right-5 w-[348px]"
+                  ? "bottom-5 right-5 w-[356px]"
                   : "left-3 right-3",
                 theme === "dark"
                   ? "bg-zinc-950/95 border-white/15 text-zinc-100"
                   : "bg-white/95 border-black/10 text-zinc-900",
               )}
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                {previewVideo && previewThumbUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPlayingVideoUrl(
+                        previewVideo,
+                        `${previewCourse.name} · Course Rules`,
+                      )
+                    }
+                    aria-label={`Play ${previewCourse.name} video`}
+                    className={cn(
+                      "group/thumb relative w-[92px] sm:w-[104px] aspect-video rounded-xl overflow-hidden bg-zinc-900 border shrink-0 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      theme === "dark" ? "border-white/12" : "border-black/10",
+                    )}
+                  >
+                    <img
+                      src={previewThumbUrl}
+                      alt={`${previewCourse.name} preview`}
+                      referrerPolicy="no-referrer"
+                      loading="eager"
+                      onError={() =>
+                        setFailedPreviewThumbs((prev) => ({
+                          ...prev,
+                          [previewThumbUrl]: true,
+                        }))
+                      }
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="relative z-10 w-7 h-7 rounded-full bg-black/70 group-hover/thumb:bg-orange-600 border border-white/25 text-white flex items-center justify-center transition-colors"
+                    >
+                      <Play size={11} className="fill-current ml-0.5" />
+                    </span>
+                  </button>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
                     {previewFlag && (
@@ -2208,6 +2357,11 @@ export const MapCoursesView = React.memo(
                       </>
                     )}
                   </div>
+                  {previewMicroSpecs && (
+                    <div className="mt-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 truncate tabular-nums">
+                      {previewMicroSpecs}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -2237,7 +2391,7 @@ export const MapCoursesView = React.memo(
                     }
                   }}
                   className={cn(
-                    "min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
+                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
                     previewCapNotice
                       ? "bg-amber-500/15 border-amber-500/40 text-amber-500"
                       : isPreviewQueued
@@ -2257,7 +2411,26 @@ export const MapCoursesView = React.memo(
                   </span>
                 </button>
 
-                {previewVideo && (
+                {previewStreetViewUrl && (
+                  <a
+                    href={previewStreetViewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open 360 degree Street View for ${previewCourse.name}`}
+                    title="Curb-level 360° Street View"
+                    className={cn(
+                      "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
+                      theme === "dark"
+                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+                    )}
+                  >
+                    <Eye size={12} strokeWidth={2.4} className="text-orange-500" />
+                    <span>360°</span>
+                  </a>
+                )}
+
+                {previewVideo && !previewThumbUrl && (
                   <button
                     type="button"
                     onClick={() =>
@@ -2267,7 +2440,7 @@ export const MapCoursesView = React.memo(
                       )
                     }
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
+                      "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
                       theme === "dark"
                         ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",

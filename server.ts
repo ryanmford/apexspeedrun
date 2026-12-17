@@ -20,6 +20,7 @@ import {
   buildProductionCsp,
   extractInlineScriptHashes,
   shouldIncludeFrameAncestorsForHost,
+  isHttpsForwardedProto,
   isPrivateOrLoopbackHost,
 } from "./src/lib/server-utils.ts";
 import {
@@ -610,8 +611,10 @@ async function startServer() {
 
   const resolveRequestProductionCsp = (req: express.Request): string => {
     if (!productionCsp) return "";
-    const hostHeader = req.headers["x-forwarded-host"] || req.headers.host;
-    return shouldIncludeFrameAncestorsForHost(hostHeader)
+    return shouldIncludeFrameAncestorsForHost(
+      req.headers.host,
+      req.headers["x-forwarded-host"],
+    )
       ? productionFrameLockedCsp || productionCsp
       : productionCsp;
   };
@@ -655,13 +658,13 @@ async function startServer() {
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader(
       "Permissions-Policy",
-      "camera=(), microphone=(), geolocation=(self), payment=()",
+      "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
     );
     const activeCsp = isProd ? resolveRequestProductionCsp(req) : "";
     if (activeCsp) {
       res.setHeader("Content-Security-Policy", activeCsp);
     }
-    if (isProd && (req.secure || req.headers["x-forwarded-proto"] === "https")) {
+    if (isProd && (req.secure || isHttpsForwardedProto(req.headers["x-forwarded-proto"]))) {
       res.setHeader(
         "Strict-Transport-Security",
         "max-age=31536000; includeSubDomains",
@@ -976,7 +979,15 @@ async function startServer() {
 
       const cleanQuery = buildCanonicalQueryString(new URLSearchParams(reqQuery));
       const searchParams = new URLSearchParams(cleanQuery);
-      const meta = await getPageMeta(targetPath, searchParams, getRequestOrigin(req));
+      const origin = getRequestOrigin(req);
+      const rawMeta = await getPageMeta(targetPath, searchParams, origin);
+      const isNotFoundFallback = Boolean(rawMeta.notFound);
+      const meta = isNotFoundFallback
+        ? await getPageMeta("/", new URLSearchParams(), origin)
+        : rawMeta;
+      const cacheControlHeader = isNotFoundFallback
+        ? "public, max-age=300"
+        : "public, max-age=86400";
 
       const title = (
         meta.ogHeadline ||
@@ -1009,7 +1020,8 @@ async function startServer() {
       const cachedBuffer = ogCache.get(title, cacheKeyDesc);
       if (cachedBuffer) {
         res.setHeader("Content-Type", "image/png");
-        res.setHeader("Cache-Control", "public, max-age=86400");
+        res.setHeader("Cache-Control", cacheControlHeader);
+        if (isNotFoundFallback) res.setHeader("X-Robots-Tag", "noindex");
         return res.send(cachedBuffer);
       }
 
@@ -1026,7 +1038,8 @@ async function startServer() {
       ogCache.set(title, cacheKeyDesc, pngBuffer);
 
       res.setHeader("Content-Type", "image/png");
-      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("Cache-Control", cacheControlHeader);
+      if (isNotFoundFallback) res.setHeader("X-Robots-Tag", "noindex");
       return res.send(pngBuffer);
     } catch (error) {
       console.error("OG Image Error:", error);
@@ -2017,18 +2030,22 @@ async function startServer() {
         const canonicalUrl = meta.notFound
           ? null
           : `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
-        const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}&v=${OG_IMAGE_CACHE_BUST}`;
+        const ogImageUrl = meta.notFound
+          ? `${origin}/api/og.png?path=%2F&v=${OG_IMAGE_CACHE_BUST}`
+          : `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}&v=${OG_IMAGE_CACHE_BUST}`;
 
         template = injectMetaTags(template, {
           title: meta.title,
-          ogTitle: meta.ogTitle,
-          description: meta.description,
+          ogTitle: meta.notFound ? "APEX SPEED RUN" : meta.ogTitle,
+          description: meta.notFound
+            ? "Global speed parkour leaderboards, course maps, and verified run archives."
+            : meta.description,
           canonicalUrl,
           ogImageUrl,
           ogImageWidth: MAPBOX_OG_WIDTH,
           ogImageHeight: MAPBOX_OG_HEIGHT,
           noIndex: Boolean(meta.notFound || meta.noIndex),
-          jsonLd: meta.jsonLd || null,
+          jsonLd: meta.notFound ? null : meta.jsonLd || null,
         });
         if (req.path === "/") {
           template = injectHomeHeroPreload(template);
@@ -2088,18 +2105,22 @@ async function startServer() {
           const canonicalUrl = meta.notFound
             ? null
             : `${origin}${req.path}${canonQuery ? `?${canonQuery}` : ""}`;
-          const ogImageUrl = `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}&v=${OG_IMAGE_CACHE_BUST}`;
+          const ogImageUrl = meta.notFound
+            ? `${origin}/api/og.png?path=%2F&v=${OG_IMAGE_CACHE_BUST}`
+            : `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}&v=${OG_IMAGE_CACHE_BUST}`;
 
           let html = injectMetaTags(baseTemplate, {
             title: meta.title,
-            ogTitle: meta.ogTitle,
-            description: meta.description,
+            ogTitle: meta.notFound ? "APEX SPEED RUN" : meta.ogTitle,
+            description: meta.notFound
+              ? "Global speed parkour leaderboards, course maps, and verified run archives."
+              : meta.description,
             canonicalUrl,
             ogImageUrl,
             ogImageWidth: MAPBOX_OG_WIDTH,
             ogImageHeight: MAPBOX_OG_HEIGHT,
             noIndex: Boolean(meta.notFound || meta.noIndex),
-            jsonLd: meta.jsonLd || null,
+            jsonLd: meta.notFound ? null : meta.jsonLd || null,
           });
           if (req.path === "/") {
             html = injectHomeHeroPreload(html);

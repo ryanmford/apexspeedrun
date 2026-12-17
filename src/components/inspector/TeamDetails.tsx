@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { Globe } from "lucide-react";
 import {
+  ACTIVE_SEASON_LABEL,
   cn,
   formatLocation,
   getCombinedFlags,
+  normalizeDivisionParam,
   normalizeName,
   normalizeSocialUrl,
   sanitizeExternalUrl,
   scrollToTopSmooth,
+  TEAM_QUALIFICATION_PLAYERS_REQUIRED,
 } from "../../lib/asr-utils";
 import { BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
@@ -50,7 +53,6 @@ const VALID_TEAM_TABS = [
   "bio",
   "info",
 ] as const;
-const VALID_TEAM_MODES = ["all-time", "2026"] as const;
 
 function normalizeTeamTab(raw: string | null): string {
   if (!raw || !(VALID_TEAM_TABS as readonly string[]).includes(raw)) {
@@ -82,19 +84,8 @@ export const TeamDetails = React.memo(
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
 
-    let initialModeSafe: "all-time" | "2026" = "all-time";
-    if ((VALID_TEAM_MODES as readonly string[]).includes(urlMode as string)) {
-      initialModeSafe = urlMode as "all-time" | "2026";
-    } else if (
-      (VALID_TEAM_MODES as readonly string[]).includes(eventTypeMode as string)
-    ) {
-      initialModeSafe = eventTypeMode as "all-time" | "2026";
-    } else if (
-      initialMode &&
-      (VALID_TEAM_MODES as readonly string[]).includes(initialMode)
-    ) {
-      initialModeSafe = initialMode as "all-time" | "2026";
-    }
+    const rawInitial = urlMode || eventTypeMode || initialMode || null;
+    const initialModeSafe: "all-time" | "2026" = normalizeDivisionParam(rawInitial);
     const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
 
@@ -119,16 +110,9 @@ export const TeamDetails = React.memo(
         setContentTab((prev) => (prev === nextTab ? prev : nextTab));
       });
 
-      const nextMode: "all-time" | "2026" =
-        urlMode === "2026"
-          ? "2026"
-          : urlMode === "all-time"
-            ? "all-time"
-            : eventTypeMode === "2026"
-              ? "2026"
-              : initialMode === "2026"
-                ? "2026"
-                : "all-time";
+      const nextMode: "all-time" | "2026" = normalizeDivisionParam(
+        urlMode || eventTypeMode || initialMode || null,
+      );
       setUiMode((prev) => (prev === nextMode ? prev : nextMode));
       React.startTransition(() => {
         setContentMode((prev) => (prev === nextMode ? prev : nextMode));
@@ -355,6 +339,7 @@ export const TeamDetails = React.memo(
           extra={
             <CompactKpiStrip
               theme={theme}
+              statContext={effectiveUiTab === "setters" ? "setter" : "team"}
               items={
                 effectiveUiTab === "setters"
                   ? [
@@ -459,7 +444,7 @@ export const TeamDetails = React.memo(
                   }}
                   options={[
                     { value: "all-time", label: "ALL-TIME" },
-                    { value: "2026", label: "2026" },
+                    { value: "2026", label: ACTIVE_SEASON_LABEL },
                   ]}
                 />
                 {players.length > 1 && (
@@ -503,12 +488,12 @@ export const TeamDetails = React.memo(
                   theme={theme}
                   title={
                     contentMode === "2026"
-                      ? "No 2026 players yet"
+                      ? `No ${ACTIVE_SEASON_LABEL} players yet`
                       : "No verified players"
                   }
                   message={
                     contentMode === "2026"
-                      ? "No affiliated players have logged verified 2026 runs yet."
+                      ? `No affiliated players have logged verified ${ACTIVE_SEASON_LABEL} runs yet.`
                       : "No affiliated players have verified runs on the board yet."
                   }
                 />
@@ -546,6 +531,7 @@ export const TeamDetails = React.memo(
                 <SectionTitle noPadding>Summary</SectionTitle>
                 <InspectorSpecGrid
                   theme={theme}
+                  statContext="team"
                   items={[
                     ...(teamLocation
                       ? [
@@ -575,11 +561,32 @@ export const TeamDetails = React.memo(
                       hint: STAT_DEFINITIONS.teamRuns.description,
                     },
                     {
-                      label: "Points",
+                      label: "Squad Points",
                       value: allTimePlayerStats.points.toFixed(2),
                       hintTitle: STAT_DEFINITIONS.teamPoints.title,
                       hint: STAT_DEFINITIONS.teamPoints.description,
                     },
+                    ...(allTimePlayerStats.count > 5
+                      ? [
+                          {
+                            label: "Full Roster",
+                            value: allTimePlayerStats.totalRosterPts.toFixed(2),
+                            hintTitle: "Full Roster Points",
+                            hint: "Combined LQ points across every affiliated player on the roster (standings rank by Top-5 Active Squad Points).",
+                          },
+                        ]
+                      : []),
+                    ...(!allTimePlayerStats.isQualified
+                      ? [
+                          {
+                            label: "Status",
+                            value: `UR (${allTimePlayerStats.count}/${TEAM_QUALIFICATION_PLAYERS_REQUIRED} active)`,
+                            fullWidth: true,
+                            hintTitle: "Unranked Roster (UR)",
+                            hint: `Requires at least ${TEAM_QUALIFICATION_PLAYERS_REQUIRED} active players with verified runs to earn an official team or gym rank.`,
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               </div>

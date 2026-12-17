@@ -244,9 +244,34 @@ async function run() {
   const compactSnapshotJson = JSON.stringify(compactSnapshot);
   const directorySnapshot = serializeDirectorySnapshot(data);
   await fs.mkdir(path.dirname(cachedBaselinePath), { recursive: true });
+  const normalizeBaselineForDiff = (rawJson: string): string => {
+    try {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && "generatedAt" in parsed) {
+        const clone = { ...parsed };
+        delete clone.generatedAt;
+        return JSON.stringify(clone);
+      }
+      return rawJson;
+    } catch {
+      return rawJson;
+    }
+  };
+  let existingBaselineRaw: string;
+  try {
+    existingBaselineRaw = await fs.readFile(cachedBaselinePath, "utf8");
+  } catch {
+    existingBaselineRaw = "";
+  }
+  const healthySnapshotDirty =
+    !existingBaselineRaw ||
+    normalizeBaselineForDiff(existingBaselineRaw) !==
+      normalizeBaselineForDiff(compactSnapshotJson);
   await Promise.all([
     fs.writeFile(path.join(DIST_DIR, ".nojekyll"), "", "utf8"),
-    fs.writeFile(cachedBaselinePath, compactSnapshotJson, "utf8"),
+    ...(healthySnapshotDirty
+      ? [fs.writeFile(cachedBaselinePath, compactSnapshotJson, "utf8")]
+      : []),
     writeWithSidecars(path.join(DIST_DIR, "snapshot.json"), compactSnapshotJson),
     writeWithSidecars(
       path.join(DIST_DIR, "snapshot-directory.json"),
@@ -321,6 +346,7 @@ async function run() {
   const ogBackdropsDirtyFile = path.join(ROOT, ".cache", "og-backdrops.dirty");
   const ogFlagsDirtyFile = path.join(ROOT, ".cache", "og-flags.dirty");
   const ogRenderedDirtyFile = path.join(ROOT, ".cache", "og-rendered.dirty");
+  const healthySnapshotDirtyFile = path.join(ROOT, ".cache", "healthy-snapshot.dirty");
   const ogAssetsDirtyFile = path.join(ROOT, ".cache", "og-assets.dirty");
   const activeRenderedFilenames = new Set<string>();
   let flagNetworkWrites = 0;
@@ -552,7 +578,7 @@ async function run() {
     ogImageWidth: MAPBOX_OG_WIDTH,
     ogImageHeight: MAPBOX_OG_HEIGHT,
     noIndex: true,
-    jsonLd: webAppJsonLd,
+    jsonLd: null,
   });
   await fs.writeFile(
     path.join(DIST_DIR, "404.html"),
@@ -1065,6 +1091,7 @@ async function run() {
     syncDirtyMarker(ogBackdropsDirtyFile, backdropCacheDirty),
     syncDirtyMarker(ogFlagsDirtyFile, flagsDirty),
     syncDirtyMarker(ogRenderedDirtyFile, renderedDirty),
+    syncDirtyMarker(healthySnapshotDirtyFile, healthySnapshotDirty),
     syncDirtyMarker(ogAssetsDirtyFile, ogAssetsDirty),
   ]);
 

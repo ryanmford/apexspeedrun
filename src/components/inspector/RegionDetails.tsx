@@ -599,6 +599,7 @@ export const RegionDetails = React.memo(
           extra={
             <CompactKpiStrip
               theme={theme}
+              statContext="region"
               items={[
                 {
                   label: "Players",

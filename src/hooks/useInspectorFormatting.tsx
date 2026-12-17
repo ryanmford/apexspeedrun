@@ -4,7 +4,9 @@ import {
   getNormalizedNameList,
   cleanNumeric,
   isPlaceholderPlayer,
+  isQualifiedTeam,
   parseCalendarDate,
+  TEAM_SQUAD_SCORING_LIMIT,
 } from "../lib/asr-utils";
 import {
   PlayerProfile,
@@ -368,16 +370,30 @@ export const useTeamDetailsData = (
       .sort((a: SetterProfile, b: SetterProfile) => (b.impact || 0) - (a.impact || 0));
   }, [settersWithImpact, targetUpper, targetNorm, matchedCategory, matchesTeamName]);
 
-  const playerStats = useMemo(
-    () => ({
-      points: players.reduce((sum: number, p: PlayerProfile & { contribution?: number }) => sum + (p.contribution || 0), 0),
+  const playerStats = useMemo(() => {
+    const totalRosterPts = players.reduce(
+      (sum: number, p: PlayerProfile & { contribution?: number }) =>
+        sum + (p.contribution || 0),
+      0,
+    );
+    const topFivePts = players
+      .slice(0, TEAM_SQUAD_SCORING_LIMIT)
+      .reduce(
+        (sum: number, p: PlayerProfile & { contribution?: number }) =>
+          sum + (p.contribution || 0),
+        0,
+      );
+    return {
+      points: topFivePts,
+      totalRosterPts,
+      isQualified: isQualifiedTeam(players.length),
       runs: players.reduce(
-        (sum: number, p: PlayerProfile & { totalAllTimeRuns?: number }) => sum + (p.runs || p.totalAllTimeRuns || 0),
+        (sum: number, p: PlayerProfile & { totalAllTimeRuns?: number }) =>
+          sum + (p.runs || p.totalAllTimeRuns || 0),
         0,
       ),
-    }),
-    [players],
-  );
+    };
+  }, [players]);
 
   const setterStats = useMemo(
     () => ({
@@ -438,22 +454,34 @@ export const useTeamDetailsData = (
     matchesTeamName,
   ]);
 
-  const allTimePlayerStats = useMemo(
-    () => ({
-      count: allTimePlayers.length,
-      points: allTimePlayers.reduce(
+  const allTimePlayerStats = useMemo(() => {
+    const sorted = [...allTimePlayers].sort(
+      (a, b) => (b.contribution ?? b.pts ?? 0) - (a.contribution ?? a.pts ?? 0),
+    );
+    const totalRosterPts = sorted.reduce(
+      (sum: number, p: PlayerProfile & { contribution?: number }) =>
+        sum + (p.contribution ?? p.pts ?? 0),
+      0,
+    );
+    const topFivePts = sorted
+      .slice(0, TEAM_SQUAD_SCORING_LIMIT)
+      .reduce(
         (sum: number, p: PlayerProfile & { contribution?: number }) =>
           sum + (p.contribution ?? p.pts ?? 0),
         0,
-      ),
-      runs: allTimePlayers.reduce(
+      );
+    return {
+      count: sorted.length,
+      points: topFivePts,
+      totalRosterPts,
+      isQualified: isQualifiedTeam(sorted.length),
+      runs: sorted.reduce(
         (sum: number, p: PlayerProfile & { totalAllTimeRuns?: number }) =>
           sum + (p.runs || p.totalAllTimeRuns || 0),
         0,
       ),
-    }),
-    [allTimePlayers],
-  );
+    };
+  }, [allTimePlayers]);
 
   const vaultItems = useMemo(() => {
     if (!computeVault) {

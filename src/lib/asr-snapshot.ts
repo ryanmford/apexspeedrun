@@ -13,18 +13,13 @@ import type {
 import {
   isPlaceholderPlayer,
   isQualifiedAthlete,
+  isQualifiedTeam,
   normalizeCalendarDateString,
   normalizeCountryKey,
   normalizeName,
-  parseCalendarDate,
+  parseCanonicalDayMs,
+  UNRANKED_TEAM_DIVIDER_LABEL,
 } from "./asr-utils.ts";
-
-const toTimestamp = (d?: Date | string): number => {
-  if (!d) return Infinity;
-  const parsed = parseCalendarDate(d);
-  const t = parsed ? parsed.getTime() : NaN;
-  return isNaN(t) ? Infinity : t;
-};
 
 export const sortAthletesWithTiebreakers = (a: PlayerProfile, b: PlayerProfile): number => {
   if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
@@ -33,7 +28,7 @@ export const sortAthletesWithTiebreakers = (a: PlayerProfile, b: PlayerProfile):
   if ((b.runs || 0) !== (a.runs || 0)) {
     return (b.runs || 0) - (a.runs || 0);
   }
-  return toTimestamp(a.latestRunDate) - toTimestamp(b.latestRunDate);
+  return parseCanonicalDayMs(a.latestRunDate) - parseCanonicalDayMs(b.latestRunDate);
 };
 
 export function buildPlayerLeaderboardMap(
@@ -58,7 +53,7 @@ export function buildPlayerLeaderboardMap(
     qualified.forEach((q, i) => {
       const r = q.rating || 0;
       const runs = q.runs || 0;
-      const dt = toTimestamp(q.latestRunDate);
+      const dt = parseCanonicalDayMs(q.latestRunDate);
       if (i > 0) {
         const sameRating = Math.abs(r - prevRating) <= 0.000001;
         const sameRuns = runs === prevRuns;
@@ -133,7 +128,7 @@ export function buildPlayerList(
   const fQual: PlayerProfile[] = qual.map((p, i) => {
     const r = p.rating || 0;
     const runs = p.runs || 0;
-    const dt = toTimestamp(p.latestRunDate);
+    const dt = parseCanonicalDayMs(p.latestRunDate);
     if (i > 0) {
       const sameRating = Math.abs(r - prevRating) <= 0.000001;
       const sameRuns = runs === prevRuns;
@@ -186,16 +181,93 @@ export function buildPlayerList(
     : [...fQual, ...fUnranked];
 }
 
+export const sortTeamsWithTiebreakers = (a: TeamProfile, b: TeamProfile): number => {
+  if (Math.abs((b.pts || 0) - (a.pts || 0)) > 1e-6) {
+    return (b.pts || 0) - (a.pts || 0);
+  }
+  if (Math.abs((b.squadRating || 0) - (a.squadRating || 0)) > 1e-6) {
+    return (b.squadRating || 0) - (a.squadRating || 0);
+  }
+  const aRoster = a.totalRosterPts ?? a.pts ?? 0;
+  const bRoster = b.totalRosterPts ?? b.pts ?? 0;
+  if (Math.abs(bRoster - aRoster) > 1e-6) {
+    return bRoster - aRoster;
+  }
+  return (b.runsCount || 0) - (a.runsCount || 0);
+};
+
 export function buildTeamList(
   teamsAggregated: TeamsAggregated,
   cat: "gyms" | "teams",
   mode: boolean | string,
 ): TeamProfile[] {
   const contextStr = mode === "2026" ? "season26" : "allTime";
-  const arr = [...(teamsAggregated?.[cat]?.[contextStr] || [])].sort(
-    (a, b) => (b.pts || 0) - (a.pts || 0),
-  );
-  return arr.map((t, i) => ({ ...t, currentRank: i + 1, category: cat }));
+  const arr = [...(teamsAggregated?.[cat]?.[contextStr] || [])]
+    .filter((t) => t && !t.isDivider)
+    .sort(sortTeamsWithTiebreakers);
+
+  const qual: TeamProfile[] = [];
+  const unranked: TeamProfile[] = [];
+  arr.forEach((t) => {
+    if (isQualifiedTeam(t)) {
+      qual.push(t);
+    } else {
+      unranked.push(t);
+    }
+  });
+
+  let currRank = 1;
+  const fQual: TeamProfile[] = qual.map((t, i) => {
+    if (i > 0) {
+      const prev = qual[i - 1];
+      const samePts = Math.abs((prev.pts || 0) - (t.pts || 0)) < 1e-6;
+      const sameSquad =
+        Math.abs((prev.squadRating || 0) - (t.squadRating || 0)) < 1e-6;
+      const sameRoster =
+        Math.abs(
+          (prev.totalRosterPts ?? prev.pts ?? 0) -
+            (t.totalRosterPts ?? t.pts ?? 0),
+        ) < 1e-6;
+      const sameRuns = (prev.runsCount || 0) === (t.runsCount || 0);
+      if (!samePts || !sameSquad || !sameRoster || !sameRuns) {
+        currRank = i + 1;
+      }
+    }
+    return {
+      ...t,
+      category: cat,
+      rank: currRank,
+      currentRank: currRank,
+      isQualified: true,
+      shouldFade: false,
+    };
+  });
+
+  const fUnranked: TeamProfile[] = unranked.map((t) => ({
+    ...t,
+    category: cat,
+    rank: "UR" as const,
+    currentRank: "UR" as const,
+    isQualified: false,
+    shouldFade: true,
+  }));
+
+  const dividerRow: TeamProfile = {
+    category: cat,
+    name: UNRANKED_TEAM_DIVIDER_LABEL,
+    flag: "",
+    pts: 0,
+    players: [],
+    playersCount: 0,
+    bestPlayers: [],
+    runsCount: 0,
+    isDivider: true,
+    label: UNRANKED_TEAM_DIVIDER_LABEL,
+  };
+
+  return fQual.length > 0 && fUnranked.length > 0
+    ? [...fQual, dividerRow, ...fUnranked]
+    : [...fQual, ...fUnranked];
 }
 
 export function buildCourseLists(

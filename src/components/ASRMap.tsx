@@ -21,7 +21,7 @@ import {
   AlertCircle,
   X,
 } from "lucide-react";
-import { trackEvent, cn } from "../lib/asr-utils";
+import { trackEvent, cn, resolveVideoThumbnailUrl } from "../lib/asr-utils";
 import { computeDistanceKm } from "../lib/geo-utils";
 import { getMapboxAccessToken, getMapboxGlStyleUrl } from "../lib/mapbox";
 import { ThemeContext } from "../theme-context";
@@ -38,11 +38,16 @@ import {
   getAtmosphereFog,
   buildCoursesGeoJson,
   buildSelectedCourseGeoJson,
+  buildSelectedFootprintGeoJson,
   buildSessionRouteGeoJson,
   buildUserAccuracyGeoJson,
+  buildClusterRingIconExpression,
+  computeCircuitTerrainStats,
   computeClusterExtent,
+  formatCourseMicroSpecs,
   formatDistanceKm,
   normalizeHeading,
+  renderClusterRingSprite,
   resolveClusterClickCamera,
   type SessionRouteStop,
 } from "./views/map/map-utils";
@@ -89,6 +94,8 @@ interface HoverTooltipState {
   runs: number;
   stackCount: number;
   distanceLabel: string | null;
+  microSpecs: string;
+  thumbnailUrl: string | null;
   pinnedStatus: {
     kind: "boost" | "cleared" | "unrun";
     label: string;
@@ -109,15 +116,20 @@ interface ClusterTooltipState {
 
 const SOURCE_COURSES = "asr-courses";
 const SOURCE_SELECTED = "asr-selected-course";
+const SOURCE_SELECTED_FOOTPRINT = "asr-selected-footprint";
 const SOURCE_USER_ACCURACY = "asr-user-accuracy";
 const SOURCE_SESSION_ROUTE_LINE = "asr-session-route-line";
 const SOURCE_SESSION_ROUTE_STOPS = "asr-session-route-stops";
+const SOURCE_TERRAIN_DEM = "asr-terrain-dem";
 
 const LAYER_ACCURACY_FILL = "asr-user-accuracy-fill";
 const LAYER_ACCURACY_STROKE = "asr-user-accuracy-stroke";
+const LAYER_SELECTED_FOOTPRINT_FILL = "asr-selected-footprint-fill";
+const LAYER_SELECTED_FOOTPRINT_LINE = "asr-selected-footprint-line";
 const LAYER_SESSION_ROUTE_CASING = "asr-session-route-casing";
 const LAYER_SESSION_ROUTE_LINE = "asr-session-route-line";
 const LAYER_CLUSTERS = "asr-clusters";
+const LAYER_CLUSTER_RING = "asr-cluster-ring";
 const LAYER_CLUSTER_COUNT = "asr-cluster-count";
 const LAYER_PIN_CLEARED_RING = "asr-unclustered-cleared-ring";
 const LAYER_PIN_BOOST_RING = "asr-unclustered-boost-ring";
@@ -207,6 +219,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const setMapViewport = useAppStore((s) => s.setMapViewport);
     const mapLayerMode = useAppStore((s) => s.mapLayerMode);
     const setMapLayerMode = useAppStore((s) => s.setMapLayerMode);
+    const setCircuitElevation = useAppStore((s) => s.setCircuitElevation);
 
     const mapContainerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -220,6 +233,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const [hoverTooltip, setHoverTooltip] = useState<HoverTooltipState | null>(
       null,
     );
+    const [failedHoverThumbs, setFailedHoverThumbs] = useState<
+      Record<string, boolean>
+    >({});
     const [clusterTooltip, setClusterTooltip] =
       useState<ClusterTooltipState | null>(null);
 
@@ -289,6 +305,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       [selectedCourse],
     );
 
+    const selectedFootprintGeoJson = useMemo(
+      () => buildSelectedFootprintGeoJson(selectedCourse),
+      [selectedCourse],
+    );
+
     const sessionRouteGeoJson = useMemo(
       () => buildSessionRouteGeoJson(sessionRouteStops),
       [sessionRouteStops],
@@ -300,8 +321,14 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const selectedGeoJsonRef = useRef(selectedGeoJson);
     selectedGeoJsonRef.current = selectedGeoJson;
 
+    const selectedFootprintGeoJsonRef = useRef(selectedFootprintGeoJson);
+    selectedFootprintGeoJsonRef.current = selectedFootprintGeoJson;
+
     const sessionRouteGeoJsonRef = useRef(sessionRouteGeoJson);
     sessionRouteGeoJsonRef.current = sessionRouteGeoJson;
+
+    const sessionRouteStopsCountRef = useRef(sessionRouteStops.length);
+    sessionRouteStopsCountRef.current = sessionRouteStops.length;
 
     const stacksByCoordKeyRef = useRef(stacksByCoordKey);
     stacksByCoordKeyRef.current = stacksByCoordKey;
@@ -421,6 +448,28 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         // ignore if globe/fog unsupported in headless renderer
       }
 
+      // 0. Mapbox Terrain DEM v1 Source (zero API cost; powers silent Session Circuit climb/descent sampling)
+      try {
+        if (!map.getSource(SOURCE_TERRAIN_DEM)) {
+          map.addSource(SOURCE_TERRAIN_DEM, {
+            type: "raster-dem",
+            url: "mapbox://mapbox.mapbox-terrain-dem-v1",
+            tileSize: 512,
+            maxzoom: 14,
+          });
+        }
+        if (sessionRouteStopsCountRef.current >= 2) {
+          map.setTerrain({
+            source: SOURCE_TERRAIN_DEM,
+            exaggeration: 0.0001,
+          });
+        } else {
+          map.setTerrain(null);
+        }
+      } catch {
+        // ignore if raster-dem unsupported in headless environment
+      }
+
       // 1. User Accuracy Ring Source & Layers
       if (!map.getSource(SOURCE_USER_ACCURACY)) {
         map.addSource(SOURCE_USER_ACCURACY, {
@@ -504,7 +553,47 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         });
       }
 
-      // 2. Courses Clustered GeoJSON Source (with true stacked course counts)
+      // 1c. Street-Level Course Length Geodesic Footprint Ring (minzoom 16)
+      if (!map.getSource(SOURCE_SELECTED_FOOTPRINT)) {
+        map.addSource(SOURCE_SELECTED_FOOTPRINT, {
+          type: "geojson",
+          data: selectedFootprintGeoJsonRef.current,
+        });
+      } else {
+        (
+          map.getSource(SOURCE_SELECTED_FOOTPRINT) as mapboxgl.GeoJSONSource
+        ).setData(selectedFootprintGeoJsonRef.current);
+      }
+
+      if (!map.getLayer(LAYER_SELECTED_FOOTPRINT_FILL)) {
+        map.addLayer({
+          id: LAYER_SELECTED_FOOTPRINT_FILL,
+          type: "fill",
+          source: SOURCE_SELECTED_FOOTPRINT,
+          minzoom: 16,
+          paint: {
+            "fill-color": "#f4792f",
+            "fill-opacity": 0.1,
+          },
+        });
+      }
+
+      if (!map.getLayer(LAYER_SELECTED_FOOTPRINT_LINE)) {
+        map.addLayer({
+          id: LAYER_SELECTED_FOOTPRINT_LINE,
+          type: "line",
+          source: SOURCE_SELECTED_FOOTPRINT,
+          minzoom: 16,
+          paint: {
+            "line-color": "#f4792f",
+            "line-opacity": 0.85,
+            "line-width": 1.75,
+            "line-dasharray": [3, 2],
+          },
+        });
+      }
+
+      // 2. Courses Clustered GeoJSON Source (with true stacked course counts & 5-tier sums)
       if (!map.getSource(SOURCE_COURSES)) {
         map.addSource(SOURCE_COURSES, {
           type: "geojson",
@@ -517,6 +606,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             clearedCourses: ["+", ["get", "clearedCount"]],
             boostCourses: ["+", ["get", "boostCount"]],
             totalRuns: ["+", ["get", "totalBucketRuns"]],
+            tierEntry: ["+", ["get", "tierEntryCount"]],
+            tierCore: ["+", ["get", "tierCoreCount"]],
+            tierSolid: ["+", ["get", "tierSolidCount"]],
+            tierHard: ["+", ["get", "tierHardCount"]],
+            tierApex: ["+", ["get", "tierApexCount"]],
           },
         });
       } else {
@@ -526,8 +620,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       }
 
       const strokeColor = dark || isSatellite ? "#09090b" : "#ffffff";
+      const isDarkSurface = dark || isSatellite;
 
-      // Cluster Bubbles (compact radii + emerald ring when 100% cleared by pinned player)
+      // Cluster Core Fill Circle (outer ring is rendered by GPU @2x SDF LAYER_CLUSTER_RING)
       if (!map.getLayer(LAYER_CLUSTERS)) {
         map.addLayer({
           id: LAYER_CLUSTERS,
@@ -535,7 +630,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           source: SOURCE_COURSES,
           filter: ["has", "point_count"],
           paint: {
-            "circle-color": dark || isSatellite ? "#18181b" : "#ffffff",
+            "circle-color": isDarkSurface ? "#18181b" : "#ffffff",
             "circle-radius": [
               "step",
               ["coalesce", ["get", "totalCourses"], ["get", "point_count"]],
@@ -547,21 +642,26 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               100,
               21,
             ],
-            "circle-stroke-width": 2,
-            "circle-stroke-color": [
-              "case",
-              [
-                "all",
-                [">", ["get", "clearedCourses"], 0],
-                [
-                  "==",
-                  ["get", "clearedCourses"],
-                  ["coalesce", ["get", "totalCourses"], ["get", "point_count"]],
-                ],
-              ],
-              "#10b981",
-              "#f4792f",
-            ],
+            "circle-stroke-width": 0,
+            "circle-stroke-color": "transparent",
+          },
+        });
+      }
+
+      // GPU @2x Cluster Difficulty & Pinned Completion Donut Rings (synthesized on-demand via styleimagemissing)
+      if (!map.getLayer(LAYER_CLUSTER_RING)) {
+        map.addLayer({
+          id: LAYER_CLUSTER_RING,
+          type: "symbol",
+          source: SOURCE_COURSES,
+          filter: ["has", "point_count"],
+          layout: {
+            "icon-image": buildClusterRingIconExpression(
+              hasPinnedPlayerRef.current,
+              isDarkSurface,
+            ) as mapboxgl.ExpressionSpecification,
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
           },
         });
       }
@@ -1036,8 +1136,22 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         new mapboxgl.AttributionControl({ compact: true }),
         "bottom-left",
       );
+      map.addControl(
+        new mapboxgl.ScaleControl({ maxWidth: 88, unit: "metric" }),
+        "bottom-left",
+      );
 
       mapRef.current = map;
+
+      map.on("styleimagemissing", (e: { id: string }) => {
+        const sprite = renderClusterRingSprite(e.id);
+        if (!sprite || map.hasImage(e.id)) return;
+        try {
+          map.addImage(e.id, sprite, { pixelRatio: 2 });
+        } catch {
+          // ignore duplicate image registration during style reloads
+        }
+      });
 
       map.on("style.load", () => {
         styleLoadedRef.current = true;
@@ -1082,12 +1196,19 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         });
       };
 
+      let lastHandledClusterClickEvent: Event | null = null;
+
       // Cluster click -> padded fitBounds across ALL leaves (or StackedSpotPicker for tight stacks)
-      map.on("click", LAYER_CLUSTERS, (e) => {
+      const handleClusterClick = (e: mapboxgl.MapLayerMouseEvent) => {
+        if (lastHandledClusterClickEvent === e.originalEvent) return;
+        lastHandledClusterClickEvent = e.originalEvent;
         e.originalEvent.stopPropagation();
         setClusterTooltip(null);
+        const clusterLayers = [LAYER_CLUSTERS, LAYER_CLUSTER_RING].filter(
+          (id) => Boolean(map.getLayer(id)),
+        );
         const features = map.queryRenderedFeatures(e.point, {
-          layers: [LAYER_CLUSTERS],
+          layers: clusterLayers,
         });
         const feature = features[0];
         if (!feature || feature.geometry.type !== "Point") return;
@@ -1164,7 +1285,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             });
           });
         });
-      });
+      };
+      map.on("click", LAYER_CLUSTERS, handleClusterClick);
+      map.on("click", LAYER_CLUSTER_RING, handleClusterClick);
 
       let lastHandledClickEvent: Event | null = null;
 
@@ -1292,11 +1415,25 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             pinnedStatus = { kind: "unrun", label: "UNRUN" };
           }
         }
+        const videoUrl = String(props?.videoUrl || "").trim();
+        const thumbnailUrl = videoUrl
+          ? resolveVideoThumbnailUrl(videoUrl, "sm")
+          : null;
+        const microSpecs = formatCourseMicroSpecs({
+          lengthMeters: Number(props?.lengthMeters || 0),
+          elevationMeters: Number(props?.elevationMeters || 0),
+          hasElevation: Boolean(props?.hasElevation),
+          isSignedElevation: Boolean(props?.isSignedElevation),
+          spotType: String(props?.spotType || ""),
+          textures: String(props?.textures || ""),
+        });
         setHoverTooltip({
           shortName: String(props?.shortName || props?.name || ""),
           runs: Number(props?.runs || 0),
           stackCount: Number(props?.stackCount || 1),
           distanceLabel: distLabel,
+          microSpecs,
+          thumbnailUrl,
           pinnedStatus,
           x: e.point.x,
           y: e.point.y,
@@ -1316,6 +1453,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       map.on("mouseenter", LAYER_CLUSTERS, updateClusterHover);
       map.on("mousemove", LAYER_CLUSTERS, updateClusterHover);
       map.on("mouseleave", LAYER_CLUSTERS, clearClusterHover);
+      map.on("mouseenter", LAYER_CLUSTER_RING, updateClusterHover);
+      map.on("mousemove", LAYER_CLUSTER_RING, updateClusterHover);
+      map.on("mouseleave", LAYER_CLUSTER_RING, clearClusterHover);
       map.on("mouseenter", LAYER_PIN_DOT, updatePinHover);
       map.on("mousemove", LAYER_PIN_DOT, updatePinHover);
       map.on("mouseleave", LAYER_PIN_DOT, clearPinHover);
@@ -1327,6 +1467,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       map.on("click", (e) => {
         const hitLayers = [
           LAYER_CLUSTERS,
+          LAYER_CLUSTER_RING,
           LAYER_PIN_DOT,
           LAYER_UNCLUSTERED_LABEL,
         ].filter((id) => Boolean(map.getLayer(id)));
@@ -1378,7 +1519,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       }
     }, [coursesGeoJson, mapReady, isActive]);
 
-    // Sync selected course highlight ring
+    // Sync selected course highlight ring & geodesic length footprint
     useEffect(() => {
       if (!isActive) return;
       const map = mapRef.current;
@@ -1389,7 +1530,13 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       if (source) {
         source.setData(selectedGeoJson);
       }
-    }, [selectedGeoJson, mapReady, isActive]);
+      const footprintSource = map.getSource(SOURCE_SELECTED_FOOTPRINT) as
+        | mapboxgl.GeoJSONSource
+        | undefined;
+      if (footprintSource) {
+        footprintSource.setData(selectedFootprintGeoJson);
+      }
+    }, [selectedGeoJson, selectedFootprintGeoJson, mapReady, isActive]);
 
     // Sync Session Queue route polyline & numbered stop badges
     useEffect(() => {
@@ -1409,6 +1556,101 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         stopsSource.setData(sessionRouteGeoJson.stopsGeoJson);
       }
     }, [sessionRouteGeoJson, mapReady, isActive]);
+
+    // Keep LAYER_CLUSTER_RING icon expression synced when pinned player or theme/satellite switches
+    const isDarkSurfaceMode = isDark || mapLayerMode === "satellite";
+    useEffect(() => {
+      if (!isActive) return;
+      const map = mapRef.current;
+      if (!map || !styleLoadedRef.current || !map.getLayer(LAYER_CLUSTER_RING)) {
+        return;
+      }
+      try {
+        map.setLayoutProperty(
+          LAYER_CLUSTER_RING,
+          "icon-image",
+          buildClusterRingIconExpression(
+            hasPinnedPlayer,
+            isDarkSurfaceMode,
+          ) as mapboxgl.ExpressionSpecification,
+        );
+      } catch {
+        // ignore transient style reload errors
+      }
+    }, [hasPinnedPlayer, isDarkSurfaceMode, mapReady, isActive]);
+
+    // Mount silent near-zero-exaggeration DEM terrain strictly when 2+ circuit stops need climb/descent sampling
+    useEffect(() => {
+      if (!isActive) return;
+      const map = mapRef.current;
+      if (!map || !styleLoadedRef.current) return;
+      try {
+        if (map.getSource(SOURCE_TERRAIN_DEM)) {
+          if (sessionRouteStops.length >= 2) {
+            map.setTerrain({
+              source: SOURCE_TERRAIN_DEM,
+              exaggeration: 0.0001,
+            });
+          } else {
+            map.setTerrain(null);
+          }
+        }
+      } catch {
+        // ignore if terrain unsupported
+      }
+    }, [sessionRouteStops.length, isDark, mapLayerMode, mapReady, isActive]);
+
+    // Client-side zero-cost DEM elevation sampling across active Session Circuits
+    const circuitCoordsList = useMemo(
+      () => sessionRouteStops.map((s) => s.coords),
+      [sessionRouteStops],
+    );
+    const circuitSigPrefix = useMemo(
+      () => sessionRouteStops.map((s) => s.name).join("|"),
+      [sessionRouteStops],
+    );
+    const lastElevationSigRef = useRef<string>("");
+
+    const sampleCircuitElevation = useCallback(() => {
+      if (circuitCoordsList.length < 2) {
+        if (lastElevationSigRef.current !== "") {
+          lastElevationSigRef.current = "";
+          setCircuitElevation(null);
+        }
+        return;
+      }
+      const map = mapRef.current;
+      if (!map || !styleLoadedRef.current) return;
+      try {
+        const stats = computeCircuitTerrainStats(
+          circuitCoordsList,
+          (lngLat) => map.queryTerrainElevation(lngLat, { exaggerated: false }),
+          8,
+        );
+        if (!stats) return;
+        const sig = `${circuitSigPrefix}::${stats.gainMeters}:${stats.lossMeters}:${stats.sampledStops}`;
+        if (sig !== lastElevationSigRef.current) {
+          lastElevationSigRef.current = sig;
+          setCircuitElevation(stats);
+        }
+      } catch {
+        // ignore while DEM tiles are still streaming
+      }
+    }, [circuitCoordsList, circuitSigPrefix, setCircuitElevation]);
+
+    useEffect(() => {
+      if (!isActive) return;
+      const map = mapRef.current;
+      if (!map) return;
+      sampleCircuitElevation();
+      const onIdle = () => sampleCircuitElevation();
+      map.on("idle", onIdle);
+      map.on("moveend", onIdle);
+      return () => {
+        map.off("idle", onIdle);
+        map.off("moveend", onIdle);
+      };
+    }, [sampleCircuitElevation, isActive]);
 
     // Consume pendingMapFocus deep-link requests (e.g. from CourseDetails or Compare Drawer)
     useEffect(() => {
@@ -1583,63 +1825,119 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       >
         <div ref={mapContainerRef} className="w-full h-full" />
 
-        {/* Hover Tooltip (Safe React rendering) */}
-        {hoverTooltip && (
-          <div
-            className="pointer-events-none absolute z-[35] -translate-x-1/2 -translate-y-[calc(100%+16px)] transition-opacity duration-100"
-            style={{ left: hoverTooltip.x, top: hoverTooltip.y }}
-          >
+        {/* Hover Tooltip (Safe React rendering with 16:9 video preview & micro-specs) */}
+        {hoverTooltip && (() => {
+          const activeThumb =
+            hoverTooltip.thumbnailUrl &&
+            !failedHoverThumbs[hoverTooltip.thumbnailUrl]
+              ? hoverTooltip.thumbnailUrl
+              : null;
+          const isRichCard = Boolean(activeThumb || hoverTooltip.microSpecs);
+          return (
             <div
-              className={cn(
-                "flex items-center gap-2 px-3 py-1.5 rounded-full border sm:backdrop-blur-sm whitespace-nowrap shadow-xl",
-                isDark
-                  ? "bg-zinc-950/95 text-white border-white/15"
-                  : "bg-white/95 text-zinc-950 border-black/15",
-              )}
+              className="hidden sm:block pointer-events-none absolute z-[35] -translate-x-1/2 -translate-y-[calc(100%+16px)] transition-opacity duration-100"
+              style={{ left: hoverTooltip.x, top: hoverTooltip.y }}
             >
-              <span className="text-[11px] font-mono font-black tracking-wider uppercase leading-none">
-                {hoverTooltip.shortName}
-              </span>
-              {hoverTooltip.stackCount > 1 && (
-                <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded-full bg-orange-600 text-white leading-none">
-                  +{hoverTooltip.stackCount - 1}
-                </span>
-              )}
-              {hoverTooltip.pinnedStatus && (
-                <span
+              <div
+                className={cn(
+                  "border shadow-2xl overflow-hidden",
+                  isRichCard
+                    ? "rounded-xl w-[228px]"
+                    : "flex items-center gap-2 px-3 py-1.5 rounded-full whitespace-nowrap",
+                  isDark
+                    ? "bg-zinc-950/96 text-white border-white/15"
+                    : "bg-white/96 text-zinc-950 border-black/15",
+                )}
+              >
+                {activeThumb && (
+                  <div className="relative w-full aspect-video bg-zinc-900 overflow-hidden">
+                    <img
+                      src={activeThumb}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      loading="eager"
+                      onError={() =>
+                        setFailedHoverThumbs((prev) => ({
+                          ...prev,
+                          [activeThumb]: true,
+                        }))
+                      }
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                <div
                   className={cn(
-                    "text-[10px] font-mono font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full leading-none tabular-nums",
-                    hoverTooltip.pinnedStatus.kind === "boost"
-                      ? isDark
-                        ? "bg-amber-500/20 text-amber-400"
-                        : "bg-amber-100 text-amber-800"
-                      : hoverTooltip.pinnedStatus.kind === "cleared"
-                        ? isDark
-                          ? "bg-emerald-500/20 text-emerald-400"
-                          : "bg-emerald-100 text-emerald-700"
-                        : isDark
-                          ? "bg-white/10 text-zinc-300"
-                          : "bg-black/10 text-zinc-700",
+                    isRichCard
+                      ? "px-2.5 py-2 flex flex-col gap-1"
+                      : "flex items-center gap-2",
                   )}
                 >
-                  {hoverTooltip.pinnedStatus.label}
-                </span>
-              )}
-              {hoverTooltip.distanceLabel && (
-                <span
-                  className={cn(
-                    "pl-2 border-l text-[10px] font-mono font-black tabular-nums leading-none",
-                    isDark
-                      ? "border-white/20 text-orange-400"
-                      : "border-black/15 text-orange-600",
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[11px] font-mono font-black tracking-wider uppercase leading-none truncate">
+                      {hoverTooltip.shortName}
+                    </span>
+                    {hoverTooltip.stackCount > 1 && (
+                      <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded-full bg-orange-600 text-white leading-none shrink-0">
+                        +{hoverTooltip.stackCount - 1}
+                      </span>
+                    )}
+                    {hoverTooltip.pinnedStatus && (
+                      <span
+                        className={cn(
+                          "text-[9px] font-mono font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full leading-none tabular-nums shrink-0",
+                          hoverTooltip.pinnedStatus.kind === "boost"
+                            ? isDark
+                              ? "bg-orange-500/20 text-orange-400"
+                              : "bg-orange-100 text-orange-800"
+                            : hoverTooltip.pinnedStatus.kind === "cleared"
+                              ? isDark
+                                ? "bg-emerald-500/20 text-emerald-400"
+                                : "bg-emerald-100 text-emerald-700"
+                              : isDark
+                                ? "bg-white/10 text-zinc-300"
+                                : "bg-black/10 text-zinc-700",
+                        )}
+                      >
+                        {hoverTooltip.pinnedStatus.label}
+                      </span>
+                    )}
+                    {!isRichCard && hoverTooltip.distanceLabel && (
+                      <span
+                        className={cn(
+                          "pl-2 border-l text-[10px] font-mono font-black tabular-nums leading-none shrink-0",
+                          isDark
+                            ? "border-white/20 text-orange-400"
+                            : "border-black/15 text-orange-600",
+                        )}
+                      >
+                        {hoverTooltip.distanceLabel}
+                      </span>
+                    )}
+                  </div>
+                  {isRichCard && (
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums opacity-75">
+                      <span className="truncate">
+                        {hoverTooltip.microSpecs ||
+                          `${hoverTooltip.runs} ${hoverTooltip.runs === 1 ? "RUN" : "RUNS"}`}
+                      </span>
+                      {hoverTooltip.distanceLabel && (
+                        <span
+                          className={cn(
+                            "font-black shrink-0",
+                            isDark ? "text-orange-400" : "text-orange-600",
+                          )}
+                        >
+                          {hoverTooltip.distanceLabel}
+                        </span>
+                      )}
+                    </div>
                   )}
-                >
-                  {hoverTooltip.distanceLabel}
-                </span>
-              )}
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Desktop Cluster Hover Tooltip */}
         {clusterTooltip && !hoverTooltip && clusterTooltip.totalCourses > 0 && (

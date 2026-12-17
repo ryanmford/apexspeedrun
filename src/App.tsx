@@ -225,21 +225,41 @@ function EntityRouteBackground({
   );
 }
 
-function getInitialTheme(): "light" | "dark" {
-  if (typeof document !== "undefined" && document.documentElement) {
-    if (document.documentElement.classList.contains("dark")) return "dark";
-    if (document.documentElement.style.backgroundColor) return "light";
-  }
+function readExplicitStoredTheme(): "light" | "dark" | null {
   try {
     if (typeof localStorage !== "undefined") {
       const p = localStorage.getItem(CONFIG.PREFS_KEY);
       if (p) {
         const prefs = JSON.parse(p);
-        if (prefs.theme === "light" || prefs.theme === "dark") return prefs.theme;
+        if (prefs.theme === "light" || prefs.theme === "dark") {
+          return prefs.theme;
+        }
       }
     }
+  } catch {
+    // Ignore restricted storage environments
+  }
+  return null;
+}
+
+function persistExplicitTheme(next: "light" | "dark"): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const p = localStorage.getItem(CONFIG.PREFS_KEY);
+    const parsed = p ? JSON.parse(p) : {};
+    parsed.theme = next;
+    localStorage.setItem(CONFIG.PREFS_KEY, JSON.stringify(parsed));
   } catch (e) {
-    console.warn("localStorage not available in current environment", e);
+    console.warn("Could not write theme to localStorage:", e);
+  }
+}
+
+function getInitialTheme(): "light" | "dark" {
+  const stored = readExplicitStoredTheme();
+  if (stored) return stored;
+  if (typeof document !== "undefined" && document.documentElement) {
+    if (document.documentElement.classList.contains("dark")) return "dark";
+    if (document.documentElement.style.backgroundColor) return "light";
   }
   if (typeof window !== "undefined" && window.matchMedia) {
     if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
@@ -248,21 +268,38 @@ function getInitialTheme(): "light" | "dark" {
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
-  
+  const [theme, setThemeState] = useState<"light" | "dark">(getInitialTheme);
+
+  const setExplicitTheme = useCallback((next: "light" | "dark") => {
+    persistExplicitTheme(next);
+    setThemeState(next);
+  }, []);
+
   // Initiate global data fetching
   useFetchASRData();
 
   return (
     <GlobalErrorBoundary theme={theme}>
       <ThemeContext.Provider value={theme}>
-        <MainAppContent theme={theme} setTheme={setTheme} />
+        <MainAppContent
+          theme={theme}
+          setTheme={setExplicitTheme}
+          syncThemeFromExternal={setThemeState}
+        />
       </ThemeContext.Provider>
     </GlobalErrorBoundary>
   );
 }
 
-function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme: (theme: "light" | "dark") => void }) {
+function MainAppContent({
+  theme,
+  setTheme,
+  syncThemeFromExternal,
+}: {
+  theme: "light" | "dark";
+  setTheme: (theme: "light" | "dark") => void;
+  syncThemeFromExternal: (theme: "light" | "dark") => void;
+}) {
   const isLoading = useDataStore((s) => s.isLoading);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
   const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
@@ -352,15 +389,6 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   const { navigateToEntity, closeModals, goBackOne, jumpBackSteps, canGoForward, goForwardOne } = useAppNavigation();
 
   useEffect(() => {
-    try {
-      const p = localStorage.getItem(CONFIG.PREFS_KEY);
-      const parsed = p ? JSON.parse(p) : {};
-      parsed.theme = theme;
-      localStorage.setItem(CONFIG.PREFS_KEY, JSON.stringify(parsed));
-    } catch (e) {
-      console.warn("Could not write theme to localStorage:", e);
-    }
-
     const bg = theme === "dark" ? "#030303" : "#FAFAFA";
     const fg = theme === "dark" ? "#f4f4f5" : "#18181b";
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -379,12 +407,34 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   }, [theme]);
 
   useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const handleOsThemeChange = (e: MediaQueryListEvent) => {
+      if (readExplicitStoredTheme() !== null) return;
+      syncThemeFromExternal(e.matches ? "light" : "dark");
+    };
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", handleOsThemeChange);
+      return () => mq.removeEventListener("change", handleOsThemeChange);
+    }
+    mq.addListener(handleOsThemeChange);
+    return () => mq.removeListener(handleOsThemeChange);
+  }, [syncThemeFromExternal]);
+
+  useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== CONFIG.PREFS_KEY || !e.newValue) return;
+      if (e.key !== CONFIG.PREFS_KEY) return;
+      if (!e.newValue) {
+        const osLight =
+          typeof window !== "undefined" &&
+          window.matchMedia?.("(prefers-color-scheme: light)").matches;
+        syncThemeFromExternal(osLight ? "light" : "dark");
+        return;
+      }
       try {
         const parsed = JSON.parse(e.newValue);
         if (parsed.theme === "light" || parsed.theme === "dark") {
-          setTheme(parsed.theme);
+          syncThemeFromExternal(parsed.theme);
         }
       } catch {
         // Ignore malformed storage updates
@@ -392,7 +442,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [setTheme]);
+  }, [syncThemeFromExternal]);
 
   const activeLocation = useLocation();
   const navigate = useNavigate();

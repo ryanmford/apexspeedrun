@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Download, Share, PlusSquare } from "lucide-react";
+import { Compass, Download, Share, PlusSquare } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { usePWAInstall } from "../../hooks/usePWAInstall";
 import { ASRModalShell } from "./ASRModalShell";
@@ -13,7 +13,8 @@ interface PWAInstallButtonProps {
 export const PWAInstallButton = React.memo(
   ({ theme, surfaceTheme, compact = false }: PWAInstallButtonProps) => {
     const btnTheme = surfaceTheme || theme;
-    const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+    const { isInstallable, isInstalled, isIOS, isIOSNonSafari, install } =
+      usePWAInstall();
     const [showIOSGuide, setShowIOSGuide] = useState(false);
 
     if (isInstalled || (!isInstallable && !isIOS)) return null;
@@ -25,6 +26,8 @@ export const PWAInstallButton = React.memo(
         setShowIOSGuide(true);
       }
     };
+
+    const stepOffset = isIOSNonSafari ? 1 : 0;
 
     return (
       <>
@@ -58,12 +61,30 @@ export const PWAInstallButton = React.memo(
               Install Apex Speed Run for full-screen course maps, instant cold loads, and offline leaderboard access.
             </p>
             <ol className="space-y-4">
+              {isIOSNonSafari && (
+                <li className="flex items-start gap-3">
+                  <span className="w-7 h-7 rounded-lg bg-orange-500/15 text-orange-500 flex items-center justify-center shrink-0 mt-0.5">
+                    <Compass size={15} />
+                  </span>
+                  <div>
+                    <div className="font-bold">1. Open in Safari first</div>
+                    <p
+                      className={cn(
+                        "text-xs mt-0.5",
+                        theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+                      )}
+                    >
+                      You&apos;re viewing inside an in-app browser or non-Safari browser. Tap the browser menu and choose &ldquo;Open in Safari&rdquo; to unlock Home Screen install.
+                    </p>
+                  </div>
+                </li>
+              )}
               <li className="flex items-start gap-3">
                 <span className="w-7 h-7 rounded-lg bg-orange-500/15 text-orange-500 flex items-center justify-center shrink-0 mt-0.5">
                   <Share size={15} />
                 </span>
                 <div>
-                  <div className="font-bold">1. Tap Share in Safari</div>
+                  <div className="font-bold">{1 + stepOffset}. Tap Share in Safari</div>
                   <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
                     Open the Safari share sheet at the bottom of your screen.
                   </p>
@@ -74,7 +95,7 @@ export const PWAInstallButton = React.memo(
                   <PlusSquare size={15} />
                 </span>
                 <div>
-                  <div className="font-bold">2. Select &ldquo;Add to Home Screen&rdquo;</div>
+                  <div className="font-bold">{2 + stepOffset}. Select &ldquo;Add to Home Screen&rdquo;</div>
                   <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
                     Scroll down the share sheet and tap Add to Home Screen, then confirm Add.
                   </p>

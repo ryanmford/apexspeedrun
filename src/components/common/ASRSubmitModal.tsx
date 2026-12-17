@@ -13,6 +13,7 @@ import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 import { consumeModalHistorySlotForNavigation } from "../../hooks/useModalBehavior";
 import { computeSimulatedPlacement } from "../../lib/asr-simulation";
 import {
+  ACTIVE_SEASON_LABEL,
   cn,
   createSlug,
   formatLocation,
@@ -169,7 +170,7 @@ export function ASRSubmitModal() {
   const [selectedCourseLocation, setSelectedCourseLocation] = useState("");
   const [runTimeText, setRunTimeText] = useState("");
   const [playerName, setPlayerName] = useState("");
-  const [division, setDivision] = useState<"M" | "F">("M");
+  const [division, setDivision] = useState<"M" | "F" | "">("");
   const [videoUrl, setVideoUrl] = useState("");
   const [uploadedClipMeta, setUploadedClipMeta] =
     useState<UploadedClipMeta | null>(null);
@@ -187,7 +188,7 @@ export function ASRSubmitModal() {
     useState<UploadedClipMeta | null>(null);
   const [courseStartAtText, setCourseStartAtText] = useState("");
   const [firstRunner, setFirstRunner] = useState("");
-  const [firstRunnerDivision, setFirstRunnerDivision] = useState<"M" | "F">("M");
+  const [firstRunnerDivision, setFirstRunnerDivision] = useState<"M" | "F" | "">("");
   const [courseRunTimeText, setCourseRunTimeText] = useState("");
   const [newCourseName, setNewCourseName] = useState("");
   const [coordsInput, setCoordsInput] = useState("");
@@ -404,14 +405,16 @@ export function ASRSubmitModal() {
       pinnedPlayerKey ||
       lastSub?.playerName ||
       "";
-    const defaultDiv: "M" | "F" =
+    const defaultDiv: "M" | "F" | "" =
       submitDraft?.division === "M" || submitDraft?.division === "F"
         ? submitDraft.division
         : pinnedAthleteProfile?.gender === "F"
           ? "F"
           : pinnedAthleteProfile?.gender === "M"
             ? "M"
-            : lastSub?.division || "M";
+            : lastSub?.division === "M" || lastSub?.division === "F"
+              ? lastSub.division
+              : "";
     const today = formatLocalIsoDate();
 
     setCompletedReceipt(null);
@@ -447,7 +450,9 @@ export function ASRSubmitModal() {
         setNewCourseName(targetCourseName);
         setFirstRunner(targetRunner);
         setFirstRunnerDivision(
-          savedDraft?.firstRunnerDivision === "F" ? "F" : defaultDiv,
+          savedDraft?.firstRunnerDivision === "M" || savedDraft?.firstRunnerDivision === "F"
+            ? savedDraft.firstRunnerDivision
+            : defaultDiv,
         );
         setLeadSetters(savedDraft?.leadSetters || defaultName);
         setAssistantSetters(savedDraft?.assistantSetters || "");
@@ -528,7 +533,11 @@ export function ASRSubmitModal() {
       }
       const targetPlayer = savedDraft?.playerName || defaultName;
       setPlayerName(targetPlayer);
-      setDivision(savedDraft?.division === "F" ? "F" : defaultDiv);
+      setDivision(
+        savedDraft?.division === "M" || savedDraft?.division === "F"
+          ? savedDraft.division
+          : defaultDiv,
+      );
       setRunDate(savedDraft?.runDate || today);
       setFilmer(savedDraft?.filmer || "");
       setShoes(savedDraft?.shoes || "");
@@ -608,7 +617,11 @@ export function ASRSubmitModal() {
       setSelectedCourseLocation(savedDraft.selectedCourseLocation || "");
       setRunTimeText(savedDraft.runTimeText || "");
       setPlayerName(savedDraft.playerName || defaultName);
-      setDivision(savedDraft.division === "F" ? "F" : defaultDiv);
+      setDivision(
+        savedDraft.division === "M" || savedDraft.division === "F"
+          ? savedDraft.division
+          : defaultDiv,
+      );
       setVideoUrl(savedDraft.videoUrl || "");
       setUploadedClipMeta(savedDraft.runUploadedMeta || null);
       setStartAtText(savedDraft.startAtText || "");
@@ -640,7 +653,9 @@ export function ASRSubmitModal() {
       setAssistantSetters(savedDraft.assistantSetters || "");
       setFirstRunner(savedDraft.firstRunner || defaultName);
       setFirstRunnerDivision(
-        savedDraft.firstRunnerDivision === "F" ? "F" : defaultDiv,
+        savedDraft.firstRunnerDivision === "M" || savedDraft.firstRunnerDivision === "F"
+          ? savedDraft.firstRunnerDivision
+          : defaultDiv,
       );
       setCourseRunTimeText(savedDraft.courseRunTimeText || "");
       setCourseVideoUrl(savedDraft.courseVideoUrl || "");
@@ -972,8 +987,11 @@ export function ASRSubmitModal() {
     if (playerName.trim().length < 2) {
       return "Enter the player's name.";
     }
+    if (division !== "M" && division !== "F") {
+      return "Select MEN or WOMEN division.";
+    }
     return null;
-  }, [playerName, runTimeText, selectedCourseName]);
+  }, [division, playerName, runTimeText, selectedCourseName]);
 
   const validateCourseNonVideoFields = useCallback((): string | null => {
     const cleanCourseName = newCourseName
@@ -995,7 +1013,15 @@ export function ASRSubmitModal() {
     if (effectiveLeadSetters.length < 2) {
       return "Enter at least one Lead Setter.";
     }
-    if (courseRunMode === "official" || courseRunTimeText.trim()) {
+    if (courseRunMode === "official") {
+      if (firstRunnerDivision !== "M" && firstRunnerDivision !== "F") {
+        return "Select MEN or WOMEN division for the 1st runner on Step 1.";
+      }
+      const timeCheck = parseAndValidateRunTime(courseRunTimeText);
+      if (timeCheck.ok === false) {
+        return timeCheck.error;
+      }
+    } else if (courseRunTimeText.trim()) {
       const timeCheck = parseAndValidateRunTime(courseRunTimeText);
       if (timeCheck.ok === false) {
         return timeCheck.error;
@@ -1007,6 +1033,7 @@ export function ASRSubmitModal() {
     courseRunMode,
     courseRunTimeText,
     firstRunner,
+    firstRunnerDivision,
     leadSetters,
     locationInput,
     newCourseName,
@@ -1072,8 +1099,10 @@ export function ASRSubmitModal() {
             courseName: upperCourse,
             player: cleanPlayer,
             runTimeSec: timeCheck.seconds,
-            division,
-            event: (runDate || "").startsWith("2026") ? "2026" : "",
+            division: division === "F" ? "F" : "M",
+            event: (runDate || "").startsWith(ACTIVE_SEASON_LABEL)
+              ? ACTIVE_SEASON_LABEL
+              : "",
             videoUrl: videoCheck.normalizedUrl,
             filmer: filmer.trim(),
             shoes: shoes.trim(),
@@ -1136,13 +1165,14 @@ export function ASRSubmitModal() {
         if (json.normalizedVideoUrl) finalVideoUrl = json.normalizedVideoUrl;
       }
 
+      const validatedDivision: "M" | "F" = division === "F" ? "F" : "M";
       const locParts = splitLocationParts(selectedCourseLocation);
       const receipt: LocalSubmissionReceipt = {
         runId: finalRunId,
         kind: "run",
         courseName: upperCourse,
         playerName: cleanPlayer,
-        division,
+        division: validatedDivision,
         runTimeSec: timeCheck.seconds,
         date: runDate || formatLocalIsoDate(),
         videoUrl: finalVideoUrl,
@@ -1158,7 +1188,7 @@ export function ASRSubmitModal() {
       saveLocalReceipt(receipt);
       saveLastSubmitter({
         playerName: cleanPlayer,
-        division,
+        division: validatedDivision,
         country: playerCountry || undefined,
       });
       clearSubmitDraft();
@@ -1258,8 +1288,10 @@ export function ASRSubmitModal() {
             date: dateSet || formatLocalIsoDate(),
             player: effectiveRunner,
             runTimeSec: validatedTimeSec,
-            division: firstRunnerDivision,
-            event: (dateSet || "").startsWith("2026") ? "2026" : "",
+            division: firstRunnerDivision === "F" ? "F" : "M",
+            event: (dateSet || "").startsWith(ACTIVE_SEASON_LABEL)
+              ? ACTIVE_SEASON_LABEL
+              : "",
             videoUrl: videoCheck.normalizedUrl,
             filmer: courseFilmer.trim(),
             city: loc.city,
@@ -1346,13 +1378,15 @@ export function ASRSubmitModal() {
         if (json.normalizedVideoUrl) finalVideoUrl = json.normalizedVideoUrl;
       }
 
+      const validatedCourseDivision: "M" | "F" =
+        firstRunnerDivision === "F" ? "F" : "M";
       const receipt: LocalSubmissionReceipt = {
         runId: finalRunId,
         kind: "course",
         courseRunMode,
         courseName: cleanCourseName,
         playerName: effectiveRunner,
-        division: firstRunnerDivision,
+        division: validatedCourseDivision,
         runTimeSec: validatedTimeSec ?? null,
         date: dateSet || formatLocalIsoDate(),
         videoUrl: finalVideoUrl,
@@ -1377,7 +1411,7 @@ export function ASRSubmitModal() {
       saveLocalReceipt(receipt);
       saveLastSubmitter({
         playerName: effectiveRunner,
-        division: firstRunnerDivision,
+        division: validatedCourseDivision,
         country: loc.country || undefined,
       });
       clearSubmitDraft();

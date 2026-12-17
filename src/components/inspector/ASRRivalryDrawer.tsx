@@ -18,11 +18,14 @@ import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
 import {
+  ACTIVE_SEASON_LABEL,
   cn,
   copyTextWithFallback,
   createSlug,
   formatLocation,
   getCombinedFlags,
+  isQualifiedAthlete,
+  normalizeDivisionParam,
   normalizeForSearch,
   normalizeName,
   rankSearchMatch,
@@ -157,8 +160,7 @@ export const ASRCompareDrawer = React.memo(
 
     const rawEventType =
       searchParams.get("eventType") || searchParams.get("mode");
-    const h2hMode: "all-time" | "2026" =
-      rawEventType === "2026" ? "2026" : "all-time";
+    const h2hMode: "all-time" | "2026" = normalizeDivisionParam(rawEventType);
 
     const handleSetH2hMode = useCallback(
       (nextMode: "all-time" | "2026") => {
@@ -590,6 +592,17 @@ export const ASRCompareDrawer = React.memo(
           : []),
       ];
 
+      const baseQualified = isQualifiedAthlete(
+        baseRecord,
+        h2hMode === "2026" ? "2026" : true,
+        baseRecord.gender,
+      );
+      const oppQualified = isQualifiedAthlete(
+        opponent,
+        h2hMode === "2026" ? "2026" : true,
+        opponent.gender,
+      );
+
       return {
         metrics,
         shared,
@@ -599,6 +612,8 @@ export const ASRCompareDrawer = React.memo(
         winsB,
         ties,
         lqGap,
+        baseQualified,
+        oppQualified,
         closestLoss,
       };
     }, [
@@ -928,7 +943,7 @@ export const ASRCompareDrawer = React.memo(
                     onChange={handleSetH2hMode}
                     options={[
                       { value: "all-time", label: "ALL-TIME" },
-                      { value: "2026", label: "2026" },
+                      { value: "2026", label: ACTIVE_SEASON_LABEL },
                     ]}
                   />
                   <button
@@ -995,14 +1010,37 @@ export const ASRCompareDrawer = React.memo(
               >
                 <Target size={15} className="text-orange-500 shrink-0 mt-0.5" />
                 <div>
-                  {comparison.lqGap <= 0 ? (
+                  {Math.abs(comparison.lqGap) < 0.005 ? (
+                    <>
+                      Dead heat at{" "}
+                      <span className="font-mono font-black tabular-nums">
+                        {Number(baseRecord.rating || 0).toFixed(2)}
+                      </span>{" "}
+                      LQ.
+                      {comparison.shared.length > 0 && (
+                        <>
+                          {" "}
+                          Shared course H2H:{" "}
+                          <span className="font-mono font-black tabular-nums">
+                            {comparison.winsA}W–{comparison.winsB}L
+                            {comparison.ties > 0 ? `–${comparison.ties}T` : ""}
+                          </span>
+                          .
+                        </>
+                      )}
+                    </>
+                  ) : comparison.lqGap < 0 ? (
                     <>
                       <strong>{baseRecord.name}</strong> leads{" "}
                       <strong>{opponent.name}</strong> by{" "}
                       <span className="font-mono font-black text-emerald-500 tabular-nums">
                         +{Math.abs(comparison.lqGap).toFixed(2)}
                       </span>{" "}
-                      LQ.
+                      LQ
+                      {!comparison.baseQualified && comparison.oppQualified
+                        ? " (UR — unranked)"
+                        : ""}
+                      .
                       {comparison.shared.length > 0 && (
                         <>
                           {" "}
@@ -1070,8 +1108,17 @@ export const ASRCompareDrawer = React.memo(
                   const maxVal = Math.max(m.a, m.b, 1);
                   const pctA = Math.min(100, (m.a / maxVal) * 100);
                   const pctB = Math.min(100, (m.b / maxVal) * 100);
-                  const aWins = m.a > m.b;
-                  const bWins = m.b > m.a;
+                  const isDisplayTie =
+                    Math.abs(m.a - m.b) < 0.005 || m.fmt(m.a) === m.fmt(m.b);
+                  const isLqRow = m.label === "LQ Rating";
+                  const aQualBlocksOpp =
+                    isLqRow && comparison.baseQualified && !comparison.oppQualified;
+                  const bQualBlocksBase =
+                    isLqRow && comparison.oppQualified && !comparison.baseQualified;
+                  const aWins =
+                    aQualBlocksOpp || (!bQualBlocksBase && !isDisplayTie && m.a > m.b);
+                  const bWins =
+                    bQualBlocksBase || (!aQualBlocksOpp && !isDisplayTie && m.b > m.a);
                   const activeMetric = pinnedMetricHint ?? hoveredMetricHint;
                   const isHintOpen = activeMetric === m.label;
                   return (

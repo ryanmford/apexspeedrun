@@ -139,3 +139,27 @@ export function optimizeNearestNeighborCircuit<T>(
   return [...bestOrdered.map((e) => e.item), ...withoutCoords];
 }
 
+/**
+ * Builds a direct Google Maps 360° curb-level Street View panorama URL from [lat, lng].
+ */
+export function buildStreetViewPanoUrl(
+  coords: readonly [number, number] | null | undefined,
+): string | null {
+  if (!Array.isArray(coords) || coords.length < 2) return null;
+  const lat = Number(coords[0]);
+  const lng = Number(coords[1]);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180 ||
+    (lat === 0 && lng === 0)
+  ) {
+    return null;
+  }
+  return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
+

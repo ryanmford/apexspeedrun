@@ -285,23 +285,25 @@ export const ASRNavDock = React.memo(
                   <div
                     className={cn(
                       "flex items-center justify-center transition-transform duration-200 pointer-events-none",
-                      isActive
-                        ? theme === "dark"
-                          ? "text-orange-400"
-                          : "text-orange-600"
-                        : theme === "dark"
-                          ? "text-zinc-300"
-                          : "text-zinc-600",
+                      item.id === "submit"
+                        ? "relative w-9 h-9 rounded-full bg-orange-600 text-white shadow-[0_4px_12px_rgba(244,121,47,0.32)]"
+                        : isActive
+                          ? theme === "dark"
+                            ? "text-orange-400"
+                            : "text-orange-600"
+                          : theme === "dark"
+                            ? "text-zinc-300"
+                            : "text-zinc-600",
                     )}
                   >
                     <Icon
-                      size={item.id === "submit" ? 21 : 20}
+                      size={item.id === "submit" ? 20 : 20}
                       strokeWidth={
-                        item.id === "submit" || isActive ? 2.5 : 2
+                        item.id === "submit" ? 2.75 : isActive ? 2.5 : 2
                       }
                       className={cn(
                         "transition-shadow duration-200",
-                        isActive && theme === "dark"
+                        item.id !== "submit" && isActive && theme === "dark"
                           ? "drop-shadow-[0_0_6px_rgba(244,121,47,0.38)]"
                           : "",
                       )}
@@ -310,7 +312,8 @@ export const ASRNavDock = React.memo(
                       <span
                         aria-hidden="true"
                         className={cn(
-                          "absolute top-2.5 right-3.5 w-1.5 h-1.5 rounded-full",
+                          "absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2",
+                          theme === "dark" ? "ring-zinc-950" : "ring-white",
                           indicatorTone === "rose"
                             ? "bg-rose-500"
                             : indicatorTone === "emerald"

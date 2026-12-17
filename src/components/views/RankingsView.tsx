@@ -11,6 +11,7 @@ import { AnimatedListView } from "../common/AnimatedListView";
 import type { ASRDataTableRef } from "../list/ASRDataTable";
 import { PlayerProfile, SetterProfile, TeamProfile } from "../../types";
 import {
+  ACTIVE_SEASON_LABEL,
   CONFIG,
   cn,
   getCombinedFlags,
@@ -419,6 +420,12 @@ export const RankingsView = React.memo(
 
     const formattedClubs = useMemo(() => {
       const base = (rawTeamList || []).map((t, idx) => {
+        if (t.isDivider) {
+          return {
+            ...t,
+            category: teamCategory,
+          };
+        }
         const rosterCount = t.playersCount || t.players?.length || 0;
         const runsCount = t.runsCount || 0;
         const loc =
@@ -450,6 +457,9 @@ export const RankingsView = React.memo(
         return base;
       }
 
+      const dividerItem = base.find((c) => c.isDivider);
+      const clubsOnly = base.filter((c) => !c.isDivider);
+
       const getClubMetric = (item: TeamProfile) =>
         clubSort === "runs"
           ? item.runsCount || 0
@@ -458,9 +468,23 @@ export const RankingsView = React.memo(
             : item.pts || 0;
       const clubKey = (item: TeamProfile, idx: number) =>
         String(item.name || idx);
-      const rankByKey = buildCompetitionRanks(base, clubKey, getClubMetric);
 
-      const keyed = base.map((c, idx) => ({ c, k: clubKey(c, idx) }));
+      if (clubSort === "pts") {
+        const qual = clubsOnly.filter((c) => c.currentRank !== "UR");
+        const unranked = clubsOnly.filter((c) => c.currentRank === "UR");
+        const cmpAsc = (a: TeamProfile, b: TeamProfile) =>
+          (a.pts || 0) - (b.pts || 0) ||
+          (a.squadRating || 0) - (b.squadRating || 0);
+        const sortedQual = [...qual].sort(cmpAsc);
+        const sortedUnranked = [...unranked].sort(cmpAsc);
+        return dividerItem && sortedQual.length > 0 && sortedUnranked.length > 0
+          ? [...sortedQual, dividerItem, ...sortedUnranked]
+          : [...sortedQual, ...sortedUnranked];
+      }
+
+      const rankByKey = buildCompetitionRanks(clubsOnly, clubKey, getClubMetric);
+
+      const keyed = clubsOnly.map((c, idx) => ({ c, k: clubKey(c, idx) }));
       keyed.sort((a, b) => {
         const diff = getClubMetric(b.c) - getClubMetric(a.c);
         if (Math.abs(diff) > 0.000001) {
@@ -471,6 +495,7 @@ export const RankingsView = React.memo(
 
       return keyed.map(({ c, k }, idx) => ({
         ...c,
+        shouldFade: false,
         currentRank: rankByKey.get(k) ?? idx + 1,
       }));
     }, [rawTeamList, teamCategory, clubSort, sortDir]);
@@ -1003,7 +1028,7 @@ export const RankingsView = React.memo(
               <InspectorSegmentedControl
                 options={[
                   { label: "ALL-TIME", value: "all-time", ariaLabel: "All-Time rankings" },
-                  { label: "2026", value: "2026", ariaLabel: "2026 season rankings" },
+                  { label: ACTIVE_SEASON_LABEL, value: "2026", ariaLabel: `${ACTIVE_SEASON_LABEL} season rankings` },
                 ]}
                 value={eventType}
                 onChange={setEventType}
@@ -1030,7 +1055,7 @@ export const RankingsView = React.memo(
               <InspectorSegmentedControl
                 options={[
                   { label: "ALL-TIME", value: "all-time", ariaLabel: "All-Time team rankings" },
-                  { label: "2026", value: "2026", ariaLabel: "2026 season team rankings" },
+                  { label: ACTIVE_SEASON_LABEL, value: "2026", ariaLabel: `${ACTIVE_SEASON_LABEL} season team rankings` },
                 ]}
                 value={eventType}
                 onChange={setEventType}

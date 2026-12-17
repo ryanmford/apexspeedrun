@@ -22,6 +22,7 @@ export interface PlayerPerformance {
   course?: string;
   name?: string;
   feedOrder?: number;
+  runCount?: number;
   [key: string]: unknown;
 }
 
@@ -32,6 +33,7 @@ export interface RawBestRun {
   videoUrl: string;
   date: string | null;
   feedOrder?: number;
+  runCount?: number;
 }
 
 export interface CourseRunEntry {
@@ -57,6 +59,7 @@ export interface CourseRecordEntry {
   name?: string;
   athlete?: string;
   feedOrder?: number;
+  runCount?: number;
 }
 
 export interface RecentFeedItem {
@@ -223,11 +226,18 @@ export interface TeamProfile {
   location?: string;
   category?: string;
   pts: number;
+  totalRosterPts?: number;
+  squadRating?: number;
   players: (PlayerProfile & { contribution?: number })[];
   playersCount: number;
   bestPlayers: PlayerProfile[];
   runsCount: number;
-  currentRank?: number;
+  rank?: number | string;
+  currentRank?: number | string;
+  isQualified?: boolean;
+  shouldFade?: boolean;
+  isDivider?: boolean;
+  label?: string;
   website?: string;
   instagram?: string;
   youtube?: string;

@@ -1,4 +1,5 @@
 import {
+  ACTIVE_SEASON_LABEL,
   createSlug,
   formatCourseDifficulty,
   formatLocation,
@@ -1104,7 +1105,7 @@ export async function renderRivalryStoryCardBlob(
     ctx,
     width,
     height,
-    is2026 ? "2026 HEAD-TO-HEAD" : "ALL-TIME HEAD-TO-HEAD",
+    is2026 ? `${ACTIVE_SEASON_LABEL} HEAD-TO-HEAD` : "ALL-TIME HEAD-TO-HEAD",
   );
 
   // Dual emerald glow on right side to balance orange left side
@@ -1289,8 +1290,9 @@ export async function renderRivalryStoryCardBlob(
   const halfBarW = (width - 192 - 20) / 2;
   statRows.forEach((m, idx) => {
     const y = statsStartY + idx * 76;
-    const aWins = m.a > m.b;
-    const bWins = m.b > m.a;
+    const isDisplayTie = Math.abs(m.a - m.b) < 0.005 || m.fmtA === m.fmtB;
+    const aWins = !isDisplayTie && m.a > m.b;
+    const bWins = !isDisplayTie && m.b > m.a;
     const maxVal = Math.max(m.a, m.b, 1);
     const wA = Math.max(8, Math.min(halfBarW, (m.a / maxVal) * halfBarW));
     const wB = Math.max(8, Math.min(halfBarW, (m.b / maxVal) * halfBarW));

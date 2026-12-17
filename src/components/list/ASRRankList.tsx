@@ -38,6 +38,7 @@ interface RankListItemObject {
   num?: number | string;
   impact?: number;
   runs?: number;
+  runCount?: number;
   rank?: number | string;
   currentRank?: number | string;
   videoUrl?: string;
@@ -433,6 +434,28 @@ export const ASRRankList = ({
                             pKey ||
                             "UNKNOWN",
                     ).toUpperCase();
+              const repeatRunCount =
+                !isArray && typeof item.runCount === "number" && item.runCount > 1
+                  ? Math.round(item.runCount)
+                  : 0;
+              const titleNode = repeatRunCount > 1 ? (
+                <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                  <span className="truncate">{titleStr}</span>
+                  <span
+                    title={`${repeatRunCount} verified runs on this course`}
+                    className={cn(
+                      "shrink-0 px-1.5 py-0.5 rounded font-mono text-[9px] font-black tabular-nums leading-none border",
+                      theme === "dark"
+                        ? "bg-white/[0.06] border-white/[0.12] text-zinc-300"
+                        : "bg-black/[0.04] border-black/[0.1] text-zinc-600",
+                    )}
+                  >
+                    ×{repeatRunCount}
+                  </span>
+                </span>
+              ) : (
+                titleStr
+              );
 
               const resolvedKind =
                 entityType ||
@@ -500,7 +523,7 @@ export const ASRRankList = ({
                           item.currentRank ||
                           (isUnclaimedItem ? i + 1 : "UR")
                     }
-                    title={titleStr}
+                    title={titleNode}
                     isUnclaimed={isUnclaimedItem || Boolean(item.isInterim)}
                     shouldFade={isUnclaimedItem || Boolean(item.shouldFade)}
                     subtitle={

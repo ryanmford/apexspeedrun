@@ -73,6 +73,7 @@ function useResolvedSessionCircuit(
   const cMet = useDataStore((s) => s.cMet);
   const masterCourseList = useDataStore((s) => s.masterCourseList);
   const userLocation = useAppStore((s) => s.userLocation);
+  const circuitElevation = useAppStore((s) => s.circuitElevation);
 
   const resolvedItems = useMemo<ResolvedQueueCourseItem[]>(() => {
     if (queuedCourses.length === 0) return [];
@@ -161,6 +162,12 @@ function useResolvedSessionCircuit(
       optimizedNames.length >= 2 &&
       optimizedNames.some((name, idx) => name !== queuedCourses[idx]);
 
+    const hasTerrainStats = Boolean(
+      circuitElevation &&
+        validCoords.length >= 2 &&
+        (circuitElevation.gainMeters > 0 || circuitElevation.lossMeters > 0),
+    );
+
     return {
       totalMeters,
       clearedCount,
@@ -169,8 +176,11 @@ function useResolvedSessionCircuit(
       validCoordCount: validCoords.length,
       optimizedNames,
       canOptimize,
+      terrainGainMeters: hasTerrainStats ? circuitElevation!.gainMeters : 0,
+      terrainLossMeters: hasTerrainStats ? circuitElevation!.lossMeters : 0,
+      hasTerrainStats,
     };
-  }, [resolvedItems, userLocation, queuedCourses]);
+  }, [resolvedItems, userLocation, queuedCourses, circuitElevation]);
 
   const buildShareUrl = () => {
     if (typeof window === "undefined" || resolvedItems.length === 0) return "";
@@ -273,6 +283,11 @@ export const SessionQueuePanel = React.memo(
     }
     if (summary.circuitKm > 0) {
       metaParts.push(`${summary.circuitKm.toFixed(2)} KM`);
+    }
+    if (summary.hasTerrainStats) {
+      metaParts.push(
+        `↑${summary.terrainGainMeters}M ↓${summary.terrainLossMeters}M`,
+      );
     }
 
     const progressPct =
@@ -622,6 +637,14 @@ export const SessionCircuitDrawer = React.memo(
               <>
                 <span aria-hidden="true">·</span>
                 <span>{summary.circuitKm.toFixed(2)} KM CIRCUIT</span>
+              </>
+            )}
+            {summary.hasTerrainStats && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span title="Terrain elevation gain & descent along circuit">
+                  ↑{summary.terrainGainMeters}M ↓{summary.terrainLossMeters}M
+                </span>
               </>
             )}
             {hasPinnedPlayer && (
