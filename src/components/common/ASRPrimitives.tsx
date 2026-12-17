@@ -1,4 +1,12 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+  useMemo,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
   MapPin,
@@ -39,6 +47,13 @@ export interface KpiStripItem {
   active?: boolean;
 }
 
+export function isInsideStatPopout(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest('[data-asr-stat-popout="true"]'))
+  );
+}
+
 export const StatHintPopout = React.memo(
   ({
     id,
@@ -47,9 +62,10 @@ export const StatHintPopout = React.memo(
     theme,
     align = "left",
     openUpward = false,
-    widthClass = "w-64 sm:w-72 max-w-full",
+    widthClass = "w-64 sm:w-72 max-w-[calc(100vw-1.5rem)]",
     interactive = false,
     onDismiss,
+    anchorRef,
   }: {
     id?: string;
     title: string;
@@ -60,30 +76,125 @@ export const StatHintPopout = React.memo(
     widthClass?: string;
     interactive?: boolean;
     onDismiss?: () => void;
+    anchorRef?: React.RefObject<HTMLElement | null>;
   }) => {
     const isDark = theme === "dark";
-    return (
+    const anchorMarkerRef = useRef<HTMLSpanElement>(null);
+    const popoutRef = useRef<HTMLDivElement>(null);
+    const onDismissRef = useRef(onDismiss);
+    onDismissRef.current = onDismiss;
+    const [coords, setCoords] = useState<{ top: number; left: number } | null>(
+      null,
+    );
+
+    const updatePosition = useCallback(
+      (fromScroll = false) => {
+        if (typeof window === "undefined") return;
+        const anchorEl =
+          anchorRef?.current ?? anchorMarkerRef.current?.parentElement ?? null;
+        const popoutEl = popoutRef.current;
+        if (!anchorEl || !popoutEl) return;
+
+        const anchorRect = anchorEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+
+        if (anchorRect.width === 0 && anchorRect.height === 0) {
+          setCoords(null);
+          return;
+        }
+
+        if (
+          fromScroll &&
+          (anchorRect.bottom < 0 ||
+            anchorRect.top > vh ||
+            anchorRect.right < 0 ||
+            anchorRect.left > vw)
+        ) {
+          onDismissRef.current?.();
+          return;
+        }
+
+        const popRect = popoutEl.getBoundingClientRect();
+        const popW = popRect.width;
+        const popH = popRect.height;
+        const pad = 12;
+        const gap = 6;
+
+        let left =
+          align === "left"
+            ? anchorRect.left
+            : align === "right"
+              ? anchorRect.right - popW
+              : anchorRect.left + anchorRect.width / 2 - popW / 2;
+        left = Math.max(pad, Math.min(left, vw - popW - pad));
+
+        const spaceBelow = vh - anchorRect.bottom - gap - pad;
+        const spaceAbove = anchorRect.top - gap - pad;
+        const flipUp = openUpward
+          ? spaceAbove >= popH || spaceAbove >= spaceBelow
+          : spaceBelow < popH && spaceAbove > spaceBelow;
+
+        let top = flipUp
+          ? anchorRect.top - popH - gap
+          : anchorRect.bottom + gap;
+        top = Math.max(pad, Math.min(top, vh - popH - pad));
+
+        setCoords((prev) =>
+          prev &&
+          Math.abs(prev.top - top) < 0.5 &&
+          Math.abs(prev.left - left) < 0.5
+            ? prev
+            : { top, left },
+        );
+      },
+      [align, openUpward, anchorRef],
+    );
+
+    useLayoutEffect(() => {
+      updatePosition(false);
+    }, [updatePosition, title, description, widthClass]);
+
+    useEffect(() => {
+      if (typeof window === "undefined") return;
+      const handleScroll = () => updatePosition(true);
+      const handleResize = () => updatePosition(false);
+      window.addEventListener("scroll", handleScroll, true);
+      window.addEventListener("resize", handleResize);
+      return () => {
+        window.removeEventListener("scroll", handleScroll, true);
+        window.removeEventListener("resize", handleResize);
+      };
+    }, [updatePosition]);
+
+    const popoutNode = (
       <div
+        ref={popoutRef}
         id={id}
         role="tooltip"
+        data-asr-stat-popout="true"
         onClick={
           interactive && onDismiss
             ? (e) => {
                 e.stopPropagation();
+                e.preventDefault();
                 onDismiss();
               }
             : undefined
         }
+        style={
+          coords
+            ? { top: `${coords.top}px`, left: `${coords.left}px` }
+            : { top: "-9999px", left: "-9999px" }
+        }
         className={cn(
-          "absolute z-40 rounded-xl border px-3 py-2.5 text-left shadow-2xl asr-fade-in",
-          openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5",
-          align === "left"
-            ? "left-0"
-            : align === "right"
-              ? "right-0"
-              : "left-1/2 -translate-x-1/2",
+          "fixed z-[250] rounded-xl border px-3 py-2.5 text-left shadow-2xl max-w-[calc(100vw-1.5rem)]",
+          coords ? "asr-fade-in" : "invisible pointer-events-none",
           widthClass,
-          interactive ? "pointer-events-auto cursor-pointer" : "pointer-events-none",
+          coords &&
+            (interactive
+              ? "pointer-events-auto cursor-pointer"
+              : "pointer-events-none"),
           isDark
             ? "bg-zinc-950 border-white/15 text-zinc-200"
             : "bg-white border-black/15 text-zinc-800",
@@ -101,6 +212,20 @@ export const StatHintPopout = React.memo(
           {description}
         </div>
       </div>
+    );
+
+    return (
+      <>
+        <span
+          ref={anchorMarkerRef}
+          hidden
+          aria-hidden="true"
+          className="hidden"
+        />
+        {typeof document !== "undefined"
+          ? createPortal(popoutNode, document.body)
+          : null}
+      </>
     );
   },
 );
@@ -136,6 +261,7 @@ export const CompactKpiStrip = React.memo(
     useEffect(() => {
       if (!pinnedKey) return;
       const handlePointerDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
           setPinnedKey(null);
         }
@@ -787,6 +913,7 @@ export const InspectorSpecGrid = React.memo(
     useEffect(() => {
       if (!pinnedKey) return;
       const handlePointerDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
           setPinnedKey(null);
         }
@@ -958,11 +1085,7 @@ export const InspectorSpecGrid = React.memo(
                               ? "left"
                               : "right"
                         }
-                        widthClass={
-                          isOrphanLast
-                            ? "w-64 sm:w-72 max-w-full"
-                            : "w-64 sm:w-72 max-w-[calc(200%-0.25rem)]"
-                        }
+                        widthClass="w-64 sm:w-72 max-w-[calc(100vw-1.5rem)]"
                         openUpward={openUpward}
                         interactive={Boolean(pinnedKey)}
                         onDismiss={() => {
@@ -1067,7 +1190,7 @@ export const InspectorSpecGrid = React.memo(
                         description={item.hint}
                         theme={theme}
                         align="left"
-                        widthClass="w-64 sm:w-72 max-w-full"
+                        widthClass="w-64 sm:w-72 max-w-[calc(100vw-1.5rem)]"
                         openUpward={openUpward}
                         interactive={Boolean(pinnedKey)}
                         onDismiss={() => {

@@ -554,8 +554,17 @@ export interface OgCardVisualOptions {
  * occlude headlines, sublines, or stat strips.
  */
 export const OG_SAFE_ZONE_MAX_Y = 474;
-export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v4-safezone-1xn-orange";
-export const OG_IMAGE_CACHE_BUST = "v4";
+export const OG_SAFE_ZONE_PADDING_X = 84;
+export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v5-safezone-crisp-white";
+export const OG_IMAGE_CACHE_BUST = "v5";
+
+export function formatOgStatValue(raw: string): string {
+  const trimmed = String(raw || "").trim();
+  if (/^\d{4,}$/.test(trimmed)) {
+    return Number(trimmed).toLocaleString("en-US");
+  }
+  return trimmed;
+}
 
 export function estimateVisualCharLength(raw: string): number {
   const str = String(raw || "").trim();
@@ -598,7 +607,11 @@ export function getOgImageSvg(
     .filter(
       (s) => s && String(s.value || "").trim() && String(s.label || "").trim(),
     )
-    .slice(0, 4);
+    .slice(0, 4)
+    .map((s) => ({
+      value: formatOgStatValue(String(s.value || "")),
+      label: String(s.label || "").trim(),
+    }));
   const hasStats = cleanStats.length > 0;
   const statCount = cleanStats.length;
 
@@ -608,23 +621,31 @@ export function getOgImageSvg(
     type === "course" ? "SPEED COURSE" : type === "player" ? "PLAYER PROFILE" : "";
   const eyebrowText = String(visualOpts?.eyebrow ?? defaultEyebrow).trim();
 
-  const safeTitle = clampOgText(title, 54);
-  const safeDesc = clampOgText(desc, 72);
+  const rawDesc = String(desc || "").trim();
+  const hasLocationPin = rawDesc.startsWith("📍");
+  const normalizedDesc = rawDesc
+    .replace(/^📍\s*/u, "")
+    .replace(/\s*\|\s*/g, " · ");
+
+  const safeTitle = clampOgText(title, 48);
+  const safeDesc = clampOgText(normalizedDesc, 68);
   const titleVisLen = estimateVisualCharLength(safeTitle);
   const descVisLen = estimateVisualCharLength(safeDesc);
 
   const headlineFontSize = hasStats
-    ? titleVisLen <= 18
-      ? 78
-      : titleVisLen <= 24
-        ? 66
-        : titleVisLen <= 34
-          ? 54
-          : 46
-    : titleVisLen <= 20
-      ? 84
-      : titleVisLen <= 30
+    ? titleVisLen <= 16
+      ? 80
+      : titleVisLen <= 22
         ? 68
+        : titleVisLen <= 30
+          ? 56
+          : titleVisLen <= 40
+            ? 48
+            : 42
+    : titleVisLen <= 18
+      ? 86
+      : titleVisLen <= 28
+        ? 70
         : 56;
 
   const maxStatValLen = cleanStats.reduce(
@@ -633,28 +654,39 @@ export function getOgImageSvg(
   );
   const statValueFontSize =
     statCount <= 2
-      ? maxStatValLen >= 8
-        ? 52
-        : 62
-      : maxStatValLen >= 8
-        ? 42
+      ? maxStatValLen >= 9
+        ? 54
         : maxStatValLen >= 7
-          ? 46
-          : 54;
+          ? 62
+          : 68
+      : statCount === 3
+        ? maxStatValLen >= 8
+          ? 48
+          : maxStatValLen >= 6
+            ? 56
+            : 62
+        : maxStatValLen >= 8
+          ? 42
+          : maxStatValLen >= 6
+            ? 48
+            : 56;
+
+  const statLabelFontSize = statCount <= 2 ? 22 : 20;
 
   return {
     type: "div",
     props: {
       style: {
         display: "flex",
-        height: "100%",
-        width: "100%",
+        width: MAPBOX_OG_WIDTH,
+        height: MAPBOX_OG_HEIGHT,
         flexDirection: "column",
         backgroundColor: "#09090b",
         color: "#ffffff",
         fontFamily: "Inter",
         position: "relative",
         overflow: "hidden",
+        boxSizing: "border-box",
       },
       children: [
         ...(mapImageDataUri
@@ -672,7 +704,7 @@ export function getOgImageSvg(
                     width: MAPBOX_OG_WIDTH,
                     height: MAPBOX_OG_HEIGHT,
                     objectFit: "cover",
-                    opacity: 0.66,
+                    opacity: 0.68,
                   },
                 },
               },
@@ -686,7 +718,7 @@ export function getOgImageSvg(
                     width: MAPBOX_OG_WIDTH,
                     height: MAPBOX_OG_HEIGHT,
                     backgroundImage:
-                      "linear-gradient(to right, rgba(9, 9, 11, 0.90) 0%, rgba(9, 9, 11, 0.54) 55%, rgba(9, 9, 11, 0.30) 100%)",
+                      "linear-gradient(90deg, rgba(9, 9, 11, 0.94) 0%, rgba(9, 9, 11, 0.70) 52%, rgba(9, 9, 11, 0.42) 100%)",
                   },
                 },
               },
@@ -700,23 +732,8 @@ export function getOgImageSvg(
                     width: MAPBOX_OG_WIDTH,
                     height: MAPBOX_OG_HEIGHT,
                     backgroundImage:
-                      "linear-gradient(to bottom, rgba(9, 9, 11, 0.72) 0%, rgba(9, 9, 11, 0.28) 48%, rgba(9, 9, 11, 0.88) 100%)",
+                      "linear-gradient(180deg, rgba(9, 9, 11, 0.72) 0%, rgba(9, 9, 11, 0.22) 45%, rgba(9, 9, 11, 0.92) 100%)",
                   },
-                },
-              },
-              {
-                type: "div",
-                props: {
-                  style: {
-                    position: "absolute",
-                    bottom: 14,
-                    right: 26,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: "rgba(255, 255, 255, 0.42)",
-                    letterSpacing: "0.02em",
-                  },
-                  children: "© Mapbox © OpenStreetMap",
                 },
               },
             ]
@@ -731,7 +748,7 @@ export function getOgImageSvg(
                     width: MAPBOX_OG_WIDTH,
                     height: MAPBOX_OG_HEIGHT,
                     backgroundImage:
-                      "radial-gradient(circle at 86% 20%, rgba(244, 121, 47, 0.24) 0%, rgba(9, 9, 11, 0) 58%)",
+                      "radial-gradient(circle at 86% 18%, rgba(244, 121, 47, 0.24) 0%, rgba(9, 9, 11, 0) 54%)",
                   },
                 },
               },
@@ -745,7 +762,7 @@ export function getOgImageSvg(
                     width: MAPBOX_OG_WIDTH,
                     height: MAPBOX_OG_HEIGHT,
                     backgroundImage:
-                      "radial-gradient(circle at 12% 84%, rgba(244, 121, 47, 0.12) 0%, rgba(9, 9, 11, 0) 52%)",
+                      "radial-gradient(circle at 12% 88%, rgba(249, 155, 82, 0.11) 0%, rgba(9, 9, 11, 0) 48%)",
                   },
                 },
               },
@@ -758,8 +775,8 @@ export function getOgImageSvg(
               top: 0,
               left: 0,
               width: MAPBOX_OG_WIDTH,
-              height: 4,
-              backgroundColor: accentHex,
+              height: 5,
+              backgroundImage: `linear-gradient(90deg, ${accentHex} 0%, ${accentLightHex} 100%)`,
             },
           },
         },
@@ -771,9 +788,10 @@ export function getOgImageSvg(
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              width: "100%",
-              height: `${OG_SAFE_ZONE_MAX_Y}px`,
-              padding: "46px 72px 0px 72px",
+              width: MAPBOX_OG_WIDTH,
+              height: OG_SAFE_ZONE_MAX_Y,
+              padding: `44px ${OG_SAFE_ZONE_PADDING_X}px 0px ${OG_SAFE_ZONE_PADDING_X}px`,
+              boxSizing: "border-box",
             },
             children: [
               {
@@ -785,6 +803,7 @@ export function getOgImageSvg(
                     alignItems: "center",
                     justifyContent: "space-between",
                     width: "100%",
+                    boxSizing: "border-box",
                   },
                   children: [
                     {
@@ -800,9 +819,9 @@ export function getOgImageSvg(
                             type: "div",
                             props: {
                               style: {
-                                width: 12,
-                                height: 28,
-                                borderRadius: 4,
+                                width: 10,
+                                height: 26,
+                                borderRadius: 3,
                                 backgroundColor: accentHex,
                               },
                             },
@@ -812,10 +831,10 @@ export function getOgImageSvg(
                             props: {
                               style: {
                                 fontFamily: "Space Grotesk",
-                                fontSize: 28,
+                                fontSize: 25,
                                 fontWeight: 700,
                                 color: "#ffffff",
-                                letterSpacing: "0.08em",
+                                letterSpacing: "0.10em",
                                 textTransform: "uppercase",
                               },
                               children: "APEX SPEED RUN",
@@ -832,18 +851,40 @@ export function getOgImageSvg(
                               style: {
                                 display: "flex",
                                 alignItems: "center",
-                                padding: "7px 16px",
-                                borderRadius: 10,
-                                backgroundColor: "rgba(9, 9, 11, 0.76)",
-                                border: "1px solid rgba(255, 255, 255, 0.14)",
-                                fontFamily: "Space Grotesk",
-                                fontSize: 17,
-                                fontWeight: 700,
-                                color: accentLightHex,
-                                letterSpacing: "0.08em",
-                                textTransform: "uppercase",
+                                gap: "10px",
+                                padding: "8px 18px",
+                                borderRadius: 999,
+                                backgroundColor: "rgba(9, 9, 11, 0.84)",
+                                border: "1.5px solid rgba(255, 255, 255, 0.16)",
+                                boxSizing: "border-box",
                               },
-                              children: eyebrowText,
+                              children: [
+                                {
+                                  type: "div",
+                                  props: {
+                                    style: {
+                                      width: 8,
+                                      height: 8,
+                                      borderRadius: 999,
+                                      backgroundColor: accentHex,
+                                    },
+                                  },
+                                },
+                                {
+                                  type: "div",
+                                  props: {
+                                    style: {
+                                      fontFamily: "Space Grotesk",
+                                      fontSize: 17,
+                                      fontWeight: 700,
+                                      color: "#ffffff",
+                                      letterSpacing: "0.10em",
+                                      textTransform: "uppercase",
+                                    },
+                                    children: eyebrowText,
+                                  },
+                                },
+                              ],
                             },
                           },
                         ]
@@ -861,7 +902,8 @@ export function getOgImageSvg(
                     flex: 1,
                     width: "100%",
                     paddingTop: "10px",
-                    paddingBottom: "10px",
+                    paddingBottom: "14px",
+                    boxSizing: "border-box",
                   },
                   children: [
                     {
@@ -871,9 +913,9 @@ export function getOgImageSvg(
                           fontFamily: "Space Grotesk",
                           fontSize: headlineFontSize,
                           fontWeight: 700,
-                          lineHeight: 1.06,
+                          lineHeight: 1.04,
                           color: "#ffffff",
-                          letterSpacing: "-0.035em",
+                          letterSpacing: "-0.03em",
                           textTransform: "uppercase",
                         },
                         children: safeTitle,
@@ -885,19 +927,67 @@ export function getOgImageSvg(
                             type: "div",
                             props: {
                               style: {
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "10px",
                                 marginTop: "14px",
-                                fontSize: hasStats
-                                  ? descVisLen > 52
-                                    ? 23
-                                    : 26
-                                  : 32,
-                                color: "#d4d4d8",
-                                lineHeight: 1.25,
-                                letterSpacing: "0.01em",
-                                fontWeight: 700,
-                                textTransform: "uppercase",
                               },
-                              children: safeDesc,
+                              children: [
+                                ...(hasLocationPin
+                                  ? [
+                                      {
+                                        type: "svg",
+                                        props: {
+                                          width: 22,
+                                          height: 22,
+                                          viewBox: "0 0 24 24",
+                                          fill: "none",
+                                          stroke: accentHex,
+                                          strokeWidth: 2.6,
+                                          strokeLinecap: "round",
+                                          strokeLinejoin: "round",
+                                          style: {
+                                            flexShrink: 0,
+                                          },
+                                          children: [
+                                            {
+                                              type: "path",
+                                              props: {
+                                                d: "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z",
+                                              },
+                                            },
+                                            {
+                                              type: "circle",
+                                              props: {
+                                                cx: 12,
+                                                cy: 10,
+                                                r: 3,
+                                              },
+                                            },
+                                          ],
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                                {
+                                  type: "div",
+                                  props: {
+                                    style: {
+                                      fontSize: hasStats
+                                        ? descVisLen > 52
+                                          ? 23
+                                          : 26
+                                        : 32,
+                                      color: "#e4e4e7",
+                                      lineHeight: 1.24,
+                                      letterSpacing: "0.03em",
+                                      fontWeight: 700,
+                                      textTransform: "uppercase",
+                                    },
+                                    children: safeDesc,
+                                  },
+                                },
+                              ],
                             },
                           },
                         ]
@@ -914,10 +1004,14 @@ export function getOgImageSvg(
                           display: "flex",
                           flexDirection: "row",
                           alignItems: "stretch",
-                          gap: "18px",
                           width: "100%",
+                          borderRadius: 18,
+                          backgroundColor: "rgba(12, 12, 16, 0.88)",
+                          border: "1.5px solid rgba(255, 255, 255, 0.16)",
+                          overflow: "hidden",
+                          boxSizing: "border-box",
                         },
-                        children: cleanStats.map((stat) => ({
+                        children: cleanStats.map((stat, idx) => ({
                           type: "div",
                           props: {
                             style: {
@@ -925,10 +1019,17 @@ export function getOgImageSvg(
                               flexDirection: "column",
                               justifyContent: "center",
                               flex: 1,
-                              padding: "16px 22px",
-                              borderRadius: 16,
-                              backgroundColor: "rgba(9, 9, 11, 0.78)",
-                              border: "1px solid rgba(255, 255, 255, 0.12)",
+                              padding:
+                                statCount <= 2
+                                  ? "20px 30px"
+                                  : statCount === 3
+                                    ? "18px 26px"
+                                    : "18px 24px",
+                              borderLeft:
+                                idx > 0
+                                  ? "1px solid rgba(255, 255, 255, 0.14)"
+                                  : "none",
+                              boxSizing: "border-box",
                             },
                             children: [
                               {
@@ -938,7 +1039,10 @@ export function getOgImageSvg(
                                     fontFamily: "JetBrains Mono",
                                     fontSize: statValueFontSize,
                                     fontWeight: 700,
-                                    color: "#ffffff",
+                                    color:
+                                      stat.value === "--"
+                                        ? "rgba(255, 255, 255, 0.36)"
+                                        : "#ffffff",
                                     lineHeight: 1.0,
                                     letterSpacing: "-0.04em",
                                   },
@@ -950,12 +1054,13 @@ export function getOgImageSvg(
                                 props: {
                                   style: {
                                     fontFamily: "Space Grotesk",
-                                    fontSize: 17,
+                                    fontSize: statLabelFontSize,
                                     fontWeight: 700,
-                                    color: accentLightHex,
+                                    color: "#ffffff",
                                     textTransform: "uppercase",
                                     letterSpacing: "0.08em",
-                                    marginTop: "8px",
+                                    lineHeight: 1.0,
+                                    marginTop: "10px",
                                   },
                                   children: stat.label,
                                 },
@@ -963,6 +1068,57 @@ export function getOgImageSvg(
                             ],
                           },
                         })),
+                      },
+                    },
+                  ]
+                : []),
+            ],
+          },
+        },
+        {
+          type: "div",
+          props: {
+            style: {
+              position: "absolute",
+              left: OG_SAFE_ZONE_PADDING_X,
+              right: OG_SAFE_ZONE_PADDING_X,
+              bottom: 28,
+              width: MAPBOX_OG_WIDTH - OG_SAFE_ZONE_PADDING_X * 2,
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingTop: "14px",
+              borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+              boxSizing: "border-box",
+            },
+            children: [
+              {
+                type: "div",
+                props: {
+                  style: {
+                    fontFamily: "JetBrains Mono",
+                    fontSize: 15,
+                    fontWeight: 700,
+                    color: "rgba(255, 255, 255, 0.44)",
+                    letterSpacing: "0.14em",
+                    textTransform: "uppercase",
+                  },
+                  children: "APEXSPEEDRUN.COM",
+                },
+              },
+              ...(mapImageDataUri
+                ? [
+                    {
+                      type: "div",
+                      props: {
+                        style: {
+                          fontSize: 13,
+                          fontWeight: 700,
+                          color: "rgba(255, 255, 255, 0.38)",
+                          letterSpacing: "0.02em",
+                        },
+                        children: "© Mapbox © OpenStreetMap",
                       },
                     },
                   ]

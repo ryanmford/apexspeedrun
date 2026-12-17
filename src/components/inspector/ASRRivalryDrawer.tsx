@@ -27,6 +27,7 @@ import {
   normalizeName,
   rankSearchMatch,
 } from "../../lib/asr-utils";
+import { isInsideStatPopout } from "../common/ASRPrimitives";
 import { InspectorSegmentedControl, StatHintPopout } from "./InspectorComponents";
 import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -126,6 +127,7 @@ export const ASRCompareDrawer = React.memo(
     useEffect(() => {
       if (!pinnedMetricHint) return;
       const onDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (
           metricsRootRef.current &&
           !metricsRootRef.current.contains(e.target as Node)
@@ -1127,7 +1129,7 @@ export const ASRCompareDrawer = React.memo(
                           description={m.hint}
                           theme={theme}
                           align="center"
-                          widthClass="w-64 sm:w-72 max-w-full"
+                          widthClass="w-64 sm:w-72 max-w-[calc(100vw-1.5rem)]"
                           interactive={Boolean(pinnedMetricHint)}
                           onDismiss={() => {
                             setPinnedMetricHint(null);

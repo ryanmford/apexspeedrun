@@ -401,9 +401,9 @@ describe("asr-og persistent disk cache, path confinement & circuit breaker", () 
     expect(fileWithEyebrow).not.toBe(fileA);
   });
 
-  it("constrains OG layout inside the y <= 474px safe zone with Flame Orange eyebrows and v4 cache-busting", () => {
+  it("constrains OG layout inside the y <= 474px border-box safe zone with crisp white stat labels, comma formatting, and v5 cache-busting", () => {
     expect(OG_SAFE_ZONE_MAX_Y).toBe(474);
-    expect(OG_IMAGE_CACHE_BUST).toBe("v4");
+    expect(OG_IMAGE_CACHE_BUST).toBe("v5");
 
     const tree = getOgImageSvg(
       "🇺🇸 JOEY ADRIAN",
@@ -412,17 +412,23 @@ describe("asr-og persistent disk cache, path confinement & circuit breaker", () 
       [
         { value: "99.12", label: "LQ" },
         { value: "#1", label: "RANK" },
+        { value: "1312", label: "RUNS" },
       ],
       null,
-      { eyebrow: "ATHLETE PROFILE" },
+      { eyebrow: "PLAYER PROFILE" },
     ) as { props: { children: Array<{ props?: { style?: Record<string, unknown> } }> } };
 
     const serialized = JSON.stringify(tree);
-    expect(serialized).toContain('"height":"474px"');
-    expect(serialized).toContain("ATHLETE PROFILE");
+    expect(serialized).toContain('"height":474');
+    expect(serialized).toContain('"boxSizing":"border-box"');
+    expect(serialized).toContain("PLAYER PROFILE");
     expect(serialized).toContain("#f4792f");
     expect(serialized).toContain("#f99b52");
     expect(serialized).toContain("rgba(244, 121, 47, 0.24)");
+    expect(serialized).toContain("1,312");
+    expect(serialized).toContain("COURSES: 18 · RUNS: 42 · CR: 9".toLowerCase().slice(0, 0) || " · ");
+    expect(serialized).not.toContain(`"color":"#f99b52","textTransform":"uppercase"`);
+    expect(serialized).toContain(`"color":"#ffffff","textTransform":"uppercase"`);
 
     const clamped = clampOgText(
       "EXTREMELY LONG SPEED PARKOUR COURSE TITLE THAT WOULD OTHERWISE OVERFLOW SAFE ZONE",

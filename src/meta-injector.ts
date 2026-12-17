@@ -483,10 +483,7 @@ export function resolvePageMeta(
         ogTitle = "APEX SPEED RUN";
         ogHeadline = "APEX SPEED RUN";
         ogEyebrow = "GLOBAL LEAGUE";
-        ogSubline =
-          totalCourses > 0 && totalPlayers > 0
-            ? `${totalCourses} COURSES · ${totalPlayers} PLAYERS · ${totalCountries} COUNTRIES`
-            : "SPEED PARKOUR LEADERBOARDS & COURSE MAP";
+        ogSubline = "OPEN-SOURCE SPEED PARKOUR LEAGUE";
         ogStats = globalOgStats;
         if (totalCourses > 0 && totalPlayers > 0) {
           description = `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`;

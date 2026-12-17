@@ -274,7 +274,7 @@ async function run() {
       ogFile: "home.png",
       ogHeadline: "APEX SPEED RUN",
       ogTitle: "APEX SPEED RUN",
-      ogSubline: `${totalCourses} COURSES · ${totalPlayers} PLAYERS · ${totalCountries} COUNTRIES`,
+      ogSubline: "OPEN-SOURCE SPEED PARKOUR LEAGUE",
       ogEyebrow: "GLOBAL LEAGUE",
       title: "APEX SPEED RUN",
       description: `Global speed parkour leaderboards, ${totalCourses} verified courses, and ${totalPlayers} players across ${totalCountries} countries.`,

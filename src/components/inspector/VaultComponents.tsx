@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { cn } from "../../lib/asr-utils";
-import { StatHintPopout } from "../common/ASRPrimitives";
+import { StatHintPopout, isInsideStatPopout } from "../common/ASRPrimitives";
 
 export interface VaultTokenData {
   id?: string;
@@ -43,6 +43,7 @@ export const TokenChip = React.memo(
     useEffect(() => {
       if (!pinned) return;
       const handlePointerDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
           setPinned(false);
         }

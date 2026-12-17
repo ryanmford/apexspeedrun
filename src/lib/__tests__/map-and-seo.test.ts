@@ -2168,6 +2168,9 @@ describe("SPEED-070 deep-link priming, cold-boot store preservation, feedOrder t
     );
     expect(primitivesSrc).toContain("export const StatHintPopout");
     expect(primitivesSrc).toContain('role="tooltip"');
+    expect(primitivesSrc).toContain("createPortal(popoutNode, document.body)");
+    expect(primitivesSrc).toContain("fixed z-[250]");
+    expect(primitivesSrc).toContain('data-asr-stat-popout="true"');
 
     const statDefsSrc = fs.readFileSync(
       path.join(root, "src", "lib", "stat-definitions.ts"),
