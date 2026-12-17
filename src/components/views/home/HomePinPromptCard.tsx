@@ -171,7 +171,7 @@ export const HomePinPromptCard = React.memo(
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
                 <Pin size={12} className="shrink-0" />
-                <span>Track LQ boosts, unrun courses, &amp; more</span>
+                <span>PIN YOUR PROFILE</span>
               </div>
               <p
                 className={cn(
@@ -179,7 +179,7 @@ export const HomePinPromptCard = React.memo(
                   isDark ? "text-zinc-300" : "text-zinc-600",
                 )}
               >
-                Pin your profile to unlock personalized training tools, tips, & head-to-head matchups.
+                Unlock personalized training tools, tips, and head-to-head matchups.
               </p>
             </div>
             {compact && (
