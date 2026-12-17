@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Minus,
   Plus,
   SlidersHorizontal,
   Timer,
@@ -17,6 +18,7 @@ import {
   copyTextWithFallback,
   createSlug,
   forwardStoredUtms,
+  getCourseTierConfig,
 } from "../../../lib/asr-utils";
 import type {
   NearbyCoursePin,
@@ -43,16 +45,13 @@ import {
 import { VideoProofField } from "./VideoProofField";
 import type { SlotUploadController } from "../../../lib/use-direct-video-upload";
 import {
-  COURSE_DIFFICULTY_BASES,
-  COURSE_DIFFICULTY_MODIFIERS,
   COURSE_INTERFACE_CHIPS,
-  COURSE_RATING_TIERS,
   COURSE_SHAPE_CHIPS,
   COURSE_TEXTURE_CHIPS,
   COURSE_TYPES,
+  LEVEL_TIER_PRESETS,
   START_TYPES,
-  composeCourseRating,
-  decomposeCourseRating,
+  normalizeProposedCourseLevel,
   type UploadCapabilities,
 } from "./types";
 
@@ -441,9 +440,13 @@ export function SubmitCourseForm({
     }
   };
 
-  const { base: activeRatingBase, modifier: activeRatingMod } = useMemo(
-    () => decomposeCourseRating(rating),
+  const proposedLvl = useMemo(
+    () => normalizeProposedCourseLevel(rating),
     [rating],
+  );
+  const proposedTier = useMemo(
+    () => getCourseTierConfig(proposedLvl),
+    [proposedLvl],
   );
 
   const chipBtnCls = (active: boolean) =>
@@ -846,68 +849,88 @@ export function SubmitCourseForm({
             </div>
           </div>
 
-          {/* 3 + 3 Ergonomic Difficulty Rating Selector */}
+          {/* 5-Tier Proposed Level (1–100) + Fine-Tune Stepper (mirrors Apex Skill Run) */}
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className={labelCls}>Difficulty</span>
-              <span className="font-mono text-[11px] font-bold opacity-80">
-                {rating} ·{" "}
-                {COURSE_RATING_TIERS.find((r) => r.value === rating)?.tierLabel || "Medium"}
+              <span id="asr-course-lvl-label" className={labelCls}>
+                Proposed Level
               </span>
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRatingChange(String(Math.max(1, proposedLvl - 1)))
+                  }
+                  disabled={proposedLvl <= 1}
+                  aria-label="Decrease level by 1"
+                  className={cn(
+                    "min-w-[30px] min-h-[30px] rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-35 outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                    isDark
+                      ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.07]"
+                      : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.05]",
+                  )}
+                >
+                  <Minus size={12} strokeWidth={2.5} />
+                </button>
+                <span
+                  className={cn(
+                    "font-mono text-xs font-black tabular-nums px-1.5",
+                    isDark ? proposedTier.textDarkCls : proposedTier.textLightCls,
+                  )}
+                >
+                  LVL {proposedLvl} · {proposedTier.tierName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRatingChange(String(Math.min(100, proposedLvl + 1)))
+                  }
+                  disabled={proposedLvl >= 100}
+                  aria-label="Increase level by 1"
+                  className={cn(
+                    "min-w-[30px] min-h-[30px] rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-35 outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                    isDark
+                      ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.07]"
+                      : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.05]",
+                  )}
+                >
+                  <Plus size={12} strokeWidth={2.5} />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="flex-[3] grid grid-cols-3 gap-1">
-                {COURSE_DIFFICULTY_BASES.map((item) => {
-                  const selected = activeRatingBase === item.value;
-                  return (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() =>
-                        onRatingChange(composeCourseRating(item.value, activeRatingMod))
-                      }
-                      aria-pressed={selected}
-                      className={cn(
-                        "min-h-[40px] px-1.5 rounded-xl border font-mono text-[11px] font-black uppercase tracking-tight flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-                        selected
-                          ? "bg-orange-600 border-orange-500 text-white"
-                          : isDark
-                            ? "bg-zinc-900 border-white/[0.1] text-zinc-200 hover:bg-zinc-800"
-                            : "bg-zinc-50 border-black/[0.1] text-zinc-800 hover:bg-zinc-100",
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
 
-              <div className="flex-[2] grid grid-cols-3 gap-1">
-                {COURSE_DIFFICULTY_MODIFIERS.map((mod) => {
-                  const selected = activeRatingMod === mod.value;
-                  return (
-                    <button
-                      key={mod.label}
-                      type="button"
-                      onClick={() =>
-                        onRatingChange(composeCourseRating(activeRatingBase, mod.value))
-                      }
-                      aria-label={mod.ariaLabel}
-                      aria-pressed={selected}
-                      className={cn(
-                        "min-h-[40px] rounded-xl border font-mono text-sm font-black flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                        selected
-                          ? "bg-orange-600 border-orange-500 text-white"
-                          : isDark
-                            ? "bg-zinc-900 border-white/[0.1] text-zinc-200 hover:bg-zinc-800"
-                            : "bg-zinc-50 border-black/[0.1] text-zinc-800 hover:bg-zinc-100",
-                      )}
-                    >
-                      {mod.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div
+              role="radiogroup"
+              aria-labelledby="asr-course-lvl-label"
+              className="grid grid-cols-5 gap-1"
+            >
+              {LEVEL_TIER_PRESETS.map((tier) => {
+                const isSelected = proposedTier.tierName === tier.label;
+                return (
+                  <button
+                    key={tier.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => onRatingChange(String(tier.midpoint))}
+                    className={cn(
+                      "min-h-[42px] rounded-lg border px-1 py-1 flex flex-col items-center justify-center leading-tight cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      isSelected
+                        ? tier.activeCls
+                        : isDark
+                          ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.06]"
+                          : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
+                    )}
+                  >
+                    <span className="font-display text-[11px] font-black uppercase">
+                      {tier.label}
+                    </span>
+                    <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                      {tier.range}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

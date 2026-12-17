@@ -17,6 +17,7 @@ import {
   cn,
   copyTextWithFallback,
   createSlug,
+  formatCourseDifficulty,
   forwardStoredUtms,
   trackEvent,
 } from "../../../lib/asr-utils";
@@ -125,8 +126,11 @@ export function SubmitConfirmation({
   const courseDnaSummary = useMemo(() => {
     if (!isCourse) return "";
     const parts: string[] = [];
-    const baseSpec = [receipt.rating, receipt.courseType].filter(Boolean).join(" ");
-    if (baseSpec) parts.push(baseSpec);
+    const formattedLvl = receipt.rating
+      ? formatCourseDifficulty(receipt.rating, { compact: true }) || receipt.rating
+      : "";
+    if (formattedLvl) parts.push(formattedLvl);
+    if (receipt.courseType) parts.push(receipt.courseType);
     if (receipt.startType) {
       parts.push(
         receipt.startType === "closed" ? "Closed Start" : "Open Start",

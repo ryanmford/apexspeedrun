@@ -34,81 +34,86 @@ interface ProfileHeaderProps {
 }
 
 export const ProfileHeader = React.memo(
-  ({ avatar, title, subtitle, extra, theme, noBorder }: ProfileHeaderProps) => (
-    <div
-      className={cn(
-        "px-4 pt-4 pb-3.5 flex flex-col gap-3 relative transition-colors",
-        !noBorder &&
-          (theme === "dark"
-            ? "border-b border-white/[0.06]"
-            : "border-b border-black/[0.06]"),
-        theme === "dark" ? "bg-[#030303]" : "bg-white",
-      )}
-    >
-      <div className="flex items-center gap-3.5 relative z-10 w-full">
-        {avatar && (
-          <div
-            className={cn(
-              "w-[52px] h-[52px] rounded-full p-[2px] shrink-0 overflow-hidden border",
-              theme === "dark"
-                ? "bg-zinc-900 border-white/10"
-                : "bg-zinc-100 border-black/10",
-            )}
-          >
+  ({ avatar, title, subtitle, extra, theme, noBorder }: ProfileHeaderProps) => {
+    const isDark = theme === "dark";
+    return (
+      <div
+        className={cn(
+          "px-4 py-4 flex flex-col gap-3.5 relative overflow-x-clip transition-colors",
+          !noBorder &&
+            (isDark
+              ? "border-b border-white/[0.08]"
+              : "border-b border-black/[0.08]"),
+          isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
+        )}
+      >
+        <div className="flex items-center gap-3.5 relative z-10 w-full">
+          {avatar && (
             <div
               className={cn(
-                "w-full h-full rounded-full overflow-hidden flex items-center justify-center",
-                theme === "dark" ? "bg-[#030303]" : "bg-white",
+                "w-[52px] h-[52px] rounded-full p-[2px] shrink-0 overflow-hidden border",
+                isDark
+                  ? "bg-zinc-900 border-white/10"
+                  : "bg-zinc-100 border-black/10",
               )}
             >
-              {avatar}
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-col items-start justify-center flex-1 min-w-0">
-          <FittingHeader
-            align="left"
-            theme={theme}
-            className={cn(
-              "w-full border-none justify-start m-0 p-0 text-left h-auto min-h-0 bg-transparent flex items-center",
-              theme === "dark" ? "text-white" : "text-zinc-900",
-            )}
-          >
-            {title}
-          </FittingHeader>
-
-          {subtitle && (
-            <div className="flex flex-wrap items-center w-full mt-1">
-              {typeof subtitle === "string" ? (
-                <span
-                  className={cn(
-                    "text-[11px] font-bold uppercase tracking-wider truncate",
-                    theme === "dark" ? "text-zinc-400" : "text-zinc-600",
-                  )}
-                >
-                  {subtitle}
-                </span>
-              ) : (
-                subtitle
-              )}
+              <div
+                className={cn(
+                  "w-full h-full rounded-full overflow-hidden flex items-center justify-center",
+                  isDark ? "bg-[#030303]" : "bg-white",
+                )}
+              >
+                {avatar}
+              </div>
             </div>
           )}
-        </div>
-      </div>
 
-      {extra && <div className="w-full relative z-10">{extra}</div>}
-    </div>
-  ),
+          <div className="flex flex-col items-start justify-center flex-1 min-w-0">
+            <FittingHeader
+              align="left"
+              theme={theme}
+              className={cn(
+                "w-full border-none justify-start m-0 p-0 text-left h-auto min-h-0 bg-transparent flex items-center",
+                isDark ? "text-white" : "text-zinc-900",
+              )}
+            >
+              {title}
+            </FittingHeader>
+
+            {subtitle && (
+              <div className="flex flex-wrap items-center w-full mt-0.5">
+                {typeof subtitle === "string" ? (
+                  <span
+                    className={cn(
+                      "text-[11px] font-bold uppercase tracking-wider truncate",
+                      isDark ? "text-zinc-400" : "text-zinc-600",
+                    )}
+                  >
+                    {subtitle}
+                  </span>
+                ) : (
+                  subtitle
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {extra && <div className="flex flex-col relative z-10 w-full">{extra}</div>}
+      </div>
+    );
+  },
 );
 
 export const ASRPatronPill = React.memo(
   ({
     course,
     theme,
+    isBanner = false,
   }: {
     course: Partial<CourseData> & { asrPatron?: string };
     theme: "light" | "dark";
+    isBanner?: boolean;
   }) => {
     if (!course.sponsorName) return null;
     const sponsorName = course.sponsorName;
@@ -137,7 +142,10 @@ export const ASRPatronPill = React.memo(
         target={isMailto ? undefined : "_blank"}
         rel={isMailto ? undefined : "noopener noreferrer"}
         className={cn(
-          "w-full min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+          "w-full py-2 border flex items-center justify-between gap-3 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+          isBanner
+            ? "px-4 min-h-[46px] rounded-none border-x-0 border-t-0"
+            : "px-3.5 min-h-[44px] rounded-xl",
           isDark
             ? "bg-amber-500/[0.07] border-amber-500/25 hover:bg-amber-500/[0.12] hover:border-amber-500/40"
             : "bg-amber-50/90 border-amber-500/30 hover:bg-amber-100/70",

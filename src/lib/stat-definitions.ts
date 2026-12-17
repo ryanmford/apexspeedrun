@@ -144,9 +144,9 @@ export const STAT_DEFINITIONS = {
       "Total verified runs logged on courses located inside this region.",
   },
   courseDifficulty: {
-    title: "Course Difficulty (1–9)",
+    title: "Course Level (LVL 1–100)",
     description:
-      "1–3 🟢 Green (accessible entry line), 4–6 🔵 Blue (technical speed & commits), 7–9 ⚫ Black (high-consequence precision).",
+      "5-tier course difficulty scale: 1–19 Entry, 20–39 Core, 40–59 Solid, 60–79 Hard, 80–100 Apex.",
   },
   courseLength: {
     title: "Course Length",

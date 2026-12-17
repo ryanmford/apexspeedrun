@@ -246,7 +246,7 @@ export const OfTheDaySection = React.memo(
         previewVideoUrl: resolvedCourseVideo || undefined,
         previewVideoTitle: resolvedCourseVideo
           ? hasWalkthrough
-            ? `${topCourse.name} · Course Walkthrough`
+            ? `${topCourse.name} · Course Rules`
             : `${topCourse.name} · Verified Run (${Number(fallbackCrRun?.[1] || 0).toFixed(2)})`
           : undefined,
         entityData: topCourse as unknown as Record<string, unknown>,

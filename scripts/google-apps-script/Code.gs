@@ -123,6 +123,34 @@ function sanitizeStartType_(val) {
   return "";
 }
 
+function sanitizeCourseRating_(val) {
+  var raw = String(val === null || val === undefined ? "" : val).trim();
+  if (!raw) return 50;
+  var lower = raw.toLowerCase();
+  var isMinus =
+    lower.indexOf("-") !== -1 ||
+    lower.indexOf("➖") !== -1 ||
+    lower.indexOf("−") !== -1 ||
+    lower.indexOf("minus") !== -1;
+  var isPlus =
+    lower.indexOf("+") !== -1 ||
+    lower.indexOf("➕") !== -1 ||
+    lower.indexOf("plus") !== -1;
+  if (lower.indexOf("green") !== -1 || lower.indexOf("🟢") !== -1) {
+    return isMinus ? 10 : isPlus ? 35 : 25;
+  }
+  if (lower.indexOf("blue") !== -1 || lower.indexOf("🔵") !== -1) {
+    return isMinus ? 45 : isPlus ? 65 : 55;
+  }
+  if (lower.indexOf("black") !== -1 || lower.indexOf("⚫") !== -1) {
+    return isMinus ? 75 : isPlus ? 96 : 88;
+  }
+  var numStr = raw.replace(/^lvl\s*/i, "").trim();
+  var parsed = parseFloat(numStr);
+  if (isNaN(parsed) || parsed <= 0) return 50;
+  return Math.min(100, Math.max(1, Math.round(parsed)));
+}
+
 function formatRunTimeFixed2_(val) {
   var n = typeof val === "number" ? val : parseFloat(String(val || "").trim());
   if (isNaN(n) || n <= 0) return "";
@@ -743,7 +771,7 @@ function doPost(e) {
         assignedCourseName,                                       // C: Course ("<NAME> (PENDING)")
         sanitizeOptionalNumber_(payload.lengthM, false, 12),      // D: Length (m)
         sanitizeOptionalNumber_(payload.elevationM, true, 12),    // E: Elevation (m)
-        sanitizeCell_(payload.rating, 16),                        // F: Rating (🟢➖..⚫➕)
+        sanitizeCourseRating_(payload.rating),                    // F: Rating (1..100)
         sanitizeCell_(payload.type, 40),                          // G: Type (Street / Park / Campus)
         sanitizeCell_(payload.textures, 160),                     // H: Textures
         sanitizeCell_(payload.interfaces, 160),                   // I: Interfaces
@@ -824,7 +852,7 @@ function doPost(e) {
           newPlayerFlag +
           "\nLocation: " + locDisplay +
           "\nGPS: " + String(payload.coordinates || "") +
-          "\nRating: " + sanitizeCell_(payload.rating, 16) +
+          "\nRating: LVL " + sanitizeCourseRating_(payload.rating) +
           "\nVideo: " + videoUrl +
           "\nSheet: " + sheetUrl
       );

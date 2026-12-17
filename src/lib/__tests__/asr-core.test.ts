@@ -3,6 +3,9 @@ import {
   cleanNumeric,
   fixCountryEntity,
   parseCourseDifficulty,
+  getCourseRating,
+  getCourseTierConfig,
+  toggleCourseTierParam,
   isQualifiedAthlete,
   parseCoords,
   normalizeName,
@@ -50,18 +53,34 @@ describe("asr-utils core helpers", () => {
     expect(fixCountryEntity("Japan", "").flag).toBe("🇯🇵");
   });
 
-  it("parses ASR color-coded course difficulty ratings cleanly", () => {
-    expect(parseCourseDifficulty("Green-")).toBe("1");
-    expect(parseCourseDifficulty("Green")).toBe("2");
-    expect(parseCourseDifficulty("Green+")).toBe("3");
-    expect(parseCourseDifficulty("Blue-")).toBe("4");
-    expect(parseCourseDifficulty("Blue")).toBe("5");
-    expect(parseCourseDifficulty("Blue+")).toBe("6");
-    expect(parseCourseDifficulty("Black-")).toBe("7");
-    expect(parseCourseDifficulty("Black")).toBe("8");
-    expect(parseCourseDifficulty("Black+")).toBe("9");
-    expect(parseCourseDifficulty("4")).toBe("4");
+  it("parses 1–100 course level ratings and maps legacy color tiers cleanly", () => {
+    expect(parseCourseDifficulty("9")).toBe("9");
+    expect(parseCourseDifficulty("55")).toBe("55");
+    expect(parseCourseDifficulty("97")).toBe("97");
+    expect(parseCourseDifficulty("LVL 80")).toBe("80");
+    expect(parseCourseDifficulty("Green-")).toBe("10");
+    expect(parseCourseDifficulty("Green")).toBe("25");
+    expect(parseCourseDifficulty("Green+")).toBe("35");
+    expect(parseCourseDifficulty("Blue-")).toBe("45");
+    expect(parseCourseDifficulty("Blue")).toBe("55");
+    expect(parseCourseDifficulty("Blue+")).toBe("65");
+    expect(parseCourseDifficulty("Black-")).toBe("75");
+    expect(parseCourseDifficulty("Black")).toBe("88");
+    expect(parseCourseDifficulty("Black+")).toBe("96");
     expect(parseCourseDifficulty("")).toBe("-");
+    expect(parseCourseDifficulty("-")).toBe("-");
+
+    expect(getCourseRating("9")).toBe(9);
+    expect(getCourseTierConfig(getCourseRating("9")).tierName).toBe("ENTRY");
+    expect(getCourseTierConfig(getCourseRating("35")).tierName).toBe("CORE");
+    expect(getCourseTierConfig(getCourseRating("55")).tierName).toBe("SOLID");
+    expect(getCourseTierConfig(getCourseRating("65")).tierName).toBe("HARD");
+    expect(getCourseTierConfig(getCourseRating("97")).tierName).toBe("APEX");
+    expect(getCourseTierConfig(0).tierName).toBe("UNRATED");
+
+    expect(toggleCourseTierParam("all", "40-59")).toBe("40-59");
+    expect(toggleCourseTierParam("40-59", "80-100")).toBe("40-59,80-100");
+    expect(toggleCourseTierParam("40-59", "40-59")).toBe("all");
   });
 
   it("parses coordinate strings strictly and rejects null island & out-of-range bounds", () => {
@@ -106,7 +125,7 @@ describe("processSetListData elevation and coordinate regression", () => {
     const course = map["IRON WORKS"];
     expect(course).toBeDefined();
     expect(course.elevation).toBe("+4.5m");
-    expect(course.difficulty).toBe("4");
+    expect(course.difficulty).toBe("45");
     expect(course.length).toBe("85m");
     expect(course.parsedCoords).toEqual([40.015, -105.2705]);
     expect(course.flag).toBe("🇺🇸");
@@ -315,18 +334,21 @@ describe("What-If simulator math and qualification flip regression", () => {
 });
 
 describe("Updated Google Sheet schema & Unicode difficulty regression", () => {
-  it("parses Unicode emoji plus/minus course difficulty ratings", () => {
-    expect(parseCourseDifficulty("🟢➖")).toBe("1");
-    expect(parseCourseDifficulty("🟢")).toBe("2");
-    expect(parseCourseDifficulty("🟢➕")).toBe("3");
-    expect(parseCourseDifficulty("🔵➖")).toBe("4");
-    expect(parseCourseDifficulty("🔵 ➖")).toBe("4");
-    expect(parseCourseDifficulty("🔵")).toBe("5");
-    expect(parseCourseDifficulty("🔵➕")).toBe("6");
-    expect(parseCourseDifficulty("⚫️➖")).toBe("7");
-    expect(parseCourseDifficulty("⚫️ ➖")).toBe("7");
-    expect(parseCourseDifficulty("⚫️")).toBe("8");
-    expect(parseCourseDifficulty("⚫️➕")).toBe("9");
+  it("parses 1–100 numeric ratings and legacy Unicode emoji plus/minus course difficulty ratings", () => {
+    expect(parseCourseDifficulty("19")).toBe("19");
+    expect(parseCourseDifficulty("55")).toBe("55");
+    expect(parseCourseDifficulty("100")).toBe("100");
+    expect(parseCourseDifficulty("🟢➖")).toBe("10");
+    expect(parseCourseDifficulty("🟢")).toBe("25");
+    expect(parseCourseDifficulty("🟢➕")).toBe("35");
+    expect(parseCourseDifficulty("🔵➖")).toBe("45");
+    expect(parseCourseDifficulty("🔵 ➖")).toBe("45");
+    expect(parseCourseDifficulty("🔵")).toBe("55");
+    expect(parseCourseDifficulty("🔵➕")).toBe("65");
+    expect(parseCourseDifficulty("⚫️➖")).toBe("75");
+    expect(parseCourseDifficulty("⚫️ ➖")).toBe("75");
+    expect(parseCourseDifficulty("⚫️")).toBe("88");
+    expect(parseCourseDifficulty("⚫️➕")).toBe("96");
   });
 
   it("parses restructured MENS, SETS (with leading empty row), and LIVE schemas without column-shift corruption", () => {
@@ -374,7 +396,7 @@ describe("Updated Google Sheet schema & Unicode difficulty regression", () => {
     // SETS leading blank row skipped, exact-match Sponsor vs Sponsor link, Unicode difficulty, Course DNA fields
     const course = state.masterCourseList.find((c) => c.name === "IRON WORKS");
     expect(course).toBeDefined();
-    expect(course?.difficulty).toBe("9");
+    expect(course?.difficulty).toBe("96");
     expect(course?.sponsorName).toBe("STR/KE MVMNT");
     expect(course?.sponsorLink).toBe("https://strike-mvmnt.com/");
     expect(course?.textures).toBe("concrete, metal");

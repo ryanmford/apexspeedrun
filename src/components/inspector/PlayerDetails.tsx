@@ -630,8 +630,13 @@ export const PlayerDetails = React.memo(
 
       const result = [...filtered];
       result.sort((a, b) => {
+        const aDate = a._sortDate || 0;
+        const bDate = b._sortDate || 0;
         if (sortCategory === "date") {
-          const primary = (a._sortDate || 0) - (b._sortDate || 0);
+          if (!aDate && !bDate) return (a._sortTime || 0) - (b._sortTime || 0);
+          if (!aDate) return 1;
+          if (!bDate) return -1;
+          const primary = aDate - bDate;
           if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
           return (a._sortTime || 0) - (b._sortTime || 0);
         } else if (sortCategory === "name") {
@@ -643,7 +648,10 @@ export const PlayerDetails = React.memo(
         } else if (sortCategory === "time") {
           const primary = (a._sortTime || 0) - (b._sortTime || 0);
           if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          return (a._sortDate || 0) - (b._sortDate || 0);
+          if (!aDate && !bDate) return 0;
+          if (!aDate) return 1;
+          if (!bDate) return -1;
+          return bDate - aDate;
         } else {
           const primary = (a._sortPts || 0) - (b._sortPts || 0);
           if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
@@ -704,7 +712,7 @@ export const PlayerDetails = React.memo(
                 | Date
                 | null
                 | undefined,
-            )?.getTime() || 0;
+            )?.getTime() ?? null;
           const bMs =
             parseCalendarDate(
               (bRec.dateSet || bRec.date || bMeta?.dateSet) as
@@ -713,7 +721,10 @@ export const PlayerDetails = React.memo(
                 | Date
                 | null
                 | undefined,
-            )?.getTime() || 0;
+            )?.getTime() ?? null;
+          if (aMs === null && bMs === null) return bImpact - aImpact;
+          if (aMs === null) return 1;
+          if (bMs === null) return -1;
           if (aMs !== bMs) return (aMs - bMs) * dir;
           return bImpact - aImpact;
         }
@@ -966,6 +977,16 @@ export const PlayerDetails = React.memo(
       </div>
     );
 
+    const rawRankStr = String(stats.rank);
+    const displayRank =
+      rawRankStr === "UR" || rawRankStr.startsWith("#")
+        ? rawRankStr
+        : `#${rawRankStr}`;
+
+    const showHeaderKpis = !compareParam;
+    const isSetterKpiActive =
+      effectiveUiTab === "sets" && coursesSet.length > 0;
+
     return (
       <div
         className={cn(
@@ -979,7 +1000,6 @@ export const PlayerDetails = React.memo(
 
         <ProfileHeader
           theme={theme}
-          noBorder
           avatar={<FallbackAvatar name={meta?.name || player.name} sizeCls="text-xl" />}
           title={
             <span className="flex items-center gap-2">
@@ -993,50 +1013,134 @@ export const PlayerDetails = React.memo(
               <span className="truncate">{formatLocation(meta || player)}</span>
             </div>
           }
+          extra={
+            !headerActionsSlot || showHeaderKpis ? (
+              <div className="flex flex-col gap-3">
+                {/* Standalone fallback utility bar when rendered outside ASRBaseModal */}
+                {!headerActionsSlot && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleTogglePin}
+                      aria-pressed={isPinned}
+                      className={cn(
+                        "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                        isPinned
+                          ? "bg-orange-600/15 border-orange-500/40 text-orange-500"
+                          : isDark
+                            ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                            : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+                      )}
+                    >
+                      <Pin
+                        size={14}
+                        strokeWidth={2.4}
+                        className={cn("shrink-0", isPinned ? "fill-orange-500" : "")}
+                      />
+                      <span className="truncate">{isPinned ? "Pinned" : "Pin"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleCompare}
+                      aria-pressed={isCompareOpen}
+                      className={cn(
+                        "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                        isCompareOpen
+                          ? "bg-orange-600 text-white border-orange-500"
+                          : isDark
+                            ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                            : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
+                      )}
+                    >
+                      <ArrowLeftRight size={14} strokeWidth={2.4} className="shrink-0" />
+                      <span className="truncate">{isCompareOpen ? "Close H2H" : "H2H"}</span>
+                    </button>
+                  </div>
+                )}
+
+                {showHeaderKpis && (
+                  <CompactKpiStrip
+                    theme={theme}
+                    items={
+                      isSetterKpiActive
+                        ? [
+                            {
+                              label: "Level",
+                              value: computedSetterLevel ? (
+                                <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-md px-1.5 py-0.5 text-xs leading-none">
+                                  {computedSetterLevel}
+                                </span>
+                              ) : (
+                                "—"
+                              ),
+                              hintTitle: STAT_DEFINITIONS.setterLevel.title,
+                              hint: STAT_DEFINITIONS.setterLevel.description,
+                            },
+                            {
+                              label: "Impact",
+                              value: setterInfo?.impact || 0,
+                              hintTitle: STAT_DEFINITIONS.setterImpact.title,
+                              hint: STAT_DEFINITIONS.setterImpact.description,
+                            },
+                            {
+                              label: "Sets",
+                              value: coursesSet.length,
+                              hintTitle: STAT_DEFINITIONS.sets.title,
+                              hint: `${leadCount} lead sets · ${assistCount} assist sets. ${STAT_DEFINITIONS.sets.description}`,
+                            },
+                            {
+                              label: "🪙",
+                              value: (meta.contributionScore || 0).toFixed(2),
+                              hintTitle: STAT_DEFINITIONS.coins.title,
+                              hint: STAT_DEFINITIONS.coins.description,
+                            },
+                          ]
+                        : [
+                            {
+                              label: "Rank",
+                              value: displayRank,
+                              hintTitle:
+                                rawRankStr === "UR"
+                                  ? STAT_DEFINITIONS.rankUnqualified.title
+                                  : contentMode === "2026"
+                                    ? "2026 Division Rank"
+                                    : STAT_DEFINITIONS.rank.title,
+                              hint:
+                                rawRankStr === "UR"
+                                  ? STAT_DEFINITIONS.rankUnqualified.description
+                                  : STAT_DEFINITIONS.rank.description,
+                            },
+                            {
+                              label: "LQ",
+                              value: stats.rating.toFixed(2),
+                              hintTitle: STAT_DEFINITIONS.lq.title,
+                              hint: STAT_DEFINITIONS.lq.description,
+                              accentClass: "text-orange-500",
+                            },
+                            {
+                              label: "CR",
+                              value: stats.wins,
+                              hintTitle: STAT_DEFINITIONS.cr.title,
+                              hint:
+                                contentMode === "2026"
+                                  ? `2026 course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`
+                                  : `All-Time course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`,
+                            },
+                            {
+                              label: "Courses",
+                              value: stats.courses,
+                              hintTitle: STAT_DEFINITIONS.courses.title,
+                              hint: STAT_DEFINITIONS.courses.description,
+                            },
+                          ]
+                    }
+                  />
+                )}
+              </div>
+            ) : undefined
+          }
         />
-
-        {/* Standalone fallback utility bar when rendered outside ASRBaseModal */}
-        {!headerActionsSlot && (
-          <div className="px-4 pb-3 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleTogglePin}
-              aria-pressed={isPinned}
-              className={cn(
-                "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-                isPinned
-                  ? "bg-orange-600/15 border-orange-500/40 text-orange-500"
-                  : isDark
-                    ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                    : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
-              )}
-            >
-              <Pin
-                size={14}
-                strokeWidth={2.4}
-                className={cn("shrink-0", isPinned ? "fill-orange-500" : "")}
-              />
-              <span className="truncate">{isPinned ? "Pinned" : "Pin"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleCompare}
-              aria-pressed={isCompareOpen}
-              className={cn(
-                "min-h-[44px] px-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-                isCompareOpen
-                  ? "bg-orange-600 text-white border-orange-500"
-                  : isDark
-                    ? "bg-zinc-900/90 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                    : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
-              )}
-            >
-              <ArrowLeftRight size={14} strokeWidth={2.4} className="shrink-0" />
-              <span className="truncate">{isCompareOpen ? "Close H2H" : "H2H"}</span>
-            </button>
-          </div>
-        )}
 
         {/* When Head-to-Head is open, let it cleanly own the modal body */}
         {compareParam ? (
@@ -1050,90 +1154,13 @@ export const PlayerDetails = React.memo(
           />
         ) : (
           <>
-            {featuredVideoRun && (
-              <div className="px-4 pb-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPlayingVideoUrl(
-                      featuredVideoRun.videoUrl,
-                      `${meta?.name || player.name} · ${featuredVideoRun.courseName} (${featuredVideoRun.timeSec.toFixed(2)})`,
-                    )
-                  }
-                  aria-label={`Watch ${meta?.name || player.name} run on ${featuredVideoRun.courseName}`}
-                  className={cn(
-                    "w-full min-h-[48px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 group",
-                    isDark
-                      ? "bg-zinc-950/90 border-white/[0.09] hover:border-orange-500/40 hover:bg-zinc-900/90"
-                      : "bg-zinc-50 border-black/[0.09] hover:border-orange-500/40 hover:bg-zinc-100/90",
-                  )}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {featuredVideoRun.thumbUrl &&
-                    !failedFeaturedThumbs[featuredVideoRun.thumbUrl] ? (
-                      <div className="relative w-12 h-8 rounded-lg overflow-hidden bg-zinc-950 border border-black/15 dark:border-white/15 shrink-0">
-                        <img
-                          src={featuredVideoRun.thumbUrl}
-                          alt=""
-                          aria-hidden="true"
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setFailedFeaturedThumbs((prev) => ({
-                              ...prev,
-                              [featuredVideoRun.thumbUrl!]: true,
-                            }))
-                          }
-                          className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors flex items-center justify-center"
-                        >
-                          <span className="w-5 h-5 rounded-full bg-orange-600/95 text-white flex items-center justify-center">
-                            <Play size={10} strokeWidth={2.8} className="fill-current ml-0.5" />
-                          </span>
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="w-8 h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 text-white flex items-center justify-center shrink-0 transition-colors">
-                        <Play size={14} strokeWidth={2.6} className="fill-current ml-0.5" />
-                      </div>
-                    )}
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-none">
-                        {featuredVideoRun.isCR
-                          ? "🥇 Record"
-                          : "Best Verified Run"}
-                      </span>
-                      <span className="text-xs font-black uppercase tracking-tight truncate mt-1 leading-none">
-                        {featuredVideoRun.courseName}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
-                    <span className="text-xs font-black">
-                      {featuredVideoRun.timeSec.toFixed(2)}
-                    </span>
-                    {!featuredVideoRun.isCR && (
-                      <span className="text-[10px] font-bold text-orange-500 mt-0.5">
-                        {featuredVideoRun.lq > 0
-                          ? `${featuredVideoRun.lq.toFixed(2)} LQ`
-                          : "Watch"}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              </div>
-            )}
-
             {/* Single Sticky Tab Bar */}
             <div
               className={cn(
-                "flex items-center justify-center border-y sticky -top-px z-30 transition-colors py-2 px-4",
+                "flex items-center justify-center border-b sticky -top-px z-30 transition-colors py-2 px-4",
                 isDark
-                  ? "border-white/[0.06] bg-[#030303]"
-                  : "border-black/[0.06] bg-white",
+                  ? "border-white/[0.08] bg-[#030303]"
+                  : "border-black/[0.08] bg-white",
               )}
             >
               <InspectorSegmentedControl
@@ -1162,6 +1189,81 @@ export const PlayerDetails = React.memo(
             >
               {effectiveContentTab === "runs" && (
                 <InspectorTabContainer tight>
+                  {featuredVideoRun && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPlayingVideoUrl(
+                          featuredVideoRun.videoUrl,
+                          `${meta?.name || player.name} · ${featuredVideoRun.courseName} (${featuredVideoRun.timeSec.toFixed(2)})`,
+                        )
+                      }
+                      aria-label={`Watch ${meta?.name || player.name} run on ${featuredVideoRun.courseName}`}
+                      className={cn(
+                        "w-full min-h-[48px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 group",
+                        isDark
+                          ? "bg-zinc-950/90 border-white/[0.09] hover:border-orange-500/40 hover:bg-zinc-900/90"
+                          : "bg-zinc-50 border-black/[0.09] hover:border-orange-500/40 hover:bg-zinc-100/90",
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {featuredVideoRun.thumbUrl &&
+                        !failedFeaturedThumbs[featuredVideoRun.thumbUrl] ? (
+                          <div className="relative w-12 h-8 rounded-lg overflow-hidden bg-zinc-950 border border-black/15 dark:border-white/15 shrink-0">
+                            <img
+                              src={featuredVideoRun.thumbUrl}
+                              alt=""
+                              aria-hidden="true"
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedFeaturedThumbs((prev) => ({
+                                  ...prev,
+                                  [featuredVideoRun.thumbUrl!]: true,
+                                }))
+                              }
+                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors flex items-center justify-center"
+                            >
+                              <span className="w-5 h-5 rounded-full bg-orange-600/95 text-white flex items-center justify-center">
+                                <Play size={10} strokeWidth={2.8} className="fill-current ml-0.5" />
+                              </span>
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 text-white flex items-center justify-center shrink-0 transition-colors">
+                            <Play size={14} strokeWidth={2.6} className="fill-current ml-0.5" />
+                          </div>
+                        )}
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-none">
+                            {featuredVideoRun.isCR
+                              ? "🥇 Record"
+                              : "Best Verified Run"}
+                          </span>
+                          <span className="text-xs font-black uppercase tracking-tight truncate mt-1 leading-none">
+                            {featuredVideoRun.courseName}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
+                        <span className="text-xs font-black">
+                          {featuredVideoRun.timeSec.toFixed(2)}
+                        </span>
+                        {!featuredVideoRun.isCR && (
+                          <span className="text-[10px] font-bold text-orange-500 mt-0.5">
+                            {featuredVideoRun.lq > 0
+                              ? `${featuredVideoRun.lq.toFixed(2)} LQ`
+                              : "Watch"}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  )}
+
                   {/* Inline Season + Location Filter + Sort Bar */}
                   <div className="flex items-center justify-between gap-2 w-full">
                     <InspectorSegmentedControl
@@ -1259,49 +1361,6 @@ export const PlayerDetails = React.memo(
                         collapsible={false}
                       />
                     )}
-
-                  {/* 4-KPI Hairline Strip */}
-                  <CompactKpiStrip
-                    theme={theme}
-                    items={[
-                      {
-                        label: "Rank",
-                        value: stats.rank,
-                        hintTitle:
-                          String(stats.rank) === "UR"
-                            ? STAT_DEFINITIONS.rankUnqualified.title
-                            : contentMode === "2026"
-                              ? "2026 Division Rank"
-                              : STAT_DEFINITIONS.rank.title,
-                        hint:
-                          String(stats.rank) === "UR"
-                            ? STAT_DEFINITIONS.rankUnqualified.description
-                            : STAT_DEFINITIONS.rank.description,
-                      },
-                      {
-                        label: "LQ",
-                        value: stats.rating.toFixed(2),
-                        hintTitle: STAT_DEFINITIONS.lq.title,
-                        hint: STAT_DEFINITIONS.lq.description,
-                        accentClass: "text-orange-500",
-                      },
-                      {
-                        label: "CR",
-                        value: stats.wins,
-                        hintTitle: STAT_DEFINITIONS.cr.title,
-                        hint:
-                          contentMode === "2026"
-                            ? `2026 course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`
-                            : `All-Time course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`,
-                      },
-                      {
-                        label: "Courses",
-                        value: stats.courses,
-                        hintTitle: STAT_DEFINITIONS.courses.title,
-                        hint: STAT_DEFINITIONS.courses.description,
-                      },
-                    ]}
-                  />
 
                   {/* Qualification progress (UR) & personal LQ boost targets (pinned athlete only) */}
                   {(isPinned || String(stats.rank) === "UR") && (
@@ -1518,42 +1577,6 @@ export const PlayerDetails = React.memo(
                         collapsible={false}
                       />
                     )}
-
-                  <CompactKpiStrip
-                    theme={theme}
-                    items={[
-                      {
-                        label: "Level",
-                        value: computedSetterLevel ? (
-                          <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-md px-1.5 py-0.5 text-xs leading-none">
-                            {computedSetterLevel}
-                          </span>
-                        ) : (
-                          "—"
-                        ),
-                        hintTitle: STAT_DEFINITIONS.setterLevel.title,
-                        hint: STAT_DEFINITIONS.setterLevel.description,
-                      },
-                      {
-                        label: "Impact",
-                        value: setterInfo?.impact || 0,
-                        hintTitle: STAT_DEFINITIONS.setterImpact.title,
-                        hint: STAT_DEFINITIONS.setterImpact.description,
-                      },
-                      {
-                        label: "Sets",
-                        value: coursesSet.length,
-                        hintTitle: STAT_DEFINITIONS.sets.title,
-                        hint: `${leadCount} lead sets · ${assistCount} assist sets. ${STAT_DEFINITIONS.sets.description}`,
-                      },
-                      {
-                        label: "🪙",
-                        value: (meta.contributionScore || 0).toFixed(2),
-                        hintTitle: STAT_DEFINITIONS.coins.title,
-                        hint: STAT_DEFINITIONS.coins.description,
-                      },
-                    ]}
-                  />
 
                   {filteredRankListSets.length > 0 ? (
                     <ASRRankList

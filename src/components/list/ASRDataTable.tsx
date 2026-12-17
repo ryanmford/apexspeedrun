@@ -22,6 +22,7 @@ interface ColumnDef<T> {
   color?: string;
   width?: string;
   getValue?: (item: T) => React.ReactNode;
+  getValueClassName?: (item: T) => string | undefined;
   onHeaderClick?: () => void;
   isActiveSort?: boolean;
   headerTitle?: string;
@@ -108,6 +109,11 @@ const MemoizedVirtualRow = React.memo(
           ? c.getValue(item)
           : item[c.key as keyof typeof item]) as React.ReactNode,
         color: c.color,
+        width: c.width,
+        valueClassName:
+          typeof c.getValueClassName === "function"
+            ? c.getValueClassName(item)
+            : undefined,
         label: typeof c.label === "string" ? c.label : String(c.key),
       }));
     }, [statColumns, item]);
@@ -183,6 +189,7 @@ const MemoizedVirtualRow = React.memo(
           subtitle={hideSubtitle ? null : (item.subtitle as React.ReactNode) || null}
           flag={item.region || item.flag || item.country}
           stats={stats}
+          statsLayout="columns"
           videoUrl={item.videoUrl || item.demoVideo}
           videoTitle={String(item.displayName || item.name || "").trim() || undefined}
           mapUrl={item.mapUrl}

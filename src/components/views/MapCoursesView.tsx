@@ -14,13 +14,18 @@ import {
 import { useDebounce } from "../../hooks/useDataHooks";
 import { useAppStore } from "../../store/useAppStore";
 import {
+  COURSE_LEVEL_TIERS,
   cn,
   createSlug,
   formatLocation,
   getCombinedFlags,
+  getCourseRating,
+  getCourseTierConfig,
   normalizeForSearch,
+  parseCourseRatingRangesList,
   pruneOrphanedDividers,
   scrollToTopSmooth,
+  toggleCourseTierParam,
 } from "../../lib/asr-utils";
 import { computeDistanceKm } from "../../lib/geo-utils";
 import { ensureMapboxPreconnect } from "../../lib/route-preload";
@@ -89,12 +94,6 @@ interface MapBounds {
 const DEFAULT_MAP_SHEET_SNAP = 0.32;
 const MAP_SHEET_SNAP_POINTS = [0, 0.32, 0.52, 0.86];
 const VALID_MAP_FILTERS = new Set(["all", "boost", "unrun", "cleared"]);
-const VALID_DNA_DIFF = new Set<CourseDifficultyTier>([
-  "all",
-  "green",
-  "blue",
-  "black",
-]);
 
 function useIsDesktop(): boolean {
   const [isDesktop, setIsDesktop] = React.useState<boolean>(() =>
@@ -158,9 +157,15 @@ export const MapCoursesView = React.memo(
     });
 
     if (isActive) {
-      const rawDiff = (searchParams.get("diff") || "")
+      const rawDiff = (
+        searchParams.get("diff") ||
+        searchParams.get("rating") ||
+        searchParams.get("tier") ||
+        ""
+      )
         .trim()
-        .toLowerCase() as CourseDifficultyTier;
+        .toLowerCase();
+      const parsedDiffRanges = parseCourseRatingRangesList(rawDiff);
       lastActiveParamsRef.current = {
         search: searchParams.get("q") || searchParams.get(searchKey) || "",
         urlCountry: (searchParams.get("country") || "").trim(),
@@ -169,7 +174,7 @@ export const MapCoursesView = React.memo(
         rawSort: searchParams.get("sort"),
         urlFilterRaw: (searchParams.get("filter") || "").trim().toLowerCase(),
         mode: searchParams.get("mode"),
-        dnaDiff: VALID_DNA_DIFF.has(rawDiff) ? rawDiff : "all",
+        dnaDiff: (parsedDiffRanges.length > 0 ? rawDiff : "all") as CourseDifficultyTier,
         dnaBounty: searchParams.get("bounty") === "1",
         rawCircuitView: searchParams.get("circuitView"),
       };
@@ -199,6 +204,11 @@ export const MapCoursesView = React.memo(
     );
     const hasDnaFilter = hasActiveCourseDnaFilter(dnaFilter);
 
+    const activeRatingRanges = useMemo(
+      () => parseCourseRatingRangesList(dnaDiff),
+      [dnaDiff],
+    );
+
     const updateDnaFilter = React.useCallback(
       (patch: Partial<CourseDnaFilterState>) => {
         startTransition(() => {
@@ -209,7 +219,9 @@ export const MapCoursesView = React.memo(
               const nextBounty = patch.hasBounty ?? dnaBounty;
               next.delete("dist");
               next.delete("video");
-              if (nextDiff === "all") next.delete("diff");
+              next.delete("rating");
+              next.delete("tier");
+              if (!nextDiff || nextDiff === "all") next.delete("diff");
               else next.set("diff", nextDiff);
               if (!nextBounty) next.delete("bounty");
               else next.set("bounty", "1");
@@ -236,6 +248,8 @@ export const MapCoursesView = React.memo(
           (prev) => {
             const next = new URLSearchParams(prev);
             next.delete("diff");
+            next.delete("rating");
+            next.delete("tier");
             next.delete("dist");
             next.delete("video");
             next.delete("bounty");
@@ -513,14 +527,23 @@ export const MapCoursesView = React.memo(
       [setStoreMapFilterMode, setSearchParams, location.state],
     );
 
-    type MapSortMode = "runs_desc" | "runs_asc" | "nearest";
+    type MapSortMode =
+      | "runs_desc"
+      | "runs_asc"
+      | "hardest"
+      | "easiest"
+      | "nearest";
     const sortMode: MapSortMode =
       (rawSort === "nearest" || (!rawSort && courseSortMode === "nearest")) &&
       userLocation
         ? "nearest"
         : rawSort === "runs_asc"
           ? "runs_asc"
-          : "runs_desc";
+          : rawSort === "hardest"
+            ? "hardest"
+            : rawSort === "easiest"
+              ? "easiest"
+              : "runs_desc";
 
     const setSortMode = React.useCallback(
       (nextSort: MapSortMode) => {
@@ -551,14 +574,54 @@ export const MapCoursesView = React.memo(
       setSortMode(sortMode === "runs_desc" ? "runs_asc" : "runs_desc");
     }, [sortMode, setSortMode]);
 
+    const toggleLvlSort = React.useCallback(() => {
+      setSortMode(sortMode === "hardest" ? "easiest" : "hardest");
+    }, [sortMode, setSortMode]);
+
     const runKey = isAllTimeContext
       ? "totalAllTimeRuns"
       : eventType === "2026"
         ? "season26Runs"
         : "totalAllTimeRuns";
     const isRunsSort = sortMode === "runs_desc" || sortMode === "runs_asc";
+    const isLvlSort = sortMode === "hardest" || sortMode === "easiest";
     const columns = React.useMemo(
       () => [
+        {
+          label: (
+            <span className="inline-flex items-center gap-0.5">
+              <span>LVL</span>
+              {isLvlSort && (
+                <span aria-hidden="true">
+                  {sortMode === "easiest" ? "↑" : "↓"}
+                </span>
+              )}
+            </span>
+          ),
+          key: "difficulty",
+          width: "w-12 sm:w-14",
+          onHeaderClick: toggleLvlSort,
+          isActiveSort: isLvlSort,
+          headerTitle:
+            sortMode === "hardest"
+              ? "Sorted by hardest level (click for easiest)"
+              : "Sort by course level (1–100)",
+          getValue: (c: Record<string, unknown>) => {
+            const rating = getCourseRating(c as unknown as CourseData);
+            return rating <= 0 ? "—" : rating;
+          },
+          getValueClassName: (c: Record<string, unknown>) => {
+            const rating = getCourseRating(c as unknown as CourseData);
+            if (rating <= 0) {
+              return "opacity-30 !text-xs font-mono";
+            }
+            const tier = getCourseTierConfig(rating);
+            return cn(
+              "font-mono font-black !text-[14px] tabular-nums tracking-tight",
+              theme === "dark" ? tier.textDarkCls : tier.textLightCls,
+            );
+          },
+        },
         {
           label: (
             <span className="inline-flex items-center gap-0.5">
@@ -571,6 +634,7 @@ export const MapCoursesView = React.memo(
             </span>
           ),
           key: runKey,
+          width: "w-14 sm:w-16",
           onHeaderClick: toggleRunsSort,
           isActiveSort: isRunsSort,
           headerTitle:
@@ -579,7 +643,15 @@ export const MapCoursesView = React.memo(
               : "Sorted by fewest runs (click for most)",
         },
       ],
-      [runKey, isRunsSort, sortMode, toggleRunsSort],
+      [
+        runKey,
+        isRunsSort,
+        isLvlSort,
+        sortMode,
+        toggleRunsSort,
+        toggleLvlSort,
+        theme,
+      ],
     );
 
     const radarMode: "all-time" | "2026" =
@@ -703,6 +775,8 @@ export const MapCoursesView = React.memo(
               next.delete("filter");
               next.delete("sort");
               next.delete("diff");
+              next.delete("rating");
+              next.delete("tier");
               next.delete("dist");
               next.delete("video");
               next.delete("bounty");
@@ -793,6 +867,8 @@ export const MapCoursesView = React.memo(
             next.delete("mode");
             next.delete("eventType");
             next.delete("diff");
+            next.delete("rating");
+            next.delete("tier");
             next.delete("dist");
             next.delete("video");
             next.delete("bounty");
@@ -906,7 +982,13 @@ export const MapCoursesView = React.memo(
           if (clearedSet.has(upperName)) return false;
         }
         if (searchTerms.length > 0) {
-          const key = item?.searchKey || "";
+          const lvl = getCourseRating(item);
+          const tierStr =
+            lvl > 0 ? `lvl ${lvl} ${getCourseTierConfig(lvl).tierName}` : "";
+          const baseKey = item?.searchKey || "";
+          const key = tierStr
+            ? `${baseKey} ${normalizeForSearch(tierStr)}`
+            : baseKey;
           return searchTerms.every((t: string) => key.includes(t));
         }
         return true;
@@ -1018,6 +1100,20 @@ export const MapCoursesView = React.memo(
           const ra = Number((a as Record<string, unknown>)[runKey] || 0);
           const rb = Number((b as Record<string, unknown>)[runKey] || 0);
           return ra - rb;
+        });
+      }
+      if (sortMode === "hardest" || sortMode === "easiest") {
+        return [...realItems].sort((a, b) => {
+          const la = getCourseRating(a);
+          const lb = getCourseRating(b);
+          if (la <= 0 && lb > 0) return 1;
+          if (la > 0 && lb <= 0) return -1;
+          if (la !== lb) {
+            return sortMode === "hardest" ? lb - la : la - lb;
+          }
+          const ra = Number((a as Record<string, unknown>)[runKey] || 0);
+          const rb = Number((b as Record<string, unknown>)[runKey] || 0);
+          return rb - ra;
         });
       }
 
@@ -1214,7 +1310,7 @@ export const MapCoursesView = React.memo(
 
       const activeFilterCount =
         (eventType === "2026" ? 1 : 0) +
-        (dnaDiff !== "all" ? 1 : 0) +
+        activeRatingRanges.length +
         (dnaBounty ? 1 : 0) +
         (isCircuitOnlyActive ? 1 : 0);
 
@@ -1401,77 +1497,93 @@ export const MapCoursesView = React.memo(
                     )}
                   </div>
 
-                  {(hasDnaFilter || eventType === "2026") && (
-                    <button
-                      type="button"
-                      onClick={resetFiltersAndSeason}
-                      className={cn(
-                        "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                        isDark
-                          ? "bg-white/10 border-white/20 text-white hover:bg-white/15"
-                          : "bg-zinc-900 border-zinc-900 text-white hover:bg-zinc-800",
-                      )}
-                    >
-                      <X size={11} strokeWidth={2.5} />
-                      <span>Reset</span>
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(bountyCourseCount > 0 || dnaBounty) && (
+                      <button
+                        type="button"
+                        aria-pressed={dnaBounty}
+                        onClick={() => updateDnaFilter({ hasBounty: !dnaBounty })}
+                        className={cn(
+                          "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+                          dnaBounty
+                            ? "bg-amber-500 border-amber-400 text-zinc-950"
+                            : isDark
+                              ? "bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/18"
+                              : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100",
+                        )}
+                      >
+                        <Coins size={10} strokeWidth={2.5} />
+                        <span>
+                          BOUNTY
+                          {bountyCourseCount > 0 ? ` (${bountyCourseCount})` : ""}
+                        </span>
+                      </button>
+                    )}
+
+                    {(hasDnaFilter || eventType === "2026") && (
+                      <button
+                        type="button"
+                        onClick={resetFiltersAndSeason}
+                        className={cn(
+                          "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                          isDark
+                            ? "bg-white/10 border-white/20 text-white hover:bg-white/15"
+                            : "bg-zinc-900 border-zinc-900 text-white hover:bg-zinc-800",
+                        )}
+                      >
+                        <X size={11} strokeWidth={2.5} />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div
                   role="group"
-                  aria-label="Filter courses by difficulty or bounty"
-                  className="flex flex-wrap items-center gap-1.5"
+                  aria-label="Filter courses by level (1–100)"
+                  className="grid grid-cols-5 gap-1.5 w-full"
                 >
-                  {(bountyCourseCount > 0 || dnaBounty) && (
-                    <button
-                      type="button"
-                      aria-pressed={dnaBounty}
-                      onClick={() => updateDnaFilter({ hasBounty: !dnaBounty })}
-                      className={cn(
-                        "shrink-0 inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
-                        dnaBounty
-                          ? "bg-amber-500 border-amber-400 text-zinc-950"
-                          : isDark
-                            ? "bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/18"
-                            : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100",
-                      )}
-                    >
-                      <Coins size={10} strokeWidth={2.5} />
-                      <span>
-                        BOUNTY
-                        {bountyCourseCount > 0 ? ` (${bountyCourseCount})` : ""}
-                      </span>
-                    </button>
-                  )}
-                  {(
-                    [
-                      { id: "green" as const, label: "🟢 GREEN" },
-                      { id: "blue" as const, label: "🔵 BLUE" },
-                      { id: "black" as const, label: "⚫ BLACK" },
-                    ]
-                  ).map((tier) => {
-                    const active = dnaDiff === tier.id;
+                  {COURSE_LEVEL_TIERS.map((tier) => {
+                    const isActiveTier = activeRatingRanges.some(
+                      (r) => r.min <= tier.min && r.max >= tier.max,
+                    );
                     return (
                       <button
                         key={tier.id}
                         type="button"
-                        aria-pressed={active}
+                        aria-pressed={isActiveTier}
+                        aria-label={`${tier.tierName} Level ${tier.label}`}
+                        title={`${tier.tierName} (LVL ${tier.label})`}
                         onClick={() =>
                           updateDnaFilter({
-                            difficulty: active ? "all" : tier.id,
+                            difficulty: toggleCourseTierParam(dnaDiff, tier.id),
                           })
                         }
                         className={cn(
-                          "shrink-0 px-2.5 min-h-[44px] sm:min-h-[30px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                          active
-                            ? "bg-orange-600 border-orange-500 text-white"
+                          "min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl border transition-all active:scale-95 outline-none select-none cursor-pointer focus-visible:ring-2 focus-visible:ring-orange-500",
+                          isActiveTier
+                            ? isDark
+                              ? tier.activePillDarkCls
+                              : tier.activePillLightCls
                             : isDark
-                              ? "bg-zinc-900 border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
-                              : "bg-white border-black/[0.1] text-zinc-700 hover:text-black hover:bg-zinc-50",
+                              ? "bg-zinc-900/60 border-white/10 text-zinc-300 hover:bg-white/10 hover:border-white/20"
+                              : "bg-zinc-100/80 border-black/10 text-zinc-700 hover:bg-black/5 hover:border-black/20",
                         )}
                       >
-                        {tier.label}
+                        <span className="flex items-center justify-center gap-1 leading-none">
+                          <span
+                            className={cn(
+                              "w-1.5 h-1.5 rounded-full shrink-0",
+                              isActiveTier && !isDark ? "bg-white" : tier.dotCls,
+                            )}
+                          />
+                          <span className="font-display text-[10px] font-black uppercase tracking-wider leading-none">
+                            {tier.tierName}
+                          </span>
+                        </span>
+                        <span className="text-[10px] sm:text-[11px] font-mono font-bold tracking-tighter leading-none opacity-80 tabular-nums">
+                          {tier.label}
+                        </span>
                       </button>
                     );
                   })}
@@ -2024,6 +2136,8 @@ export const MapCoursesView = React.memo(
           const previewCrF = Number(previewMeta.allTimeFRecord || previewMeta.fRecord || 0);
           const previewLoc = formatLocation(previewMeta);
           const previewFlag = getCombinedFlags(previewMeta).trim();
+          const previewLvl = getCourseRating(previewMeta);
+          const previewTier = getCourseTierConfig(previewLvl);
 
           return (
             <div
@@ -2057,6 +2171,21 @@ export const MapCoursesView = React.memo(
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                    {previewLvl > 0 && (
+                      <>
+                        <span
+                          className={cn(
+                            "font-extrabold uppercase tracking-wider",
+                            theme === "dark"
+                              ? previewTier.textDarkCls
+                              : previewTier.textLightCls,
+                          )}
+                        >
+                          LVL {previewLvl} {previewTier.tierName}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
                     {previewLoc && <span className="font-sans font-bold uppercase tracking-wider truncate max-w-[160px]">{previewLoc}</span>}
                     {typeof previewCourse.distanceKm === "number" && (
                       <>
@@ -2064,7 +2193,7 @@ export const MapCoursesView = React.memo(
                         <span className="text-orange-500 font-bold">{previewCourse.distanceKm.toFixed(2)} km</span>
                       </>
                     )}
-                    <span aria-hidden="true">·</span>
+                    {previewLoc && <span aria-hidden="true">·</span>}
                     <span>{previewRuns} Runs</span>
                     {previewCrM > 0 && (
                       <>
@@ -2134,7 +2263,7 @@ export const MapCoursesView = React.memo(
                     onClick={() =>
                       setPlayingVideoUrl(
                         previewVideo,
-                        `${previewCourse.name} · Course Walkthrough`,
+                        `${previewCourse.name} · Course Rules`,
                       )
                     }
                     className={cn(

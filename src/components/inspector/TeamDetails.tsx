@@ -335,7 +335,6 @@ export const TeamDetails = React.memo(
       >
         <ProfileHeader
           theme={theme}
-          noBorder
           avatar={<FallbackAvatar name={tMeta?.name || team.name} sizeCls="text-xl" />}
           title={
             <span className="flex items-center gap-2">
@@ -353,15 +352,64 @@ export const TeamDetails = React.memo(
               </div>
             ) : undefined
           }
+          extra={
+            <CompactKpiStrip
+              theme={theme}
+              items={
+                effectiveUiTab === "setters"
+                  ? [
+                      {
+                        label: "Impact",
+                        value: setterStats.impact,
+                        hintTitle: STAT_DEFINITIONS.teamImpact.title,
+                        hint: STAT_DEFINITIONS.teamImpact.description,
+                      },
+                      {
+                        label: "Sets",
+                        value: setterStats.sets,
+                        hintTitle: STAT_DEFINITIONS.sets.title,
+                        hint: STAT_DEFINITIONS.sets.description,
+                      },
+                      {
+                        label: "Setters",
+                        value: setters.length,
+                        hintTitle: STAT_DEFINITIONS.teamSetters.title,
+                        hint: STAT_DEFINITIONS.teamSetters.description,
+                      },
+                    ]
+                  : [
+                      {
+                        label: "Points",
+                        value: playerStats.points.toFixed(2),
+                        accentClass: "text-orange-500",
+                        hintTitle: STAT_DEFINITIONS.teamPoints.title,
+                        hint: STAT_DEFINITIONS.teamPoints.description,
+                      },
+                      {
+                        label: "Runs",
+                        value: playerStats.runs,
+                        hintTitle: STAT_DEFINITIONS.teamRuns.title,
+                        hint: STAT_DEFINITIONS.teamRuns.description,
+                      },
+                      {
+                        label: "Players",
+                        value: players.length,
+                        hintTitle: STAT_DEFINITIONS.teamPlayers.title,
+                        hint: STAT_DEFINITIONS.teamPlayers.description,
+                      },
+                    ]
+              }
+            />
+          }
         />
 
         {/* Single Sticky Tab Bar (hides 0-state SETTERS; folds VAULT into INFO) */}
         <div
           className={cn(
-            "flex items-center justify-center border-y sticky -top-px z-30 transition-colors py-2 px-4",
+            "flex items-center justify-center border-b sticky -top-px z-30 transition-colors py-2 px-4",
             isDark
-              ? "border-white/[0.06] bg-[#030303]"
-              : "border-black/[0.06] bg-white",
+              ? "border-white/[0.08] bg-[#030303]"
+              : "border-black/[0.08] bg-white",
           )}
         >
           <InspectorSegmentedControl
@@ -439,31 +487,6 @@ export const TeamDetails = React.memo(
                 )}
               </div>
 
-              <CompactKpiStrip
-                theme={theme}
-                items={[
-                  {
-                    label: "Points",
-                    value: playerStats.points.toFixed(2),
-                    accentClass: "text-orange-500",
-                    hintTitle: STAT_DEFINITIONS.teamPoints.title,
-                    hint: STAT_DEFINITIONS.teamPoints.description,
-                  },
-                  {
-                    label: "Runs",
-                    value: playerStats.runs,
-                    hintTitle: STAT_DEFINITIONS.teamRuns.title,
-                    hint: STAT_DEFINITIONS.teamRuns.description,
-                  },
-                  {
-                    label: "Players",
-                    value: players.length,
-                    hintTitle: STAT_DEFINITIONS.teamPlayers.title,
-                    hint: STAT_DEFINITIONS.teamPlayers.description,
-                  },
-                ]}
-              />
-
               {sortedPlayerRows.length > 0 ? (
                 <ASRRankList
                   athletes={sortedPlayerRows}
@@ -496,30 +519,6 @@ export const TeamDetails = React.memo(
 
           {effectiveContentTab === "setters" && (
             <InspectorTabContainer tight>
-              <CompactKpiStrip
-                theme={theme}
-                items={[
-                  {
-                    label: "Impact",
-                    value: setterStats.impact,
-                    hintTitle: STAT_DEFINITIONS.teamImpact.title,
-                    hint: STAT_DEFINITIONS.teamImpact.description,
-                  },
-                  {
-                    label: "Sets",
-                    value: setterStats.sets,
-                    hintTitle: STAT_DEFINITIONS.sets.title,
-                    hint: STAT_DEFINITIONS.sets.description,
-                  },
-                  {
-                    label: "Setters",
-                    value: setters.length,
-                    hintTitle: STAT_DEFINITIONS.teamSetters.title,
-                    hint: STAT_DEFINITIONS.teamSetters.description,
-                  },
-                ]}
-              />
-
               {setterTuples.length > 0 ? (
                 <ASRRankList
                   athletes={setterTuples}

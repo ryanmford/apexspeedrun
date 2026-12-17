@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { splitLocationParts } from "../../components/common/ASRSubmitModal";
 import {
-  COURSE_RATING_TIERS,
-  composeCourseRating,
-  decomposeCourseRating,
+  DEFAULT_PROPOSED_COURSE_LEVEL,
+  LEVEL_TIER_PRESETS,
+  normalizeProposedCourseLevel,
+  normalizeProposedCourseRatingString,
 } from "../../components/common/submit/types";
 import { processLiveFeedData, processSetListData } from "../asr-data";
 import { cleanNumeric, normalizeName } from "../asr-utils";
@@ -49,10 +50,10 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
     it("gates PENDING courses and ⏳/❌ runs out of leaderboards while recording CRS-* and RUN-* statuses", () => {
       const setsCsv = [
         "Course,Open?,2026?,All-Time?,City,Country,Coordinates,Rating,Type,Start,Leads,Course rules,Run ID",
-        "APEX DENVER SPRINT,YES,YES,YES,Denver,USA,\"39.739200, -104.990300\",🔵,Street,open,Ryan Ford,https://youtu.be/dQw4w9WgXcQ,",
-        "RED ROCKS DEMO (PENDING),PENDING,PENDING,PENDING,Morrison,USA,\"39.665400, -105.205700\",⚫,Park,open,Ryan Ford,https://drive.google.com/file/d/1234567890abcdef/view,CRS-DEMO22",
-        "CIVIC RAIL SPRINT (PENDING),PENDING,PENDING,PENDING,Denver,USA,\"39.739500, -104.988900\",🔵➕,Street,open,Taylor Carpenter,https://youtu.be/abcdefghijk,CRS-OFFC11",
-        "APPROVED DEMO PARK,YES,YES,YES,Boulder,USA,\"40.015000, -105.270500\",🟢,Park,open,Ryan Ford,https://youtu.be/11223344556,CRS-DEMO99",
+        "APEX DENVER SPRINT,YES,YES,YES,Denver,USA,\"39.739200, -104.990300\",55,Street,open,Ryan Ford,https://youtu.be/dQw4w9WgXcQ,",
+        "RED ROCKS DEMO (PENDING),PENDING,PENDING,PENDING,Morrison,USA,\"39.665400, -105.205700\",88,Park,open,Ryan Ford,https://drive.google.com/file/d/1234567890abcdef/view,CRS-DEMO22",
+        "CIVIC RAIL SPRINT (PENDING),PENDING,PENDING,PENDING,Denver,USA,\"39.739500, -104.988900\",65,Street,open,Taylor Carpenter,https://youtu.be/abcdefghijk,CRS-OFFC11",
+        "APPROVED DEMO PARK,YES,YES,YES,Boulder,USA,\"40.015000, -105.270500\",25,Park,open,Ryan Ford,https://youtu.be/11223344556,CRS-DEMO99",
       ].join("\n");
 
       const setStatuses: Record<string, import("../../types").SubmissionStatusEntry> = {};
@@ -368,11 +369,25 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
       expect(hasCommaSeparatedToken(val, "Concrete")).toBe(false);
     });
 
-    it("round-trips all 9 canonical course difficulty ratings through the 3+3 base/modifier decomposition", () => {
-      for (const tier of COURSE_RATING_TIERS) {
-        const { base, modifier } = decomposeCourseRating(tier.value);
-        expect(composeCourseRating(base, modifier)).toBe(tier.value);
+    it("normalizes 1–100 proposed course levels across all 5 tier presets and migrates legacy emoji drafts", () => {
+      expect(DEFAULT_PROPOSED_COURSE_LEVEL).toBe("50");
+      expect(LEVEL_TIER_PRESETS.map((t) => t.label)).toEqual([
+        "ENTRY",
+        "CORE",
+        "SOLID",
+        "HARD",
+        "APEX",
+      ]);
+      for (const preset of LEVEL_TIER_PRESETS) {
+        expect(normalizeProposedCourseLevel(String(preset.midpoint))).toBe(
+          preset.midpoint,
+        );
       }
+      expect(normalizeProposedCourseLevel("9")).toBe(9);
+      expect(normalizeProposedCourseLevel("100")).toBe(100);
+      expect(normalizeProposedCourseRatingString("")).toBe("50");
+      expect(normalizeProposedCourseRatingString("🔵")).toBe("55");
+      expect(normalizeProposedCourseRatingString("⚫➕")).toBe("96");
     });
 
     it("defaults unhydrated submit capabilities optimistically to directUpload: true and enforces cold-start-tolerant timeouts", () => {

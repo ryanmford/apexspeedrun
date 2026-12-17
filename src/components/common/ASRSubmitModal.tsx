@@ -68,7 +68,11 @@ import {
 import { SubmitCourseForm } from "./submit/SubmitCourseForm";
 import { SubmitReceiptsSection } from "./submit/SubmitReceiptsSection";
 import { SubmitRunForm } from "./submit/SubmitRunForm";
-import type { VideoMetaDetected } from "./submit/types";
+import {
+  DEFAULT_PROPOSED_COURSE_LEVEL,
+  normalizeProposedCourseRatingString,
+  type VideoMetaDetected,
+} from "./submit/types";
 
 export function splitLocationParts(raw: string): {
   city: string;
@@ -190,7 +194,7 @@ export function ASRSubmitModal() {
   const [locationInput, setLocationInput] = useState("");
   const [courseType, setCourseType] = useState("Street");
   const [startType, setStartType] = useState<"open" | "closed">("open");
-  const [rating, setRating] = useState("🔵");
+  const [rating, setRating] = useState(DEFAULT_PROPOSED_COURSE_LEVEL);
   const [leadSetters, setLeadSetters] = useState("");
   const [assistantSetters, setAssistantSetters] = useState("");
   const [dateSet, setDateSet] = useState(() => formatLocalIsoDate());
@@ -459,7 +463,7 @@ export function ASRSubmitModal() {
         setLocationInput(combinedLoc);
         setCourseType(savedDraft?.courseType || "Street");
         setStartType(savedDraft?.startType || "open");
-        setRating(savedDraft?.rating || "🔵");
+        setRating(normalizeProposedCourseRatingString(savedDraft?.rating));
         setLengthM(savedDraft?.lengthM || "");
         setElevationM(savedDraft?.elevationM || "");
         setTextures(savedDraft?.textures || "");
@@ -626,7 +630,7 @@ export function ASRSubmitModal() {
       setLocationInput(combinedLoc);
       setCourseType(savedDraft.courseType || "Street");
       setStartType(savedDraft.startType || "open");
-      setRating(savedDraft.rating || "🔵");
+      setRating(normalizeProposedCourseRatingString(savedDraft.rating));
       setLengthM(savedDraft.lengthM || "");
       setElevationM(savedDraft.elevationM || "");
       setTextures(savedDraft.textures || "");
@@ -670,7 +674,7 @@ export function ASRSubmitModal() {
     setLocationInput("");
     setCourseType("Street");
     setStartType("open");
-    setRating("🔵");
+    setRating(DEFAULT_PROPOSED_COURSE_LEVEL);
     setLeadSetters(defaultName);
     setAssistantSetters("");
     setFirstRunner(defaultName);
@@ -734,7 +738,7 @@ export function ASRSubmitModal() {
       country: loc.country,
       courseType,
       startType,
-      rating,
+      rating: normalizeProposedCourseRatingString(rating),
       lengthM,
       elevationM,
       textures,
@@ -1239,6 +1243,7 @@ export function ASRSubmitModal() {
     try {
       let finalRunId = runId;
       let finalVideoUrl = videoCheck.normalizedUrl;
+      const normalizedCourseRating = normalizeProposedCourseRatingString(rating);
 
       if (isDirectWebhookMode()) {
         const directUrl = getDirectAppsScriptUrl();
@@ -1262,7 +1267,7 @@ export function ASRSubmitModal() {
             country: loc.country,
             coordinates: coords.formatted,
             googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}`,
-            rating,
+            rating: normalizedCourseRating,
             type: courseType,
             startType,
             lengthM: lengthM.trim(),
@@ -1301,7 +1306,7 @@ export function ASRSubmitModal() {
             country: loc.country,
             courseType,
             startType,
-            rating,
+            rating: normalizedCourseRating,
             lengthM: lengthM.trim(),
             elevationM: elevationM.trim(),
             textures: textures.trim(),
@@ -1357,7 +1362,7 @@ export function ASRSubmitModal() {
         stateProv: loc.stateProv || undefined,
         country: loc.country,
         coordinates: coords.formatted,
-        rating,
+        rating: normalizedCourseRating,
         courseType,
         startType,
         leadSetters: effectiveLeadSetters,
@@ -1520,7 +1525,7 @@ export function ASRSubmitModal() {
         );
         setCourseType(r.courseType || "Street");
         setStartType(r.startType === "closed" ? "closed" : "open");
-        setRating(r.rating || "🔵");
+        setRating(normalizeProposedCourseRatingString(r.rating));
         setLeadSetters(r.leadSetters || r.playerName || "");
         setAssistantSetters(r.assistantSetters || "");
         setDateSet(r.date || formatLocalIsoDate());

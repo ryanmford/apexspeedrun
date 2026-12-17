@@ -627,7 +627,9 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(searchSrc).toContain('label: "ASR Video Lab"');
     expect(searchSrc).not.toContain("Apex Video Lab");
     expect(footerSrc).toContain("ASR Video Lab");
-    expect(courseDetailsSrc).toContain(">ASR Video Lab</span>");
+    expect(courseDetailsSrc).not.toContain('aria-label="Open in ASR Video Lab"');
+    expect(courseDetailsSrc).not.toContain(">Lab</span>");
+    expect(courseDetailsSrc).toContain(">Map</span>");
     expect(submitModalSrc).toContain("Frame-time clip in ASR Video Lab");
   });
 

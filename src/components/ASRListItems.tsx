@@ -67,6 +67,8 @@ export interface ASRListItemStat {
   value?: React.ReactNode;
   label?: string;
   color?: string;
+  width?: string;
+  valueClassName?: string;
 }
 
 export interface ASRListItemProps {
@@ -75,6 +77,7 @@ export interface ASRListItemProps {
   subtitle?: React.ReactNode;
   variant?: "hairline";
   stats?: ASRListItemStat[];
+  statsLayout?: "stacked" | "columns";
   videoUrl?: string | null;
   videoTitle?: string;
   icon?: React.ReactNode;
@@ -96,6 +99,7 @@ export const ASRListItem = React.memo(
     title,
     subtitle,
     stats = [],
+    statsLayout = "stacked",
     videoUrl,
     videoTitle,
     icon,
@@ -234,39 +238,76 @@ export const ASRListItem = React.memo(
         </div>
 
         <div className="relative z-10 pointer-events-none flex items-center shrink-0">
-          <div
-            className={cn(
-              "flex flex-col items-end justify-center text-right",
-              isCompact ? "min-w-[54px]" : "min-w-[58px] sm:min-w-[76px]",
-            )}
-          >
-            {(stats || []).map((s: { value?: React.ReactNode }, idx: number) => (
-              <span
-                key={idx}
-                className={cn(
-                  THEME.VALUE,
-                  "tabular-nums text-right leading-tight",
-                  idx === 0
-                    ? cn(
-                        isCompact
-                          ? "text-[14px] tracking-tight"
-                          : "text-[14px] sm:text-[16px] tracking-tight",
-                        s.value !== undefined && s.value !== null && s.value !== ""
-                          ? accentColor
-                          : "opacity-30",
-                      )
-                    : cn(
-                        "text-[11px] font-bold mt-0.5",
-                        theme === "dark" ? "text-zinc-400" : "text-zinc-500",
-                      ),
-                )}
-              >
-                {s.value !== undefined && s.value !== null && s.value !== ""
-                  ? s.value
-                  : "—"}
-              </span>
-            ))}
-          </div>
+          {statsLayout === "columns" ? (
+            <div className="flex items-center shrink-0">
+              {(stats || []).map((s, idx: number) => (
+                <div
+                  key={idx}
+                  className={cn(
+                    "flex items-center justify-end text-right shrink-0",
+                    s.width
+                      ? s.width
+                      : isCompact
+                        ? "min-w-[54px]"
+                        : "min-w-[58px] sm:min-w-[76px]",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      THEME.VALUE,
+                      "tabular-nums text-right leading-tight",
+                      isCompact
+                        ? "text-[14px] tracking-tight"
+                        : "text-[14px] sm:text-[16px] tracking-tight",
+                      s.value !== undefined && s.value !== null && s.value !== ""
+                        ? accentColor
+                        : "opacity-30",
+                      s.valueClassName,
+                    )}
+                  >
+                    {s.value !== undefined && s.value !== null && s.value !== ""
+                      ? s.value
+                      : "—"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              className={cn(
+                "flex flex-col items-end justify-center text-right",
+                isCompact ? "min-w-[54px]" : "min-w-[58px] sm:min-w-[76px]",
+              )}
+            >
+              {(stats || []).map((s, idx: number) => (
+                <span
+                  key={idx}
+                  className={cn(
+                    THEME.VALUE,
+                    "tabular-nums text-right leading-tight",
+                    idx === 0
+                      ? cn(
+                          isCompact
+                            ? "text-[14px] tracking-tight"
+                            : "text-[14px] sm:text-[16px] tracking-tight",
+                          s.value !== undefined && s.value !== null && s.value !== ""
+                            ? accentColor
+                            : "opacity-30",
+                        )
+                      : cn(
+                          "text-[11px] font-bold mt-0.5",
+                          theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+                        ),
+                    s.valueClassName,
+                  )}
+                >
+                  {s.value !== undefined && s.value !== null && s.value !== ""
+                    ? s.value
+                    : "—"}
+                </span>
+              ))}
+            </div>
+          )}
 
           {showVideoIcon && (
             <div className="flex items-center justify-center shrink-0 ml-1 w-11">

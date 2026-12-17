@@ -568,7 +568,6 @@ export const RegionDetails = React.memo(
       >
         <ProfileHeader
           theme={theme}
-          noBorder
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{finalFlag}</span>
@@ -597,49 +596,47 @@ export const RegionDetails = React.memo(
               </div>
             ) : undefined
           }
+          extra={
+            <CompactKpiStrip
+              theme={theme}
+              items={[
+                {
+                  label: "Players",
+                  value: regionalPlayers.length,
+                  hintTitle: "Regional Players",
+                  hint:
+                    rankedRegionalCount < regionalPlayers.length
+                      ? `${rankedRegionalCount} ranked · ${regionalPlayers.length - rankedRegionalCount} unranked (UR). Players from or competing on courses in this region.`
+                      : "Players from or competing on courses in this region.",
+                  active: uiTab === "players",
+                  onClick: () => handleTabChange("players"),
+                },
+                {
+                  label: "Courses",
+                  value: regionalCourses.length,
+                  hintTitle: STAT_DEFINITIONS.regionCourses.title,
+                  hint: STAT_DEFINITIONS.regionCourses.description,
+                  active: uiTab === "courses",
+                  onClick: () => handleTabChange("courses"),
+                },
+                {
+                  label: "Runs",
+                  value: totalRegionalRuns,
+                  hintTitle: STAT_DEFINITIONS.regionRuns.title,
+                  hint: STAT_DEFINITIONS.regionRuns.description,
+                },
+              ]}
+            />
+          }
         />
-
-        {/* Above-the-fold Regional KPI Strip */}
-        <div className="px-4 pb-3">
-          <CompactKpiStrip
-            theme={theme}
-            items={[
-              {
-                label: "Players",
-                value: regionalPlayers.length,
-                hintTitle: "Regional Players",
-                hint:
-                  rankedRegionalCount < regionalPlayers.length
-                    ? `${rankedRegionalCount} ranked · ${regionalPlayers.length - rankedRegionalCount} unranked (UR). Players from or competing on courses in this region.`
-                    : "Players from or competing on courses in this region.",
-                active: uiTab === "players",
-                onClick: () => handleTabChange("players"),
-              },
-              {
-                label: "Courses",
-                value: regionalCourses.length,
-                hintTitle: STAT_DEFINITIONS.regionCourses.title,
-                hint: STAT_DEFINITIONS.regionCourses.description,
-                active: uiTab === "courses",
-                onClick: () => handleTabChange("courses"),
-              },
-              {
-                label: "Runs",
-                value: totalRegionalRuns,
-                hintTitle: STAT_DEFINITIONS.regionRuns.title,
-                hint: STAT_DEFINITIONS.regionRuns.description,
-              },
-            ]}
-          />
-        </div>
 
         {/* Single Sticky Tab Bar */}
         <div
           className={cn(
-            "flex items-center justify-center border-y sticky -top-px z-30 transition-colors py-2 px-4",
+            "flex items-center justify-center border-b sticky -top-px z-30 transition-colors py-2 px-4",
             isDark
-              ? "border-white/[0.06] bg-[#030303]"
-              : "border-black/[0.06] bg-white",
+              ? "border-white/[0.08] bg-[#030303]"
+              : "border-black/[0.08] bg-white",
           )}
         >
           <InspectorSegmentedControl

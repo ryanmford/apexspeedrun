@@ -43,6 +43,8 @@ import {
   cn,
   createSlug,
   formatLocation,
+  getCourseRating,
+  getCourseTierConfig,
   normalizeForSearch,
   normalizeName,
   rankSearchMatch,
@@ -704,11 +706,14 @@ export const ASRGlobalSearch = React.memo(
       const matchedCourses = masterCourseList
         .filter((c) => {
           if (isSingleChar) return matchesSingleCharPrefix(c.name, c.city);
-          const key =
+          const lvl = getCourseRating(c);
+          const tierTag = lvl > 0 ? `lvl ${lvl} ${getCourseTierConfig(lvl).tierName}` : "";
+          const baseKey =
             c.searchKey ||
             normalizeForSearch(
               `${c.name} ${c.city || ""} ${c.stateProv || ""} ${c.country || ""}`,
             );
+          const key = tierTag ? `${baseKey} ${normalizeForSearch(tierTag)}` : baseKey;
           return searchTerms.every((term) => key.includes(term));
         })
         .sort((a, b) => {
@@ -721,11 +726,18 @@ export const ASRGlobalSearch = React.memo(
         });
 
       matchedCourses.slice(0, 10).forEach((c) => {
+        const lvl = getCourseRating(c);
+        const tier = getCourseTierConfig(lvl);
+        const metaParts = [
+          lvl > 0 ? `LVL ${lvl} ${tier.tierName}` : null,
+          `${c.totalAllTimeRuns || 0} runs`,
+          c.city || null,
+        ].filter(Boolean);
         out.push({
           id: `course-${c.name}`,
           section: "Courses",
           label: c.name,
-          meta: `${c.totalAllTimeRuns || 0} runs${c.city ? ` · ${c.city}` : ""}`,
+          meta: metaParts.join(" · "),
           icon: <MapPin size={15} className="text-orange-500" />,
           prefetchCourseName: c.name,
           onSelect: () =>

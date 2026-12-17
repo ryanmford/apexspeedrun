@@ -7,7 +7,12 @@ import type {
 } from "geojson";
 import type { CourseData } from "../../../types";
 import { computeDistanceKm } from "../../../lib/geo-utils";
-import { parseCourseDifficulty } from "../../../lib/asr-utils";
+import {
+  getCourseRating,
+  getCourseTierConfig,
+  parseCourseRatingRangesList,
+  type CourseRatingTierId,
+} from "../../../lib/asr-utils";
 
 export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
@@ -371,7 +376,13 @@ export function resolveClusterClickCamera(
   };
 }
 
-export type CourseDifficultyTier = "all" | "green" | "blue" | "black";
+export type CourseDifficultyTier =
+  | "all"
+  | CourseRatingTierId
+  | "green"
+  | "blue"
+  | "black"
+  | string;
 export type CourseDistanceTier = "all" | "short" | "mid" | "long";
 
 export interface CourseDnaFilterState {
@@ -408,31 +419,11 @@ export function parseCourseMeters(raw?: string | number | null): number {
 }
 
 export function getCourseDifficultyTier(
-  raw?: string | null,
-): Exclude<CourseDifficultyTier, "all"> | null {
-  if (!raw) return null;
-  const trimmed = String(raw).trim();
-  if (!trimmed || trimmed === "-" || trimmed.toUpperCase() === "N/A") {
-    return null;
-  }
-  const normalized = parseCourseDifficulty(trimmed);
-  const numeric = parseFloat(normalized);
-  if (Number.isFinite(numeric) && numeric > 0) {
-    if (numeric < 4) return "green";
-    if (numeric < 7) return "blue";
-    return "black";
-  }
-  const lower = trimmed.toLowerCase();
-  if (lower.includes("green") || lower.includes("🟢")) return "green";
-  if (lower.includes("blue") || lower.includes("🔵")) return "blue";
-  if (
-    lower.includes("black") ||
-    lower.includes("⚫") ||
-    lower.includes("red")
-  ) {
-    return "black";
-  }
-  return null;
+  raw?: string | number | null,
+): CourseRatingTierId | null {
+  const rating = getCourseRating(raw);
+  if (rating <= 0) return null;
+  return getCourseTierConfig(rating).id;
 }
 
 export function courseHasRulesVideo(course: Partial<CourseData>): boolean {
@@ -461,8 +452,12 @@ export function matchesCourseDnaFilter(
   if (filter.hasVideo && !courseHasRulesVideo(course)) {
     return false;
   }
-  if (filter.difficulty !== "all") {
-    if (getCourseDifficultyTier(course.difficulty) !== filter.difficulty) {
+  if (filter.difficulty && filter.difficulty !== "all") {
+    const ranges = parseCourseRatingRangesList(filter.difficulty);
+    if (ranges.length === 0) return false;
+    const rating = getCourseRating(course);
+    if (rating <= 0) return false;
+    if (!ranges.some((r) => rating >= r.min && rating <= r.max)) {
       return false;
     }
   }

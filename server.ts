@@ -22,7 +22,11 @@ import {
   shouldIncludeFrameAncestorsForHost,
   isPrivateOrLoopbackHost,
 } from "./src/lib/server-utils.ts";
-import { createTimeoutSignal, fixCountryEntity } from "./src/lib/asr-utils.ts";
+import {
+  createTimeoutSignal,
+  fixCountryEntity,
+  getCourseRating,
+} from "./src/lib/asr-utils.ts";
 import { validateSheetCsvPayload } from "./src/lib/asr-snapshot.ts";
 import {
   injectMetaTags,
@@ -1912,7 +1916,7 @@ async function startServer() {
       flag,
       coordinates: coords.formatted,
       googleMapsUrl,
-      rating: sanitizeSheetCell(body.rating, 16) || "🔵",
+      rating: String(getCourseRating(sanitizeSheetCell(body.rating, 16)) || 50),
       type: sanitizeSheetCell(body.courseType || body.type, 40) || "Street",
       startType,
       lengthM: sanitizeSheetCell(body.lengthM, 16),

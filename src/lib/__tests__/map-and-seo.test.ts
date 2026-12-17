@@ -975,15 +975,17 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     const yt = resolveVideoEmbed("https://www.youtube.com/watch?v=abcDEF12345");
     expect(yt?.src).toContain("enablejsapi=1");
 
-    // Numeric 1..9 difficulty mapping from parseCourseDifficulty + raw label fallbacks
-    expect(getCourseDifficultyTier("2")).toBe("green");
-    expect(getCourseDifficultyTier("5")).toBe("blue");
-    expect(getCourseDifficultyTier("8")).toBe("black");
-    expect(getCourseDifficultyTier("Blue+")).toBe("blue");
+    // Numeric 1..100 course rating tiers + legacy label fallbacks
+    expect(getCourseDifficultyTier("9")).toBe("1-19");
+    expect(getCourseDifficultyTier("35")).toBe("20-39");
+    expect(getCourseDifficultyTier("55")).toBe("40-59");
+    expect(getCourseDifficultyTier("65")).toBe("60-79");
+    expect(getCourseDifficultyTier("97")).toBe("80-100");
+    expect(getCourseDifficultyTier("Blue+")).toBe("60-79");
 
     const bountySprint: CourseData = {
       name: "TIVOLI SPRINT",
-      difficulty: "5",
+      difficulty: "55",
       length: "24 m",
       demoVideo: "https://youtu.be/abcDEF12345",
       bountyAmount: "$250",
@@ -991,13 +993,30 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     };
     const marathonUnsponsored: CourseData = {
       name: "RED ROCKS TRAVERSE",
-      difficulty: "8",
+      difficulty: "88",
       length: "92m",
       demoVideo: "",
       bountyAmount: "",
       parsedCoords: [39.665, -105.205],
     };
 
+    expect(
+      matchesCourseDnaFilter(bountySprint, {
+        difficulty: "40-59",
+        distance: "short",
+        hasVideo: true,
+        hasBounty: true,
+      }),
+    ).toBe(true);
+    // Multi-tier selection & legacy URL param compatibility
+    expect(
+      matchesCourseDnaFilter(bountySprint, {
+        difficulty: "40-59,80-100",
+        distance: "short",
+        hasVideo: true,
+        hasBounty: true,
+      }),
+    ).toBe(true);
     expect(
       matchesCourseDnaFilter(bountySprint, {
         difficulty: "blue",
@@ -1008,7 +1027,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     ).toBe(true);
     expect(
       matchesCourseDnaFilter(marathonUnsponsored, {
-        difficulty: "blue",
+        difficulty: "40-59",
         distance: "all",
         hasVideo: false,
         hasBounty: false,
@@ -1016,7 +1035,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     ).toBe(false);
     expect(
       matchesCourseDnaFilter(marathonUnsponsored, {
-        difficulty: "black",
+        difficulty: "80-100",
         distance: "long",
         hasVideo: false,
         hasBounty: false,
@@ -1132,7 +1151,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
       "utf-8",
     );
-    expect(courseDetailsSrc).toContain("/lab");
+    expect(courseDetailsSrc).not.toContain("/lab");
     expect(courseDetailsSrc).not.toContain("/studio");
     expect(courseDetailsSrc).not.toContain("/admin/annotator");
   });
@@ -1644,10 +1663,11 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(formatCourseDifficulty("")).toBeNull();
     expect(formatCourseDifficulty("-")).toBeNull();
     expect(formatCourseDifficulty("NONE")).toBeNull();
-    expect(formatCourseDifficulty("5")).toBe("🔵 Blue (5/9)");
-    expect(formatCourseDifficulty("5", { withEmoji: false })).toBe("Blue (5/9)");
-    expect(formatCourseDifficulty("Blue+", { withEmoji: false })).toBe("Blue+ (6/9)");
-    expect(formatCourseDifficulty("9")).toBe("⚫ Black+ (9/9)");
+    expect(formatCourseDifficulty("9")).toBe("LVL 9 · ENTRY");
+    expect(formatCourseDifficulty("55")).toBe("LVL 55 · SOLID");
+    expect(formatCourseDifficulty("55", { compact: true })).toBe("LVL 55 SOLID");
+    expect(formatCourseDifficulty("Blue+", { withEmoji: false })).toBe("LVL 65 · HARD");
+    expect(formatCourseDifficulty("97")).toBe("LVL 97 · APEX");
 
     const cssSrc = fs.readFileSync(
       path.join(root, "src", "index.css"),
@@ -2487,5 +2507,56 @@ describe("SPEED-104 ASRLiveTicker athlete-first Rank+Time pills, trailing video 
     expect(singleEntries[3].courseName).toBe("WACK");
     expect(singleEntries[3].badgeText).toBe("NEW COURSE");
   });
+
+  it("unifies entity inspector ProfileHeader hierarchy with 16:9 top course video stage, above-the-fold KPI strips, flush sponsor banner, and null-safe undated sorting [SPEED-106]", () => {
+    const root = path.resolve(__dirname, "..", "..", "..");
+    const courseSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
+      "utf-8",
+    );
+    const playerSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "PlayerDetails.tsx"),
+      "utf-8",
+    );
+    const teamSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "TeamDetails.tsx"),
+      "utf-8",
+    );
+    const regionSrc = fs.readFileSync(
+      path.join(root, "src", "components", "inspector", "RegionDetails.tsx"),
+      "utf-8",
+    );
+
+    // CourseDetails: 16:9 aspect-video stage sits inside ProfileHeader before Submit/Map actions & CompactKpiStrip,
+    // while paid ASRPatronPill renders as a flush hairline banner below ProfileHeader.
+    const headerIdx = courseSrc.indexOf("<ProfileHeader");
+    const videoStageIdx = courseSrc.indexOf("aspect-video");
+    const submitActionIdx = courseSrc.indexOf("onClick={handleOpenSubmit}");
+    const kpiStripIdx = courseSrc.indexOf("<CompactKpiStrip");
+    const patronBannerIdx = courseSrc.indexOf("<ASRPatronPill");
+
+    expect(headerIdx).toBeGreaterThan(-1);
+    expect(videoStageIdx).toBeGreaterThan(headerIdx);
+    expect(submitActionIdx).toBeGreaterThan(videoStageIdx);
+    expect(kpiStripIdx).toBeGreaterThan(submitActionIdx);
+    expect(patronBannerIdx).toBeGreaterThan(kpiStripIdx);
+    expect(courseSrc).toContain("isBanner");
+
+    // Player, Team, and Region inspectors all render CompactKpiStrip inside ProfileHeader above a single border-b sticky tab bar
+    for (const src of [playerSrc, teamSrc, regionSrc]) {
+      const pHeaderIdx = src.indexOf("<ProfileHeader");
+      const pKpiIdx = src.indexOf("<CompactKpiStrip");
+      const stickyBarIdx = src.indexOf("sticky -top-px");
+      expect(pHeaderIdx).toBeGreaterThan(-1);
+      expect(pKpiIdx).toBeGreaterThan(pHeaderIdx);
+      expect(stickyBarIdx).toBeGreaterThan(pKpiIdx);
+    }
+
+    // Undated runs/sets sink below real dated entries in both asc & desc sorts (never treated as 1970 epoch 0)
+    expect(courseSrc).toContain("if (a.dateMs === null && b.dateMs !== null) return 1;");
+    expect(playerSrc).toContain("if (!aDate) return 1;");
+    expect(playerSrc).toContain("if (aMs === null) return 1;");
+  });
 });
+
 
