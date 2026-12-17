@@ -388,6 +388,7 @@ export const HomeView = React.memo(() => {
         <ASRLiveTicker
           theme={theme}
           onEntityClick={navigateToEntity}
+          onPlayVideo={setPlayingVideoUrl}
         />
       </div>
 

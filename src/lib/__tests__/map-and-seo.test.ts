@@ -2270,3 +2270,222 @@ describe("SPEED-070 deep-link priming, cold-boot store preservation, feedOrder t
     }
   });
 });
+
+describe("SPEED-104 ASRLiveTicker athlete-first Rank+Time pills, trailing video proof & chronological NEW COURSE interleaving", () => {
+  it("maps rank tiers (#1..#11+), strips LQ & city bloat, suppresses 🏳️ fallback flags, and interleaves NEW COURSE entries monotonically", async () => {
+    const {
+      buildLiveTickerEntries,
+      resolveRunTickerBadgeStyle,
+    } = await import("../../components/common/ASRLiveTicker");
+
+    expect(resolveRunTickerBadgeStyle(true, 1).tier).toBe("cr");
+    expect(resolveRunTickerBadgeStyle(false, 2).tier).toBe("podium");
+    expect(resolveRunTickerBadgeStyle(false, 3).tier).toBe("podium");
+    expect(resolveRunTickerBadgeStyle(false, 4).tier).toBe("top5");
+    expect(resolveRunTickerBadgeStyle(false, 5).tier).toBe("top5");
+    expect(resolveRunTickerBadgeStyle(false, 8).tier).toBe("top10");
+    expect(resolveRunTickerBadgeStyle(false, 12).tier).toBe("finish");
+
+    const masterCourses = [
+      {
+        name: "MANDOVI",
+        city: "PANAJI",
+        country: "INDIA",
+        flag: "🇮🇳",
+        dateSet: "2026-12-06",
+        leadSetters: "Sudipta Mondal, Ryan Ford",
+        length: "44m",
+        demoVideo: "https://example.com/mandovi-rules.mp4",
+      },
+      {
+        name: "MYSTERY",
+        city: "UNKNOWN",
+        country: "UNKNOWN",
+        flag: "🏳️",
+        dateSet: "2026-11-26",
+        leadSetters: [],
+        setter: "Ryan Ford",
+      },
+      {
+        name: "WACK",
+        city: "CHILLIWACK",
+        country: "CANADA",
+        flag: "🇨🇦",
+        dateSet: "2026-11-25",
+        setter: "Local Community",
+      },
+      {
+        name: "ANCIENT",
+        city: "DENVER",
+        country: "USA",
+        flag: "🇺🇸",
+        dateSet: "2024-01-10",
+        setter: "Ryan Ford",
+      },
+    ];
+
+    const recentFeed = [
+      {
+        id: "f-1",
+        name: "Namya Desai",
+        courseName: "MANDOVI",
+        course: { name: "MANDOVI", city: "PANAJI", flag: "🇮🇳" },
+        result: "12.61s",
+        time: 12.61,
+        videoUrl: "https://drive.google.com/file/d/abc/view",
+        isCR: true,
+        rank: 1,
+        fireCount: 0,
+        timeString: "2026-12-06",
+      },
+      // Slower warm-up attempt by the same player on the same course & day should deduplicate
+      {
+        id: "f-1-warmup",
+        name: "Namya Desai",
+        courseName: "MANDOVI",
+        course: { name: "MANDOVI", city: "PANAJI", flag: "🇮🇳" },
+        result: "13.40",
+        time: 13.4,
+        videoUrl: "",
+        isCR: false,
+        rank: 2,
+        fireCount: 0,
+        timeString: "2026-12-06",
+      },
+      {
+        id: "f-2",
+        name: "Aditya Priolkar",
+        courseName: "MANDOVI",
+        course: { name: "MANDOVI", city: "PANAJI", flag: "🇮🇳" },
+        result: "15.73",
+        time: 15.73,
+        videoUrl: "javascript:alert(1)",
+        isCR: false,
+        rank: 4,
+        fireCount: 1,
+        timeString: "2026-11-20",
+      },
+    ];
+
+    const { entries, singleEntries } = buildLiveTickerEntries({
+      recentFeed,
+      masterCourseList: masterCourses,
+      atMet: {
+        sudiptamondal: {
+          pKey: "sudiptamondal",
+          name: "Sudipta Mondal",
+          gender: "M",
+          rating: 95,
+          runs: 10,
+          flag: "🇮🇳",
+        },
+        ryanford: {
+          pKey: "ryanford",
+          name: "Ryan Ford",
+          gender: "M",
+          rating: 92,
+          runs: 25,
+          flag: "🇺🇸",
+        },
+      },
+    });
+
+    expect(
+      singleEntries.map((e) => `${e.kind}:${e.courseName}:${e.timeString}`),
+    ).toEqual([
+      "set:MANDOVI:2026-12-06",
+      "run:MANDOVI:2026-12-06",
+      "set:MYSTERY:2026-11-26",
+      "set:WACK:2026-11-25",
+      "run:MANDOVI:2026-11-20",
+    ]);
+
+    // Multi-setter attribution + NEW COURSE badge + course video
+    expect(singleEntries[0].personName).toBe("SUDIPTA MONDAL");
+    expect(singleEntries[0].extraPersonCount).toBe(1);
+    expect(singleEntries[0].personEntityType).toBe("setter");
+    expect(singleEntries[0].badgeText).toBe("NEW COURSE");
+    expect(singleEntries[0].badgeStyle.tier).toBe("course");
+    expect(singleEntries[0].videoUrl).toBe(
+      "https://example.com/mandovi-rules.mp4",
+    );
+
+    // Athlete-first run formatting with " · " after medal emoji ("🥇 · 12.61"), no LQ, no city bloat, no trailing 's'
+    expect(singleEntries[1].personName).toBe("NAMYA DESAI");
+    expect(singleEntries[1].courseName).toBe("MANDOVI");
+    expect(singleEntries[1].badgeText).toBe("🥇 · 12.61");
+    expect(singleEntries[1].videoUrl).toBe(
+      "https://drive.google.com/file/d/abc/view",
+    );
+
+    // Empty leadSetters: [] falls back cleanly to setter ("Ryan Ford") and strips "🏳️" unknown flag
+    expect(singleEntries[2].personName).toBe("RYAN FORD");
+    expect(singleEntries[2].courseFlag).toBe("");
+
+    // Local Community setter stays non-linkable; rank >= 4 prints "#4 · 15.73 🔥" with top5 tier
+    expect(singleEntries[3].personEntityType).toBeNull();
+    expect(singleEntries[3].badgeText).toBe("NEW COURSE");
+    expect(singleEntries[4].badgeText).toBe("#4 · 15.73 🔥");
+    expect(singleEntries[4].badgeStyle.tier).toBe("top5");
+    expect(singleEntries[4].videoUrl).toBe("");
+
+    // GPU marquee track extends past MIN_LOOP_ITEMS (20) with unique keys
+    expect(entries.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(entries.map((e) => e.key)).size).toBe(entries.length);
+  });
+
+  it("curates single-day jam clusters above 12 feed items so podium/video highlights surface and recent NEW COURSE entries are not buried", async () => {
+    const { buildLiveTickerEntries } = await import(
+      "../../components/common/ASRLiveTicker"
+    );
+
+    const jamRuns = Array.from({ length: 18 }, (_, i) => ({
+      id: `jam-${i}`,
+      name: `Runner ${i + 1}`,
+      courseName: "BARRY",
+      course: { name: "BARRY", flag: "🇺🇸" },
+      result: (30 - i * 0.5).toFixed(2),
+      time: 30 - i * 0.5,
+      videoUrl: i === 17 ? "https://example.com/podium.mp4" : "",
+      isCR: false,
+      rank: 19 - i, // jam-17 is rank #2
+      fireCount: 0,
+      timeString: "2026-11-27",
+    }));
+
+    const olderRuns = Array.from({ length: 14 }, (_, i) => ({
+      id: `old-${i}`,
+      name: `Global ${i + 1}`,
+      courseName: `SPOT_${i}`,
+      course: { name: `SPOT_${i}`, flag: "🇯🇵" },
+      result: "10.50",
+      time: 10.5,
+      videoUrl: "",
+      isCR: false,
+      rank: 2,
+      fireCount: 0,
+      timeString: "2026-11-20",
+    }));
+
+    const { singleEntries } = buildLiveTickerEntries({
+      recentFeed: [...jamRuns, ...olderRuns],
+      masterCourseList: [
+        {
+          name: "WACK",
+          country: "CANADA",
+          flag: "🇨🇦",
+          dateSet: "2026-11-25",
+          leadSetters: "Muhammad Baloch",
+        },
+      ],
+    });
+
+    const barryEntries = singleEntries.filter((e) => e.courseName === "BARRY");
+    expect(barryEntries).toHaveLength(3);
+    expect(barryEntries.some((e) => e.personName === "RUNNER 18")).toBe(true);
+    expect(singleEntries[3].kind).toBe("set");
+    expect(singleEntries[3].courseName).toBe("WACK");
+    expect(singleEntries[3].badgeText).toBe("NEW COURSE");
+  });
+});
+
