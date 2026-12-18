@@ -23,7 +23,7 @@ import {
   ShoppingBag,
   Compass,
 } from "lucide-react";
-import { cn, trackEvent } from "../../lib/asr-utils";
+import { ACTIVE_SEASON_LABEL, cn, trackEvent } from "../../lib/asr-utils";
 import {
   getAdoptCourseHref,
   getEligiblePromos,
@@ -807,6 +807,7 @@ export function InspectorSegmentedControl<T extends string>({
   ariaLabel,
   className,
   fullWidth = false,
+  equalWidth = true,
   roleVariant = "group",
   tone = "primary",
   size = "md",
@@ -819,6 +820,7 @@ export function InspectorSegmentedControl<T extends string>({
   ariaLabel: string;
   className?: string;
   fullWidth?: boolean;
+  equalWidth?: boolean;
   roleVariant?: "group" | "tablist";
   tone?: "primary" | "subtle";
   size?: "sm" | "md";
@@ -851,7 +853,11 @@ export function InspectorSegmentedControl<T extends string>({
       aria-label={ariaLabel}
       className={cn(
         "items-center rounded-xl p-0.5 border transition-colors",
-        fullWidth ? "flex w-full" : "inline-flex",
+        fullWidth
+          ? "flex w-full"
+          : equalWidth
+            ? "inline-grid grid-flow-col auto-cols-fr"
+            : "inline-flex",
         highlightUnselected && isUnselected
           ? isDark
             ? "bg-orange-500/10 border-orange-500/65 ring-1 ring-orange-500/35"
@@ -887,10 +893,14 @@ export function InspectorSegmentedControl<T extends string>({
                   ? "px-2.5 sm:px-3"
                   : "px-2 sm:px-3",
               size === "sm"
-                ? "min-h-[44px] sm:min-h-[30px]"
-                : "min-h-[44px] sm:min-h-[36px]",
-              "rounded-[10px] text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
-              fullWidth && "flex-1 min-w-0 flex items-center justify-center",
+                ? "h-[44px] sm:h-[30px]"
+                : "h-[44px] sm:h-[36px]",
+              !fullWidth &&
+                (size === "sm"
+                  ? "min-w-[38px] sm:min-w-[32px]"
+                  : "min-w-[44px] sm:min-w-[36px]"),
+              "flex items-center justify-center rounded-[10px] text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
+              fullWidth && "flex-1 min-w-0",
               isActive
                 ? isSubtle
                   ? isDark
@@ -909,6 +919,118 @@ export function InspectorSegmentedControl<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+export function SeasonSegmentedControl({
+  value,
+  onChange,
+  theme,
+  ariaLabel = "Season",
+  allTimeAriaLabel = "All-Time",
+  seasonAriaLabel = `${ACTIVE_SEASON_LABEL} season`,
+  className,
+  size = "md",
+}: {
+  value: "all-time" | "2026";
+  onChange: (next: "all-time" | "2026") => void;
+  theme: "light" | "dark";
+  ariaLabel?: string;
+  allTimeAriaLabel?: string;
+  seasonAriaLabel?: string;
+  className?: string;
+  size?: "sm" | "md";
+}) {
+  return (
+    <InspectorSegmentedControl<"all-time" | "2026">
+      ariaLabel={ariaLabel}
+      roleVariant="tablist"
+      equalWidth
+      size={size}
+      theme={theme}
+      value={value}
+      onChange={onChange}
+      className={cn("shrink-0", className)}
+      options={[
+        { value: "all-time", label: "ALL-TIME", ariaLabel: allTimeAriaLabel },
+        {
+          value: "2026",
+          label: ACTIVE_SEASON_LABEL,
+          ariaLabel: seasonAriaLabel,
+        },
+      ]}
+    />
+  );
+}
+
+type DivisionSegmentedControlProps =
+  | {
+      includeAll: true;
+      value: "ALL" | "M" | "F" | "";
+      onChange: (next: "ALL" | "M" | "F") => void;
+      theme: "light" | "dark";
+      ariaLabel?: string;
+      highlightUnselected?: boolean;
+      className?: string;
+      size?: "sm" | "md";
+    }
+  | {
+      includeAll?: false;
+      value: "M" | "F" | "";
+      onChange: (next: "M" | "F") => void;
+      theme: "light" | "dark";
+      ariaLabel?: string;
+      highlightUnselected?: boolean;
+      className?: string;
+      size?: "sm" | "md";
+    };
+
+export function DivisionSegmentedControl(props: DivisionSegmentedControlProps) {
+  const {
+    theme,
+    ariaLabel = "Division",
+    highlightUnselected = false,
+    className,
+    size = "md",
+  } = props;
+
+  if (props.includeAll === true) {
+    return (
+      <InspectorSegmentedControl<"ALL" | "M" | "F">
+        ariaLabel={ariaLabel}
+        roleVariant="tablist"
+        equalWidth
+        size={size}
+        theme={theme}
+        value={props.value}
+        onChange={props.onChange}
+        highlightUnselected={highlightUnselected}
+        className={cn("shrink-0", className)}
+        options={[
+          { value: "ALL", label: "ALL", ariaLabel: "All divisions" },
+          { value: "M", label: "M", ariaLabel: "Men's division" },
+          { value: "F", label: "F", ariaLabel: "Women's division" },
+        ]}
+      />
+    );
+  }
+
+  return (
+    <InspectorSegmentedControl<"M" | "F">
+      ariaLabel={ariaLabel}
+      roleVariant="tablist"
+      equalWidth
+      size={size}
+      theme={theme}
+      value={props.value}
+      onChange={props.onChange}
+      highlightUnselected={highlightUnselected}
+      className={cn("shrink-0", className)}
+      options={[
+        { value: "M", label: "M", ariaLabel: "Men's division" },
+        { value: "F", label: "F", ariaLabel: "Women's division" },
+      ]}
+    />
   );
 }
 

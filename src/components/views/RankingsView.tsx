@@ -3,8 +3,10 @@ import { useLocation } from "react-router-dom";
 import { Pin } from "lucide-react";
 import {
   CompactPromoFooter,
+  DivisionSegmentedControl,
   InspectorSegmentedControl,
   InspectorSortMenu,
+  SeasonSegmentedControl,
   type InspectorSortOption,
 } from "../common/ASRPrimitives";
 import { AnimatedListView } from "../common/AnimatedListView";
@@ -961,7 +963,7 @@ export const RankingsView = React.memo(
               {pinnedEntry.rank && pinnedEntry.rank !== "UR"
                 ? ` (#${pinnedEntry.rank})`
                 : !pinnedEntry.inCurrentDiv
-                  ? ` (${pinnedEntry.targetGen === "F" ? "W" : "M"})`
+                  ? ` (${pinnedEntry.targetGen === "F" ? "F" : "M"})`
                   : ""}
             </span>
           </button>
@@ -1028,44 +1030,30 @@ export const RankingsView = React.memo(
         headerControls={
           uiMode === "players" ? (
             <div className="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto shrink-0">
-              <InspectorSegmentedControl
-                options={[
-                  { label: "ALL-TIME", value: "all-time", ariaLabel: "All-Time rankings" },
-                  { label: ACTIVE_SEASON_LABEL, value: "2026", ariaLabel: `${ACTIVE_SEASON_LABEL} season rankings` },
-                ]}
+              <SeasonSegmentedControl
                 value={eventType}
                 onChange={setEventType}
                 theme={theme}
                 ariaLabel="Season filter"
-                roleVariant="tablist"
-                className="shrink-0"
+                allTimeAriaLabel="All-Time rankings"
+                seasonAriaLabel={`${ACTIVE_SEASON_LABEL} season rankings`}
               />
-              <InspectorSegmentedControl
-                options={[
-                  { label: "MEN", value: "M", ariaLabel: "Men's division" },
-                  { label: "WOMEN", value: "F", ariaLabel: "Women's division" },
-                ]}
+              <DivisionSegmentedControl
                 value={uiGen}
                 onChange={handleGenChange}
                 theme={theme}
                 ariaLabel="Gender division"
-                roleVariant="tablist"
-                className="shrink-0"
               />
             </div>
           ) : uiMode === "teams" ? (
             <div className="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto shrink-0">
-              <InspectorSegmentedControl
-                options={[
-                  { label: "ALL-TIME", value: "all-time", ariaLabel: "All-Time team rankings" },
-                  { label: ACTIVE_SEASON_LABEL, value: "2026", ariaLabel: `${ACTIVE_SEASON_LABEL} season team rankings` },
-                ]}
+              <SeasonSegmentedControl
                 value={eventType}
                 onChange={setEventType}
                 theme={theme}
                 ariaLabel="Team season filter"
-                roleVariant="tablist"
-                className="shrink-0"
+                allTimeAriaLabel="All-Time team rankings"
+                seasonAriaLabel={`${ACTIVE_SEASON_LABEL} season team rankings`}
               />
               <InspectorSegmentedControl
                 options={[

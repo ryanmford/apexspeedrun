@@ -6,7 +6,10 @@ import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { ASRWhatIfSlider } from "./ASRWhatIfSlider";
 import { ASRGoalCalculator } from "./ASRGoalCalculator";
-import { InspectorSegmentedControl } from "./InspectorComponents";
+import {
+  DivisionSegmentedControl,
+  InspectorSegmentedControl,
+} from "./InspectorComponents";
 
 const RollingNumber = React.memo(
   ({ value, decimals = 2 }: { value: number; decimals?: number }) => {
@@ -262,27 +265,23 @@ export const ASRTimeSimulator = ({
               ]}
             />
             {hasBothDivisions ? (
-              <InspectorSegmentedControl<"M" | "F">
+              <DivisionSegmentedControl
                 ariaLabel="Simulator division"
                 theme={theme}
-                className="shrink-0"
                 value={simGender}
                 onChange={setSimGender}
-                options={[
-                  { value: "M", label: "MEN", ariaLabel: "Men's division" },
-                  { value: "F", label: "WOMEN", ariaLabel: "Women's division" },
-                ]}
               />
             ) : (
               <span
+                aria-label={gender === "M" ? "Men's division" : "Women's division"}
                 className={cn(
-                  "shrink-0 px-3 min-h-[44px] sm:min-h-[38px] rounded-xl border inline-flex items-center justify-center text-[10px] font-mono font-black uppercase tracking-widest",
+                  "shrink-0 min-w-[44px] sm:min-w-[36px] h-[44px] sm:h-[36px] px-2 sm:px-3 rounded-xl border inline-flex items-center justify-center text-[10px] font-black uppercase tracking-wider",
                   theme === "dark"
                     ? "bg-white/[0.04] border-white/[0.08] text-zinc-400"
                     : "bg-white border-black/[0.08] text-zinc-600",
                 )}
               >
-                {gender === "M" ? "MEN" : "WOMEN"}
+                {gender === "M" ? "M" : "F"}
               </span>
             )}
           </div>

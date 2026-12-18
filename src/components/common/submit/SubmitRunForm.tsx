@@ -37,7 +37,7 @@ import {
   type UploadedClipMeta,
 } from "../../../lib/submission-utils";
 import type { CourseData, CourseRecordEntry } from "../../../types";
-import { InspectorSegmentedControl } from "../ASRPrimitives";
+import { DivisionSegmentedControl } from "../ASRPrimitives";
 import { ASRSearchInput } from "../ASRSearchInput";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
 import {
@@ -1158,18 +1158,12 @@ export function SubmitRunForm({
             inputCls={inputCls}
             className="flex-1 min-w-0"
           />
-          <InspectorSegmentedControl<"M" | "F">
+          <DivisionSegmentedControl
             ariaLabel="Division"
-            roleVariant="tablist"
             theme={theme}
             value={division}
             onChange={onDivisionChange}
             highlightUnselected
-            className="shrink-0"
-            options={[
-              { value: "M", label: "MEN" },
-              { value: "F", label: "WOMEN" },
-            ]}
           />
         </div>
       </div>

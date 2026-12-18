@@ -36,7 +36,10 @@ import {
   type UploadedClipMeta,
 } from "../../../lib/submission-utils";
 import type { CourseData } from "../../../types";
-import { InspectorSegmentedControl } from "../ASRPrimitives";
+import {
+  DivisionSegmentedControl,
+  InspectorSegmentedControl,
+} from "../ASRPrimitives";
 import { CoursePinPicker } from "./CoursePinPicker";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
 import {
@@ -622,18 +625,12 @@ export function SubmitCourseForm({
                   inputCls={inputCls}
                   className="flex-1 min-w-0"
                 />
-                <InspectorSegmentedControl<"M" | "F">
+                <DivisionSegmentedControl
                   ariaLabel="First runner division"
-                  roleVariant="tablist"
                   theme={theme}
                   value={firstRunnerDivision}
                   onChange={onFirstRunnerDivisionChange}
                   highlightUnselected
-                  className="shrink-0"
-                  options={[
-                    { value: "M", label: "MEN" },
-                    { value: "F", label: "WOMEN" },
-                  ]}
                 />
               </div>
             </div>

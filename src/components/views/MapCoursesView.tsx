@@ -60,7 +60,10 @@ import {
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { ASREmptyState } from "../common/ASREmptyState";
-import { InspectorSegmentedControl } from "../common/ASRPrimitives";
+import {
+  InspectorSegmentedControl,
+  SeasonSegmentedControl,
+} from "../common/ASRPrimitives";
 import {
   StackedSpotPicker,
   type StackedCourseItem,
@@ -1509,25 +1512,13 @@ export const MapCoursesView = React.memo(
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <InspectorSegmentedControl
-                      options={[
-                        {
-                          label: "ALL-TIME",
-                          value: "all-time",
-                          ariaLabel: "All-Time courses",
-                        },
-                        {
-                          label: ACTIVE_SEASON_LABEL,
-                          value: "2026",
-                          ariaLabel: `${ACTIVE_SEASON_LABEL} season courses`,
-                        },
-                      ]}
+                    <SeasonSegmentedControl
                       value={eventType}
                       onChange={setEventType}
                       theme={theme}
                       ariaLabel="Course season filter"
-                      roleVariant="tablist"
-                      className="shrink-0"
+                      allTimeAriaLabel="All-Time courses"
+                      seasonAriaLabel={`${ACTIVE_SEASON_LABEL} season courses`}
                     />
                     {visibleRealCoursesCount === 0 &&
                     searchedRealCoursesCount > 0 ? (

@@ -22,6 +22,7 @@ import {
   CompactPromoFooter,
   InspectorTabContainer,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
   InspectorSortMenu,
   InspectorSpecGrid,
   SectionTitle,
@@ -474,7 +475,7 @@ export const TeamDetails = React.memo(
             <InspectorTabContainer tight>
               {/* Inline Season Switcher & Sort */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <InspectorSegmentedControl
+                <SeasonSegmentedControl
                   ariaLabel="Season"
                   theme={theme}
                   value={uiMode}
@@ -485,10 +486,6 @@ export const TeamDetails = React.memo(
                     });
                     syncUrlParams({ mode: nextMode });
                   }}
-                  options={[
-                    { value: "all-time", label: "ALL-TIME" },
-                    { value: "2026", label: ACTIVE_SEASON_LABEL },
-                  ]}
                 />
                 {players.length > 1 && (
                   <InspectorSortMenu

@@ -31,7 +31,11 @@ import {
   rankSearchMatch,
 } from "../../lib/asr-utils";
 import { isInsideStatPopout } from "../common/ASRPrimitives";
-import { InspectorSegmentedControl, StatHintPopout } from "./InspectorComponents";
+import {
+  InspectorSegmentedControl,
+  SeasonSegmentedControl,
+  StatHintPopout,
+} from "./InspectorComponents";
 import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ModalStoryActionContext } from "../common/ASRBaseModal";
@@ -734,16 +738,11 @@ export const ASRCompareDrawer = React.memo(
               <span className="text-[10px] font-black uppercase tracking-widest opacity-55">
                 Head-to-Head Scope
               </span>
-              <InspectorSegmentedControl<"all-time" | "2026">
+              <SeasonSegmentedControl
                 ariaLabel="Head-to-head season"
-                roleVariant="tablist"
                 theme={theme}
                 value={h2hMode}
                 onChange={handleSetH2hMode}
-                options={[
-                  { value: "all-time", label: "ALL-TIME" },
-                  { value: "2026", label: "2026" },
-                ]}
               />
             </div>
             {pinnedCandidate && (
@@ -935,16 +934,11 @@ export const ASRCompareDrawer = React.memo(
               {/* Matchup Quick Actions & Season Toggle */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <InspectorSegmentedControl<"all-time" | "2026">
+                  <SeasonSegmentedControl
                     ariaLabel="Head-to-head season"
-                    roleVariant="tablist"
                     theme={theme}
                     value={h2hMode}
                     onChange={handleSetH2hMode}
-                    options={[
-                      { value: "all-time", label: "ALL-TIME" },
-                      { value: "2026", label: ACTIVE_SEASON_LABEL },
-                    ]}
                   />
                   <button
                     type="button"

@@ -46,6 +46,7 @@ import {
   InstagramIcon,
   InspectorTabContainer,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
   type InspectorSpecItem,
@@ -1269,11 +1270,9 @@ export const PlayerDetails = React.memo(
 
                   {/* Inline Season + Location Filter + Sort Bar */}
                   <div className="flex items-center justify-between gap-2 w-full">
-                    <InspectorSegmentedControl
+                    <SeasonSegmentedControl
                       ariaLabel="Season"
-                      roleVariant="tablist"
                       theme={theme}
-                      className="shrink-0"
                       value={uiMode}
                       onChange={(nextMode) => {
                         setUiMode(nextMode);
@@ -1282,10 +1281,6 @@ export const PlayerDetails = React.memo(
                         });
                         syncUrlParams({ mode: nextMode });
                       }}
-                      options={[
-                        { value: "all-time", label: "ALL-TIME" },
-                        { value: "2026", label: ACTIVE_SEASON_LABEL },
-                      ]}
                     />
 
                     <div className="flex items-center gap-1.5 shrink-0">

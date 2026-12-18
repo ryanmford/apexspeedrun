@@ -11,6 +11,8 @@ export {
   AdoptCourseStrip,
   SectionTitle,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
+  DivisionSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
   InstagramIcon,

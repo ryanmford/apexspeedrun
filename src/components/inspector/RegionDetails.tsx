@@ -15,6 +15,7 @@ import {
   CompactPromoFooter,
   InspectorTabContainer,
   InspectorSegmentedControl,
+  DivisionSegmentedControl,
   InspectorSortMenu,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
@@ -670,7 +671,8 @@ export const RegionDetails = React.memo(
                   )}
                 >
                   {hasBothGenders && (
-                    <InspectorSegmentedControl
+                    <DivisionSegmentedControl
+                      includeAll
                       ariaLabel="Division filter"
                       theme={theme}
                       value={playerDiv}
@@ -678,11 +680,6 @@ export const RegionDetails = React.memo(
                         setPlayerDiv(next);
                         syncUrlParams({ div: next });
                       }}
-                      options={[
-                        { value: "ALL", label: "ALL" },
-                        { value: "M", label: "MEN" },
-                        { value: "F", label: "WOMEN" },
-                      ]}
                     />
                   )}
                   <InspectorSortMenu

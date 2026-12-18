@@ -58,6 +58,8 @@ import {
   SectionTitle,
   InspectorTabContainer,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
+  DivisionSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
   type InspectorSpecItem,
@@ -2009,30 +2011,18 @@ export const CourseDetails = React.memo(
               {/* Single-Row Season, Division & Sort Sub-Toolbar (matches RankingsView) */}
               <div className="flex items-center justify-between gap-1.5 w-full">
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <InspectorSegmentedControl<"all-time" | "2026">
+                  <SeasonSegmentedControl
                     ariaLabel="Season"
-                    roleVariant="tablist"
                     theme={theme}
                     value={uiMode}
                     onChange={handleModeSelect}
-                    className="shrink-0"
-                    options={[
-                      { value: "all-time", label: "ALL-TIME" },
-                      { value: "2026", label: ACTIVE_SEASON_LABEL },
-                    ]}
                   />
 
-                  <InspectorSegmentedControl<"M" | "F">
+                  <DivisionSegmentedControl
                     ariaLabel="Division"
-                    roleVariant="tablist"
                     theme={theme}
                     value={division}
                     onChange={(next) => handleDivisionSelect(next)}
-                    className="shrink-0"
-                    options={[
-                      { value: "M", label: "MEN", ariaLabel: "Men's division" },
-                      { value: "F", label: "WOMEN", ariaLabel: "Women's division" },
-                    ]}
                   />
                 </div>
 
