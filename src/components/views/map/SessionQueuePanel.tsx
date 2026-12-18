@@ -13,7 +13,7 @@ import {
   CheckCircle2,
   Link2,
   Check,
-  Filter,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   MAX_CIRCUIT_TITLE_LENGTH,
@@ -328,7 +328,7 @@ export const SessionQueuePanel = React.memo(
             </div>
             <span className="inline-flex items-center gap-0.5 text-[10px] font-black uppercase tracking-wider text-orange-500 shrink-0 whitespace-nowrap">
               <span className="hidden sm:inline">OPEN</span>
-              <ChevronRight size={14} strokeWidth={2.6} />
+              <ChevronRight size={14} strokeWidth={2.5} />
             </span>
           </button>
 
@@ -348,7 +348,7 @@ export const SessionQueuePanel = React.memo(
           >
             {copiedCircuit ? (
               <>
-                <Check size={11} strokeWidth={2.8} className="shrink-0" />
+                <Check size={11} strokeWidth={2.5} className="shrink-0" />
                 <span>COPIED</span>
               </>
             ) : (
@@ -535,7 +535,7 @@ export const SessionCircuitDrawer = React.memo(
                 : "text-zinc-800 hover:text-black hover:bg-black/[0.05]",
             )}
           >
-            <ArrowLeft size={14} strokeWidth={2.6} className="text-orange-500" />
+            <ArrowLeft size={14} strokeWidth={2.5} className="text-orange-500" />
             <span>ALL COURSES</span>
           </button>
 
@@ -551,7 +551,7 @@ export const SessionCircuitDrawer = React.memo(
                   : "border-black/10 text-zinc-600 hover:text-red-600 hover:border-red-500/30 hover:bg-red-50",
             )}
           >
-            <Trash2 size={11} strokeWidth={2.4} />
+            <Trash2 size={11} strokeWidth={2.5} />
             <span>{confirmClear ? "TAP TO CLEAR" : "CLEAR"}</span>
           </button>
         </div>
@@ -674,7 +674,7 @@ export const SessionCircuitDrawer = React.memo(
             >
               {copiedCircuit ? (
                 <>
-                  <Check size={13} strokeWidth={2.8} className="shrink-0" />
+                  <Check size={13} strokeWidth={2.5} className="shrink-0" />
                   <span>LINK COPIED</span>
                 </>
               ) : (
@@ -757,7 +757,7 @@ export const SessionCircuitDrawer = React.memo(
               >
                 {justOptimized || !summary.canOptimize ? (
                   <>
-                    <Check size={11} strokeWidth={2.8} />
+                    <Check size={11} strokeWidth={2.5} />
                     <span>SHORTEST</span>
                   </>
                 ) : (
@@ -785,8 +785,9 @@ export const SessionCircuitDrawer = React.memo(
                     : "border-transparent text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.05]",
               )}
             >
-              <Filter size={11} />
-              <span>{circuitOnly ? "MAP: CIRCUIT ✓" : "MAP: ALL PINS"}</span>
+              <SlidersHorizontal size={11} />
+              <span>{circuitOnly ? "MAP: CIRCUIT" : "MAP: ALL PINS"}</span>
+              {circuitOnly && <Check size={11} strokeWidth={2.5} className="shrink-0" />}
             </button>
           </div>
         </div>
@@ -969,7 +970,7 @@ export const SessionCircuitDrawer = React.memo(
                     : "border-black/15 text-zinc-600 hover:text-zinc-950 hover:border-black/30 hover:bg-black/[0.03]",
                 )}
               >
-                <Plus size={14} strokeWidth={2.6} />
+                <Plus size={14} strokeWidth={2.5} />
                 <span>ADD MORE COURSES</span>
               </button>
             </div>

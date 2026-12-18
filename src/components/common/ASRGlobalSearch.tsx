@@ -18,12 +18,11 @@ import {
   Clock,
   Pin,
   X,
-  Hammer,
+  Waypoints,
   Globe,
   Home,
   Trophy,
   Plus,
-  Compass,
   TrendingUp,
   ArrowLeftRight,
   Map as MapIcon,
@@ -39,6 +38,12 @@ import {
   prefetchCourseDetail,
   cancelPrefetchCourseDetail,
 } from "../../hooks/useASRData";
+import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
+import {
+  classifyCoordsToWorldRegion,
+  loadCoarseHomeAnchor,
+  resolveRegionalWorldView,
+} from "../views/map/map-utils";
 import {
   cn,
   createSlug,
@@ -98,9 +103,12 @@ export const ASRGlobalSearch = React.memo(
     const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const userLocation = useAppStore((s) => s.userLocation);
     const listboxId = useId();
 
     const cMet = useDataStore((s) => s.cMet);
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const lbAT = useDataStore((s) => s.lbAT);
     const masterCourseList = useDataStore((s) => s.masterCourseList);
     const precomputedLocations = useDataStore((s) => s.searchLocations);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
@@ -240,7 +248,7 @@ export const ASRGlobalSearch = React.memo(
               city,
               stateProv,
               country,
-              flag: c.flag || "📍",
+              flag: c.flag || "",
               courseCount: 1,
               type: "region",
               searchKey: normName,
@@ -345,7 +353,7 @@ export const ASRGlobalSearch = React.memo(
               section: "Pinned record",
               label: "Find unrun courses",
               meta: `Log ${needed} more ${activeSeason === "2026" ? "2026 " : ""}course${needed === 1 ? "" : "s"} to qualify`,
-              icon: <Compass size={15} className="text-emerald-500" />,
+              icon: <MapIcon size={15} className="text-emerald-500" />,
               prefetchPlayerKey: pinnedNormKey,
               onSelect: () => {
                 setMapFilterMode("unrun");
@@ -505,7 +513,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Quick jumps",
             label: "Course map",
             meta: `${courseCount} outdoor speed courses`,
-            icon: <Compass size={15} className="opacity-65" />,
+            icon: <MapIcon size={15} className="opacity-65" />,
             prefetchRouteKey: "courses",
             onSelect: () => {
               navigateFromSearch("/courses");
@@ -527,7 +535,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Quick jumps",
             label: "Course setters",
             meta: `${settersList.length} verified course setters`,
-            icon: <Hammer size={15} className="text-amber-500" />,
+            icon: <Waypoints size={15} className="text-amber-500" />,
             prefetchRouteKey: "rankings",
             onSelect: () => {
               navigateFromSearch("/rankings?mode=setters");
@@ -581,17 +589,82 @@ export const ASRGlobalSearch = React.memo(
         ];
         out.push(...jumps);
 
-        // 4. Popular Courses quick start
-        const topCourses = [...masterCourseList]
-          .sort(
-            (a, b) =>
-              Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0),
-          )
-          .slice(0, 5);
-        topCourses.forEach((c) => {
+        // 4. Smart Course Quick Start (Pinned LQ boosts first, else local macro-region, else global)
+        const boostCourseItems: CommandItem[] = [];
+        const addedCourseNames = new Set<string>();
+        if (pinnedPlayer) {
+          const pKey = pinnedPlayer.pKey || normalizeName(pinnedPlayer.name);
+          const pPerfs = atPerfs?.[pKey] || [];
+          const pGender: "M" | "F" = pinnedPlayer.gender === "F" ? "F" : "M";
+          const radar = computePinnedAthleteCourseRadar({
+            player: pinnedPlayer,
+            performances: pPerfs,
+            courseLeaderboards: lbAT?.[pGender],
+            mode: "all-time",
+            coursesCountFallback: pinnedPlayer.courses,
+          });
+          radar.sortedBoostTargets.slice(0, 3).forEach((t) => {
+            const c = cMet[t.courseName.toUpperCase()];
+            if (!c) return;
+            addedCourseNames.add(c.name.toUpperCase());
+            boostCourseItems.push({
+              id: `boost-course-${c.name}`,
+              section: "Suggested courses",
+              label: c.name,
+              meta: `+${t.lqGainToWr.toFixed(2)} LQ upside${c.city ? ` · ${c.city}` : ""}`,
+              icon: <TrendingUp size={15} className="text-amber-500" />,
+              prefetchCourseName: c.name,
+              onSelect: () =>
+                selectEntity(
+                  "course",
+                  c as unknown as Record<string, unknown>,
+                  { type: "course", name: c.name, flag: c.flag },
+                ),
+            });
+          });
+        }
+
+        const userRegion = resolveRegionalWorldView({
+          userLocation: userLocation ?? loadCoarseHomeAnchor(),
+        }).regionId;
+        const sortedCourses = [...masterCourseList].sort(
+          (a, b) =>
+            Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0),
+        );
+        const regionalCourses = sortedCourses.filter(
+          (c) =>
+            c?.name &&
+            !addedCourseNames.has(c.name.toUpperCase()) &&
+            classifyCoordsToWorldRegion(c.parsedCoords) === userRegion,
+        );
+        const remainingSlots = Math.max(0, 5 - boostCourseItems.length);
+        const pickedCourses: typeof sortedCourses = [];
+        for (const c of regionalCourses) {
+          if (pickedCourses.length >= remainingSlots) break;
+          addedCourseNames.add(c.name.toUpperCase());
+          pickedCourses.push(c);
+        }
+        if (pickedCourses.length < remainingSlots) {
+          for (const c of sortedCourses) {
+            if (pickedCourses.length >= remainingSlots) break;
+            if (!c?.name || addedCourseNames.has(c.name.toUpperCase())) continue;
+            addedCourseNames.add(c.name.toUpperCase());
+            pickedCourses.push(c);
+          }
+        }
+
+        const sectionTitle =
+          boostCourseItems.length > 0
+            ? "Suggested courses"
+            : regionalCourses.length > 0
+              ? "Popular in your region"
+              : "Popular courses";
+
+        out.push(...boostCourseItems);
+        pickedCourses.forEach((c) => {
           out.push({
             id: `popular-course-${c.name}`,
-            section: "Popular courses",
+            section: sectionTitle,
             label: c.name,
             meta: `${c.totalAllTimeRuns || 0} runs${c.city ? ` · ${c.city}` : ""}`,
             icon: <MapPin size={15} className="text-orange-500" />,
@@ -814,7 +887,10 @@ export const ASRGlobalSearch = React.memo(
               />
             ),
             onClick: () => {
-              setPinnedPlayerKey(isRowPinned ? null : pNormKey);
+              setPinnedPlayerKey(
+                isRowPinned ? null : pNormKey,
+                p.gender === "F" ? "F" : "M",
+              );
             },
           },
           tertiaryAction: {
@@ -883,7 +959,7 @@ export const ASRGlobalSearch = React.memo(
             section: "Setters",
             label: s.name,
             meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
-            icon: <Hammer size={15} className="text-amber-500" />,
+            icon: <Waypoints size={15} className="text-amber-500" />,
             prefetchPlayerKey: normalizeName(s.pKey || s.name),
             onSelect: () =>
               selectEntity(
@@ -944,6 +1020,9 @@ export const ASRGlobalSearch = React.memo(
       recentSearchItems,
       allPlayers,
       cMet,
+      atPerfs,
+      lbAT,
+      userLocation,
       masterCourseList,
       settersList,
       teamsAggregated,

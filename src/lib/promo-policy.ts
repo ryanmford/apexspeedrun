@@ -7,6 +7,7 @@ import {
   isUtmForwardHost,
 } from "./asr-utils";
 import { computeDistanceKm } from "./geo-utils";
+import { classifyTimeZoneToWorldRegion } from "../components/views/map/map-utils";
 
 /**
  * Apex Ecosystem Profile Promo & Commercialization Policy:
@@ -25,13 +26,13 @@ export type PromoScope = "player" | "course" | "page";
 export type PromoTier = "free" | "paid";
 
 export type PromoIconName =
-  | "upload"
+  | "plus"
   | "network"
-  | "map-pin"
+  | "waypoints"
   | "zap"
   | "globe"
   | "trending-up"
-  | "dumbbell"
+  | "building"
   | "shopping-bag"
   | "compass";
 
@@ -58,6 +59,7 @@ export interface PromoContext {
   entityState?: string;
   entityLocation?: string;
   userLocation?: [number, number] | null;
+  timeZone?: string | null;
   hasPaidSponsor?: boolean;
   isCertifiedSetter?: boolean;
 }
@@ -107,6 +109,24 @@ function hasGeoToken(haystack: string, tokens: string[]): boolean {
   });
 }
 
+function resolvePromoTimeZone(ctx: PromoContext): string | null {
+  if (ctx.timeZone !== undefined) return ctx.timeZone;
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+function isColoradoTimeZone(tz: string | null): boolean {
+  const lower = String(tz || "").trim().toLowerCase();
+  return (
+    lower === "america/denver" ||
+    lower === "us/mountain" ||
+    lower === "mst7mdt"
+  );
+}
+
 function isColoradoOrNearDenver(ctx: PromoContext): boolean {
   if (
     Array.isArray(ctx.userLocation) &&
@@ -124,7 +144,16 @@ function isColoradoOrNearDenver(ctx: PromoContext): boolean {
   const combined = [ctx.entityState, ctx.entityLocation, ctx.entityName]
     .filter(Boolean)
     .join(" ");
-  return hasGeoToken(combined, COLORADO_TOKENS);
+  if (hasGeoToken(combined, COLORADO_TOKENS)) return true;
+
+  const geoContext = [ctx.entityCountry, ctx.entityState, ctx.entityLocation]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  if (!geoContext && isColoradoTimeZone(resolvePromoTimeZone(ctx))) {
+    return true;
+  }
+  return false;
 }
 
 function isDenverEligible(ctx: PromoContext): boolean {
@@ -147,7 +176,7 @@ function isDenverEligible(ctx: PromoContext): boolean {
     );
   }
 
-  // General non-entity pages (Home, Rankings, HOF): allow unless user GPS is clearly outside US/North America
+  // General non-entity pages (Home, Rankings, HOF): allow unless user GPS or timezone is clearly outside US/North America
   if (
     Array.isArray(ctx.userLocation) &&
     ctx.userLocation.length === 2 &&
@@ -157,6 +186,11 @@ function isDenverEligible(ctx: PromoContext): boolean {
     const [lat, lng] = ctx.userLocation;
     const isRoughlyUS = lat >= 24 && lat <= 50 && lng >= -126 && lng <= -66;
     return isRoughlyUS;
+  }
+
+  const tzRegion = classifyTimeZoneToWorldRegion(resolvePromoTimeZone(ctx));
+  if (tzRegion && tzRegion !== "north_america") {
+    return false;
   }
 
   return true;
@@ -240,7 +274,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       title: "Submit a Run",
       subtitle: "Clock is open. Log verified video proof.",
       action: "submit",
-      icon: "upload",
+      icon: "plus",
       accent: "orange",
       weight: scope === "player" ? 2 : 1,
       analyticsType: "promo_submit_run",
@@ -262,7 +296,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       title: "Course Setter Certification",
       subtitle: "Design & validate official courses worldwide",
       href: appendPromoUtm(CONFIG.SKOOL_LINK, "setter-cert", scope),
-      icon: "map-pin",
+      icon: "waypoints",
       accent: "emerald",
       weight: 1,
       analyticsType: "promo_setter_cert",
@@ -318,7 +352,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       title: "Apex Denver",
       subtitle: "Train at the flagship Apex gym in Colorado",
       href: appendPromoUtm(CONFIG.LINKS.DENVER, "apex-denver", scope),
-      icon: "dumbbell",
+      icon: "building",
       accent: "emerald",
       weight: coloradoBoost ? 3 : 1,
       analyticsType: "promo_apex_denver",

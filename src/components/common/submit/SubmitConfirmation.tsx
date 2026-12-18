@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowRight,
   ArrowUpRight,
   Check,
   CheckCircle2,
   Copy,
-  ExternalLink,
   Film,
   Play,
   Plus,
-  Share2,
+  Share,
   X,
 } from "lucide-react";
 import {
@@ -163,7 +163,7 @@ export function SubmitConfirmation({
       parts.push(`Asst: ${receipt.assistantSetters}`);
     }
     if (receipt.filmer) {
-      parts.push(`🎥 ${receipt.filmer}`);
+      parts.push(`Film: ${receipt.filmer}`);
     }
     return parts.join(" · ");
   }, [
@@ -554,9 +554,10 @@ export function SubmitConfirmation({
                 <Film size={13} className="shrink-0" />
                 <span>
                   {isCourse
-                    ? "Draw Checkpoints in Lab →"
-                    : "Export Timed Clip in Lab →"}
+                    ? "Draw Checkpoints in Lab"
+                    : "Export Timed Clip in Lab"}
                 </span>
+                <ArrowRight size={12} strokeWidth={2.5} className="shrink-0" />
               </button>
             )}
 
@@ -569,7 +570,7 @@ export function SubmitConfirmation({
                 {sharedStatus !== "idle" ? (
                   <Check size={12} className="text-emerald-500 shrink-0" />
                 ) : (
-                  <Share2 size={12} className="text-orange-500 shrink-0" />
+                  <Share size={12} className="text-orange-500 shrink-0" />
                 )}
                 <span>
                   {sharedStatus === "copied"
@@ -600,7 +601,7 @@ export function SubmitConfirmation({
                   className={secondaryChipCls}
                 >
                   <span>View Course</span>
-                  <ArrowUpRight size={12} className="text-orange-500 shrink-0" />
+                  <ArrowRight size={12} className="text-orange-500 shrink-0" />
                 </button>
               )}
             </div>
@@ -628,7 +629,7 @@ export function SubmitConfirmation({
       >
         <div className="font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 inline-flex items-center gap-1.5 leading-tight break-words">
           <span>JOIN APEX PARKOUR SKOOL APP</span>
-          <ExternalLink size={12} className="shrink-0" />
+          <ArrowUpRight size={12} className="shrink-0" />
         </div>
         <p className={cn("text-xs leading-snug break-words", bodyTextCls)}>
           ASR worldwide community forums, training programs, live calls, and more!

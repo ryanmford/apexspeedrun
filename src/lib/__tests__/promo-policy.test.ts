@@ -110,6 +110,39 @@ describe("promo-policy", () => {
     // Gym profiles weight Apex Method Mentorship highest (weight 3)
     const mentorshipOnGym = apexDenverGym.find((p) => p.id === "coach-mentorship");
     expect(mentorshipOnGym?.weight).toBe(3);
+
+    // Passive timezone geo-targeting on general pages when GPS is unavailable
+    const londonHome = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      timeZone: "Europe/London",
+    });
+    expect(londonHome.some((p) => p.id === "apex-denver")).toBe(false);
+
+    const tokyoHome = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      timeZone: "Asia/Tokyo",
+    });
+    expect(tokyoHome.some((p) => p.id === "apex-denver")).toBe(false);
+
+    const denverHome = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      timeZone: "America/Denver",
+    });
+    expect(denverHome.find((p) => p.id === "apex-denver")?.weight).toBe(3);
+
+    // Entity geo metadata always overrides user timezone (Denver viewer on London course)
+    const denverViewerOnLondonCourse = getEligiblePromos({
+      scope: "course",
+      theme: "dark",
+      entityKind: "course",
+      entityName: "BFI",
+      entityCountry: "England",
+      timeZone: "America/Denver",
+    });
+    expect(denverViewerOnLondonCourse.some((p) => p.id === "apex-denver")).toBe(false);
   });
 
   it("uses Apex Movement CO branding, links to apexmovement.co, and appends UTM tags", () => {

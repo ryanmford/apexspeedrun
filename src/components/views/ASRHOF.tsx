@@ -338,7 +338,7 @@ const MedalSortableHeader = React.memo(
           <span>{label}</span>
           <ChevronDown
             size={12}
-            strokeWidth={3}
+            strokeWidth={2.5}
             aria-hidden="true"
             className={cn(
               "shrink-0 transition-transform duration-150",

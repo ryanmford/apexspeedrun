@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { Download, RotateCcw, Share2, X } from "lucide-react";
+import { Download, RotateCcw, Share, X } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import {
   canShareMediaBlob,
@@ -221,7 +221,7 @@ export const VideoLabExportModal = React.memo(function VideoLabExportModal({
                       }}
                       className="flex-1 min-w-[140px] min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      <Share2 size={14} />
+                      <Share size={14} />
                       <span>Save Video</span>
                     </button>
 
@@ -260,7 +260,7 @@ export const VideoLabExportModal = React.memo(function VideoLabExportModal({
                         }}
                         className="min-h-[44px] px-4 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Share2 size={13} />
+                        <Share size={13} />
                         <span>Share</span>
                       </button>
                     )}

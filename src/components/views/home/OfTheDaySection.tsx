@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback } from "react";
-import { ChevronRight, Play, Sparkles } from "lucide-react";
+import { ChevronRight, Play, Trophy } from "lucide-react";
 import {
   cn,
   getCombinedFlags,
@@ -350,7 +350,7 @@ export const OfTheDaySection = React.memo(
           {/* Unified Header + Segmented Spotlight Tab Strip */}
           <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/60 dark:bg-white/[0.015]">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles
+              <Trophy
                 className={cn("w-4 h-4 shrink-0", feat.color)}
                 aria-hidden="true"
               />

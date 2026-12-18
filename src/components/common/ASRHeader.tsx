@@ -540,7 +540,7 @@ export const ASRHeader = React.memo(
                     : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50",
               )}
             >
-              <Plus size={18} strokeWidth={2.4} />
+              <Plus size={18} strokeWidth={2.5} />
             </button>
 
             <button
@@ -548,7 +548,7 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSubmitModalOpen(true)}
               className="hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border border-orange-400/20 items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 bg-orange-600/90 hover:bg-orange-500 text-white whitespace-nowrap shrink-0"
             >
-              <Plus size={14} strokeWidth={2.75} />
+              <Plus size={14} strokeWidth={2.5} />
               <span>Submit</span>
             </button>
 
@@ -572,9 +572,9 @@ export const ASRHeader = React.memo(
               )}
             >
               {theme === "dark" ? (
-                <Sun size={16} strokeWidth={2.2} />
+                <Sun size={16} strokeWidth={2} />
               ) : (
-                <Moon size={16} strokeWidth={2.2} />
+                <Moon size={16} strokeWidth={2} />
               )}
             </button>
           </div>

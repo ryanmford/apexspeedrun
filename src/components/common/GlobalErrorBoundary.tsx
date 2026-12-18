@@ -53,7 +53,7 @@ export class GlobalErrorBoundary extends React.Component<
                   : "bg-zinc-800/50 text-zinc-400"
               )}
             >
-              <AlertCircle size={32} strokeWidth={1.5} />
+              <AlertCircle size={32} strokeWidth={1.75} />
             </div>
 
             <div className="flex flex-col gap-2">

@@ -9,8 +9,9 @@ import {
   Plus,
   Pin,
   TrendingUp,
+  ArrowRight,
   ArrowUpRight,
-  Coins,
+  Banknote,
   Heart,
   Bookmark,
   Clock,
@@ -194,6 +195,8 @@ export const CourseDetails = React.memo(
     const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
     const userLocation = useAppStore((s) => s.userLocation);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const globalGen = useAppStore((s) => s.gen);
+    const setLastViewedCourseName = useAppStore((s) => s.setLastViewedCourseName);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
@@ -261,8 +264,19 @@ export const CourseDetails = React.memo(
     const location = useLocation();
     const urlTab = searchParams.get("tab");
 
+    useEffect(() => {
+      const canonical = meta?.name || course?.name;
+      if (canonical) {
+        setLastViewedCourseName(canonical);
+      }
+    }, [meta?.name, course?.name, setLastViewedCourseName]);
+
     const defaultDivision: "M" | "F" =
-      atRecordsM.length === 0 && atRecordsF.length > 0 ? "F" : "M";
+      atRecordsM.length === 0 && atRecordsF.length > 0
+        ? "F"
+        : globalGen === "F" && atRecordsF.length > 0
+          ? "F"
+          : "M";
 
     const initialTabSafe: "leaderboard" | "info" =
       urlTab === "stats" || urlTab === "info" || urlTab === "bio"
@@ -1178,13 +1192,29 @@ export const CourseDetails = React.memo(
       const boostTarget = radar.boostTargets[cName];
 
       if (match) {
+        const myTime = Number(match.time || 0);
+        const myRank = Number(match.rank || 0);
+        let nextRankTime: number | null = null;
+        let nextRank: number | null = null;
+        if (myRank > 1 && myTime > 0) {
+          for (const r of genderRecords) {
+            if (r.pKey !== pinnedPlayerKey && r.time > 0 && r.time < myTime) {
+              if (nextRankTime === null || r.time > nextRankTime) {
+                nextRankTime = r.time;
+                nextRank = Number(r.rank || 0) || null;
+              }
+            }
+          }
+        }
         return {
           athleteName: player.name,
           cleared: true as const,
-          rank: Number(match.rank || 0),
-          time: Number(match.time || 0),
+          rank: myRank,
+          time: myTime,
           pts: Number(match.pts || 0),
           boostTarget,
+          nextRankTime,
+          nextRank,
         };
       }
       const validTimes = genderRecords.map((r) => r.time).filter((t) => t > 0);
@@ -1641,7 +1671,7 @@ export const CourseDetails = React.memo(
                   onClick={handleOpenSubmit}
                   className="min-h-[44px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1 whitespace-nowrap"
                 >
-                  <Plus size={14} strokeWidth={2.75} className="shrink-0" />
+                  <Plus size={14} strokeWidth={2.5} className="shrink-0" />
                   <span>Submit</span>
                 </button>
 
@@ -1775,7 +1805,7 @@ export const CourseDetails = React.memo(
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
-                <Coins size={14} strokeWidth={2.4} />
+                <Banknote size={14} strokeWidth={2.5} />
               </div>
               <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 shrink-0">
@@ -1846,11 +1876,18 @@ export const CourseDetails = React.memo(
               </div>
             </div>
             {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
-              <span className="font-mono text-[10px] font-black uppercase text-amber-500 tabular-nums shrink-0">
-                +{pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ
+              <span className="font-mono text-[10px] font-black uppercase text-amber-500 tabular-nums shrink-0 whitespace-nowrap">
+                {pinnedCourseStatus.nextRankTime
+                  ? `Beat ${pinnedCourseStatus.nextRankTime.toFixed(2)} · +${pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ`
+                  : `+${pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ`}
+              </span>
+            ) : pinnedCourseStatus.cleared && pinnedCourseStatus.nextRankTime ? (
+              <span className="font-mono text-[10px] font-bold uppercase opacity-75 tabular-nums shrink-0 whitespace-nowrap">
+                Beat {pinnedCourseStatus.nextRankTime.toFixed(2)}
+                {pinnedCourseStatus.nextRank ? ` (#${pinnedCourseStatus.nextRank})` : ""}
               </span>
             ) : !pinnedCourseStatus.cleared && pinnedCourseStatus.crTime ? (
-              <span className="font-mono text-[10px] font-bold uppercase opacity-60 tabular-nums shrink-0">
+              <span className="font-mono text-[10px] font-bold uppercase opacity-60 tabular-nums shrink-0 whitespace-nowrap">
                 🥇 {pinnedCourseStatus.crTime.toFixed(2)}
               </span>
             ) : null}
@@ -1892,20 +1929,23 @@ export const CourseDetails = React.memo(
                     : `Pending Audit · ${courseLocalReceiptStatus.receipt.runId}`}
               </span>
             </div>
-            <span className="font-mono text-[10px] font-black uppercase tracking-wider shrink-0 tabular-nums">
-              {typeof (
-                courseLocalReceiptStatus.timeSec ??
-                courseLocalReceiptStatus.receipt.runTimeSec
-              ) === "number" &&
-              Number(
-                courseLocalReceiptStatus.timeSec ??
-                  courseLocalReceiptStatus.receipt.runTimeSec,
-              ) > 0
-                ? `${Number(
-                    courseLocalReceiptStatus.timeSec ??
-                      courseLocalReceiptStatus.receipt.runTimeSec,
-                  ).toFixed(2)} →`
-                : "Inspect →"}
+            <span className="font-mono text-[10px] font-black uppercase tracking-wider shrink-0 tabular-nums inline-flex items-center gap-1">
+              <span>
+                {typeof (
+                  courseLocalReceiptStatus.timeSec ??
+                  courseLocalReceiptStatus.receipt.runTimeSec
+                ) === "number" &&
+                Number(
+                  courseLocalReceiptStatus.timeSec ??
+                    courseLocalReceiptStatus.receipt.runTimeSec,
+                ) > 0
+                  ? Number(
+                      courseLocalReceiptStatus.timeSec ??
+                        courseLocalReceiptStatus.receipt.runTimeSec,
+                    ).toFixed(2)
+                  : "Inspect"}
+              </span>
+              <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
             </span>
           </button>
         )}
@@ -2091,7 +2131,7 @@ export const CourseDetails = React.memo(
                       onClick={handleOpenSubmit}
                       className="min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.98] text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                     >
-                      <Plus size={14} strokeWidth={2.75} />
+                      <Plus size={14} strokeWidth={2.5} />
                       <span>
                         {contentMode === "2026"
                           ? `Submit First ${ACTIVE_SEASON_LABEL} Run`

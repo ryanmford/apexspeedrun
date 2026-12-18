@@ -608,7 +608,7 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
 
       // Unmatched clip-GPS 1-tap bridge & instant local Blob receipt playback
       expect(runFormSrc).toContain("No ASR course at clip GPS");
-      expect(runFormSrc).toContain("Set New Course Here →");
+      expect(runFormSrc).toContain("Set New Course Here");
       expect(confirmationSrc).toContain("localBlobUrl");
       expect(confirmationSrc).toContain("/map?");
     });

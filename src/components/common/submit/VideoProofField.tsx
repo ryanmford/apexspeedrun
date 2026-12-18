@@ -2,16 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
+  ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
   ClipboardPaste,
   Clock,
-  ExternalLink,
   Film,
   Link2,
   Loader2,
   Play,
   RotateCcw,
-  UploadCloud,
+  Upload,
   X,
 } from "lucide-react";
 import { CONFIG, cn } from "../../../lib/asr-utils";
@@ -300,7 +301,7 @@ export function VideoProofField({
               )}
             >
               <div className="w-9 h-9 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0">
-                <UploadCloud size={18} />
+                <Upload size={18} />
               </div>
               <div className="flex-1 min-w-0 space-y-0.5">
                 <div className="flex items-center justify-between gap-2">
@@ -312,8 +313,9 @@ export function VideoProofField({
                       · Best
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] font-black uppercase text-orange-500 shrink-0 whitespace-nowrap">
-                    Choose →
+                  <span className="font-mono text-[11px] font-black uppercase text-orange-500 inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+                    <span>Choose</span>
+                    <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                   </span>
                 </div>
                 <div className={cn("text-[11px] leading-snug", bodyTextCls)}>
@@ -334,14 +336,14 @@ export function VideoProofField({
               )}
             >
               <div className="w-9 h-9 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0">
-                <UploadCloud size={18} />
+                <Upload size={18} />
               </div>
               <div className="flex-1 min-w-0 space-y-0.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-display text-xs sm:text-sm font-black uppercase tracking-tight">
                     Upload Raw Video to ASR Drive
                   </div>
-                  <ExternalLink size={14} className="text-orange-500 shrink-0" />
+                  <ArrowUpRight size={14} className="text-orange-500 shrink-0" />
                 </div>
                 <div className={cn("text-[11px] leading-snug", bodyTextCls)}>
                   {localPreviewUrl && uploadedFileName ? (
@@ -654,9 +656,10 @@ export function VideoProofField({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-orange-500 hover:underline font-semibold truncate cursor-pointer text-left"
+                        className="text-orange-500 hover:underline font-semibold inline-flex items-center gap-1 max-w-full cursor-pointer text-left"
                       >
-                        Have the raw file? Upload instead →
+                        <span className="truncate">Have the raw file? Upload instead</span>
+                        <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                       </button>
                     ) : (
                       <span className={cn("break-all line-clamp-1", bodyTextCls)}>

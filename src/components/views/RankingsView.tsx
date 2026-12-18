@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, startTransition } from "react";
 import { useLocation } from "react-router-dom";
-import { Crosshair } from "lucide-react";
+import { Pin } from "lucide-react";
 import {
   CompactPromoFooter,
   InspectorSegmentedControl,
@@ -954,7 +954,7 @@ export const RankingsView = React.memo(
                 : "bg-orange-50 border-orange-500/25 text-orange-600 hover:bg-orange-100/80",
             )}
           >
-            <Crosshair size={12} />
+            <Pin size={12} className="fill-current shrink-0" />
             <span className="truncate max-w-[180px]">
               {pinnedEntry.name}
               {pinnedEntry.rank && pinnedEntry.rank !== "UR"

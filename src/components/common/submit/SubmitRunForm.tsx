@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
+  ArrowUpRight,
   Check,
   Copy,
-  ExternalLink,
   LocateFixed,
   MapPin,
   SlidersHorizontal,
@@ -44,6 +45,7 @@ import {
 import { VideoProofField } from "./VideoProofField";
 import type { UploadCapabilities } from "./types";
 import type { SlotUploadController } from "../../../lib/use-direct-video-upload";
+import { useAppStore } from "../../../store/useAppStore";
 
 export interface SubmitRunFormProps {
   formId: string;
@@ -197,10 +199,32 @@ export function SubmitRunForm({
     );
   }, [clipCoords, masterCourseList]);
 
+  const userLocation = useAppStore((s) => s.userLocation);
+  const lastViewedCourseName = useAppStore((s) => s.lastViewedCourseName);
+
+  const liveGpsNearbySuggestions = useMemo<NearbyCourseMatch[]>(() => {
+    if (!userLocation) return [];
+    return findNearbyCourses(
+      userLocation[0],
+      userLocation[1],
+      masterCourseList,
+      500,
+      3,
+    );
+  }, [userLocation, masterCourseList]);
+
+  const lastViewedCourseSuggestion = useMemo<CourseData | null>(() => {
+    if (!lastViewedCourseName || selectedCourseName) return null;
+    const upper = lastViewedCourseName.toUpperCase();
+    return cMet?.[upper] || masterCourseList.find((c) => c?.name?.toUpperCase() === upper) || null;
+  }, [lastViewedCourseName, selectedCourseName, cMet, masterCourseList]);
+
   const nearbySuggestions =
     manualNearbySuggestions.length > 0
       ? manualNearbySuggestions
-      : clipNearbySuggestions;
+      : clipNearbySuggestions.length > 0
+        ? clipNearbySuggestions
+        : liveGpsNearbySuggestions;
 
   // Auto-select nearest course once per clip GPS coordinate when within <= 60m
   React.useEffect(() => {
@@ -421,12 +445,60 @@ export function SubmitRunForm({
     onPrimaryAction();
   };
 
+  const timeTargetPlaceholder = useMemo(() => {
+    if (!matchedCourseData?.name || (division !== "M" && division !== "F")) {
+      return "0.00";
+    }
+    const cKey = matchedCourseData.name.toUpperCase();
+    const records = (
+      (division === "F" ? courseRecords_F_AT?.[cKey] : courseRecords_M_AT?.[cKey]) ||
+      []
+    ).filter((r) => !r.isInterim && r.time > 0);
+    const pKey = playerName.trim() ? normalizeName(playerName.trim()) : "";
+    const myRec = pKey
+      ? records.find((r) => (r.pKey || normalizeName(r.name || "")) === pKey)
+      : undefined;
+    if (myRec && myRec.rank > 1) {
+      let nextBetter: CourseRecordEntry | null = null;
+      for (const r of records) {
+        const rKey = r.pKey || normalizeName(r.name || "");
+        if (rKey !== pKey && r.time < myRec.time) {
+          if (!nextBetter || r.time > nextBetter.time) {
+            nextBetter = r;
+          }
+        }
+      }
+      if (nextBetter) {
+        return `Beat ${nextBetter.time.toFixed(2)} (#${nextBetter.rank})`;
+      }
+    }
+    const rawCr =
+      division === "F"
+        ? matchedCourseData.allTimeFRecord || matchedCourseData.fRecord
+        : matchedCourseData.allTimeMRecord || matchedCourseData.mRecord;
+    const cr =
+      typeof rawCr === "number" && Number.isFinite(rawCr) && rawCr > 0
+        ? rawCr
+        : records[0]?.time;
+    if (typeof cr === "number" && Number.isFinite(cr) && cr > 0) {
+      return `0.00 · CR ${cr.toFixed(2)}`;
+    }
+    return "0.00";
+  }, [
+    matchedCourseData,
+    division,
+    courseRecords_F_AT,
+    courseRecords_M_AT,
+    playerName,
+  ]);
+
   const hasCoursePopoutContent = Boolean(
     !selectedCourseName &&
       courseMenuOpen &&
       (matchingCourses.length > 0 ||
         (courseQuery.trim().length >= 2 && matchingCourses.length === 0) ||
         (nearbySuggestions.length > 0 && !courseQuery.trim()) ||
+        (lastViewedCourseSuggestion && !courseQuery.trim()) ||
         nearMeNote),
   );
 
@@ -680,6 +752,40 @@ export function SubmitRunForm({
                       );
                     })}
 
+                  {nearbySuggestions.length === 0 &&
+                    lastViewedCourseSuggestion &&
+                    !courseQuery.trim() && (() => {
+                      const loc = formatLocation(lastViewedCourseSuggestion);
+                      return (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setGpsMatchedDistanceM(null);
+                            onSelectCourse(
+                              lastViewedCourseSuggestion.name,
+                              loc || undefined,
+                            );
+                            setCourseMenuOpen(false);
+                          }}
+                          className={cn(
+                            "w-full min-h-[42px] px-3 py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer",
+                            isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                          )}
+                        >
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <MapPin size={12} className="text-orange-500 shrink-0" />
+                            <span className="text-xs font-black uppercase tracking-tight truncate">
+                              {lastViewedCourseSuggestion.name}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] font-bold uppercase opacity-65 shrink-0">
+                            Last viewed
+                          </span>
+                        </button>
+                      );
+                    })()}
+
                   {nearMeNote && !courseQuery.trim() && (
                     <div className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
                       <span className={cn("truncate", bodyTextCls)}>{nearMeNote}</span>
@@ -690,9 +796,10 @@ export function SubmitRunForm({
                           setCourseMenuOpen(false);
                           onSwitchToNewCourse(undefined, detectedVideoCoords || undefined);
                         }}
-                        className="shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer"
+                        className="shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        Set Course →
+                        <span>Set Course</span>
+                        <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                       </button>
                     </div>
                   )}
@@ -768,9 +875,10 @@ export function SubmitRunForm({
                             detectedVideoCoords || undefined,
                           );
                         }}
-                        className="min-h-[36px] px-1.5 shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer"
+                        className="min-h-[36px] px-1.5 shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        Set New Course →
+                        <span>Set New Course</span>
+                        <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                       </button>
                     </div>
                   )}
@@ -798,9 +906,10 @@ export function SubmitRunForm({
                       onClick={() =>
                         onSwitchToNewCourse(undefined, detectedVideoCoords)
                       }
-                      className="shrink-0 font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer"
+                      className="shrink-0 font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
-                      Set New Course Here →
+                      <span>Set New Course Here</span>
+                      <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                     </button>
                   </div>
                 )}
@@ -877,7 +986,7 @@ export function SubmitRunForm({
                 onRunTimeChange(v.formatted);
               }
             }}
-            placeholder="0.00"
+            placeholder={timeTargetPlaceholder}
             aria-label="Time in seconds"
             className={cn(
               inputCls,
@@ -1154,7 +1263,7 @@ export function SubmitRunForm({
                 className="min-h-[44px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5"
               >
                 <span>Post in Skool</span>
-                <ExternalLink size={13} />
+                <ArrowUpRight size={13} />
               </a>
             </div>
           )}

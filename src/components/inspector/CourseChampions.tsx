@@ -265,7 +265,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                         "pointer-events-auto w-11 h-11 min-w-0 min-h-0 sm:w-9 sm:h-9 p-0",
                       )}
                     >
-                      <Play className="w-[16px] h-[16px]" strokeWidth={2.75} />
+                      <Play className="w-[16px] h-[16px]" strokeWidth={2.5} />
                     </button>
                   ) : (
                     <span className="w-full h-full" aria-hidden="true" />
@@ -409,7 +409,7 @@ export const CourseChampions = ({ runs, theme }: ChampionsProps) => {
                           "pointer-events-auto w-11 h-11 min-w-0 min-h-0 sm:w-9 sm:h-9 p-0",
                         )}
                       >
-                        <Play className="w-[16px] h-[16px]" strokeWidth={2.75} />
+                        <Play className="w-[16px] h-[16px]" strokeWidth={2.5} />
                       </button>
                     ) : (
                       <span className="w-full h-full" aria-hidden="true" />

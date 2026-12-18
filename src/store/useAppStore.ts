@@ -120,7 +120,11 @@ export interface AppState {
 
   // Pinned Athlete (persisted in localStorage)
   pinnedPlayerKey: string | null;
-  setPinnedPlayerKey: (key: string | null) => void;
+  setPinnedPlayerKey: (key: string | null, gender?: "M" | "F") => void;
+
+  // Most recently inspected course (in-memory session cue for Submit quick-pick)
+  lastViewedCourseName: string | null;
+  setLastViewedCourseName: (name: string | null) => void;
 
   // Recent Command-Palette Searches (persisted in localStorage)
   recentSearchItems: RecentSearchItem[];
@@ -293,21 +297,30 @@ export const useAppStore = create<AppState>((set) => ({
   setCircuitElevation: (circuitElevation) => set({ circuitElevation }),
 
   pinnedPlayerKey: getInitialPinnedPlayerKey(),
-  setPinnedPlayerKey: (pinnedPlayerKey) => {
+  setPinnedPlayerKey: (pinnedPlayerKey, gender) => {
+    const syncGen: "M" | "F" | null =
+      pinnedPlayerKey && (gender === "M" || gender === "F") ? gender : null;
     try {
       if (pinnedPlayerKey) {
         localStorage.setItem(PINNED_PLAYER_STORAGE_KEY, pinnedPlayerKey);
       } else {
         localStorage.removeItem(PINNED_PLAYER_STORAGE_KEY);
       }
+      if (syncGen) {
+        localStorage.setItem("gen", JSON.stringify(syncGen));
+      }
     } catch {
       // ignore storage errors
     }
     set((prev) => ({
       pinnedPlayerKey,
+      ...(syncGen ? { gen: syncGen } : {}),
       mapFilterMode: pinnedPlayerKey ? prev.mapFilterMode : "all",
     }));
   },
+
+  lastViewedCourseName: null,
+  setLastViewedCourseName: (lastViewedCourseName) => set({ lastViewedCourseName }),
 
   recentSearchItems: getInitialRecentSearches(),
   addRecentSearchItem: (item) =>

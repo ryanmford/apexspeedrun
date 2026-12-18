@@ -38,12 +38,14 @@ import {
   cancelPrefetchPlayerDetail,
 } from "../../hooks/useASRData";
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  Banknote,
   Bookmark,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Coins,
   Navigation,
   Compass,
   Eye,
@@ -51,8 +53,9 @@ import {
   Pin,
   Play,
   Plus,
+  Route,
   SlidersHorizontal,
-  User,
+  Waypoints,
   X,
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
@@ -618,11 +621,12 @@ export const MapCoursesView = React.memo(
           label: (
             <span className="inline-flex items-center gap-0.5">
               <span>LVL</span>
-              {isLvlSort && (
-                <span aria-hidden="true">
-                  {sortMode === "easiest" ? "↑" : "↓"}
-                </span>
-              )}
+              {isLvlSort &&
+                (sortMode === "easiest" ? (
+                  <ArrowUp size={11} strokeWidth={2.5} aria-hidden="true" />
+                ) : (
+                  <ArrowDown size={11} strokeWidth={2.5} aria-hidden="true" />
+                ))}
             </span>
           ),
           key: "difficulty",
@@ -653,11 +657,12 @@ export const MapCoursesView = React.memo(
           label: (
             <span className="inline-flex items-center gap-0.5">
               <span>RUNS</span>
-              {isRunsSort && (
-                <span aria-hidden="true">
-                  {sortMode === "runs_asc" ? "↑" : "↓"}
-                </span>
-              )}
+              {isRunsSort &&
+                (sortMode === "runs_asc" ? (
+                  <ArrowUp size={11} strokeWidth={2.5} aria-hidden="true" />
+                ) : (
+                  <ArrowDown size={11} strokeWidth={2.5} aria-hidden="true" />
+                ))}
             </span>
           ),
           key: runKey,
@@ -1555,7 +1560,7 @@ export const MapCoursesView = React.memo(
                               : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100",
                         )}
                       >
-                        <Coins size={10} strokeWidth={2.5} />
+                        <Banknote size={11} strokeWidth={2.5} />
                         <span>
                           BOUNTY
                           {bountyCourseCount > 0 ? ` (${bountyCourseCount})` : ""}
@@ -1663,7 +1668,7 @@ export const MapCoursesView = React.memo(
                     <span>{visibleRealCoursesCount}</span>
                     <span aria-hidden="true">·</span>
                     <span>RESET</span>
-                    <X size={11} strokeWidth={2.6} className="shrink-0" />
+                    <X size={11} strokeWidth={2.5} className="shrink-0" />
                   </button>
                 ) : (
                   <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 tabular-nums">
@@ -1683,7 +1688,7 @@ export const MapCoursesView = React.memo(
                     className="inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                     title="Show all map courses (disable Circuit Only filter)"
                   >
-                    <Bookmark size={10} className="fill-current" />
+                    <Route size={11} strokeWidth={2.5} />
                     <span>Circuit only ({queuedUpperSet.size})</span>
                     <X size={11} />
                   </button>
@@ -1709,7 +1714,7 @@ export const MapCoursesView = React.memo(
                     className="inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-xl bg-red-600 hover:bg-red-500 text-white text-[10px] font-black uppercase tracking-wider active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                     title="Clear setter filter"
                   >
-                    <User size={10} />
+                    <Waypoints size={11} strokeWidth={2.5} />
                     <span>{urlSetter}</span>
                     <X size={11} />
                   </button>
@@ -1988,7 +1993,7 @@ export const MapCoursesView = React.memo(
                           onClick={handleSetCourseHere}
                           className="min-h-[44px] px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                         >
-                          <Plus size={12} strokeWidth={2.75} />
+                          <Plus size={12} strokeWidth={2.5} />
                           <span>SET A COURSE HERE</span>
                         </button>
                       </div>
@@ -2031,7 +2036,7 @@ export const MapCoursesView = React.memo(
                               onClick={handleSetCourseHere}
                               className="min-h-[44px] px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                             >
-                              <Plus size={12} strokeWidth={2.75} />
+                              <Plus size={12} strokeWidth={2.5} />
                               <span>
                                 {compactPlace
                                   ? `SET 1ST COURSE IN ${compactPlace.toUpperCase()}`
@@ -2425,7 +2430,7 @@ export const MapCoursesView = React.memo(
                         : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
                     )}
                   >
-                    <Eye size={12} strokeWidth={2.4} className="text-orange-500" />
+                    <Eye size={12} strokeWidth={2.5} className="text-orange-500" />
                     <span>360°</span>
                   </a>
                 )}

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ChevronUp, Pin, Plus, Search, X } from "lucide-react";
+import { ArrowRight, ChevronUp, Pin, Plus, Search, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import {
@@ -137,7 +137,7 @@ export const HomePinPromptCard = React.memo(
     const handlePin = (p: PlayerProfile) => {
       const key = p.pKey || normalizeName(p.name);
       if (!key) return;
-      setPinnedPlayerKey(key);
+      setPinnedPlayerKey(key, p.gender === "F" ? "F" : "M");
       setQuery("");
     };
 
@@ -164,7 +164,7 @@ export const HomePinPromptCard = React.memo(
             onClick={() => setIsSubmitModalOpen(true)}
             className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
           >
-            <Plus size={12} strokeWidth={2.75} />
+            <Plus size={12} strokeWidth={2.5} />
             <span>Submit 1st Run</span>
           </button>
         </div>
@@ -408,8 +408,9 @@ export const HomePinPromptCard = React.memo(
                     onClick={() => setIsSubmitModalOpen(true)}
                     className="min-h-[44px] px-3.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
                   >
-                    <Plus size={14} strokeWidth={2.75} />
-                    <span>Submit First Run →</span>
+                    <Plus size={14} strokeWidth={2.5} />
+                    <span>Submit First Run</span>
+                    <ArrowRight size={12} strokeWidth={2.5} className="shrink-0" />
                   </button>
                   {topAthlete && (
                     <button

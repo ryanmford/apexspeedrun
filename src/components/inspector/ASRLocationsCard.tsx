@@ -371,7 +371,7 @@ export const ASRLocationsCard = React.memo(
                       : "bg-white border-black/10 text-zinc-800 hover:bg-zinc-100",
                   )}
                 >
-                  <MapIcon size={12} strokeWidth={2.4} />
+                  <MapIcon size={12} strokeWidth={2.5} />
                   <span>Open on Map</span>
                 </button>
               )}

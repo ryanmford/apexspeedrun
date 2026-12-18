@@ -267,7 +267,7 @@ export function computeAllState(payload: {
           city,
           stateProv,
           country,
-          flag: c.flag || "📍",
+          flag: c.flag || "",
           courseCount: 1,
           type: "region",
           searchKey: normName,

@@ -1,5 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
-import { AlertTriangle, Home } from "lucide-react";
+import { AlertCircle, Home } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 
 interface Props {
@@ -51,7 +51,7 @@ export class ErrorBoundary extends Component<Props, State> {
             )}
           >
             <div className="w-14 h-14 rounded-full flex items-center justify-center mb-1 bg-black/5 dark:bg-white/5">
-              <AlertTriangle size={24} className="theme-text-faint" />
+              <AlertCircle size={24} strokeWidth={1.75} className="theme-text-faint" />
             </div>
             <h3 className="text-lg sm:text-xl font-black uppercase tracking-widest theme-text-base">
               {isModuleError ? "CONNECTION INTERRUPTED" : "DISPLAY ERROR"}

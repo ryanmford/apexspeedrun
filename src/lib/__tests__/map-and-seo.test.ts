@@ -66,6 +66,7 @@ import {
   validatePrerenderSnapshot,
 } from "../asr-snapshot";
 import { useDataStore } from "../../store/useDataStore";
+import { useAppStore } from "../../store/useAppStore";
 import {
   useSessionQueueStore,
   MAX_SESSION_QUEUE_COURSES,
@@ -73,6 +74,14 @@ import {
 import {
   DEFAULT_WORLD_CENTER,
   SINGLE_PIN_ZOOM,
+  WORLD_REGION_PRESETS,
+  COARSE_HOME_ANCHOR_STORAGE_KEY,
+  classifyCoordsToWorldRegion,
+  classifyTimeZoneToWorldRegion,
+  classifyLanguagesToWorldRegion,
+  resolveRegionalWorldView,
+  saveCoarseHomeAnchor,
+  loadCoarseHomeAnchor,
   coordBucketKey,
   buildCoursesGeoJson,
   computeClusterExtent,
@@ -85,6 +94,11 @@ import {
   matchesCourseDnaFilter,
   buildSessionRouteGeoJson,
 } from "../../components/views/map/map-utils";
+import {
+  SESSION_FILMER_TTL_MS,
+  loadLastSubmitter,
+  saveLastSubmitter,
+} from "../submission-utils";
 import { renderRivalryStoryCardBlob } from "../asr-story-card";
 import type { CourseData } from "../../types";
 
@@ -367,6 +381,182 @@ describe("Mapbox GeoJSON & clustering math utilities", () => {
     expect(normalizeHeading(-15)).toBe(345);
     expect(shortestAngleDelta(350, 10)).toBe(20);
     expect(getCourseDisplayName("Tivoli Speed Run")).toBe("Tivoli");
+  });
+
+  it("classifies IANA timezones into 8 macro-regions including America/Asia/Pacific splits and legacy aliases", () => {
+    expect(classifyTimeZoneToWorldRegion("America/Denver")).toBe("north_america");
+    expect(classifyTimeZoneToWorldRegion("America/Mexico_City")).toBe("north_america");
+    expect(classifyTimeZoneToWorldRegion("Pacific/Honolulu")).toBe("north_america");
+    expect(classifyTimeZoneToWorldRegion("US/Mountain")).toBe("north_america");
+
+    expect(classifyTimeZoneToWorldRegion("America/Sao_Paulo")).toBe("south_america");
+    expect(classifyTimeZoneToWorldRegion("America/Argentina/Buenos_Aires")).toBe("south_america");
+    expect(classifyTimeZoneToWorldRegion("America/Bogota")).toBe("south_america");
+    expect(classifyTimeZoneToWorldRegion("America/Santiago")).toBe("south_america");
+
+    expect(classifyTimeZoneToWorldRegion("Europe/London")).toBe("europe");
+    expect(classifyTimeZoneToWorldRegion("Europe/Paris")).toBe("europe");
+    expect(classifyTimeZoneToWorldRegion("Atlantic/Reykjavik")).toBe("europe");
+    expect(classifyTimeZoneToWorldRegion("GB")).toBe("europe");
+
+    expect(classifyTimeZoneToWorldRegion("Asia/Dubai")).toBe("middle_east");
+    expect(classifyTimeZoneToWorldRegion("Asia/Jerusalem")).toBe("middle_east");
+    expect(classifyTimeZoneToWorldRegion("Asia/Riyadh")).toBe("middle_east");
+
+    expect(classifyTimeZoneToWorldRegion("Asia/Kolkata")).toBe("south_asia");
+    expect(classifyTimeZoneToWorldRegion("Asia/Calcutta")).toBe("south_asia");
+    expect(classifyTimeZoneToWorldRegion("Asia/Karachi")).toBe("south_asia");
+
+    expect(classifyTimeZoneToWorldRegion("Asia/Tokyo")).toBe("east_se_asia");
+    expect(classifyTimeZoneToWorldRegion("Asia/Singapore")).toBe("east_se_asia");
+    expect(classifyTimeZoneToWorldRegion("Asia/Saigon")).toBe("east_se_asia");
+    expect(classifyTimeZoneToWorldRegion("Asia/Jakarta")).toBe("east_se_asia");
+
+    expect(classifyTimeZoneToWorldRegion("Australia/Sydney")).toBe("oceania");
+    expect(classifyTimeZoneToWorldRegion("Pacific/Auckland")).toBe("oceania");
+    expect(classifyTimeZoneToWorldRegion("NZ")).toBe("oceania");
+
+    expect(classifyTimeZoneToWorldRegion("Africa/Johannesburg")).toBe("africa");
+    expect(classifyTimeZoneToWorldRegion("Africa/Cairo")).toBe("africa");
+
+    // Privacy-spoofed UTC zones return null so language/default fallbacks can run
+    expect(classifyTimeZoneToWorldRegion("UTC")).toBeNull();
+    expect(classifyTimeZoneToWorldRegion("Etc/UTC")).toBeNull();
+    expect(classifyTimeZoneToWorldRegion("Etc/GMT")).toBeNull();
+  });
+
+  it("classifies GPS coordinates and language fallbacks and resolves subtle per-region globe zooms", () => {
+    expect(classifyCoordsToWorldRegion([39.7392, -104.9903])).toBe("north_america");
+    expect(classifyCoordsToWorldRegion([-23.55, -46.63])).toBe("south_america");
+    expect(classifyCoordsToWorldRegion([51.51, -0.13])).toBe("europe");
+    expect(classifyCoordsToWorldRegion([25.2, 55.27])).toBe("middle_east");
+    expect(classifyCoordsToWorldRegion([19.08, 72.88])).toBe("south_asia");
+    expect(classifyCoordsToWorldRegion([-8.4, 115.2])).toBe("east_se_asia"); // Bali stays in SE Asia
+    expect(classifyCoordsToWorldRegion([35.68, 139.65])).toBe("east_se_asia");
+    expect(classifyCoordsToWorldRegion([-33.87, 151.21])).toBe("oceania");
+    expect(classifyCoordsToWorldRegion([-36.85, 174.76])).toBe("oceania");
+    expect(classifyCoordsToWorldRegion([-26.2, 28.05])).toBe("africa");
+
+    expect(classifyLanguagesToWorldRegion(["en-GB"])).toBe("europe");
+    expect(classifyLanguagesToWorldRegion(["zh-Hant-TW"])).toBe("east_se_asia");
+    expect(classifyLanguagesToWorldRegion(["es-419"])).toBe("south_america");
+    expect(classifyLanguagesToWorldRegion(["en"])).toBeNull();
+
+    // GPS overrides timezone; UTC falls through to languages; unknown falls back to North America
+    const gpsOverride = resolveRegionalWorldView({
+      isMobile: false,
+      userLocation: [-33.87, 151.21],
+      timeZone: "America/Denver",
+      languages: ["en-US"],
+    });
+    expect(gpsOverride.regionId).toBe("oceania");
+    expect(gpsOverride.center).toEqual(WORLD_REGION_PRESETS.oceania.center);
+
+    const utcFallbackToLocale = resolveRegionalWorldView({
+      isMobile: true,
+      userLocation: null,
+      timeZone: "UTC",
+      languages: ["ja-JP"],
+    });
+    expect(utcFallbackToLocale.regionId).toBe("east_se_asia");
+    expect(utcFallbackToLocale.zoom).toBe(WORLD_REGION_PRESETS.east_se_asia.zoomMobile);
+
+    const unknownFallback = resolveRegionalWorldView({
+      isMobile: false,
+      userLocation: null,
+      timeZone: "Etc/UTC",
+      languages: ["en"],
+    });
+    expect(unknownFallback.regionId).toBe("north_america");
+    expect(unknownFallback.center).toEqual(DEFAULT_WORLD_CENTER);
+
+    // Verify all regional zooms stay tightly clustered around 2.2 desktop / 1.8 mobile
+    for (const preset of Object.values(WORLD_REGION_PRESETS)) {
+      expect(preset.zoomDesktop).toBeGreaterThanOrEqual(2.1);
+      expect(preset.zoomDesktop).toBeLessThanOrEqual(2.5);
+      expect(preset.zoomMobile).toBeGreaterThanOrEqual(1.7);
+      expect(preset.zoomMobile).toBeLessThanOrEqual(2.1);
+      expect(preset.zoomDesktop - preset.zoomMobile).toBeCloseTo(0.4, 5);
+    }
+  });
+
+  it("persists coarse ~5km home anchors, syncs division on pin, and retains gear + 12h session filmer", () => {
+    const store = new Map<string, string>();
+    const prevWindow = globalThis.window;
+    const prevStorage = globalThis.localStorage;
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+    Object.defineProperty(globalThis, "window", {
+      value: { localStorage: mockStorage },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      value: mockStorage,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      // 1. Coarse home anchor rounds to 0.05 deg and expires after 30 days
+      saveCoarseHomeAnchor([39.7392, -104.9903]);
+      expect(store.has(COARSE_HOME_ANCHOR_STORAGE_KEY)).toBe(true);
+      const anchor = loadCoarseHomeAnchor(Date.now());
+      expect(anchor).toEqual([39.75, -105]);
+      const expired = loadCoarseHomeAnchor(Date.now() + 31 * 24 * 60 * 60 * 1000);
+      expect(expired).toBeNull();
+
+      // 2. Pinning a female athlete automatically syncs global division to F
+      useAppStore.getState().setGen("M");
+      useAppStore.getState().setPinnedPlayerKey("alexathlete", "F");
+      expect(useAppStore.getState().pinnedPlayerKey).toBe("alexathlete");
+      expect(useAppStore.getState().gen).toBe("F");
+      useAppStore.getState().setPinnedPlayerKey(null);
+      expect(useAppStore.getState().gen).toBe("F"); // unpin preserves division
+
+      // 3. Session-smart submit memory persists shoes/camera and expires filmer after 12h
+      const t0 = Date.now();
+      saveLastSubmitter({
+        playerName: "Alex Athlete",
+        division: "F",
+        shoes: "Ollo Alpha",
+        camera: "iPhone 16 Pro",
+        filmer: "Sam Filmer",
+        filmerSavedAt: t0,
+      });
+      // Subsequent course submit without shoes/camera preserves existing gear
+      saveLastSubmitter({
+        playerName: "Alex Athlete",
+        division: "F",
+      });
+      const fresh = loadLastSubmitter(t0 + 2 * 60 * 60 * 1000);
+      expect(fresh?.shoes).toBe("Ollo Alpha");
+      expect(fresh?.camera).toBe("iPhone 16 Pro");
+      expect(fresh?.filmer).toBe("Sam Filmer");
+
+      const nextDay = loadLastSubmitter(t0 + SESSION_FILMER_TTL_MS + 60_000);
+      expect(nextDay?.shoes).toBe("Ollo Alpha");
+      expect(nextDay?.camera).toBe("iPhone 16 Pro");
+      expect(nextDay?.filmer).toBeUndefined();
+    } finally {
+      Object.defineProperty(globalThis, "window", {
+        value: prevWindow,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(globalThis, "localStorage", {
+        value: prevStorage,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 });
 

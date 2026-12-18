@@ -1,7 +1,7 @@
 import React, { useContext, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import {
-  Link,
+  Link2,
   ArrowUpRight,
 } from "lucide-react";
 import { CONFIG, buildSisterAppUrl, cn } from "../../lib/asr-utils";
@@ -167,7 +167,7 @@ export const ASRFooter = React.memo(() => {
               aria-label="Apex Speed Run Links"
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
-              <Link className="w-5 h-5" />
+              <Link2 className="w-5 h-5" />
             </a>
           </div>
 

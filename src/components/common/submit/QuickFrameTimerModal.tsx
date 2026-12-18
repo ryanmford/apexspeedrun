@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowRight,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -456,7 +457,8 @@ export function QuickFrameTimerModal({
                   className="w-full min-h-[38px] px-3 rounded-xl border border-white/10 bg-zinc-900/80 hover:bg-zinc-900 font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-300 hover:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
                   <Film size={13} className="text-orange-500 shrink-0" />
-                  <span>Open Full ASR Video Lab Editor →</span>
+                  <span>Open Full ASR Video Lab Editor</span>
+                  <ArrowRight size={12} strokeWidth={2.5} className="shrink-0" />
                 </button>
               )}
             </div>

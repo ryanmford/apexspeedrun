@@ -11,7 +11,7 @@ import {
   Map as MapIcon,
   Pin,
   Plus,
-  Share2,
+  Share,
   Loader2,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
@@ -955,7 +955,7 @@ export const ASRCompareDrawer = React.memo(
                     {isGeneratingCard ? (
                       <Loader2 size={12} className="animate-spin" />
                     ) : (
-                      <Share2 size={12} />
+                      <Share size={12} />
                     )}
                     <span>
                       {isGeneratingCard

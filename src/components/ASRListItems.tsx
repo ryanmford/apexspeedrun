@@ -183,7 +183,7 @@ export const ASRListItem = React.memo(
                       : "text-zinc-500 hover:text-black hover:bg-black/5",
                   )}
                 >
-                  <MapPin className="w-4 h-4" strokeWidth={2.4} />
+                  <MapPin className="w-4 h-4" strokeWidth={2.5} />
                 </a>
               ) : (
                 <ASRRankBadge rank={rank} size="md" />
@@ -331,7 +331,7 @@ export const ASRListItem = React.memo(
                       : "text-zinc-600 hover:text-black hover:bg-black/5",
                   )}
                 >
-                  <Play className="w-[17px] h-[17px]" strokeWidth={2.75} />
+                  <Play className="w-[17px] h-[17px]" strokeWidth={2.5} />
                 </button>
               ) : (
                 <div className="w-11 h-11" aria-hidden="true" />

@@ -44,7 +44,7 @@ export const PWAInstallButton = React.memo(
               : "bg-white border-black/[0.1] text-zinc-700 hover:border-orange-500/50 hover:text-zinc-950",
           )}
         >
-          <Download size={16} strokeWidth={2.4} className="text-orange-500 shrink-0" />
+          <Download size={16} strokeWidth={2.5} className="text-orange-500 shrink-0" />
           {!compact && <span className="hidden lg:inline">Install</span>}
         </button>
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import {
   normalizeHeading,
+  saveCoarseHomeAnchor,
   shortestAngleDelta,
 } from "../components/views/map/map-utils";
 
@@ -127,6 +128,7 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
             pos.coords.longitude,
           ];
           setUserLocation(coords);
+          saveCoarseHomeAnchor(coords);
           setUserLocationAccuracy(pos.coords.accuracy || null);
           setGeoError(null);
 
@@ -189,6 +191,7 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
           pos.coords.longitude,
         ];
         setUserLocation(coords);
+        saveCoarseHomeAnchor(coords);
         setUserLocationAccuracy(pos.coords.accuracy || null);
         setCourseSortMode("nearest");
         setIsMapLocating(false);

@@ -6,7 +6,7 @@ import {
   ArrowLeftRight,
   Map as MapIcon,
   TrendingUp,
-  Flame,
+  Calendar,
   Navigation,
 } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
@@ -27,6 +27,7 @@ import {
 } from "../../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../../lib/asr-simulation";
 import { computeDistanceKm } from "../../../lib/geo-utils";
+import { loadCoarseHomeAnchor } from "../map/map-utils";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
 import { HomePinPromptCard } from "./HomePinPromptCard";
 import type { CourseData, PlayerProfile } from "../../../types";
@@ -90,25 +91,30 @@ export const HomePinnedCard = React.memo(
         if (cnUpper) clearedNames.add(cnUpper);
       }
 
-      // GPS-aware nearest unrun or LQ-boost course (zero extra network calls)
+      // GPS or cached coarse-anchor nearest unrun or LQ-boost course (zero extra network calls)
+      const coarseAnchor = !userLocation ? loadCoarseHomeAnchor() : null;
+      const effectiveCoords = userLocation || coarseAnchor;
+      const isApproximateAnchor = !userLocation && Boolean(coarseAnchor);
       let nearestActionCourse: {
         course: CourseData;
         distanceKm: number;
+        approximate: boolean;
         kind: "boost" | "unrun";
         lqGain?: number;
       } | null = null;
-      if (userLocation && masterCourseList && masterCourseList.length > 0) {
+      if (effectiveCoords && masterCourseList && masterCourseList.length > 0) {
         for (const c of masterCourseList) {
           if (!c?.parsedCoords || !c.name) continue;
           const upper = c.name.toUpperCase();
           const boost = radar.boostTargets[upper];
           const isUnrun = !clearedNames.has(upper);
           if (!boost && !isUnrun) continue;
-          const dist = computeDistanceKm(userLocation, c.parsedCoords);
+          const dist = computeDistanceKm(effectiveCoords, c.parsedCoords);
           if (!nearestActionCourse || dist < nearestActionCourse.distanceKm) {
             nearestActionCourse = {
               course: c,
               distanceKm: dist,
+              approximate: isApproximateAnchor,
               kind: boost ? "boost" : "unrun",
               lqGain: boost?.lqGainToWr,
             };
@@ -260,7 +266,7 @@ export const HomePinnedCard = React.memo(
                     )}
                     title={`Best monthly streak: ${streaks.bestMonthStreak} mo · ${streaks.runs30d} runs in last 30d`}
                   >
-                    <Flame size={10} className="shrink-0" />
+                    <Calendar size={10} className="shrink-0" />
                     <span>{streaks.currentMonthStreak} MO STREAK</span>
                   </span>
                 )}
@@ -388,6 +394,7 @@ export const HomePinnedCard = React.memo(
                         : {nearestActionCourse.course.name}
                       </span>
                       <span className="text-orange-500 font-black shrink-0">
+                        {nearestActionCourse.approximate ? "~" : ""}
                         {nearestActionCourse.distanceKm.toFixed(2)} km
                       </span>
                     </button>

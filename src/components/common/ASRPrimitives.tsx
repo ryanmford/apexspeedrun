@@ -9,17 +9,17 @@ import React, {
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
-  MapPin,
+  Building2,
   Network,
   ArrowUp,
   ArrowDown,
   ChevronDown,
   Check,
   Plus,
+  Waypoints,
   Zap,
   Globe,
   TrendingUp,
-  Dumbbell,
   ShoppingBag,
   Compass,
 } from "lucide-react";
@@ -495,13 +495,13 @@ export interface CompactPromoFooterProps {
 }
 
 const PROMO_ICON_MAP: Record<PromoIconName, React.ReactNode> = {
-  upload: <Plus size={16} strokeWidth={2.5} className="text-zinc-900 dark:text-white" />,
+  plus: <Plus size={16} strokeWidth={2.5} className="text-zinc-900 dark:text-white" />,
   network: <Network size={15} />,
-  "map-pin": <MapPin size={15} />,
+  waypoints: <Waypoints size={15} />,
   zap: <Zap size={15} />,
   globe: <Globe size={15} />,
   "trending-up": <TrendingUp size={15} />,
-  dumbbell: <Dumbbell size={15} />,
+  building: <Building2 size={15} />,
   "shopping-bag": <ShoppingBag size={15} />,
   compass: <Compass size={15} />,
 };
@@ -1500,7 +1500,7 @@ export function InspectorSortMenu<T extends string>({
                   )}
                 </div>
                 {isSelected && (
-                  <Check size={14} strokeWidth={3} className="shrink-0" />
+                  <Check size={14} strokeWidth={2.5} className="shrink-0" />
                 )}
               </button>
             );

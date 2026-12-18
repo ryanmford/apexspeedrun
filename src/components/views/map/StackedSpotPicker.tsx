@@ -409,7 +409,7 @@ export const StackedSpotPicker = React.memo(
                     {capRejectedUpper === upperName ? (
                       <span>12/12</span>
                     ) : isQueued ? (
-                      <Check size={15} strokeWidth={2.7} />
+                      <Check size={15} strokeWidth={2.5} />
                     ) : (
                       <Plus size={16} strokeWidth={2.5} />
                     )}
@@ -429,7 +429,7 @@ export const StackedSpotPicker = React.memo(
                           : "text-zinc-500 hover:text-orange-700 hover:bg-orange-500/10",
                       )}
                     >
-                      <Navigation size={15} strokeWidth={2.3} />
+                      <Navigation size={15} strokeWidth={2.5} />
                     </a>
                   )}
                 </div>

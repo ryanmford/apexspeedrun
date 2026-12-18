@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Clock,
   Loader2,
@@ -58,6 +59,7 @@ import {
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
+import { saveCoarseHomeAnchor } from "../views/map/map-utils";
 import { ASRModalShell } from "./ASRModalShell";
 import { InspectorSegmentedControl } from "./ASRPrimitives";
 import { MinimizedUploadPill } from "./submit/MinimizedUploadPill";
@@ -239,6 +241,9 @@ export function ASRSubmitModal() {
   const handleUploadMetaDetected = useCallback(
     (slot: UploadSlotKey, meta: VideoMetaDetected) => {
       const today = formatLocalIsoDate();
+      if (meta.coords) {
+        saveCoarseHomeAnchor([meta.coords.lat, meta.coords.lng]);
+      }
       if (slot === "run") {
         if (
           meta.recordedDate &&
@@ -598,6 +603,10 @@ export function ASRSubmitModal() {
       setUploadedClipMeta(null);
       setRunDate(today);
       setDateSet(today);
+      setFilmer(lastSub?.filmer || "");
+      setCourseFilmer(lastSub?.filmer || "");
+      setShoes(lastSub?.shoes || "");
+      setCamera(lastSub?.camera || "");
       if (submitContext.prefillCoords) {
         setCoordsInput(submitContext.prefillCoords);
       }
@@ -681,9 +690,9 @@ export function ASRSubmitModal() {
     setUploadedClipMeta(null);
     setStartAtText("");
     setRunDate(today);
-    setFilmer("");
-    setShoes("");
-    setCamera("");
+    setFilmer(lastSub?.filmer || "");
+    setShoes(lastSub?.shoes || "");
+    setCamera(lastSub?.camera || "");
     setNewCourseName("");
     setCoordsInput("");
     setLocationInput("");
@@ -699,7 +708,7 @@ export function ASRSubmitModal() {
     setCourseUploadedMeta(null);
     setCourseStartAtText("");
     setDateSet(today);
-    setCourseFilmer("");
+    setCourseFilmer(lastSub?.filmer || "");
     setLengthM("");
     setElevationM("");
     setTextures("");
@@ -1190,6 +1199,9 @@ export function ASRSubmitModal() {
         playerName: cleanPlayer,
         division: validatedDivision,
         country: playerCountry || undefined,
+        shoes: shoes.trim(),
+        camera: camera.trim(),
+        ...(filmer.trim() ? { filmer: filmer.trim() } : {}),
       });
       clearSubmitDraft();
       setSubmitDraft(null);
@@ -1413,6 +1425,7 @@ export function ASRSubmitModal() {
         playerName: effectiveRunner,
         division: validatedCourseDivision,
         country: loc.country || undefined,
+        ...(courseFilmer.trim() ? { filmer: courseFilmer.trim() } : {}),
       });
       clearSubmitDraft();
       setCompletedReceipt(receipt);
@@ -1840,14 +1853,18 @@ export function ASRSubmitModal() {
                   <Loader2 size={15} className="animate-spin shrink-0" />
                   <span className="truncate">
                     {courseStep === 1
-                      ? `Uploading ${uploadPctText} · Next: Name & Pin →`
-                      : `Uploading ${uploadPctText} · Next: Course DNA →`}
+                      ? `Uploading ${uploadPctText} · Next: Name & Pin`
+                      : `Uploading ${uploadPctText} · Next: Course DNA`}
                   </span>
+                  <ArrowRight size={14} strokeWidth={2.5} className="shrink-0" />
                 </>
               ) : (
-                <span>
-                  {courseStep === 1 ? "Next: Name & Pin →" : "Next: Course DNA →"}
-                </span>
+                <>
+                  <span>
+                    {courseStep === 1 ? "Next: Name & Pin" : "Next: Course DNA"}
+                  </span>
+                  <ArrowRight size={14} strokeWidth={2.5} className="shrink-0" />
+                </>
               )
             ) : isSubmitting ? (
               <>
@@ -1863,20 +1880,29 @@ export function ASRSubmitModal() {
                   </span>
                 </>
               ) : (
-                <span className="truncate">
-                  {submitMode === "course"
-                    ? `Submit Course (${uploadPctText}) →`
-                    : `Submit Run (${uploadPctText}) →`}
-                </span>
+                <>
+                  <span className="truncate">
+                    {submitMode === "course"
+                      ? `Submit Course (${uploadPctText})`
+                      : `Submit Run (${uploadPctText})`}
+                  </span>
+                  <ArrowRight size={14} strokeWidth={2.5} className="shrink-0" />
+                </>
               )
             ) : submitMode === "course" ? (
-              <span>
-                {courseRunMode === "official"
-                  ? "Submit Course & 1st Run →"
-                  : "Submit Walkthrough Demo →"}
-              </span>
+              <>
+                <span>
+                  {courseRunMode === "official"
+                    ? "Submit Course & 1st Run"
+                    : "Submit Walkthrough Demo"}
+                </span>
+                <ArrowRight size={14} strokeWidth={2.5} className="shrink-0" />
+              </>
             ) : (
-              <span>Submit Run →</span>
+              <>
+                <span>Submit Run</span>
+                <ArrowRight size={14} strokeWidth={2.5} className="shrink-0" />
+              </>
             )}
           </button>
 

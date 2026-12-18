@@ -14,7 +14,7 @@ import {
   Plus,
   Minus,
   Layers,
-  Crosshair,
+  LocateFixed,
   Compass,
   Navigation,
   Globe,
@@ -32,9 +32,9 @@ import {
   cancelPrefetchCourseDetail,
 } from "../hooks/useASRData";
 import {
-  DEFAULT_WORLD_CENTER,
-  DEFAULT_WORLD_ZOOM,
   SINGLE_PIN_ZOOM,
+  loadCoarseHomeAnchor,
+  resolveRegionalWorldView,
   getAtmosphereFog,
   buildCoursesGeoJson,
   buildSelectedCourseGeoJson,
@@ -994,9 +994,13 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       }
 
       const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+      const regionalView = resolveRegionalWorldView({
+        isMobile,
+        userLocation: userLocationRef.current ?? loadCoarseHomeAnchor(),
+      });
       map.flyTo({
-        center: DEFAULT_WORLD_CENTER,
-        zoom: isMobile ? 1.8 : DEFAULT_WORLD_ZOOM,
+        center: regionalView.center,
+        zoom: regionalView.zoom,
         duration: 750,
       });
     }, [courses, getMapPadding]);
@@ -1007,18 +1011,21 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       stopTracking();
       programmaticCameraRef.current = true;
       const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-      const targetZoom = isMobile ? 1.8 : DEFAULT_WORLD_ZOOM;
+      const regionalView = resolveRegionalWorldView({
+        isMobile,
+        userLocation: userLocationRef.current ?? loadCoarseHomeAnchor(),
+      });
       map.flyTo({
-        center: DEFAULT_WORLD_CENTER,
-        zoom: targetZoom,
+        center: regionalView.center,
+        zoom: regionalView.zoom,
         bearing: 0,
         pitch: 0,
         padding: { top: 0, bottom: 0, left: 0, right: 0 },
         duration: 650,
       });
       setMapViewportRef.current({
-        center: [DEFAULT_WORLD_CENTER[1], DEFAULT_WORLD_CENTER[0]],
-        zoom: targetZoom,
+        center: [regionalView.center[1], regionalView.center[0]],
+        zoom: regionalView.zoom,
       });
     }, [stopTracking]);
 
@@ -1102,15 +1109,18 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       mapboxgl.accessToken = getMapboxAccessToken();
 
       const isMobile = window.innerWidth < 768;
-      const savedViewport = useAppStore.getState().mapViewport;
+      const appState = useAppStore.getState();
+      const savedViewport = appState.mapViewport;
+      const regionalView = resolveRegionalWorldView({
+        isMobile,
+        userLocation: appState.userLocation ?? loadCoarseHomeAnchor(),
+      });
       const initialCenter: [number, number] = savedViewport
         ? [savedViewport.center[1], savedViewport.center[0]]
-        : DEFAULT_WORLD_CENTER;
+        : regionalView.center;
       const initialZoom = savedViewport
         ? savedViewport.zoom
-        : isMobile
-          ? 1.8
-          : DEFAULT_WORLD_ZOOM;
+        : regionalView.zoom;
 
       const initialLayerMode = useAppStore.getState().mapLayerMode;
       const styleMode: "light" | "dark" | "satellite" =
@@ -2046,15 +2056,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               )}
             >
               {trackingMode === "compass" ? (
-                <Compass size={19} strokeWidth={2.3} />
+                <Compass size={19} strokeWidth={2.5} />
               ) : trackingMode === "follow" ? (
                 <Navigation
                   size={18}
-                  strokeWidth={2.3}
+                  strokeWidth={2.5}
                   className="fill-current"
                 />
               ) : (
-                <Crosshair size={18} strokeWidth={2.3} />
+                <LocateFixed size={18} strokeWidth={2.5} />
               )}
             </button>
 
@@ -2115,7 +2125,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                     : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
               )}
             >
-              <Layers size={18} strokeWidth={2.3} />
+              <Layers size={18} strokeWidth={2.5} />
             </button>
 
             {/* Reset Map to World View */}
@@ -2131,7 +2141,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
               )}
             >
-              <Globe size={17} strokeWidth={2.2} />
+              <Globe size={17} strokeWidth={2.5} />
             </button>
 
             {/* Zoom Controls (Desktop Only) */}
@@ -2154,7 +2164,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                     : "text-zinc-800 hover:text-black hover:bg-black/5",
                 )}
               >
-                <Plus size={17} strokeWidth={2.4} />
+                <Plus size={17} strokeWidth={2.5} />
               </button>
               <div
                 className={cn(
@@ -2173,7 +2183,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                     : "text-zinc-800 hover:text-black hover:bg-black/5",
                 )}
               >
-                <Minus size={17} strokeWidth={2.4} />
+                <Minus size={17} strokeWidth={2.5} />
               </button>
             </div>
           </div>

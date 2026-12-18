@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
+  ArrowUpRight,
   Check,
   Copy,
-  ExternalLink,
   Loader2,
   Minus,
   Plus,
@@ -779,9 +780,10 @@ export function SubmitCourseForm({
                 <button
                   type="button"
                   onClick={() => onSwitchToExistingCourse(duplicateNameMatch.name)}
-                  className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                  className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
                 >
-                  Log Run →
+                  <span>Log Run</span>
+                  <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                 </button>
               </div>
             )}
@@ -792,8 +794,9 @@ export function SubmitCourseForm({
               <div className="flex items-center justify-between gap-2">
                 <span className={labelCls}>Start-Block Pin &amp; City</span>
                 {gpsAutoFromClip && parsedCoords && (
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-500 truncate">
-                    ✓ Auto-pinned from clip GPS
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-500 inline-flex items-center gap-1 truncate">
+                    <Check size={11} strokeWidth={2.5} className="shrink-0" />
+                    <span className="truncate">Auto-pinned from clip GPS</span>
                   </span>
                 )}
               </div>
@@ -1322,7 +1325,7 @@ export function SubmitCourseForm({
                 className="min-h-[40px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5"
               >
                 <span>Post in Skool</span>
-                <ExternalLink size={13} />
+                <ArrowUpRight size={13} />
               </a>
             </div>
           )}

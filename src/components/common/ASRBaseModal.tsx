@@ -528,7 +528,7 @@ export const ASRBaseModal = React.memo(
                       >
                         <Link2
                           size={15}
-                          strokeWidth={2.4}
+                          strokeWidth={2.5}
                           className="text-orange-500 shrink-0"
                         />
                         <div className="flex flex-col min-w-0">
@@ -558,7 +558,7 @@ export const ASRBaseModal = React.memo(
                       >
                         <ImageDown
                           size={15}
-                          strokeWidth={2.4}
+                          strokeWidth={2.5}
                           className="text-orange-500 shrink-0"
                         />
                         <div className="flex flex-col min-w-0">

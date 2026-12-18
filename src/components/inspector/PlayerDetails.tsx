@@ -5,7 +5,6 @@ import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRLocationsCard } from "./ASRLocationsCard";
 import { ASRLqOpportunities } from "./ASRLqOpportunities";
 import {
-  ShieldAlert,
   Building2,
   Users,
   MapPin,
@@ -301,9 +300,11 @@ export const PlayerDetails = React.memo(
     const isPinned = Boolean(targetKey && pinnedPlayerKey === targetKey);
     const isCompareOpen = Boolean(compareParam);
 
+    const targetGender: "M" | "F" =
+      (meta?.gender || player.gender) === "F" ? "F" : "M";
     const handleTogglePin = () => {
       if (!targetKey) return;
-      setPinnedPlayerKey(isPinned ? null : targetKey);
+      setPinnedPlayerKey(isPinned ? null : targetKey, targetGender);
     };
 
     const handleToggleCompare = () => {
@@ -525,7 +526,7 @@ export const PlayerDetails = React.memo(
 
     const handleFindUnrunCourses = useCallback(() => {
       if (targetKey && pinnedPlayerKey !== targetKey) {
-        setPinnedPlayerKey(targetKey);
+        setPinnedPlayerKey(targetKey, targetGender);
       }
       setMapFilterMode("unrun");
       navigate(
@@ -533,11 +534,11 @@ export const PlayerDetails = React.memo(
           ? "/courses?filter=unrun&eventType=2026"
           : "/courses?filter=unrun",
       );
-    }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, setMapFilterMode, navigate, contentMode]);
+    }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, targetGender, setMapFilterMode, navigate, contentMode]);
 
     const handleFindBoostCourses = useCallback(() => {
       if (targetKey && pinnedPlayerKey !== targetKey) {
-        setPinnedPlayerKey(targetKey);
+        setPinnedPlayerKey(targetKey, targetGender);
       }
       setMapFilterMode("boost");
       navigate(
@@ -545,7 +546,7 @@ export const PlayerDetails = React.memo(
           ? "/courses?filter=boost&eventType=2026"
           : "/courses?filter=boost",
       );
-    }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, setMapFilterMode, navigate, contentMode]);
+    }, [pinnedPlayerKey, setPinnedPlayerKey, targetKey, targetGender, setMapFilterMode, navigate, contentMode]);
 
     const hasMultiRunLocations = useMemo(() => {
       const cMet = dataContext?.cMet || {};
@@ -945,7 +946,7 @@ export const PlayerDetails = React.memo(
         >
           <Pin
             size={18}
-            strokeWidth={2.4}
+            strokeWidth={2.5}
             className={cn(isPinned && "fill-current")}
           />
         </button>
@@ -973,7 +974,7 @@ export const PlayerDetails = React.memo(
                 : "text-zinc-500 hover:text-black hover:bg-zinc-100",
           )}
         >
-          <ArrowLeftRight size={18} strokeWidth={2.4} />
+          <ArrowLeftRight size={18} strokeWidth={2.5} />
         </button>
       </div>
     );
@@ -1035,7 +1036,7 @@ export const PlayerDetails = React.memo(
                     >
                       <Pin
                         size={14}
-                        strokeWidth={2.4}
+                        strokeWidth={2.5}
                         className={cn("shrink-0", isPinned ? "fill-orange-500" : "")}
                       />
                       <span className="truncate">{isPinned ? "Pinned" : "Pin"}</span>
@@ -1054,7 +1055,7 @@ export const PlayerDetails = React.memo(
                             : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
                       )}
                     >
-                      <ArrowLeftRight size={14} strokeWidth={2.4} className="shrink-0" />
+                      <ArrowLeftRight size={14} strokeWidth={2.5} className="shrink-0" />
                       <span className="truncate">{isCompareOpen ? "Close H2H" : "H2H"}</span>
                     </button>
                   </div>
@@ -1231,13 +1232,13 @@ export const PlayerDetails = React.memo(
                               className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors flex items-center justify-center"
                             >
                               <span className="w-5 h-5 rounded-full bg-orange-600/95 text-white flex items-center justify-center">
-                                <Play size={10} strokeWidth={2.8} className="fill-current ml-0.5" />
+                                <Play size={10} strokeWidth={2.5} className="fill-current ml-0.5" />
                               </span>
                             </span>
                           </div>
                         ) : (
                           <div className="w-8 h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 text-white flex items-center justify-center shrink-0 transition-colors">
-                            <Play size={14} strokeWidth={2.6} className="fill-current ml-0.5" />
+                            <Play size={14} strokeWidth={2.5} className="fill-current ml-0.5" />
                           </div>
                         )}
                         <div className="flex flex-col min-w-0">
@@ -1694,7 +1695,7 @@ export const PlayerDetails = React.memo(
                         : (!meta.homeGym || meta.homeGym === "UNAFFILIATED") && (
                             <BioRow
                               theme={theme}
-                              icon={<ShieldAlert size={16} />}
+                              icon={<Users size={16} className="opacity-45" />}
                               label="Affiliation"
                               value="Unaffiliated"
                             />

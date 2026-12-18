@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
+  AlertTriangle,
+  ArrowUpRight,
   Check,
   ClipboardPaste,
-  ExternalLink,
   Layers,
   Loader2,
   LocateFixed,
@@ -33,6 +33,11 @@ import {
   getSubmitApiUrl,
   isStaticDeployWithoutApi,
 } from "../../../lib/submission-utils";
+import { useAppStore } from "../../../store/useAppStore";
+import {
+  getSoftProximityAnchor,
+  saveCoarseHomeAnchor,
+} from "../../views/map/map-utils";
 
 interface CoursePinPickerProps {
   coordsInput: string;
@@ -208,9 +213,12 @@ export function CoursePinPicker({
           }, 6000)
         : null;
       try {
+        const softAnchor = getSoftProximityAnchor(
+          useAppStore.getState().userLocation,
+        );
         const proximity: [number, number] | null = parsedCoords
           ? [parsedCoords.lat, parsedCoords.lng]
-          : null;
+          : softAnchor.coords;
         const results = await forwardGeocodeMapbox(
           q,
           proximity,
@@ -235,16 +243,30 @@ export function CoursePinPicker({
     };
   }, [searchOrLink, parsedCoords]);
 
-  const initialMapCoordsRef = useRef<{ lat: number; lng: number; zoom: number }>({
-    lat: 39.7392,
-    lng: -104.9903,
-    zoom: 3,
-  });
+  const initialMapCoordsRef = useRef<{ lat: number; lng: number; zoom: number }>(
+    (() => {
+      const anchor = getSoftProximityAnchor(
+        useAppStore.getState().userLocation,
+      );
+      return {
+        lat: anchor.coords[0],
+        lng: anchor.coords[1],
+        zoom: anchor.source === "gps" ? 13 : anchor.source === "anchor" ? 10 : 3.5,
+      };
+    })(),
+  );
   if (!showInteractiveMap) {
+    const anchor = getSoftProximityAnchor(useAppStore.getState().userLocation);
     initialMapCoordsRef.current = {
-      lat: parsedCoords?.lat ?? 39.7392,
-      lng: parsedCoords?.lng ?? -104.9903,
-      zoom: parsedCoords ? 18.5 : 3,
+      lat: parsedCoords?.lat ?? anchor.coords[0],
+      lng: parsedCoords?.lng ?? anchor.coords[1],
+      zoom: parsedCoords
+        ? 18.5
+        : anchor.source === "gps"
+          ? 13
+          : anchor.source === "anchor"
+            ? 10
+            : 3.5,
     };
   }
   const latestCoordsRef = useRef(parsedCoords);
@@ -406,6 +428,7 @@ export function CoursePinPicker({
       (pos) => {
         setIsLocatingGps(false);
         setInteractiveMapOpen(true);
+        saveCoarseHomeAnchor([pos.coords.latitude, pos.coords.longitude]);
         void applyCoordsAndReverseGeocode(
           pos.coords.latitude,
           pos.coords.longitude,
@@ -638,7 +661,7 @@ export function CoursePinPicker({
           : "bg-amber-50 border-amber-400/50 text-amber-950",
       )}
     >
-      <AlertCircle size={13} className="text-amber-500 shrink-0" />
+      <AlertTriangle size={13} className="text-amber-500 shrink-0" />
       <span className="leading-snug truncate">
         Existing {closestExistingCourse.meters}m away:{" "}
         <strong className="font-display uppercase">
@@ -799,7 +822,7 @@ export function CoursePinPicker({
                 )}
               >
                 <span>Maps</span>
-                <ExternalLink size={10} />
+                <ArrowUpRight size={11} />
               </a>
             )}
           </div>
