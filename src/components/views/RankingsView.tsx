@@ -134,8 +134,13 @@ export const RankingsView = React.memo(
     const isLoading = useDataStore((s) => s.isLoading);
     const atMet = useDataStore((s) => s.atMet);
     const settersList = useDataStore((s) => s.settersList);
+    const teamsAggregated = useDataStore((s) => s.teamsAggregated);
     const kpiStats = useDataStore((s) => s.kpiStats);
     const totalPlayerCount = Number(kpiStats?.players || 0);
+    const totalSetterCount = settersList?.length || 0;
+    const totalClubCount =
+      (teamsAggregated?.gyms?.allTime?.length || 0) +
+      (teamsAggregated?.teams?.allTime?.length || 0);
     const gen = useAppStore((s) => s.gen);
     const setGen = useAppStore((s) => s.setGen);
     const teamCategory = useAppStore((s) => s.teamCategory);
@@ -375,18 +380,14 @@ export const RankingsView = React.memo(
           s.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
             ? s.location
             : s.countryName || "";
-        const subtitleParts = [
-          `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`,
-          s.certLevel || "",
-          loc,
-        ].filter(Boolean);
+        const subtitle = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`;
         const countryTerms = resolvePlayerCountries(athlete || s)
           .map((c) => `${c.key} ${c.name}`)
           .join(" ");
         return {
           ...s,
           region: getCombinedFlags(s, athlete) || s.region,
-          subtitle: subtitleParts.join(" · "),
+          subtitle,
           searchKey: normalizeForSearch(
             `${s.searchKey || ""} ${s.name || ""} ${loc} ${athlete?.countryName || ""} ${countryTerms}`,
           ),
@@ -981,11 +982,13 @@ export const RankingsView = React.memo(
           uiMode === "hof"
             ? undefined
             : uiMode === "setters"
-              ? "search setters, cities, countries..."
+              ? totalSetterCount > 0
+                ? `search ${totalSetterCount.toLocaleString()} setters...`
+                : "search setters..."
               : uiMode === "teams"
-                ? uiClubType === "teams"
-                  ? "search teams, crews, players..."
-                  : "search gyms, cities, players..."
+                ? totalClubCount > 0
+                  ? `search ${totalClubCount.toLocaleString()} gyms & teams...`
+                  : "search gyms & teams..."
                 : totalPlayerCount > 0
                   ? `search ${totalPlayerCount.toLocaleString()} players...`
                   : "search players..."
