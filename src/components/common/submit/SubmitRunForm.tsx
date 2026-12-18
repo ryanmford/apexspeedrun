@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { computeSimulatedPlacement } from "../../../lib/asr-simulation";
 import {
+  ACTIVE_SEASON_LABEL,
   CONFIG,
   buildAuditPostTemplate,
   cn,
@@ -20,6 +21,7 @@ import {
   createSlug,
   formatLocation,
   forwardStoredUtms,
+  normalizeCalendarDateString,
   normalizeForSearch,
   normalizeName,
   rankSearchMatch,
@@ -93,7 +95,14 @@ export interface SubmitRunFormProps {
     M?: Record<string, Record<string, number>>;
     F?: Record<string, Record<string, number>>;
   };
-  courseRunsHistory?: Record<string, Array<{ pKey?: string; time?: number }>>;
+  lbSeason26?: {
+    M?: Record<string, Record<string, number>>;
+    F?: Record<string, Record<string, number>>;
+  };
+  courseRunsHistory?: Record<
+    string,
+    Array<{ pKey?: string; time?: number; date?: string | null }>
+  >;
   personSuggestions: ReadonlyArray<PersonSuggestion>;
   onPreviewVideo: (url: string, title?: string) => void;
   onPrimaryAction: () => void;
@@ -149,6 +158,7 @@ export function SubmitRunForm({
   courseRecords_M_AT,
   courseRecords_F_AT,
   lbAT,
+  lbSeason26,
   courseRunsHistory,
   personSuggestions,
   onPreviewVideo,
@@ -376,21 +386,68 @@ export function SubmitRunForm({
           : null;
 
     const pKey = playerName.trim() ? normalizeName(playerName.trim()) : "";
+    const courseHistory = courseRunsHistory?.[cKey] || [];
     const hadPriorRun = Boolean(
       pKey &&
         (lbAT?.M?.[cKey]?.[pKey] !== undefined ||
           lbAT?.F?.[cKey]?.[pKey] !== undefined ||
-          (courseRunsHistory?.[cKey] || []).some((h) => h.pKey === pKey) ||
+          courseHistory.some((h) => h.pKey === pKey) ||
           records.some((r) => normalizeName(r.name || "") === pKey)),
     );
     const prevDivTime = pKey
       ? (division === "F" ? lbAT?.F?.[cKey]?.[pKey] : lbAT?.M?.[cKey]?.[pKey])
+      : undefined;
+    const prevSeasonTime = pKey
+      ? (division === "F"
+          ? lbSeason26?.F?.[cKey]?.[pKey]
+          : lbSeason26?.M?.[cKey]?.[pKey])
       : undefined;
     const alreadyHeldCr = Boolean(
       typeof prevDivTime === "number" &&
         typeof existingCr === "number" &&
         Math.abs(prevDivTime - existingCr) < 0.0001,
     );
+
+    const normalizedRunDate = normalizeCalendarDateString(runDate) || runDate;
+    const sameDayPlayerRuns =
+      pKey && normalizedRunDate
+        ? courseHistory.filter(
+            (h) =>
+              h.pKey === pKey &&
+              (normalizeCalendarDateString(h.date) || h.date) ===
+                normalizedRunDate,
+          )
+        : [];
+    const isExactSameDayDuplicate = sameDayPlayerRuns.some(
+      (h) => typeof h.time === "number" && Math.abs(h.time - sec) < 0.005,
+    );
+    const bestSameDayTime = sameDayPlayerRuns.reduce<number | null>(
+      (best, h) =>
+        typeof h.time === "number" && Number.isFinite(h.time) && h.time > 0
+          ? best === null
+            ? h.time
+            : Math.min(best, h.time)
+          : best,
+      null,
+    );
+    const isSlowerSameDayRepeat =
+      !isExactSameDayDuplicate &&
+      bestSameDayTime !== null &&
+      sec >= bestSameDayTime - 0.0005;
+
+    const hasPrevPb =
+      typeof prevDivTime === "number" &&
+      Number.isFinite(prevDivTime) &&
+      prevDivTime > 0;
+    const beatsPb = hasPrevPb && sec < (prevDivTime as number) - 0.0005;
+    const pbImprovementSec = beatsPb ? (prevDivTime as number) - sec : 0;
+    const isSeasonalRenewal = Boolean(
+      hadPriorRun &&
+        prevSeasonTime === undefined &&
+        normalizedRunDate.startsWith(`${ACTIVE_SEASON_LABEL}-`),
+    );
+    const isSlowerRepeat =
+      hasPrevPb && !beatsPb && !beatsCr && !tiesCr && !isSeasonalRenewal;
 
     const incentives = computeRunIncentivePreview({
       seconds: sec,
@@ -406,6 +463,15 @@ export function SubmitRunForm({
       tiesCr,
       projectedRank,
       incentives,
+      prevDivTime: hasPrevPb ? (prevDivTime as number) : null,
+      beatsPb,
+      pbImprovementSec,
+      isSeasonalRenewal,
+      isSlowerRepeat,
+      isExactSameDayDuplicate,
+      isSlowerSameDayRepeat,
+      bestSameDayTime,
+      normalizedRunDate,
     };
   }, [
     matchedCourseData,
@@ -415,7 +481,9 @@ export function SubmitRunForm({
     courseRecords_M_AT,
     playerName,
     lbAT,
+    lbSeason26,
     courseRunsHistory,
+    runDate,
   ]);
 
   const skoolAuditUrl = useMemo(() => forwardStoredUtms(CONFIG.LINKS.SKOOL_AUDIT), []);
@@ -928,34 +996,63 @@ export function SubmitRunForm({
           {projectedRunPreview ? (
             <div
               role="status"
+              data-testid="projected-run-preview"
               className={cn(
                 "min-w-0 font-mono text-[11px] font-black uppercase tracking-tight tabular-nums truncate",
-                projectedRunPreview.beatsCr
+                projectedRunPreview.isExactSameDayDuplicate ||
+                  projectedRunPreview.isSlowerSameDayRepeat
                   ? "text-amber-500"
-                  : "text-emerald-500",
+                  : projectedRunPreview.beatsCr || projectedRunPreview.tiesCr
+                    ? "text-amber-500"
+                    : projectedRunPreview.isSlowerRepeat
+                      ? bodyTextCls
+                      : "text-emerald-500",
               )}
             >
-              <span>
-                {projectedRunPreview.beatsCr
-                  ? "NEW CR"
-                  : projectedRunPreview.tiesCr
-                    ? "CR TIE"
-                    : projectedRunPreview.projectedRank !== null
-                      ? `#${projectedRunPreview.projectedRank}`
-                      : "SCORE"}
-              </span>
-              <span aria-hidden="true"> · </span>
-              <span>{projectedRunPreview.projectedLq.toFixed(2)} LQ</span>
-              {projectedRunPreview.incentives.fireEmojis && (
+              {projectedRunPreview.isExactSameDayDuplicate ? (
+                <span>
+                  ALREADY LOGGED {projectedRunPreview.normalizedRunDate}
+                </span>
+              ) : projectedRunPreview.isSlowerSameDayRepeat &&
+                projectedRunPreview.bestSameDayTime !== null ? (
+                <span>
+                  LOGGED {projectedRunPreview.normalizedRunDate} (
+                  {projectedRunPreview.bestSameDayTime.toFixed(2)} BEST)
+                </span>
+              ) : (
                 <>
+                  <span>
+                    {projectedRunPreview.beatsCr
+                      ? "NEW CR"
+                      : projectedRunPreview.tiesCr
+                        ? "CR TIE"
+                        : projectedRunPreview.beatsPb
+                          ? `NEW PB (-${projectedRunPreview.pbImprovementSec.toFixed(2)})`
+                          : projectedRunPreview.isSeasonalRenewal
+                            ? `${ACTIVE_SEASON_LABEL} RENEWAL`
+                            : projectedRunPreview.isSlowerRepeat &&
+                                projectedRunPreview.prevDivTime !== null
+                              ? `PB ${projectedRunPreview.prevDivTime.toFixed(2)} · REPEAT`
+                              : projectedRunPreview.projectedRank !== null
+                                ? `#${projectedRunPreview.projectedRank}`
+                                : "SCORE"}
+                  </span>
                   <span aria-hidden="true"> · </span>
-                  <span>{projectedRunPreview.incentives.fireEmojis}</span>
-                </>
-              )}
-              {projectedRunPreview.incentives.formattedCoinDelta && (
-                <>
-                  <span aria-hidden="true"> · </span>
-                  <span>{projectedRunPreview.incentives.formattedCoinDelta} 🪙</span>
+                  <span>{projectedRunPreview.projectedLq.toFixed(2)} LQ</span>
+                  {projectedRunPreview.incentives.fireEmojis && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span>{projectedRunPreview.incentives.fireEmojis}</span>
+                    </>
+                  )}
+                  {projectedRunPreview.incentives.formattedCoinDelta && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        {projectedRunPreview.incentives.formattedCoinDelta} 🪙
+                      </span>
+                    </>
+                  )}
                 </>
               )}
             </div>

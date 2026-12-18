@@ -54,6 +54,13 @@ interface RankListItemObject {
   isUnclaimed?: boolean;
   isInterim?: boolean;
   shouldFade?: boolean;
+  isDivider?: boolean;
+  dividerValue?: string;
+  dividerMeta?: string;
+  dividerAriaLabel?: string;
+  accentRail?: boolean;
+  accentRailTitle?: string;
+  mutePrimaryStat?: boolean;
   rawCourse?: Partial<CourseData> & { mapUrl?: string };
   [key: string]: unknown;
 }
@@ -114,6 +121,7 @@ export const ASRRankList = ({
       if (Array.isArray(entry)) return Boolean(entry[2]);
       if (entry && typeof entry === "object") {
         const obj = entry as RankListItemObject;
+        if (obj.isDivider) return false;
         return Boolean(obj.videoUrl || obj.demoVideo);
       }
       return false;
@@ -306,6 +314,82 @@ export const ASRRankList = ({
               const entry = rawEntry as RankListEntry;
               const isArray = Array.isArray(entry);
               const item: RankListItemObject = isArray ? {} : entry;
+
+              if (!isArray && item.isDivider) {
+                const isDarkTheme = theme === "dark";
+                return (
+                  <div
+                    key={`divider-${item.id || i}`}
+                    data-index={i}
+                    role="separator"
+                    aria-label={String(
+                      item.dividerAriaLabel || item.label || "Section divider",
+                    )}
+                    className={cn(
+                      "flex items-center gap-3 px-4 py-2 select-none",
+                      isDarkTheme ? "bg-white/[0.02]" : "bg-black/[0.02]",
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "h-[1px] flex-1 min-w-[16px]",
+                        isDarkTheme ? "bg-orange-500/25" : "bg-orange-600/20",
+                      )}
+                    />
+                    <div className="flex flex-col sm:flex-row items-center justify-center gap-y-0.5 sm:gap-x-2 text-[10px] font-mono font-black uppercase tracking-[0.13em] text-center">
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <span
+                          className={cn(
+                            isDarkTheme
+                              ? "text-orange-400/90"
+                              : "text-orange-700/90",
+                          )}
+                        >
+                          {String(item.label || "")}
+                        </span>
+                        {item.dividerValue && (
+                          <span
+                            className={cn(
+                              "tabular-nums",
+                              isDarkTheme ? "text-zinc-100" : "text-zinc-900",
+                            )}
+                          >
+                            {String(item.dividerValue)}
+                          </span>
+                        )}
+                      </span>
+                      {item.dividerMeta && (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "hidden sm:inline",
+                              isDarkTheme ? "text-zinc-600" : "text-zinc-400",
+                            )}
+                          >
+                            ·
+                          </span>
+                          <span
+                            className={cn(
+                              "tabular-nums whitespace-nowrap",
+                              isDarkTheme ? "text-zinc-400" : "text-zinc-500",
+                            )}
+                          >
+                            {String(item.dividerMeta)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div
+                      className={cn(
+                        "h-[1px] flex-1 min-w-[16px]",
+                        isDarkTheme ? "bg-orange-500/25" : "bg-orange-600/20",
+                      )}
+                    />
+                  </div>
+                );
+              }
+
               const pKey = isArray
                 ? String(entry[0] ?? "")
                 : item.pKey || item.label || item.id || "";
@@ -526,6 +610,9 @@ export const ASRRankList = ({
                     title={titleNode}
                     isUnclaimed={isUnclaimedItem || Boolean(item.isInterim)}
                     shouldFade={isUnclaimedItem || Boolean(item.shouldFade)}
+                    accentRail={!isArray && Boolean(item.accentRail)}
+                    accentRailTitle={!isArray ? item.accentRailTitle : undefined}
+                    mutePrimaryStat={!isArray && Boolean(item.mutePrimaryStat)}
                     subtitle={
                       isUnclaimedItem ? (
                         "--"

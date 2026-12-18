@@ -128,6 +128,7 @@ export function ASRSubmitModal() {
   const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
   const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
   const lbAT = useDataStore((s) => s.lbAT);
+  const lbSeason26 = useDataStore((s) => s.lbSeason26);
   const submissionStatuses = useDataStore((s) => s.submissionStatuses);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
   const hydratedCourses = useDataStore((s) => s.hydratedCourses);
@@ -1717,6 +1718,14 @@ export function ASRSubmitModal() {
 
   const headerLeftNode = useMemo(() => {
     if (!showModeSwitcherInHeader) return undefined;
+    const runTabPct =
+      runSnap.isUploading && submitMode !== "run"
+        ? ` · ${Math.max(1, Math.round(runSnap.progress ?? 1))}%`
+        : "";
+    const courseTabPct =
+      courseSnap.isUploading && submitMode !== "course"
+        ? ` · ${Math.max(1, Math.round(courseSnap.progress ?? 1))}%`
+        : "";
     return (
       <InspectorSegmentedControl<"run" | "course">
         ariaLabel="Submission type"
@@ -1731,12 +1740,20 @@ export function ASRSubmitModal() {
           setWebhookFallbackNeeded(false);
         }}
         options={[
-          { value: "run", label: "LOG A RUN" },
-          { value: "course", label: "SET A COURSE" },
+          { value: "run", label: `LOG A RUN${runTabPct}` },
+          { value: "course", label: `SET A COURSE${courseTabPct}` },
         ]}
       />
     );
-  }, [showModeSwitcherInHeader, submitMode, theme]);
+  }, [
+    showModeSwitcherInHeader,
+    submitMode,
+    theme,
+    runSnap.isUploading,
+    runSnap.progress,
+    courseSnap.isUploading,
+    courseSnap.progress,
+  ]);
 
   const headerRightNode = useMemo(() => {
     if (completedReceipt || receiptsOnlyView || receipts.length === 0) {
@@ -2307,6 +2324,7 @@ export function ASRSubmitModal() {
                   courseRecords_M_AT={courseRecords_M_AT || {}}
                   courseRecords_F_AT={courseRecords_F_AT || {}}
                   lbAT={lbAT}
+                  lbSeason26={lbSeason26}
                   courseRunsHistory={courseRunsHistory}
                   personSuggestions={personSuggestions}
                   onPreviewVideo={(url, title) => openVideo(url, title || null)}

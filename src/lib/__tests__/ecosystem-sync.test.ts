@@ -1,10 +1,14 @@
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import {
   shouldIncludeFrameAncestorsForHost,
   isHttpsForwardedProto,
   buildCanonicalQueryString,
 } from "../server-utils";
 import { injectMetaTags } from "../asr-seo";
+import { formatOgStatValue } from "../asr-og";
+import { isKnownAppRoute } from "../../meta-injector";
 import {
   parseCanonicalDayMs,
   normalizeCalendarDateString,
@@ -398,6 +402,70 @@ describe("[SPEED-110] Cross-Ecosystem Sync (SKILL-063..070, APW-033..034, HQ-017
       expect(resolveStatDefinition("Runs", "region")?.title).toBeDefined();
       expect(resolveStatDefinition("Length", "course")?.title).toBeDefined();
       expect(resolveStatDefinition("Unknown Metric", "player")).toBeUndefined();
+    });
+  });
+
+  describe("Wave 6: [SPEED-115] OG/SEO hardening, PWA cleanup, crash recovery, Top-5 Squad rail & submit intelligence", () => {
+    it("prevents comma insertion on 4-digit year/season OG stat labels while formatting counts", () => {
+      expect(formatOgStatValue("2026", "SEASON")).toBe("2026");
+      expect(formatOgStatValue("2027", "YEAR")).toBe("2027");
+      expect(formatOgStatValue("2026", "DATE")).toBe("2026");
+      expect(formatOgStatValue("1312", "RUNS")).toBe("1,312");
+      expect(formatOgStatValue("12450", "POINTS")).toBe("12,450");
+    });
+
+    it("validates known static and entity routes via isKnownAppRoute and rejects unknown/malformed paths", () => {
+      expect(isKnownAppRoute("/")).toBe(true);
+      expect(isKnownAppRoute("/rankings")).toBe(true);
+      expect(isKnownAppRoute("/courses")).toBe(true);
+      expect(isKnownAppRoute("/courses/tivoli")).toBe(true);
+      expect(isKnownAppRoute("/players/ben-melick")).toBe(true);
+      expect(isKnownAppRoute("/teams/apex-denver")).toBe(true);
+      expect(isKnownAppRoute("/admin/annotator")).toBe(true);
+
+      expect(isKnownAppRoute("/unknown-route")).toBe(false);
+      expect(isKnownAppRoute("/players/a/b")).toBe(false);
+      expect(isKnownAppRoute("/../etc/passwd")).toBe(false);
+      expect(isKnownAppRoute("/courses/%2e%2e")).toBe(false);
+    });
+
+    it("strips default JSON-LD blocks whenever injectMetaTags sets noIndex: true even without explicit jsonLd: null", () => {
+      const baseHtml =
+        '<!doctype html><html><head><title>Old</title><script type="application/ld+json" data-asr-jsonld="true">{"@type":"WebSite"}</script></head><body></body></html>';
+      const out = injectMetaTags(baseHtml, {
+        title: "Not Found",
+        description: "Missing route",
+        canonicalUrl: null,
+        ogImageUrl: "https://apexspeedrun.com/og/home.png",
+        noIndex: true,
+      });
+      expect(out).not.toContain('data-asr-jsonld="true"');
+      expect(out).not.toContain('"@type":"WebSite"');
+      expect(out).toContain("noindex");
+    });
+
+    it("verifies PWA cache cleanup, /api/og.png hardening, GlobalErrorBoundary recovery, Top-5 Squad rail, and SubmitRunForm feedback invariants", () => {
+      const rootDir = process.cwd();
+      const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), "utf8");
+
+      expect(read("vite.config.ts")).toContain("cleanupOutdatedCaches: true");
+
+      const serverSrc = read("server.ts");
+      expect(serverSrc).toContain("ALLOWED_OG_QUERY_KEYS");
+      expect(serverSrc).toContain("isKnownAppRoute");
+      expect(serverSrc).toContain('"Retry-After"');
+
+      expect(read("src/components/common/GlobalErrorBoundary.tsx")).toContain("Return Home");
+
+      const teamSrc = read("src/components/inspector/TeamDetails.tsx");
+      expect(teamSrc).toContain("accentRail");
+      expect(teamSrc).toContain("mutePrimaryStat");
+      expect(teamSrc).toContain("isDivider: true");
+
+      const submitSrc = read("src/components/common/submit/SubmitRunForm.tsx");
+      expect(submitSrc).toContain("ALREADY LOGGED");
+      expect(submitSrc).toContain("RENEWAL");
+      expect(submitSrc).toContain("REPEAT");
     });
   });
 });

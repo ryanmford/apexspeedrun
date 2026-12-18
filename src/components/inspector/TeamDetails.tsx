@@ -12,6 +12,7 @@ import {
   sanitizeExternalUrl,
   scrollToTopSmooth,
   TEAM_QUALIFICATION_PLAYERS_REQUIRED,
+  TEAM_SQUAD_SCORING_LIMIT,
 } from "../../lib/asr-utils";
 import { BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
@@ -226,12 +227,27 @@ export const TeamDetails = React.memo(
               );
         return { key, name: p.name, ptsVal, lqVal, runsVal };
       });
-      // Establish canonical team rank by contribution/points desc
-      const byPoints = [...enriched].sort((a, b) => b.ptsVal - a.ptsVal);
+      // Establish canonical team rank & Top-5 scoring squad by contribution/points desc
+      const byPoints = [...enriched].sort(
+        (a, b) =>
+          b.ptsVal - a.ptsVal ||
+          b.lqVal - a.lqVal ||
+          b.runsVal - a.runsVal ||
+          a.name.localeCompare(b.name),
+      );
       const canonicalRankMap = new Map<string, number>();
       byPoints.forEach((entry, idx) => {
         canonicalRankMap.set(entry.key, idx + 1);
       });
+      const hasOverflowSquad = enriched.length > TEAM_SQUAD_SCORING_LIMIT;
+      const topSquadSlice = hasOverflowSquad
+        ? byPoints.slice(0, TEAM_SQUAD_SCORING_LIMIT)
+        : [];
+      const topSquadKeys = new Set(topSquadSlice.map((entry) => entry.key));
+      const topSquadPts = topSquadSlice.reduce(
+        (sum, entry) => sum + entry.ptsVal,
+        0,
+      );
 
       const dir = playerSortDir === "asc" ? 1 : -1;
       enriched.sort((a, b) => {
@@ -248,19 +264,46 @@ export const TeamDetails = React.memo(
               ? b.runsVal
               : b.ptsVal;
         if (aVal !== bVal) return (aVal - bVal) * dir;
-        return b.ptsVal - a.ptsVal;
+        return b.ptsVal - a.ptsVal || b.lqVal - a.lqVal;
       });
-      return enriched.map((e) => ({
-        pKey: e.key,
-        name: e.name,
-        rank: canonicalRankMap.get(e.key) ?? 1,
-        value:
-          playerSort === "lq"
-            ? e.lqVal
-            : playerSort === "runs"
-              ? e.runsVal
-              : e.ptsVal,
-      }));
+      const rows: Array<Record<string, unknown>> = enriched.map((e) => {
+        const inTopSquad = hasOverflowSquad && topSquadKeys.has(e.key);
+        return {
+          pKey: e.key,
+          name: e.name,
+          rank: canonicalRankMap.get(e.key) ?? 1,
+          value:
+            playerSort === "lq"
+              ? e.lqVal
+              : playerSort === "runs"
+                ? e.runsVal
+                : e.ptsVal,
+          accentRail: inTopSquad,
+          accentRailTitle: inTopSquad
+            ? `Counts toward Top ${TEAM_SQUAD_SCORING_LIMIT} squad points`
+            : undefined,
+          mutePrimaryStat: hasOverflowSquad && !inTopSquad,
+        };
+      });
+
+      if (
+        hasOverflowSquad &&
+        playerSort === "points" &&
+        playerSortDir === "desc" &&
+        rows.length > TEAM_SQUAD_SCORING_LIMIT
+      ) {
+        const remainingCount = enriched.length - TEAM_SQUAD_SCORING_LIMIT;
+        rows.splice(TEAM_SQUAD_SCORING_LIMIT, 0, {
+          id: "top-5-squad-divider",
+          isDivider: true,
+          label: `TOP ${TEAM_SQUAD_SCORING_LIMIT} SQUAD`,
+          dividerValue: `${topSquadPts.toFixed(2)} PTS`,
+          dividerMeta: `${remainingCount} MORE`,
+          dividerAriaLabel: `Top ${TEAM_SQUAD_SCORING_LIMIT} squad cutoff: ${topSquadPts.toFixed(2)} points, ${remainingCount} more on roster`,
+        });
+      }
+
+      return rows;
     }, [players, contentMode, dataContext.atMet, dataContext.lbSeason26, playerSort, playerSortDir]);
 
     const playerValueLabel =

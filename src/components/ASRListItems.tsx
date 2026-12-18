@@ -91,6 +91,9 @@ export interface ASRListItemProps {
   isCompact?: boolean;
   onHover?: (isHovering: boolean) => void;
   isHighlighted?: boolean;
+  accentRail?: boolean;
+  accentRailTitle?: string;
+  mutePrimaryStat?: boolean;
 }
 
 export const ASRListItem = React.memo(
@@ -113,10 +116,20 @@ export const ASRListItem = React.memo(
     isCompact = false,
     onHover,
     isHighlighted,
+    accentRail = false,
+    accentRailTitle,
+    mutePrimaryStat = false,
   }: ASRListItemProps) => {
     const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
     const theme = useContext(ThemeContext);
-    const accentColor = theme === "dark" ? "text-white" : "text-zinc-900";
+    const isDark = theme === "dark";
+    const accentColor = mutePrimaryStat
+      ? isDark
+        ? "text-zinc-400"
+        : "text-zinc-500"
+      : isDark
+        ? "text-white"
+        : "text-zinc-900";
     const isInteractiveRow = Boolean(onClick && !isUnclaimed);
     const accessibleTitle =
       typeof title === "string" && title.trim() ? title.trim() : "View details";
@@ -146,11 +159,22 @@ export const ASRListItem = React.memo(
           shouldFade ? "opacity-40 grayscale" : "opacity-100",
         )}
       >
+        {accentRail && (
+          <span
+            aria-hidden="true"
+            title={accentRailTitle}
+            className={cn(
+              "pointer-events-none absolute left-0 top-3 bottom-3 w-[2px] rounded-r-full",
+              isDark ? "bg-orange-500/75" : "bg-orange-600/80",
+            )}
+          />
+        )}
         {isInteractiveRow && (
           <button
             type="button"
             onClick={onClick}
             aria-label={accessibleTitle}
+            title={accentRail ? accentRailTitle : undefined}
             className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
           />
         )}

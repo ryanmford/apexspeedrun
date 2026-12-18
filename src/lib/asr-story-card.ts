@@ -1431,9 +1431,9 @@ export async function buildRivalryStoryCardPreview(
   const is2026 = input.mode === "2026";
   return {
     blob,
-    filename: `apex-speed-run-vs-${slugA}-${slugB}${is2026 ? "-2026" : ""}.png`,
-    shareTitle: `${input.playerA.name} vs ${input.playerB.name}${is2026 ? " (2026)" : ""} · Apex Speed Run`,
-    shareText: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ)${is2026 ? " in 2026" : ""} on Apex Speed Run`,
+    filename: `apex-speed-run-vs-${slugA}-${slugB}${is2026 ? `-${ACTIVE_SEASON_LABEL}` : ""}.png`,
+    shareTitle: `${input.playerA.name} vs ${input.playerB.name}${is2026 ? ` (${ACTIVE_SEASON_LABEL})` : ""} · Apex Speed Run`,
+    shareText: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ)${is2026 ? ` in ${ACTIVE_SEASON_LABEL}` : ""} on Apex Speed Run`,
     shareUrl: `https://apexspeedrun.com/players/${slugA}?compare=${encodeURIComponent(slugB)}${is2026 ? "&eventType=2026" : ""}`,
   };
 }

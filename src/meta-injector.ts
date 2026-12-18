@@ -2,6 +2,7 @@ import crypto from "crypto";
 import zlib from "zlib";
 import { promisify } from "util";
 import {
+  ACTIVE_SEASON_LABEL,
   normalizeName,
   createSlug,
   CONFIG,
@@ -90,6 +91,48 @@ const KNOWN_STATIC_ROUTES = new Set([
   "gyms",
   "regions",
 ]);
+
+const KNOWN_ENTITY_SECTIONS = new Set([
+  "players",
+  "courses",
+  "map",
+  "setters",
+  "teams",
+  "gyms",
+  "regions",
+]);
+
+export function isKnownAppRoute(urlPath: string): boolean {
+  const cleanedPath = String(urlPath || "").replace(/^\/+|\/+$/g, "");
+  if (!cleanedPath) return true;
+  if (cleanedPath === "admin/annotator") return true;
+  const parts = cleanedPath.split("/");
+  const section = parts[0] || "";
+  if (parts.length === 1) return KNOWN_STATIC_ROUTES.has(section);
+  if (parts.length === 2) {
+    if (!KNOWN_ENTITY_SECTIONS.has(section)) return false;
+    const rawSlug = parts[1]?.trim() || "";
+    if (!rawSlug) return false;
+    let decodedSlug: string;
+    try {
+      decodedSlug = decodeURIComponent(rawSlug).trim();
+    } catch {
+      return false;
+    }
+    if (
+      !decodedSlug ||
+      decodedSlug === "." ||
+      decodedSlug === ".." ||
+      decodedSlug.includes("..") ||
+      decodedSlug.includes("/") ||
+      decodedSlug.includes("\\")
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
 
 let cachedData: ComputedASRState | null = null;
 let cachedBundle: SnapshotBundle | null = null;
@@ -247,6 +290,7 @@ export function warmSnapshotCache(): void {
 export function getSnapshotHealth() {
   return {
     loaded: Boolean(cachedBundle),
+    warmed: Boolean(cachedBundle && cachedData),
     players: cachedBundle?.state.data?.length ?? 0,
     courses: cachedBundle?.state.masterCourseList?.length ?? 0,
     etag: cachedBundle?.etag ?? null,
@@ -640,7 +684,7 @@ export function resolvePageMeta(
       if (isAllTime) {
         description = newDesc;
       } else {
-        description = `2026 Season: ${rating} LQ | Rank: ${rank || "UR"} | Gym: ${gym}`;
+        description = `${ACTIVE_SEASON_LABEL} Season: ${rating} LQ | Rank: ${rank || "UR"} | Gym: ${gym}`;
       }
       ogSubline = description;
 

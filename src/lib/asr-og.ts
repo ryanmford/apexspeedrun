@@ -558,9 +558,9 @@ export const OG_SAFE_ZONE_PADDING_X = 84;
 export const OG_RENDER_TEMPLATE_VERSION = "asr-og-v5-safezone-crisp-white";
 export const OG_IMAGE_CACHE_BUST = "v5";
 
-export function formatOgStatValue(raw: string): string {
+export function formatOgStatValue(raw: string, label?: string): string {
   const trimmed = String(raw || "").trim();
-  if (/^\d{4,}$/.test(trimmed)) {
+  if (/^\d{4,}$/.test(trimmed) && !/YEAR|SEASON|DATE/i.test(String(label || ""))) {
     return Number(trimmed).toLocaleString("en-US");
   }
   return trimmed;
@@ -608,10 +608,13 @@ export function getOgImageSvg(
       (s) => s && String(s.value || "").trim() && String(s.label || "").trim(),
     )
     .slice(0, 4)
-    .map((s) => ({
-      value: formatOgStatValue(String(s.value || "")),
-      label: String(s.label || "").trim(),
-    }));
+    .map((s) => {
+      const label = String(s.label || "").trim();
+      return {
+        value: formatOgStatValue(String(s.value || ""), label),
+        label,
+      };
+    });
   const hasStats = cleanStats.length > 0;
   const statCount = cleanStats.length;
 

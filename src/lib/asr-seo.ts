@@ -191,7 +191,7 @@ export function injectMetaTags(
       /<script\s+type="application\/ld\+json"[^>]*data-asr-jsonld="true"[^>]*>[\s\S]*?<\/script>/i,
       jsonLdTag,
     );
-  } else if (opts.jsonLd === null) {
+  } else if (opts.jsonLd === null || opts.noIndex) {
     out = out.replace(
       /\s*<script\s+type="application\/ld\+json"[^>]*data-asr-jsonld="true"[^>]*>[\s\S]*?<\/script>/gi,
       "",

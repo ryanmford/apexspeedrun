@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useContext, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Compass,
+  Map,
   MapPin,
   Video,
   ShieldCheck,
@@ -9,7 +11,13 @@ import {
   Plus,
 } from "lucide-react";
 import { ThemeContext } from "../../theme-context";
-import { CONFIG, forwardStoredUtms, trackEvent, cn } from "../../lib/asr-utils";
+import {
+  ACTIVE_SEASON_LABEL,
+  CONFIG,
+  forwardStoredUtms,
+  trackEvent,
+  cn,
+} from "../../lib/asr-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { ASRModalShell } from "./ASRModalShell";
 
@@ -20,6 +28,7 @@ interface ASROnboardingProps {
 
 export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
+  const navigate = useNavigate();
   const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
   const [step, setStep] = useState(0);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -47,38 +56,23 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         icon: <Compass />,
       },
       {
-        title: "1. Find a course",
-        desc: (
-          <>
-            Use the ASR map to locate a course near you. Study the start/stop
-            blocks and checkpoints. Join{" "}
-            <a
-              href={skoolUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline text-inherit hover:text-orange-500 transition-colors"
-              onClick={() =>
-                trackEvent("outbound_click", {
-                  link_url: skoolUrl,
-                  link_type: "onboarding_skool",
-                })
-              }
-            >
-              Apex Parkour Skool
-            </a>{" "}
-            for free training programs, live coaching calls, &amp; the global
-            player community.
-          </>
-        ),
+        title: "1. Find or set",
+        desc: "Open the ASR map to locate a course near you. Study the start/stop blocks, checkpoints, and surface textures. Empty map in your city? Set the 1st permanent outdoor course.",
         icon: <MapPin />,
       },
       {
         title: "2. Film your run",
+        desc: "You versus the course. You against the clock. Film raw, uncut video (4K, 24–60fps preferred) with clean start/stop touches or it doesn't count. Your Locomotive Quotient (LQ) scales against the all-time course record (100.00).",
+        icon: <Video />,
+      },
+      {
+        title: "3. Get verified",
         desc: (
           <>
-            You versus the course. You against the clock. Film raw, uncut video
-            (4K, 24–60fps preferred) with clean start/stop touches or it
-            doesn&apos;t count. Study official filming standards in{" "}
+            Upload your raw video proof directly in the app. Run 3+ courses
+            (Women) or 5+ (Men) in {ACTIVE_SEASON_LABEL} — or 4+ / 8+ All-Time
+            — to earn your official global LQ rank. Filming standards, coaching,
+            &amp; community verification live in{" "}
             <a
               href={skoolUrl}
               target="_blank"
@@ -94,17 +88,6 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               Apex Parkour Skool
             </a>
             .
-          </>
-        ),
-        icon: <Video />,
-      },
-      {
-        title: "3. Get verified",
-        desc: (
-          <>
-            Upload your raw video proof directly in the app for community
-            verification. Run 3+ courses (Women) or 5+ (Men) in 2026 — or 4+ /
-            8+ All-Time — to earn your official global LQ rank.
           </>
         ),
         icon: <ShieldCheck />,
@@ -248,20 +231,41 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             )}
 
             {current.action ? (
-              <button
-                type="button"
-                onClick={() => {
-                  trackEvent("select_content", {
-                    content_type: "onboarding_submit_cta",
-                  });
-                  onClose();
-                  setIsSubmitModalOpen(true);
-                }}
-                className="flex-1 min-h-[44px] px-4 py-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-              >
-                <Plus className="w-4 h-4 shrink-0" strokeWidth={2.5} />
-                <span>{current.action}</span>
-              </button>
+              <div className="flex-1 flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    trackEvent("select_content", {
+                      content_type: "onboarding_map_cta",
+                    });
+                    onClose();
+                    navigate("/courses");
+                  }}
+                  className={cn(
+                    "min-h-[44px] px-3.5 py-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                    isDark
+                      ? "border-white/12 text-zinc-200 hover:bg-white/8"
+                      : "border-black/12 text-zinc-800 hover:bg-black/5",
+                  )}
+                >
+                  <Map className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+                  <span>Map</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    trackEvent("select_content", {
+                      content_type: "onboarding_submit_cta",
+                    });
+                    onClose();
+                    setIsSubmitModalOpen(true);
+                  }}
+                  className="flex-1 min-h-[44px] px-4 py-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 min-w-0"
+                >
+                  <Plus className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+                  <span className="truncate">{current.action}</span>
+                </button>
+              </div>
             ) : (
               <button
                 type="button"

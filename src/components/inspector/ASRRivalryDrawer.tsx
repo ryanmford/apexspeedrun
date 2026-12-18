@@ -698,7 +698,7 @@ export const ASRCompareDrawer = React.memo(
       setModalStoryAction({
         label:
           h2hMode === "2026"
-            ? "9:16 2026 H2H Story"
+            ? `9:16 ${ACTIVE_SEASON_LABEL} H2H Story`
             : "9:16 H2H Story",
         status: storyStatus,
         onTrigger: () => {
