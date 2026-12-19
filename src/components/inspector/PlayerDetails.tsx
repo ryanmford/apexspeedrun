@@ -1284,30 +1284,25 @@ export const PlayerDetails = React.memo(
                     />
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {hasMultiRunLocations && (
+                      {(hasMultiRunLocations ||
+                        Boolean(runLocFilter.country || runLocFilter.city)) && (
                         <button
                           type="button"
-                          aria-pressed={
-                            showRunLocFilter ||
-                            Boolean(runLocFilter.country || runLocFilter.city)
-                          }
-                          aria-label="Filter runs by location"
-                          title="Filter runs by country or city"
+                          aria-expanded={showRunLocFilter}
+                          aria-label="Filter runs by country or city"
+                          title="Filter by location"
                           onClick={() => setShowRunLocFilter((v) => !v)}
                           className={cn(
-                            "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                            runLocFilter.country || runLocFilter.city
+                            "h-[44px] sm:h-[36px] min-w-[44px] sm:min-w-[36px] px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                            showRunLocFilter ||
+                              Boolean(runLocFilter.country || runLocFilter.city)
                               ? "bg-orange-600 border-orange-500 text-white"
-                              : showRunLocFilter
-                                ? isDark
-                                  ? "bg-white/10 border-white/20 text-white"
-                                  : "bg-zinc-900 border-zinc-900 text-white"
-                                : isDark
-                                  ? "bg-zinc-900/90 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
-                                  : "bg-zinc-100 border-black/[0.08] text-zinc-700 hover:text-black hover:bg-zinc-200",
+                              : isDark
+                                ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                                : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
                           )}
                         >
-                          <Globe size={13} className="shrink-0" />
+                          <Globe size={13} strokeWidth={2.5} className="shrink-0" />
                           {(runLocFilter.city || runLocFilter.country) && (
                             <span className="truncate max-w-[96px]">
                               {runLocFilter.city || runLocFilter.country}
@@ -1342,23 +1337,21 @@ export const PlayerDetails = React.memo(
                     </div>
                   </div>
 
-                  {(showRunLocFilter ||
-                    Boolean(runLocFilter.country || runLocFilter.city)) &&
-                    rankListRuns.length > 0 && (
-                      <ASRLocationsCard
-                        items={rankListRuns}
-                        cMet={dataContext?.cMet}
-                        mode="runs"
-                        selectedCountry={runLocFilter.country}
-                        selectedCity={runLocFilter.city}
-                        onSelectFilter={(country, city) =>
-                          setRunLocFilter({ country, city })
-                        }
-                        onOpenMap={handleOpenFilteredMap}
-                        theme={theme}
-                        collapsible={false}
-                      />
-                    )}
+                  {showRunLocFilter && rankListRuns.length > 0 && (
+                    <ASRLocationsCard
+                      items={rankListRuns}
+                      cMet={dataContext?.cMet}
+                      mode="runs"
+                      selectedCountry={runLocFilter.country}
+                      selectedCity={runLocFilter.city}
+                      onSelectFilter={(country, city) =>
+                        setRunLocFilter({ country, city })
+                      }
+                      onOpenMap={handleOpenFilteredMap}
+                      onClose={() => setShowRunLocFilter(false)}
+                      theme={theme}
+                    />
+                  )}
 
                   {/* Qualification progress (UR) & personal LQ boost targets (pinned athlete only) */}
                   {(isPinned || String(stats.rank) === "UR") && (
@@ -1500,30 +1493,25 @@ export const PlayerDetails = React.memo(
                         </button>
                       )}
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {hasMultiSetLocations && (
+                        {(hasMultiSetLocations ||
+                          Boolean(setLocFilter.country || setLocFilter.city)) && (
                           <button
                             type="button"
-                            aria-pressed={
-                              showSetLocFilter ||
-                              Boolean(setLocFilter.country || setLocFilter.city)
-                            }
-                            aria-label="Filter sets by location"
-                            title="Filter sets by country or city"
+                            aria-expanded={showSetLocFilter}
+                            aria-label="Filter sets by country or city"
+                            title="Filter by location"
                             onClick={() => setShowSetLocFilter((v) => !v)}
                             className={cn(
-                              "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                              setLocFilter.country || setLocFilter.city
+                              "h-[44px] sm:h-[36px] min-w-[44px] sm:min-w-[36px] px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                              showSetLocFilter ||
+                                Boolean(setLocFilter.country || setLocFilter.city)
                                 ? "bg-orange-600 border-orange-500 text-white"
-                                : showSetLocFilter
-                                  ? isDark
-                                    ? "bg-white/10 border-white/20 text-white"
-                                    : "bg-zinc-900 border-zinc-900 text-white"
-                                  : isDark
-                                    ? "bg-zinc-900/90 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
-                                    : "bg-zinc-100 border-black/[0.08] text-zinc-700 hover:text-black hover:bg-zinc-200",
+                                : isDark
+                                  ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                                  : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
                             )}
                           >
-                            <Globe size={13} className="shrink-0" />
+                            <Globe size={13} strokeWidth={2.5} className="shrink-0" />
                             {(setLocFilter.city || setLocFilter.country) && (
                               <span className="truncate max-w-[96px]">
                                 {setLocFilter.city || setLocFilter.country}
@@ -1556,29 +1544,27 @@ export const PlayerDetails = React.memo(
                     </div>
                   )}
 
-                  {(showSetLocFilter ||
-                    Boolean(setLocFilter.country || setLocFilter.city)) &&
-                    rankListSets.length > 0 && (
-                      <ASRLocationsCard
-                        items={rankListSets}
-                        cMet={dataContext?.cMet}
-                        mode="sets"
-                        selectedCountry={setLocFilter.country}
-                        selectedCity={setLocFilter.city}
-                        onSelectFilter={(country, city) =>
-                          setSetLocFilter({ country, city })
-                        }
-                        onOpenMap={(country, city) =>
-                          handleOpenFilteredMap(
-                            country,
-                            city,
-                            meta?.name || player.name,
-                          )
-                        }
-                        theme={theme}
-                        collapsible={false}
-                      />
-                    )}
+                  {showSetLocFilter && rankListSets.length > 0 && (
+                    <ASRLocationsCard
+                      items={rankListSets}
+                      cMet={dataContext?.cMet}
+                      mode="sets"
+                      selectedCountry={setLocFilter.country}
+                      selectedCity={setLocFilter.city}
+                      onSelectFilter={(country, city) =>
+                        setSetLocFilter({ country, city })
+                      }
+                      onOpenMap={(country, city) =>
+                        handleOpenFilteredMap(
+                          country,
+                          city,
+                          meta?.name || player.name,
+                        )
+                      }
+                      onClose={() => setShowSetLocFilter(false)}
+                      theme={theme}
+                    />
+                  )}
 
                   {filteredRankListSets.length > 0 ? (
                     <ASRRankList

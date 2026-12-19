@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { Globe, MapPin, Map as MapIcon, X, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  Globe,
+  MapPin,
+  Map as MapIcon,
+  X,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import {
   cn,
   normalizeCountryKey,
@@ -28,8 +35,9 @@ interface ASRLocationsCardProps {
   selectedCity: string | null;
   onSelectFilter: (country: string | null, city: string | null) => void;
   onOpenMap?: (country: string | null, city: string | null) => void;
+  onClose?: () => void;
   theme: "light" | "dark";
-  collapsible?: boolean;
+  defaultExpanded?: boolean;
 }
 
 interface CountryStat {
@@ -72,10 +80,11 @@ export const ASRLocationsCard = React.memo(
     selectedCity,
     onSelectFilter,
     onOpenMap,
+    onClose,
     theme,
-    collapsible = true,
+    defaultExpanded = true,
   }: ASRLocationsCardProps) => {
-    const [isOpen, setIsOpen] = useState(!collapsible);
+    const [isExpanded, setIsExpanded] = useState(defaultExpanded);
     const [showAllCities, setShowAllCities] = useState(false);
 
     const { countries, cities } = useMemo(() => {
@@ -161,7 +170,7 @@ export const ASRLocationsCard = React.memo(
       ? filteredCities
       : filteredCities.slice(0, 6);
     const isDark = theme === "dark";
-    const expanded = !collapsible || isOpen;
+    const open = onClose ? true : isExpanded || hasFilter;
 
     const formatYears = (minY: number | null, maxY: number | null) => {
       if (!minY && !maxY) return null;
@@ -169,53 +178,48 @@ export const ASRLocationsCard = React.memo(
       return String(maxY || minY);
     };
 
-    const summaryText = hasFilter
-      ? selectedCity
-        ? `${selectedCity}${selectedCountry ? `, ${selectedCountry}` : ""}`
-        : selectedCountry || ""
-      : `${countries.length} ${countries.length === 1 ? "Country" : "Countries"} · ${cities.length} ${cities.length === 1 ? "City" : "Cities"}`;
+    const handleHeaderClick = () => {
+      if (onClose) {
+        onClose();
+      } else {
+        setIsExpanded((v) => !v);
+      }
+    };
 
     return (
       <div
         className={cn(
-          "rounded-xl border overflow-hidden transition-colors",
+          "rounded-2xl border overflow-hidden transition-colors",
           isDark
-            ? "bg-zinc-950/70 border-white/[0.08]"
-            : "bg-zinc-50/80 border-black/[0.08]",
+            ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
+            : "bg-white text-zinc-900 border-black/[0.08]",
         )}
       >
-        <div className="flex items-center justify-between gap-1.5 px-3 py-1 min-h-[44px]">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 min-h-[46px]">
           <button
             type="button"
-            onClick={() => collapsible && setIsOpen((v) => !v)}
-            aria-expanded={expanded}
-            className={cn(
-              "flex-1 min-w-0 min-h-[44px] flex items-center justify-between gap-2 text-left py-1 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
-              collapsible && "cursor-pointer",
-            )}
+            onClick={handleHeaderClick}
+            aria-expanded={open}
+            className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg py-1"
           >
-            <span className="flex items-center gap-2 min-w-0">
-              <Globe
-                size={14}
-                className={cn(
-                  "shrink-0",
-                  hasFilter ? "text-orange-500" : "opacity-55",
-                )}
-              />
-              <span className="text-[11px] font-black uppercase tracking-wider truncate">
-                {hasFilter ? `Filtered: ${summaryText}` : summaryText}
-              </span>
+            <Globe size={14} className="text-orange-500 shrink-0" />
+            <span
+              className={cn(
+                "font-display text-[11px] font-black uppercase tracking-widest shrink-0",
+                isDark ? "text-zinc-100" : "text-zinc-900",
+              )}
+            >
+              LOCATIONS
             </span>
-            {collapsible && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "shrink-0",
-                  isDark ? "text-zinc-400" : "text-zinc-500",
-                )}
-              >
-                {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </span>
+            <span className="font-mono tabular-nums text-[10px] font-bold text-zinc-500 truncate">
+              {countries.length}{" "}
+              {countries.length === 1 ? "COUNTRY" : "COUNTRIES"} ·{" "}
+              {cities.length} {cities.length === 1 ? "CITY" : "CITIES"}
+            </span>
+            {open ? (
+              <ChevronUp size={14} className="text-zinc-500 shrink-0 ml-auto" />
+            ) : (
+              <ChevronDown size={14} className="text-zinc-500 shrink-0 ml-auto" />
             )}
           </button>
 
@@ -225,22 +229,22 @@ export const ASRLocationsCard = React.memo(
               onClick={() => onSelectFilter(null, null)}
               aria-label="Clear location filter"
               className={cn(
-                "inline-flex items-center gap-1 px-2.5 min-h-[44px] sm:min-h-[34px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                "relative inline-flex items-center gap-1 px-2.5 min-h-[32px] after:content-[''] after:absolute after:-inset-y-1.5 after:-inset-x-1 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                 isDark
-                  ? "border-white/15 text-zinc-300 hover:bg-white/10"
-                  : "border-black/15 text-zinc-700 hover:bg-black/5",
+                  ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.08]"
+                  : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.05]",
               )}
             >
               <X size={11} />
-              <span>Clear</span>
+              <span>CLEAR</span>
             </button>
           )}
         </div>
 
-        {expanded && (
+        {open && (
           <div
             className={cn(
-              "px-3 pb-3 pt-2.5 flex flex-col gap-3 border-t",
+              "px-3.5 pb-3.5 pt-3 border-t flex flex-col gap-3",
               isDark ? "border-white/[0.06]" : "border-black/[0.06]",
             )}
           >
@@ -262,12 +266,12 @@ export const ASRLocationsCard = React.memo(
                         )
                       }
                       className={cn(
-                        "inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                        "relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 after:content-[''] after:absolute after:-inset-y-1 after:inset-x-0",
                         isSelected
                           ? "bg-orange-600 border-orange-500 text-white"
                           : isDark
-                            ? "bg-zinc-900/70 border-white/10 text-zinc-200 hover:border-white/25"
-                            : "bg-white border-black/10 text-zinc-800 hover:border-black/25",
+                            ? "bg-white/[0.03] border-white/[0.08] text-zinc-200 hover:border-white/20"
+                            : "bg-black/[0.02] border-black/[0.08] text-zinc-800 hover:border-black/20",
                       )}
                     >
                       {c.flag && (
@@ -290,7 +294,7 @@ export const ASRLocationsCard = React.memo(
 
             {/* Ranked City Grid */}
             {visibleCities.length > 0 && (
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {visibleCities.map((c) => {
                   const isSelected =
                     selectedCity === c.city &&
@@ -307,12 +311,12 @@ export const ASRLocationsCard = React.memo(
                         )
                       }
                       className={cn(
-                        "flex items-center justify-between gap-2 px-2.5 py-2 min-h-[44px] rounded-xl border text-left transition-colors min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                        "flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left transition-colors active:scale-[0.98] min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                         isSelected
                           ? "bg-orange-600/15 border-orange-500 text-orange-500"
                           : isDark
                             ? "bg-white/[0.02] border-white/[0.06] hover:border-white/15 text-zinc-200"
-                            : "bg-white border-black/[0.06] hover:border-black/15 text-zinc-800",
+                            : "bg-black/[0.02] border-black/[0.06] hover:border-black/15 text-zinc-800",
                       )}
                     >
                       <div className="min-w-0 flex flex-col">
@@ -320,7 +324,7 @@ export const ASRLocationsCard = React.memo(
                           <MapPin size={10} className="shrink-0 opacity-60" />
                           <span className="truncate">{c.city}</span>
                         </span>
-                        <span className="text-[10px] font-mono tabular-nums opacity-55 truncate">
+                        <span className="text-[10px] font-mono tabular-nums opacity-50 truncate">
                           {c.flag ? `${c.flag} ` : ""}
                           {yearSpan || c.country || "GLOBAL"}
                         </span>
@@ -340,19 +344,19 @@ export const ASRLocationsCard = React.memo(
                   type="button"
                   onClick={() => setShowAllCities((v) => !v)}
                   className={cn(
-                    "inline-flex items-center gap-1 min-h-[44px] sm:min-h-[34px] px-2 -ml-2 text-[11px] font-black uppercase tracking-wider opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
+                    "relative inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1",
                     isDark ? "text-zinc-300" : "text-zinc-700",
                   )}
                 >
                   {showAllCities ? (
                     <>
-                      <ChevronUp size={13} />
-                      <span>Show fewer</span>
+                      <ChevronUp size={12} />
+                      <span>SHOW FEWER</span>
                     </>
                   ) : (
                     <>
-                      <ChevronDown size={13} />
-                      <span>All {filteredCities.length} cities</span>
+                      <ChevronDown size={12} />
+                      <span>ALL {filteredCities.length} CITIES</span>
                     </>
                   )}
                 </button>
@@ -364,15 +368,10 @@ export const ASRLocationsCard = React.memo(
                 <button
                   type="button"
                   onClick={() => onOpenMap(selectedCountry, selectedCity)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    isDark
-                      ? "bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.08]"
-                      : "bg-white border-black/10 text-zinc-800 hover:bg-zinc-100",
-                  )}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
-                  <MapIcon size={12} strokeWidth={2.5} />
-                  <span>Open on Map</span>
+                  <MapIcon size={11} strokeWidth={2.5} />
+                  <span>VIEW ON MAP</span>
                 </button>
               )}
             </div>
