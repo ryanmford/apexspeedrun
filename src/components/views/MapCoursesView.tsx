@@ -2270,7 +2270,7 @@ export const MapCoursesView = React.memo(
               )}
             >
               <div className="flex items-start gap-2.5">
-                {previewVideo && previewThumbUrl && (
+                {previewVideo && (
                   <button
                     type="button"
                     onClick={() =>
@@ -2281,23 +2281,25 @@ export const MapCoursesView = React.memo(
                     }
                     aria-label={`Play ${previewCourse.name} video`}
                     className={cn(
-                      "group/thumb relative w-[92px] sm:w-[104px] aspect-video rounded-xl overflow-hidden bg-zinc-900 border shrink-0 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      "group/thumb relative w-[92px] sm:w-[104px] aspect-video rounded-xl overflow-hidden bg-gradient-to-br from-zinc-800 via-zinc-900 to-black border shrink-0 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                       theme === "dark" ? "border-white/12" : "border-black/10",
                     )}
                   >
-                    <img
-                      src={previewThumbUrl}
-                      alt={`${previewCourse.name} preview`}
-                      referrerPolicy="no-referrer"
-                      loading="eager"
-                      onError={() =>
-                        setFailedPreviewThumbs((prev) => ({
-                          ...prev,
-                          [previewThumbUrl]: true,
-                        }))
-                      }
-                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
-                    />
+                    {previewThumbUrl && (
+                      <img
+                        src={previewThumbUrl}
+                        alt={`${previewCourse.name} preview`}
+                        referrerPolicy="no-referrer"
+                        loading="eager"
+                        onError={() =>
+                          setFailedPreviewThumbs((prev) => ({
+                            ...prev,
+                            [previewThumbUrl]: true,
+                          }))
+                        }
+                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
+                      />
+                    )}
                     <span
                       aria-hidden="true"
                       className="relative z-10 w-7 h-7 rounded-full bg-black/70 group-hover/thumb:bg-orange-600 border border-white/25 text-white flex items-center justify-center transition-colors"

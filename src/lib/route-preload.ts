@@ -159,5 +159,9 @@ export function preloadRouteChunk(
     if (preloadedChunks.has("search")) return;
     preloadedChunks.add("search");
     void import("../components/common/ASRGlobalSearch");
+  } else if (itemId === "video") {
+    if (preloadedChunks.has("video")) return;
+    preloadedChunks.add("video");
+    void import("../components/common/ASRVideoModal");
   }
 }

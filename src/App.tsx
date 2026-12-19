@@ -323,6 +323,7 @@ function MainAppContent({
       void prefetchSubmitCapabilities();
       if (!isSlowConnection()) {
         preloadRouteChunk("search");
+        preloadRouteChunk("video");
       }
     };
     const win = window as Window & {

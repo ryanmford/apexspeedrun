@@ -6,6 +6,7 @@ import {
   isSafeHttpUrl,
   extractYouTubeId,
   extractGoogleDriveFileId,
+  extractGoogleDriveResourceKey,
   extractInstagramShortcode,
   isInstagramUrl,
   resolveVideoThumbnailUrl,
@@ -218,10 +219,10 @@ describe("URL safety & 7-provider video proof resolver", () => {
     expect(isInstagramUrl("https://www.instagram.com/p/DMV4Sr0vgri/")).toBe(true);
     expect(isInstagramUrl("https://drive.google.com/file/d/1DE94QTXyhSfJ5H11_64WHj8MxARv85pG/view")).toBe(false);
 
-    // Thumbnails: YouTube, Google Drive lh3 CDN, and Instagram normalized to /p/<code>/media/
+    // Thumbnails: YouTube (native 16:9 mqdefault), Google Drive lh3 CDN, and Instagram normalized to /p/<code>/media/
     expect(
       resolveVideoThumbnailUrl("https://youtu.be/abcDEF12345", "lg"),
-    ).toBe("https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg");
+    ).toBe("https://i.ytimg.com/vi/abcDEF12345/mqdefault.jpg");
     expect(
       resolveVideoThumbnailUrl("https://youtu.be/abcDEF12345", "sm"),
     ).toBe("https://i.ytimg.com/vi/abcDEF12345/mqdefault.jpg");
@@ -256,6 +257,92 @@ describe("URL safety & 7-provider video proof resolver", () => {
     expect(shouldBypassVideoIframe(driveSpec, false)).toBe(false);
     expect(shouldBypassVideoIframe(driveSpec, true)).toBe(true);
     expect(shouldBypassVideoIframe(ytSpec, true)).toBe(false);
+  });
+
+  it("preserves Drive resourcekey, handles Instagram /share/ + img_index, Vimeo hashes, TikTok short links & external proof hosts [SPEED-117]", () => {
+    const rkUrl =
+      "https://drive.google.com/file/d/1yQLGV-GKuJJdTUIR4DAW11PQaAQ2WffU/view?usp=sharing&resourcekey=0-AbCdEf12345";
+    expect(extractGoogleDriveResourceKey(rkUrl)).toBe("0-AbCdEf12345");
+    expect(resolveVideoEmbed(rkUrl)?.src).toBe(
+      "https://drive.google.com/file/d/1yQLGV-GKuJJdTUIR4DAW11PQaAQ2WffU/preview?resourcekey=0-AbCdEf12345",
+    );
+    expect(resolveVideoThumbnailUrl(rkUrl, "sm")).toBe(
+      "https://lh3.googleusercontent.com/d/1yQLGV-GKuJJdTUIR4DAW11PQaAQ2WffU=w400?resourcekey=0-AbCdEf12345",
+    );
+
+    const folderRk = resolveVideoEmbed(
+      "https://drive.google.com/drive/folders/1FolderIdXYZ?resourcekey=0-FldKey99",
+    );
+    expect(folderRk?.src).toBe(
+      "https://drive.google.com/embeddedfolderview?id=1FolderIdXYZ&resourcekey=0-FldKey99#grid",
+    );
+
+    // Instagram /share/ links & ?img_index=N carousel slides
+    expect(
+      extractInstagramShortcode("https://www.instagram.com/share/reel/BA9xYz123/"),
+    ).toBeNull();
+    const igShare = resolveVideoEmbed(
+      "https://www.instagram.com/share/p/BA9xYz123/?img_index=3",
+    );
+    expect(igShare?.provider).toBe("instagram");
+    expect(igShare?.kind).toBe("external");
+    expect(igShare?.carouselSlide).toBe(3);
+    expect(shouldBypassVideoIframe(igShare, false)).toBe(true);
+
+    const igCarousel = resolveVideoEmbed(
+      "https://www.instagram.com/p/C8x12345AbC/?img_index=2",
+    );
+    expect(igCarousel?.provider).toBe("instagram");
+    expect(igCarousel?.carouselSlide).toBe(2);
+
+    // Vimeo unlisted privacy hash (path segment and query param)
+    const vimeoPathHash = resolveVideoEmbed("https://vimeo.com/987654321/a1b2c3d4e5");
+    expect(vimeoPathHash?.src).toContain("player.vimeo.com/video/987654321?h=a1b2c3d4e5&");
+    const vimeoQueryHash = resolveVideoEmbed("https://vimeo.com/987654321?h=ff00aa11");
+    expect(vimeoQueryHash?.src).toContain("player.vimeo.com/video/987654321?h=ff00aa11&");
+
+    // TikTok short links
+    const ttShort = resolveVideoEmbed("https://vm.tiktok.com/ZM8xYz123/");
+    expect(ttShort?.provider).toBe("tiktok");
+    expect(ttShort?.kind).toBe("external");
+    expect(shouldBypassVideoIframe(ttShort, false)).toBe(true);
+
+    // Recognized external hosts
+    expect(resolveVideoEmbed("https://www.skool.com/apex-parkour/post-123")?.provider).toBe("skool");
+    expect(resolveVideoEmbed("https://share.icloud.com/photos/09abcDEF")?.provider).toBe("icloud");
+    expect(resolveVideoEmbed("https://docs.google.com/document/d/1abcDEF/edit")?.provider).toBe("gdocs");
+    expect(resolveVideoEmbed("https://www.loom.com/share/1234567890abcdef")?.provider).toBe("loom");
+    expect(resolveVideoEmbed("https://streamable.com/abc123")?.provider).toBe("streamable");
+
+    // Static CSP frame-src drops unused Instagram origin
+    const csp = buildProductionCsp([]);
+    expect(csp).not.toContain("frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com");
+    expect(csp).toContain("https://drive.google.com");
+
+    // Guardrail: ASRVideoModal uses handleOnly swipe, adaptive Drive probe, exponential YT retries, and MapCoursesView keeps Play button when thumb is null
+    const root = process.cwd();
+    const videoModalSrc = fs.readFileSync(
+      path.join(root, "src", "components", "common", "ASRVideoModal.tsx"),
+      "utf-8",
+    );
+    expect(videoModalSrc).toContain("handleOnly: true");
+    expect(videoModalSrc).toContain("YT_HANDSHAKE_RETRY_DELAYS_MS");
+    expect(videoModalSrc).toContain("ytStepLockUntilRef");
+    expect(videoModalSrc).toContain("detectedDriveLayout");
+    expect(videoModalSrc).toContain("Drive stuck or private?");
+    expect(videoModalSrc).toContain("fullscreen");
+
+    const swipeSrc = fs.readFileSync(
+      path.join(root, "src", "hooks", "useSwipeSheet.ts"),
+      "utf-8",
+    );
+    expect(swipeSrc).toContain("video, iframe, audio");
+
+    const mapViewSrc = fs.readFileSync(
+      path.join(root, "src", "components", "views", "MapCoursesView.tsx"),
+      "utf-8",
+    );
+    expect(mapViewSrc).not.toContain("{previewVideo && previewThumbUrl && (");
   });
 });
 

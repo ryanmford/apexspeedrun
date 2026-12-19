@@ -6,6 +6,8 @@ interface UseSwipeSheetOptions {
   scrollRef?: RefObject<HTMLElement | null>;
   backdropRef?: RefObject<HTMLElement | null>;
   enabled: boolean;
+  /** Restrict swipe initiation strictly to elements inside `[data-swipe-handle]`. */
+  handleOnly?: boolean;
   /** Disable gesture at or above this viewport width (px). Default: 768 (mobile/tablet sheets). */
   maxWidthPx?: number;
   /** Minimum downward distance (px) to dismiss without velocity. Default: 100. */
@@ -24,7 +26,7 @@ export interface SwipeHandlers {
 
 const SLOP_PX = 6;
 const INTERACTIVE_SELECTOR =
-  "a, button, input, select, textarea, summary, [role='button'], [role='link'], [contenteditable='true']";
+  "a, button, input, select, textarea, summary, video, iframe, audio, [role='button'], [role='link'], [contenteditable='true']";
 const NO_SWIPE_SELECTOR = "pre, code, [data-no-swipe]";
 
 function isBlockedByNestedScroller(
@@ -74,6 +76,7 @@ export function useSwipeSheet({
   scrollRef,
   backdropRef,
   enabled,
+  handleOnly = false,
   maxWidthPx = 768,
   dismissDistancePx = 100,
   dismissVelocityPxPerMs = 0.55,
@@ -145,8 +148,9 @@ export function useSwipeSheet({
 
       const target = e.target as HTMLElement | null;
       const startedOnHandle = Boolean(target?.closest("[data-swipe-handle]"));
-      // Don't start swipe when pressing interactive controls unless explicitly inside the handle
-      if (!startedOnHandle && target?.closest(INTERACTIVE_SELECTOR)) return;
+      if (handleOnly && !startedOnHandle) return;
+      // Never hijack presses on interactive controls or media elements (even inside a header bar)
+      if (target?.closest(INTERACTIVE_SELECTOR)) return;
 
       // If starting inside the scrollable body, only allow pull-to-dismiss from scrollTop <= 2
       const scrollEl = scrollRef?.current;
@@ -173,7 +177,7 @@ export function useSwipeSheet({
         startedOnHandle,
       };
     },
-    [clearSnapTimer, enabled, maxWidthPx, panelRef, scrollRef],
+    [clearSnapTimer, enabled, handleOnly, maxWidthPx, panelRef, scrollRef],
   );
 
   const onPointerMove = useCallback(
