@@ -510,11 +510,11 @@ export function useModalVideoUploads({
         } catch (err) {
           if (err instanceof Error && err.message === "ABORTED") throw err;
 
-          // Instant 0ms failover from direct Google Drive PUT to server chunk relay if CORS/shield blocks chunk 0
+          // Instant failover from direct Google Drive PUT to server chunk relay at ANY offset
+          // (protects against chunk-0 shields/CORS as well as final-chunk 200 OK CORS mismatches)
           if (
             !switchedToFallbackRelay &&
             !activeRelayToken &&
-            offset === 0 &&
             err instanceof Error &&
             err.message === "NETWORK_ERROR" &&
             options.fallbackRelayUrl &&
@@ -524,6 +524,31 @@ export function useModalVideoUploads({
             activeUrl = options.fallbackRelayUrl;
             activeRelayToken = options.fallbackRelayToken;
             patchTaskSlot(task, { statusNote: "Switching to relay..." });
+
+            // If Drive already accepted bytes (or finished the final chunk whose 200 OK was
+            // blocked by browser CORS), recover immediately through the relay with 0 re-upload.
+            if (offset > 0 || end >= total) {
+              const probed = await queryGoogleDriveResumeOffset(
+                task,
+                activeUrl,
+                total,
+                activeRelayToken,
+              );
+              if (probed?.completedText) {
+                patchTaskSlot(task, { uploadedBytes: total, statusNote: null });
+                return probed.completedText;
+              }
+              if (typeof probed?.offset === "number" && probed.offset > offset) {
+                offset = probed.offset;
+                patchTaskSlot(task, {
+                  uploadedBytes: offset,
+                  uploadProgress: Math.max(
+                    1,
+                    Math.min(97, Math.round((offset / total) * 100)),
+                  ),
+                });
+              }
+            }
             // Re-slice at 4 MB relay chunk size immediately without counting as a failed retry or sleeping
             break;
           }

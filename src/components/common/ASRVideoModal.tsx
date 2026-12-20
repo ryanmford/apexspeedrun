@@ -16,21 +16,23 @@ import {
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import {
-  buildTimestampedVideoUrl,
   cn,
   copyTextWithFallback,
   formatMediaTimestamp,
   isSafeHttpUrl,
+  isSlowConnection,
   resolveVideoEmbed,
   resolveVideoThumbnailUrl,
   shouldBypassVideoIframe,
 } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+import { Z_LAYERS } from "../../lib/z-layers";
+import { OverlayBackdrop } from "./OverlayBackdrop";
 
 const IFRAME_LOAD_TIMEOUT_MS = 6000;
 const FRAME_STEP_SECONDS = 1 / 30;
-const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5] as const;
+const PLAYBACK_RATES = [0.25, 0.5, 1] as const;
 const YT_HANDSHAKE_RETRY_DELAYS_MS = [150, 400, 900, 1800] as const;
 const YT_STEP_LOCK_MS = 450;
 
@@ -38,6 +40,10 @@ const YOUTUBE_POSTMESSAGE_ORIGINS = new Set([
   "https://www.youtube-nocookie.com",
   "https://www.youtube.com",
 ]);
+
+// Session-scoped orientation cache for Google Drive lh3 probes so stepping across
+// queued Drive clips opens immediately at the true aspect ratio without snapping.
+const driveLayoutProbeCache = new Map<string, "portrait" | "landscape">();
 
 type SplitAuditState =
   | { kind: "idle" }
@@ -62,14 +68,17 @@ const PROVIDER_LABELS: Record<string, string> = {
 export const ASRVideoModal = () => {
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const playingVideoTitle = useAppStore((s) => s.playingVideoTitle);
+  const videoQueue = useAppStore((s) => s.videoQueue);
+  const videoQueueIndex = useAppStore((s) => s.videoQueueIndex);
+  const stepVideoQueue = useAppStore((s) => s.stepVideoQueue);
   const closeVideo = useAppStore((s) => s.closeVideo);
+  const hasQueue = videoQueue.length > 1 && videoQueueIndex >= 0;
   const [internalUrl, setInternalUrl] = useState(playingVideoUrl);
   const [isLoading, setIsLoading] = useState(true);
   const [timedOut, setTimedOut] = useState(false);
   const [hasMediaError, setHasMediaError] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [copiedTimestampLink, setCopiedTimestampLink] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
@@ -77,9 +86,9 @@ export const ASRVideoModal = () => {
   const [detectedDriveLayout, setDetectedDriveLayout] = useState<
     "portrait" | "landscape" | null
   >(null);
-  const [layoutOverride, setLayoutOverride] = useState<
-    "auto" | "portrait" | "landscape"
-  >("auto");
+  const [detectedVideoLayout, setDetectedVideoLayout] = useState<
+    "portrait" | "landscape" | null
+  >(null);
   const [splitAudit, setSplitAudit] = useState<SplitAuditState>({ kind: "idle" });
   const [loopSegment, setLoopSegment] = useState<{
     startSec: number;
@@ -95,12 +104,12 @@ export const ASRVideoModal = () => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const copyTimerRef = useRef<number | null>(null);
-  const tsCopyTimerRef = useRef<number | null>(null);
   const ytHandshakeTimersRef = useRef<number[]>([]);
   const hasYtTelemetryRef = useRef<boolean>(false);
   const ytTimeRef = useRef<number>(0);
   const ytDurationRef = useRef<number>(Infinity);
   const ytStepLockUntilRef = useRef<number>(0);
+  const queueSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const loopSegmentRef = useRef(loopSegment);
   loopSegmentRef.current = loopSegment;
 
@@ -187,18 +196,14 @@ export const ASRVideoModal = () => {
       setHasMediaError(false);
       setThumbFailed(false);
       setCopiedLink(false);
-      setCopiedTimestampLink(false);
       setReplayNonce(0);
       setPlaybackRate(1);
       setPlayheadSec(0);
       setHasYtTelemetry(false);
       setDetectedDriveLayout(null);
-      setLayoutOverride("auto");
+      setDetectedVideoLayout(null);
       setSplitAudit({ kind: "idle" });
       setLoopSegment(null);
-      setIsAuditOpen(
-        typeof window !== "undefined" ? window.innerWidth >= 640 : true,
-      );
       hasYtTelemetryRef.current = false;
       ytTimeRef.current = 0;
       ytDurationRef.current = Infinity;
@@ -212,9 +217,6 @@ export const ASRVideoModal = () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
-      if (tsCopyTimerRef.current !== null) {
-        window.clearTimeout(tsCopyTimerRef.current);
-      }
     };
   }, [clearYouTubeHandshakeTimers]);
 
@@ -224,15 +226,21 @@ export const ASRVideoModal = () => {
     if (!isOpen || !isGoogleDriveFile || bypassIframe || !driveProbeThumbUrl) {
       return;
     }
+    const cached = driveLayoutProbeCache.get(driveProbeThumbUrl);
+    if (cached) {
+      setDetectedDriveLayout(cached);
+      return;
+    }
     let cancelled = false;
     const probe = new Image();
     probe.referrerPolicy = "no-referrer";
     probe.onload = () => {
       if (cancelled) return;
       if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
-        setDetectedDriveLayout(
-          probe.naturalHeight > probe.naturalWidth ? "portrait" : "landscape",
-        );
+        const layout =
+          probe.naturalHeight > probe.naturalWidth ? "portrait" : "landscape";
+        driveLayoutProbeCache.set(driveProbeThumbUrl, layout);
+        setDetectedDriveLayout(layout);
       }
     };
     probe.src = driveProbeThumbUrl;
@@ -240,6 +248,52 @@ export const ASRVideoModal = () => {
       cancelled = true;
     };
   }, [isOpen, isGoogleDriveFile, bypassIframe, driveProbeThumbUrl]);
+
+  // Background-prefetch the next (and previous) queued clip's poster / Google Drive orientation
+  // so tapping Next/Prev in a leaderboard queue opens cleanly with zero layout snap.
+  useEffect(() => {
+    if (!isOpen || !hasQueue || isSlowConnection()) return;
+    const len = videoQueue.length;
+    const neighborIndices =
+      len > 2
+        ? [(videoQueueIndex + 1) % len, (videoQueueIndex - 1 + len) % len]
+        : [(videoQueueIndex + 1) % len];
+    const imgs: HTMLImageElement[] = [];
+
+    for (const idx of neighborIndices) {
+      const candidate = videoQueue[idx]?.url;
+      if (!candidate || !isSafeHttpUrl(candidate)) continue;
+      const spec = resolveVideoEmbed(candidate);
+      if (!spec) continue;
+      if (spec.provider === "gdrive-file") {
+        const probeUrl = resolveVideoThumbnailUrl(candidate, "sm");
+        if (!probeUrl || driveLayoutProbeCache.has(probeUrl)) continue;
+        const img = new Image();
+        img.referrerPolicy = "no-referrer";
+        img.onload = () => {
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            driveLayoutProbeCache.set(
+              probeUrl,
+              img.naturalHeight > img.naturalWidth ? "portrait" : "landscape",
+            );
+          }
+        };
+        img.src = probeUrl;
+        imgs.push(img);
+      } else {
+        const poster = resolveVideoThumbnailUrl(candidate, "lg");
+        if (!poster) continue;
+        const img = new Image();
+        img.referrerPolicy = "no-referrer";
+        img.src = poster;
+        imgs.push(img);
+      }
+    }
+
+    return () => {
+      imgs.length = 0;
+    };
+  }, [isOpen, hasQueue, videoQueue, videoQueueIndex]);
 
   // Listen for YouTube IFrame API infoDelivery telemetry
   useEffect(() => {
@@ -563,6 +617,18 @@ export const ASRVideoModal = () => {
       ) {
         e.preventDefault();
         handleMarkStop();
+      } else if (
+        hasQueue &&
+        ((e.shiftKey && e.key === "ArrowLeft") || e.key === "p" || e.key === "P")
+      ) {
+        e.preventDefault();
+        stepVideoQueue(-1);
+      } else if (
+        hasQueue &&
+        ((e.shiftKey && e.key === "ArrowRight") || e.key === "n" || e.key === "N")
+      ) {
+        e.preventDefault();
+        stepVideoQueue(1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -576,6 +642,8 @@ export const ASRVideoModal = () => {
     handleMarkStart,
     handleMarkStop,
     splitAudit.kind,
+    hasQueue,
+    stepVideoQueue,
   ]);
 
   useModalBehavior(isOpen, handleClose, containerRef, {
@@ -600,24 +668,12 @@ export const ASRVideoModal = () => {
 
   const showEmbed = Boolean(embedSpec) && !hasMediaError && !bypassIframe;
   const showThumbPreview = Boolean(thumbUrl) && !thumbFailed;
-  const autoLayout =
+  const layout =
     isGoogleDriveFile && detectedDriveLayout
       ? detectedDriveLayout
-      : embedSpec?.layout || "landscape";
-  const layout = layoutOverride === "auto" ? autoLayout : layoutOverride;
-  const canToggleAspect =
-    showEmbed &&
-    Boolean(embedSpec) &&
-    (layout === "landscape" || layout === "portrait") &&
-    embedSpec?.provider !== "gdrive-folder";
-
-  const handleToggleAspect = () => {
-    if (layoutOverride === "auto") {
-      setLayoutOverride(layout === "portrait" ? "landscape" : "portrait");
-    } else {
-      setLayoutOverride("auto");
-    }
-  };
+      : embedSpec?.kind === "video" && detectedVideoLayout
+        ? detectedVideoLayout
+        : embedSpec?.layout || "landscape";
 
   const providerLabel = embedSpec
     ? PROVIDER_LABELS[embedSpec.provider] || embedSpec.provider
@@ -629,28 +685,6 @@ export const ASRVideoModal = () => {
   const carouselSlide = embedSpec?.carouselSlide;
   const hasTimestampCue =
     Boolean(embedSpec) && embedSpec?.startSeconds !== undefined;
-
-  const timestampedShareUrl = useTimelineSplit
-    ? buildTimestampedVideoUrl(safeExternalUrl, playheadSec)
-    : null;
-
-  const handleCopyTimestampedLink = async () => {
-    const targetUrl =
-      buildTimestampedVideoUrl(safeExternalUrl, getCurrentMediaTime()) ||
-      timestampedShareUrl;
-    if (!targetUrl) return;
-    const ok = await copyTextWithFallback(targetUrl);
-    if (ok) {
-      setCopiedTimestampLink(true);
-      if (tsCopyTimerRef.current !== null) {
-        window.clearTimeout(tsCopyTimerRef.current);
-      }
-      tsCopyTimerRef.current = window.setTimeout(() => {
-        setCopiedTimestampLink(false);
-        tsCopyTimerRef.current = null;
-      }, 2000);
-    }
-  };
 
   const handleCopyVideoLink = async () => {
     if (!safeExternalUrl) return;
@@ -746,28 +780,28 @@ export const ASRVideoModal = () => {
 
   const frameSizeClass = !showEmbed
     ? showThumbPreview
-      ? "w-full max-w-lg max-h-[92dvh]"
-      : "w-full max-w-md min-h-[300px] max-h-[92dvh]"
-    : layout === "portrait"
-      ? "w-full max-w-[420px] h-[min(86dvh,850px)] max-h-[92dvh]"
-      : layout === "card"
-        ? "w-full max-w-[520px] h-[min(84dvh,790px)] max-h-[92dvh]"
-        : "w-full max-w-4xl max-h-[92dvh]";
+      ? "w-full max-w-lg asr-max-h-sheet"
+      : "w-full max-w-md min-h-[300px] asr-max-h-sheet"
+    : layout === "portrait" || layout === "card"
+      ? "w-full sm:max-w-[600px] asr-video-modal-h"
+      : "w-full sm:max-w-5xl asr-video-modal-h";
 
   if (typeof document === "undefined") return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[260] flex items-center justify-center pointer-events-auto p-3 sm:p-6 lg:p-10"
+      className={cn(
+        "fixed inset-0 flex items-center justify-center pointer-events-auto p-1.5 sm:p-4 lg:p-6",
+        Z_LAYERS.VIDEO_MODAL,
+      )}
       role="dialog"
       aria-modal="true"
       aria-label={playingVideoTitle || "Video Proof Player"}
     >
-      <div
-        ref={backdropRef}
-        className="absolute inset-0 touch-none bg-black/88 sm:backdrop-blur-sm asr-backdrop-in"
+      <OverlayBackdrop
+        backdropRef={backdropRef}
         onClick={handleClose}
-        aria-hidden="true"
+        tone="heavy"
       />
 
       <div
@@ -778,58 +812,34 @@ export const ASRVideoModal = () => {
           frameSizeClass,
         )}
       >
-        {/* Top Controls Bar — dedicated mobile swipe-to-dismiss handle */}
+        {/* Top Controls Bar — ultra-compact single row + dedicated mobile swipe-to-dismiss handle */}
         <div
           data-swipe-handle="true"
           {...swipeHandlers}
-          className="shrink-0 touch-none border-b border-white/10 bg-zinc-950/95"
+          className="shrink-0 touch-none border-b border-white/10 bg-zinc-950/95 px-2.5 sm:px-3.5 py-1.5"
         >
-          <div
-            className="md:hidden flex justify-center pt-2 pb-0.5"
-            aria-hidden="true"
-          >
-            <div className="w-10 h-1 rounded-full bg-white/20" />
-          </div>
-          <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-3">
-            <div className="min-w-0">
-              <div className="font-display text-xs sm:text-sm font-black uppercase tracking-wider truncate text-white">
-                {playingVideoTitle || "Video Proof"}
-              </div>
-              {providerLabel && embedSpec && (
-                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 truncate">
-                  {providerLabel}
-                  {carouselSlide ? ` · SLIDE ${carouselSlide}` : ""}
-                  {embedSpec.startSeconds !== undefined
-                    ? embedSpec.endSeconds !== undefined
-                      ? ` · ${formatMediaTimestamp(embedSpec.startSeconds)}–${formatMediaTimestamp(embedSpec.endSeconds)}`
-                      : ` · STARTS AT ${formatMediaTimestamp(embedSpec.startSeconds)}`
-                    : ""}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {canToggleAspect && (
+          <div className="grid grid-cols-[1fr_auto_1fr] md:flex md:items-center md:justify-between items-center gap-2">
+            <div className="justify-self-start flex items-center gap-1.5">
+              {showEmbed && (
                 <button
                   type="button"
-                  onClick={handleToggleAspect}
+                  onClick={() => setIsAuditOpen((v) => !v)}
+                  aria-expanded={isAuditOpen}
+                  aria-label={isAuditOpen ? "Hide audit tools" : "Show audit tools"}
                   title={
-                    layout === "portrait"
-                      ? "Switch player frame to 16:9 landscape"
-                      : "Switch player frame to 9:16 portrait"
-                  }
-                  aria-label={
-                    layout === "portrait"
-                      ? "Switch player aspect ratio to 16:9"
-                      : "Switch player aspect ratio to 9:16"
+                    isAuditOpen
+                      ? "Hide frame & split audit tools"
+                      : "Frame step, slow-mo & split timer"
                   }
                   className={cn(
-                    "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-xl border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
-                    layoutOverride !== "auto"
+                    "h-9 px-2.5 rounded-lg border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+                    isAuditOpen
                       ? "border-orange-500/45 bg-orange-500/15 text-orange-300 hover:bg-orange-500/25"
-                      : "border-white/15 bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white",
+                      : "border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-300 hover:text-white",
                   )}
                 >
-                  {layout === "portrait" ? "9:16" : "16:9"}
+                  <Timer size={13} className="shrink-0" />
+                  <span>Audit</span>
                 </button>
               )}
               {showEmbed && hasTimestampCue && embedSpec?.startSeconds !== undefined && (
@@ -837,45 +847,32 @@ export const ASRVideoModal = () => {
                   type="button"
                   onClick={handleReplayFromTimestamp}
                   title={`Replay clip from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
-                  className="min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-orange-500/35 bg-orange-500/15 hover:bg-orange-500/25 text-orange-300 hover:text-white text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
+                  className="h-9 px-2 rounded-lg border border-orange-500/35 bg-orange-500/15 hover:bg-orange-500/25 text-orange-300 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
                 >
-                  <RotateCcw size={13} />
+                  <RotateCcw size={12} />
                   <span>
                     {formatMediaTimestamp(embedSpec.startSeconds)}
                   </span>
                 </button>
               )}
-              {showEmbed && timestampedShareUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleCopyTimestampedLink();
-                  }}
-                  title={`Copy video link at ${formatMediaTimestamp(playheadSec)}`}
-                  aria-label={`Copy video link at ${formatMediaTimestamp(playheadSec)}`}
-                  className="min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
-                >
-                  {copiedTimestampLink ? (
-                    <Check size={13} className="text-emerald-400 shrink-0" />
-                  ) : (
-                    <Copy size={13} className="shrink-0" />
-                  )}
-                  <span>
-                    {copiedTimestampLink
-                      ? "Copied"
-                      : `@ ${formatMediaTimestamp(playheadSec)}`}
-                  </span>
-                </button>
-              )}
+            </div>
+
+            <div
+              className="justify-self-center md:hidden w-9 h-1 rounded-full bg-white/20"
+              aria-hidden="true"
+            />
+
+            <div className="justify-self-end flex items-center gap-1.5">
               {safeExternalUrl && (
                 <a
                   href={safeExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Open video source in new tab"
-                  className="min-h-[44px] sm:min-h-[38px] min-w-[44px] px-2.5 sm:px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  title="Open original source"
+                  className="h-9 w-9 sm:w-auto sm:px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-300 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
-                  <span className="hidden sm:inline">Open source</span>
+                  <span className="hidden sm:inline">Source</span>
                   <ArrowUpRight size={14} />
                 </a>
               )}
@@ -883,29 +880,18 @@ export const ASRVideoModal = () => {
                 type="button"
                 onClick={handleClose}
                 aria-label="Close video"
-                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
+                className="h-9 w-9 rounded-lg flex items-center justify-center bg-white/[0.04] text-zinc-300 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
               >
-                <X size={18} strokeWidth={2.5} />
+                <X size={16} strokeWidth={2.5} />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Media Viewport — flex-auto/flex-1 + min-h-0 guarantees clean shrinking inside max-h-[92dvh] */}
+        {/* Media Viewport — always maximized flex-1 stage inside .asr-video-modal-h */}
         {showEmbed && embedSpec ? (
           <>
-            <div
-              className={cn(
-                "relative w-full bg-black flex items-center justify-center overflow-hidden",
-                layout === "landscape"
-                  ? isGoogleDriveFile
-                    ? "flex-auto min-h-[min(300px,55dvh)] sm:min-h-[min(360px,62dvh)] aspect-video"
-                    : "flex-auto min-h-0 aspect-video"
-                  : isGoogleDriveFile
-                    ? "flex-1 min-h-[min(380px,56dvh)]"
-                    : "flex-1 min-h-0",
-              )}
-            >
+            <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
               {isLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80 overflow-hidden">
                   {showThumbPreview && thumbUrl && (
@@ -964,6 +950,14 @@ export const ASRVideoModal = () => {
                   autoPlay
                   playsInline
                   preload="metadata"
+                  onLoadedMetadata={(e) => {
+                    const { videoWidth, videoHeight } = e.currentTarget;
+                    if (videoWidth > 0 && videoHeight > 0) {
+                      setDetectedVideoLayout(
+                        videoHeight > videoWidth ? "portrait" : "landscape",
+                      );
+                    }
+                  }}
                   onLoadedData={(e) => {
                     setIsLoading(false);
                     e.currentTarget.playbackRate = playbackRate;
@@ -1026,13 +1020,13 @@ export const ASRVideoModal = () => {
 
             {/* Always-visible Drive escape strip (Drive returns 200 OK even on quota/private error pages) */}
             {isGoogleDriveProvider && safeExternalUrl && (
-              <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 border-t border-white/10 bg-zinc-900/75 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-1 border-t border-white/10 bg-zinc-900/75 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                 <span className="truncate">Drive stuck or private?</span>
                 <a
                   href={safeExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="shrink-0 inline-flex items-center gap-1 font-bold text-orange-300 hover:text-white transition-colors py-1"
+                  className="shrink-0 inline-flex items-center gap-1 font-bold text-orange-300 hover:text-white transition-colors py-0.5"
                 >
                   <span>Open in Drive</span>
                   <ArrowUpRight size={12} />
@@ -1040,50 +1034,47 @@ export const ASRVideoModal = () => {
               </div>
             )}
 
-            {/* Audit Bay Footer: Collapsible on mobile for clean viewing, honest Timeline vs Manual Stopwatch labels */}
-            <div className="shrink-0 flex flex-col border-t border-white/10 bg-zinc-950/95">
-              {!isAuditOpen ? (
-                <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
-                    {useTimelineSplit
-                      ? "Frame-step & timeline split available"
-                      : "Manual live stopwatch available"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsAuditOpen(true)}
-                    aria-expanded={isAuditOpen}
-                    className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-white/12 bg-white/[0.06] hover:bg-white/12 text-zinc-200 hover:text-white text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0"
-                  >
-                    <Timer size={12} className="text-orange-400 shrink-0" />
-                    <span>Audit Tools</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2">
-                  {supportsFrameControls ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => stepFrame(-1)}
-                        title="Previous frame (,)"
-                        aria-label="Step back 1 frame"
-                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+            {/* Audit Bay Footer — toggled from top bar (0px bottom chrome when closed; 2 rows mobile / 1 row desktop when open) */}
+            {isAuditOpen && (
+              <div
+                className={cn(
+                  "shrink-0 border-t border-white/10 bg-zinc-950/95 px-2.5 sm:px-3.5 py-2",
+                  !hasQueue &&
+                    "pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] sm:pb-2",
+                )}
+              >
+                {supportsFrameControls ? (
+                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                    {/* Row 1 (Mobile) / Left Group (Desktop): Frame Step + Slow-Mo + A/B Loop */}
+                    <div className="flex items-center justify-between sm:justify-start gap-1.5">
+                      <div className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.04] overflow-hidden divide-x divide-white/10 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => stepFrame(-1)}
+                          title="Previous frame (,)"
+                          aria-label="Step back 1 frame"
+                          className="h-9 px-2 hover:bg-white/12 text-zinc-200 hover:text-white text-[11px] font-mono font-bold inline-flex items-center gap-0.5 transition-colors cursor-pointer"
+                        >
+                          <ChevronLeft size={14} />
+                          <span>1F</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => stepFrame(1)}
+                          title="Next frame (.)"
+                          aria-label="Step forward 1 frame"
+                          className="h-9 px-2 hover:bg-white/12 text-zinc-200 hover:text-white text-[11px] font-mono font-bold inline-flex items-center gap-0.5 transition-colors cursor-pointer"
+                        >
+                          <span>1F</span>
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+
+                      <div
+                        role="group"
+                        aria-label="Playback speed"
+                        className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.04] overflow-hidden divide-x divide-white/10 shrink-0"
                       >
-                        <ChevronLeft size={14} />
-                        <span>1F</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => stepFrame(1)}
-                        title="Next frame (.)"
-                        aria-label="Step forward 1 frame"
-                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <span>1F</span>
-                        <ChevronRight size={14} />
-                      </button>
-                      <div className="flex items-center gap-1 ml-1">
                         {PLAYBACK_RATES.map((rate) => {
                           const active = playbackRate === rate;
                           return (
@@ -1091,11 +1082,12 @@ export const ASRVideoModal = () => {
                               key={rate}
                               type="button"
                               onClick={() => handleSelectRate(rate)}
+                              aria-pressed={active}
                               className={cn(
-                                "min-h-[44px] sm:min-h-[38px] px-2 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer border",
+                                "h-9 px-2 text-[11px] font-mono font-bold transition-colors cursor-pointer",
                                 active
-                                  ? "bg-orange-600 text-white border-orange-500"
-                                  : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
+                                  ? "bg-orange-600 text-white"
+                                  : "text-zinc-300 hover:bg-white/12 hover:text-white",
                               )}
                             >
                               {rate}x
@@ -1103,125 +1095,177 @@ export const ASRVideoModal = () => {
                           );
                         })}
                       </div>
+
                       {(embedSpec.kind === "video" || hasYtTelemetry) && (
-                        <>
+                        <button
+                          type="button"
+                          onClick={handleCycleLoop}
+                          title={
+                            !loopSegment
+                              ? "Mark A/B contact loop start (L)"
+                              : loopSegment.endSec === null
+                                ? "Mark A/B contact loop end (L)"
+                                : `Clear A/B loop (${loopSegment.startSec.toFixed(2)}–${loopSegment.endSec.toFixed(2)}) (L)`
+                          }
+                          className={cn(
+                            "h-9 px-2 rounded-lg text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer border shrink-0",
+                            loopSegment?.endSec !== null && loopSegment
+                              ? "bg-orange-500/20 text-orange-300 border-orange-500/45"
+                              : loopSegment
+                                ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
+                                : "bg-white/[0.04] text-zinc-300 border-white/10 hover:bg-white/12 hover:text-white",
+                          )}
+                        >
+                          <Repeat size={12} className="shrink-0" />
+                          <span>
+                            {!loopSegment
+                              ? "LOOP"
+                              : loopSegment.endSec === null
+                                ? "SET B"
+                                : "A–B ×"}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Row 2 (Mobile) / Right Group (Desktop): Playhead + Split Timer */}
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5">
+                      {embedSpec.kind === "video" || hasYtTelemetry ? (
+                        <span
+                          title="Current video playhead"
+                          className="text-[11px] font-mono font-bold tabular-nums text-zinc-400 pl-0.5 sm:mr-1"
+                        >
+                          {playheadSec.toFixed(2)}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 sm:hidden">
+                          Split Timer
+                        </span>
+                      )}
+
+                      <div className="flex items-center gap-1.5">
+                        <div
+                          className={cn(
+                            "h-9 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
+                            isSplitLocked
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                              : isSplitRunning
+                                ? "bg-orange-500/15 border-orange-500/40 text-orange-300"
+                                : "bg-white/[0.03] border-white/10 text-zinc-400",
+                          )}
+                          title={
+                            useTimelineSplit
+                              ? "Frame-accurate video timeline split"
+                              : "Manual real-time stopwatch — tap Start and Stop in real time while video plays"
+                          }
+                        >
+                          <Timer size={12} className="shrink-0" />
+                          <span>{splitElapsedSec.toFixed(2)}</span>
+                        </div>
+
+                        {!isSplitRunning ? (
                           <button
                             type="button"
-                            onClick={handleCycleLoop}
+                            onClick={handleMarkStart}
                             title={
-                              !loopSegment
-                                ? "Mark A/B contact loop start (L)"
-                                : loopSegment.endSec === null
-                                  ? "Mark A/B contact loop end (L)"
-                                  : `Clear A/B loop (${loopSegment.startSec.toFixed(2)}–${loopSegment.endSec.toFixed(2)}) (L)`
+                              useTimelineSplit
+                                ? "Mark start frame on video timeline (S or [)"
+                                : "Start real-time manual stopwatch (S or [)"
                             }
-                            className={cn(
-                              "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer border",
-                              loopSegment?.endSec !== null && loopSegment
-                                ? "bg-orange-500/20 text-orange-300 border-orange-500/45"
-                                : loopSegment
-                                  ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
-                                  : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/15",
-                            )}
+                            className="h-9 px-2.5 rounded-lg border border-white/15 bg-white/[0.08] hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
                           >
-                            <Repeat size={12} className="shrink-0" />
-                            <span>
-                              {!loopSegment
-                                ? "LOOP A"
-                                : loopSegment.endSec === null
-                                  ? "SET B"
-                                  : "A–B ×"}
-                            </span>
+                            {isSplitLocked
+                              ? "RE-START"
+                              : useTimelineSplit
+                                ? "MARK START"
+                                : "START"}
                           </button>
-                          <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400">
-                            {playheadSec.toFixed(2)}
-                          </span>
-                        </>
-                      )}
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleMarkStop}
+                            title={
+                              useTimelineSplit
+                                ? "Mark stop frame on video timeline (E or ])"
+                                : "Stop real-time manual stopwatch (E or ])"
+                            }
+                            className="h-9 px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                          >
+                            {useTimelineSplit ? "MARK STOP" : "STOP"}
+                          </button>
+                        )}
+
+                        {splitAudit.kind !== "idle" && (
+                          <button
+                            type="button"
+                            onClick={handleResetSplit}
+                            title="Reset split timer"
+                            aria-label="Reset split timer"
+                            className="h-9 w-9 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/15 text-zinc-400 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <RotateCcw size={13} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  ) : (
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                      Manual real-time stopwatch ({providerLabel || "Embed"} hides frame clock)
-                    </span>
-                  )}
-
-                  <div className="flex items-center gap-1.5 ml-auto">
-                    <div
-                      className={cn(
-                        "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
-                        isSplitLocked
-                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                          : isSplitRunning
-                            ? "bg-orange-500/15 border-orange-500/40 text-orange-300"
-                            : "bg-white/[0.03] border-white/10 text-zinc-400",
-                      )}
-                      title={
-                        useTimelineSplit
-                          ? "Frame-accurate video timeline split"
-                          : "Manual real-time stopwatch — tap Start and Stop in real time while video plays"
-                      }
-                    >
-                      <Timer size={12} className="shrink-0" />
-                      <span>{splitElapsedSec.toFixed(2)}</span>
-                    </div>
-
-                    {!isSplitRunning ? (
-                      <button
-                        type="button"
-                        onClick={handleMarkStart}
-                        title={
-                          useTimelineSplit
-                            ? "Mark start frame on video timeline (S or [)"
-                            : "Start real-time manual stopwatch (S or [)"
-                        }
-                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/15 bg-white/8 hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
-                      >
-                        {isSplitLocked
-                          ? "RE-START"
-                          : useTimelineSplit
-                            ? "MARK START"
-                            : "START TIMER"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleMarkStop}
-                        title={
-                          useTimelineSplit
-                            ? "Mark stop frame on video timeline (E or ])"
-                            : "Stop real-time manual stopwatch (E or ])"
-                        }
-                        className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
-                      >
-                        {useTimelineSplit ? "MARK STOP" : "STOP TIMER"}
-                      </button>
-                    )}
-
-                    {splitAudit.kind !== "idle" && (
-                      <button
-                        type="button"
-                        onClick={handleResetSplit}
-                        title="Reset split timer"
-                        aria-label="Reset split timer"
-                        className="min-h-[44px] sm:min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                      >
-                        RESET
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setIsAuditOpen(false)}
-                      aria-label="Hide audit tools"
-                      title="Hide audit tools"
-                      className="sm:hidden min-h-[44px] sm:min-h-[38px] px-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                    >
-                      HIDE
-                    </button>
                   </div>
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
+                      Manual stopwatch
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div
+                        className={cn(
+                          "h-9 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[11px] font-mono font-black tabular-nums",
+                          isSplitLocked
+                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                            : isSplitRunning
+                              ? "bg-orange-500/15 border-orange-500/40 text-orange-300"
+                              : "bg-white/[0.03] border-white/10 text-zinc-400",
+                        )}
+                        title="Manual real-time stopwatch — tap Start and Stop in real time while video plays"
+                      >
+                        <Timer size={12} className="shrink-0" />
+                        <span>{splitElapsedSec.toFixed(2)}</span>
+                      </div>
+
+                      {!isSplitRunning ? (
+                        <button
+                          type="button"
+                          onClick={handleMarkStart}
+                          title="Start real-time manual stopwatch (S or [)"
+                          className="h-9 px-2.5 rounded-lg border border-white/15 bg-white/[0.08] hover:bg-white/15 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                        >
+                          {isSplitLocked ? "RE-START" : "START"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleMarkStop}
+                          title="Stop real-time manual stopwatch (E or ])"
+                          className="h-9 px-2.5 rounded-lg border border-orange-500 bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer"
+                        >
+                          STOP
+                        </button>
+                      )}
+
+                      {splitAudit.kind !== "idle" && (
+                        <button
+                          type="button"
+                          onClick={handleResetSplit}
+                          title="Reset split timer"
+                          aria-label="Reset split timer"
+                          className="h-9 w-9 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/15 text-zinc-400 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <RotateCcw size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto flex flex-col bg-zinc-950">
@@ -1317,6 +1361,56 @@ export const ASRVideoModal = () => {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Phase 2 Seamless Clip Queue Navigation Strip (supports tap + horizontal thumb swipe) */}
+        {hasQueue && (
+          <div
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              if (t) queueSwipeStartRef.current = { x: t.clientX, y: t.clientY };
+            }}
+            onTouchEnd={(e) => {
+              const start = queueSwipeStartRef.current;
+              queueSwipeStartRef.current = null;
+              const t = e.changedTouches[0];
+              if (!start || !t) return;
+              const dx = t.clientX - start.x;
+              const dy = t.clientY - start.y;
+              if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+                stepVideoQueue(dx < 0 ? 1 : -1);
+              }
+            }}
+            className="shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-3.5 py-1 border-t border-white/10 bg-zinc-950/95 pb-[max(0.25rem,env(safe-area-inset-bottom,0px))] sm:pb-1 touch-pan-y select-none"
+          >
+            <button
+              type="button"
+              onClick={() => stepVideoQueue(-1)}
+              aria-label="Previous clip in queue"
+              title="Previous clip (P or Shift+Left)"
+              className="h-8 px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-200 hover:text-white font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            >
+              <ChevronLeft size={13} strokeWidth={2.5} />
+              <span>Prev</span>
+            </button>
+
+            <div className="min-w-0 flex-1 text-center px-1">
+              <span className="font-mono tabular-nums text-[10px] font-black uppercase tracking-widest text-zinc-400">
+                {videoQueueIndex + 1} / {videoQueue.length}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => stepVideoQueue(1)}
+              aria-label="Next clip in queue"
+              title="Next clip (N or Shift+Right)"
+              className="h-8 px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-200 hover:text-white font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            >
+              <span>Next</span>
+              <ChevronRight size={13} strokeWidth={2.5} />
+            </button>
           </div>
         )}
       </div>

@@ -21,6 +21,8 @@ import {
   forwardStoredUtms,
   trackEvent,
 } from "../../../lib/asr-utils";
+import { buildCourseChallengeUrl } from "../../../lib/challenge-link";
+import { Z_LAYERS } from "../../../lib/z-layers";
 import type { LocalSubmissionReceipt } from "../../../lib/submission-utils";
 
 export interface ReceiptImpactPreview {
@@ -197,7 +199,14 @@ export function SubmitConfirmation({
 
     let shareUrl: string;
     if (canOpenCourse && slug) {
-      shareUrl = `${origin}/courses/${encodeURIComponent(slug)}`;
+      shareUrl =
+        hasTime && !isDemoCourse && receipt.runTimeSec
+          ? buildCourseChallengeUrl(origin, cleanCourseName, {
+              challengerName: receipt.playerName,
+              timeSec: receipt.runTimeSec,
+              division: receipt.division === "F" ? "F" : "M",
+            })
+          : `${origin}/courses/${encodeURIComponent(slug)}`;
     } else {
       const mapParams = new URLSearchParams();
       if (receipt.city) mapParams.set("city", receipt.city);
@@ -275,7 +284,10 @@ export function SubmitConfirmation({
     showLocalPreview && localBlobUrl && typeof document !== "undefined"
       ? createPortal(
           <div
-            className="fixed inset-0 z-[265] flex items-center justify-center p-4 bg-black/85"
+            className={cn(
+              "fixed inset-0 flex items-center justify-center p-4 bg-black/85",
+              Z_LAYERS.CONFIRM_OVERLAY,
+            )}
             role="dialog"
             aria-modal="true"
             aria-label="Preview submitted video clip"

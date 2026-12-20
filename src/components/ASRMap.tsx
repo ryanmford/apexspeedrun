@@ -238,6 +238,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     >({});
     const [clusterTooltip, setClusterTooltip] =
       useState<ClusterTooltipState | null>(null);
+    const [webglContextLost, setWebglContextLost] = useState(false);
+    const [mapRecoveryNonce, setMapRecoveryNonce] = useState(0);
+    const autoRecoverCountRef = useRef(0);
 
     const isSidebarOpenRef = useRef(isSidebarOpen);
     isSidebarOpenRef.current = isSidebarOpen;
@@ -1152,6 +1155,46 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       );
 
       mapRef.current = map;
+      setWebglContextLost(false);
+
+      const canvas = map.getCanvas();
+      let lostRecoveryTimer: number | null = null;
+      const handleWebglContextLost = (ev: Event) => {
+        ev.preventDefault();
+        setWebglContextLost(true);
+        if (lostRecoveryTimer !== null) window.clearTimeout(lostRecoveryTimer);
+        // If WebKit / Android doesn't restore the WebGL context within 1.2s,
+        // automatically rebuild the map instance (up to 2 attempts) so the user
+        // never gets stranded on a permanently black canvas.
+        if (autoRecoverCountRef.current < 2) {
+          lostRecoveryTimer = window.setTimeout(() => {
+            autoRecoverCountRef.current += 1;
+            setMapRecoveryNonce((n) => n + 1);
+          }, 1200);
+        }
+      };
+      const handleWebglContextRestored = () => {
+        if (lostRecoveryTimer !== null) {
+          window.clearTimeout(lostRecoveryTimer);
+          lostRecoveryTimer = null;
+        }
+        autoRecoverCountRef.current = 0;
+        setWebglContextLost(false);
+        try {
+          map.resize();
+          if (styleLoadedRef.current) {
+            setupSourcesAndLayersRef.current(map);
+          }
+        } catch {
+          setMapRecoveryNonce((n) => n + 1);
+        }
+      };
+      canvas.addEventListener("webglcontextlost", handleWebglContextLost, false);
+      canvas.addEventListener(
+        "webglcontextrestored",
+        handleWebglContextRestored,
+        false,
+      );
 
       map.on("styleimagemissing", (e: { id: string }) => {
         const sprite = renderClusterRingSprite(e.id);
@@ -1417,7 +1460,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           if (boost) {
             pinnedStatus = {
               kind: "boost",
-              label: `+${boost.lqGainToWr.toFixed(2)} LQ`,
+              label: `+${boost.realisticLqGain.toFixed(2)} LQ`,
             };
           } else if (courseKey && clearedSetRef.current?.has(courseKey)) {
             pinnedStatus = { kind: "cleared", label: "RUN" };
@@ -1491,6 +1534,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       });
 
       return () => {
+        if (lostRecoveryTimer !== null) {
+          window.clearTimeout(lostRecoveryTimer);
+          lostRecoveryTimer = null;
+        }
+        canvas.removeEventListener("webglcontextlost", handleWebglContextLost);
+        canvas.removeEventListener(
+          "webglcontextrestored",
+          handleWebglContextRestored,
+        );
         styleLoadedRef.current = false;
         if (!programmaticCameraRef.current) {
           try {
@@ -1514,7 +1566,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         mapRef.current = null;
         setMapReady(false);
       };
-    }, [emitBounds, setMapReady]);
+    }, [emitBounds, setMapReady, mapRecoveryNonce]);
 
     // Sync courses GeoJSON without rebuilding map (frozen while off-tab)
     useEffect(() => {
@@ -2025,6 +2077,35 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             >
               <X size={14} />
             </button>
+          </div>
+        )}
+
+        {/* WebGL Context Loss Recovery Overlay */}
+        {webglContextLost && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 px-6"
+          >
+            <div className="max-w-xs w-full rounded-2xl border border-white/15 bg-zinc-950 p-4 text-center shadow-2xl">
+              <p className="font-display text-sm font-black uppercase tracking-tight text-white">
+                Map Graphics Paused
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">
+                Your browser paused WebGL memory while backgrounded.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  autoRecoverCountRef.current = 0;
+                  setWebglContextLost(false);
+                  setMapRecoveryNonce((n) => n + 1);
+                }}
+                className="mt-3 min-h-[44px] w-full rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-display text-xs font-black uppercase tracking-wider transition-colors cursor-pointer"
+              >
+                Reload Map
+              </button>
+            </div>
           </div>
         )}
 

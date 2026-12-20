@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { THEME } from "../asr-utils";
-import { computeStopwatchCourseBenchmark } from "../video-lab-shared";
 import { canShareMediaBlob, shareMediaBlob } from "../annotator-export";
 import { validatePrerenderSnapshot } from "../asr-snapshot";
 import {
@@ -34,54 +33,6 @@ import { useDataStore } from "../../store/useDataStore";
 import { resolveVideoLabToolFromParams } from "../../components/views/ASRVideoLabView";
 import { resolveCoursePioneerVideoRun } from "../../components/inspector/CourseDetails";
 import type { ComputedASRState, CourseData, PlayerProfile } from "../../types";
-
-describe("Stopwatch LQ benchmark math & division Course Record resolution", () => {
-  const sampleCourse = {
-    allTimeMRecord: 10.0,
-    mRecord: 10.4,
-    allTimeFRecord: 12.5,
-    fRecord: 12.8,
-  };
-
-  it("clamps predicted LQ to 100.00 and flags NEW CR when a run beats the Course Record", () => {
-    const res = computeStopwatchCourseBenchmark(sampleCourse, "M", 9.5);
-    expect(res.courseRecordSec).toBe(10.0);
-    expect(res.predictedLq).toBe(100);
-    expect(res.beatsCr).toBe(true);
-    expect(res.crDeltaSec).toBeCloseTo(-0.5, 5);
-  });
-
-  it("grades Women's runs against the Women's Course Record rather than Men's CR", () => {
-    const crBeaten = computeStopwatchCourseBenchmark(sampleCourse, "F", 12.0);
-    expect(crBeaten.courseRecordSec).toBe(12.5);
-    expect(crBeaten.predictedLq).toBe(100);
-    expect(crBeaten.beatsCr).toBe(true);
-    expect(crBeaten.crDeltaSec).toBeCloseTo(-0.5, 5);
-
-    const standardRun = computeStopwatchCourseBenchmark(sampleCourse, "F", 15.625);
-    expect(standardRun.courseRecordSec).toBe(12.5);
-    expect(standardRun.predictedLq).toBeCloseTo(80.0, 5);
-    expect(standardRun.beatsCr).toBe(false);
-    expect(standardRun.crDeltaSec).toBeCloseTo(3.125, 5);
-  });
-
-  it("awards 100.00 LQ and NEW CR for the inaugural run in an unrun division", () => {
-    const unrunWomen = computeStopwatchCourseBenchmark(
-      { allTimeMRecord: 11.2, allTimeFRecord: null, fRecord: null },
-      "F",
-      14.75,
-    );
-    expect(unrunWomen.courseRecordSec).toBeNull();
-    expect(unrunWomen.predictedLq).toBe(100);
-    expect(unrunWomen.beatsCr).toBe(true);
-    expect(unrunWomen.crDeltaSec).toBeNull();
-  });
-
-  it("returns null predictedLq when no course is matched or timer has not stopped", () => {
-    expect(computeStopwatchCourseBenchmark(null, "M", 10.5).predictedLq).toBeNull();
-    expect(computeStopwatchCourseBenchmark(sampleCourse, "M", null).predictedLq).toBeNull();
-  });
-});
 
 describe("Native mobile Web Share MP4 helpers", () => {
   const originalNavigator = globalThis.navigator;

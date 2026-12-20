@@ -364,6 +364,10 @@ export function computeSimulatedGlobalImpact(
   );
 }
 
+export const MAX_REALISTIC_SESSION_SPEEDUP = 0.15;
+
+export type RealisticBoostBasis = "avg" | "cap15" | "cr";
+
 export interface CourseBoostTarget {
   courseName: string;
   courseKey: string;
@@ -375,6 +379,11 @@ export interface CourseBoostTarget {
   timeToShaveForWr: number;
   lqGainToAvg: number;
   lqGainToWr: number;
+  realisticTargetTime: number;
+  realisticTargetPts: number;
+  realisticShaveSec: number;
+  realisticLqGain: number;
+  realisticBasis: RealisticBoostBasis;
 }
 
 export interface PinnedAthleteRadar {
@@ -383,6 +392,7 @@ export interface PinnedAthleteRadar {
   isQualified: boolean;
   remainingToQualify: number;
   currentAvgLQ: number;
+  personalCeilingPts: number;
   boostTargets: Record<string, CourseBoostTarget>;
   sortedBoostTargets: CourseBoostTarget[];
 }
@@ -463,18 +473,14 @@ export function computePinnedAthleteCourseRadar(params: {
     }
   }
 
+  const resolvedEntries: Array<{
+    courseKey: string;
+    courseName: string;
+    time: number;
+    crTime: number;
+    currentPts: number;
+  }> = [];
   let totalPts = 0;
-  for (const entry of bestByCourse.values()) {
-    totalPts += entry.pts;
-  }
-  const currentAvgLQ =
-    bestByCourse.size > 0
-      ? totalPts / bestByCourse.size
-      : typeof player?.rating === "number" && Number.isFinite(player.rating)
-        ? player.rating
-        : 0;
-
-  const boostTargets: Record<string, CourseBoostTarget> = {};
   for (const [courseKey, entry] of bestByCourse.entries()) {
     const crFromBoard = crByUpperCourse.get(courseKey);
     const derivedCr =
@@ -487,6 +493,38 @@ export function computePinnedAthleteCourseRadar(params: {
     const computedPts =
       crTime > 0 ? Math.min(100, (crTime / entry.time) * 100) : entry.pts;
     const currentPts = entry.pts > 0 ? entry.pts : computedPts;
+    totalPts += currentPts;
+    resolvedEntries.push({
+      courseKey,
+      courseName: entry.courseName,
+      time: entry.time,
+      crTime,
+      currentPts,
+    });
+  }
+
+  const currentAvgLQ =
+    resolvedEntries.length > 0
+      ? totalPts / resolvedEntries.length
+      : typeof player?.rating === "number" && Number.isFinite(player.rating)
+        ? player.rating
+        : 0;
+
+  const sortedPts = resolvedEntries
+    .map((e) => e.currentPts)
+    .sort((a, b) => a - b);
+  const p80Pts =
+    sortedPts.length > 0
+      ? sortedPts[Math.min(sortedPts.length - 1, Math.floor(sortedPts.length * 0.8))]
+      : currentAvgLQ;
+  const personalCeilingPts = Math.min(
+    100,
+    Math.max(0, currentAvgLQ, p80Pts),
+  );
+
+  const boostTargets: Record<string, CourseBoostTarget> = {};
+  for (const entry of resolvedEntries) {
+    const { courseKey, courseName, time, crTime, currentPts } = entry;
 
     const isBelowAvg =
       currentCourses > 1
@@ -496,8 +534,8 @@ export function computePinnedAthleteCourseRadar(params: {
 
     const avgRatio = currentAvgLQ > 0 ? currentAvgLQ / 100 : 1;
     const targetTimeForAvg = Math.max(crTime, crTime / Math.min(1, avgRatio));
-    const timeToShaveForAvg = Math.max(0, entry.time - targetTimeForAvg);
-    const timeToShaveForWr = Math.max(0, entry.time - crTime);
+    const timeToShaveForAvg = Math.max(0, time - targetTimeForAvg);
+    const timeToShaveForWr = Math.max(0, time - crTime);
     const lqGainToAvg =
       currentCourses > 0
         ? Math.max(0, (currentAvgLQ - currentPts) / currentCourses)
@@ -507,10 +545,34 @@ export function computePinnedAthleteCourseRadar(params: {
         ? Math.max(0, (100 - currentPts) / currentCourses)
         : 0;
 
+    // Personal-pace realistic target: anchor to matching the athlete's own proven
+    // average LQ, clamped so a single-session target never demands >15% speedup.
+    // For single-course athletes (where avg === their only run), target up to -15%.
+    const minSessionTime = time * (1 - MAX_REALISTIC_SESSION_SPEEDUP);
+    const realisticTargetTime =
+      currentCourses > 1
+        ? Math.max(crTime, targetTimeForAvg, minSessionTime)
+        : Math.max(crTime, minSessionTime);
+    const realisticTargetPts =
+      crTime > 0
+        ? Math.min(100, (crTime / realisticTargetTime) * 100)
+        : currentPts;
+    const realisticShaveSec = Math.max(0, time - realisticTargetTime);
+    const realisticLqGain =
+      currentCourses > 0
+        ? Math.max(0, (realisticTargetPts - currentPts) / currentCourses)
+        : 0;
+    const realisticBasis: RealisticBoostBasis =
+      realisticTargetTime <= crTime + 1e-4
+        ? "cr"
+        : currentCourses <= 1 || minSessionTime > targetTimeForAvg + 1e-4
+          ? "cap15"
+          : "avg";
+
     boostTargets[courseKey] = {
-      courseName: entry.courseName,
+      courseName,
       courseKey,
-      currentTime: entry.time,
+      currentTime: time,
       crTime,
       currentPts,
       targetTimeForAvg,
@@ -518,12 +580,20 @@ export function computePinnedAthleteCourseRadar(params: {
       timeToShaveForWr,
       lqGainToAvg,
       lqGainToWr,
+      realisticTargetTime,
+      realisticTargetPts,
+      realisticShaveSec,
+      realisticLqGain,
+      realisticBasis,
     };
   }
 
   const sortedBoostTargets = Object.values(boostTargets).sort((a, b) => {
-    if (Math.abs(b.lqGainToWr - a.lqGainToWr) > 0.0001) {
-      return b.lqGainToWr - a.lqGainToWr;
+    if (Math.abs(b.realisticLqGain - a.realisticLqGain) > 0.0001) {
+      return b.realisticLqGain - a.realisticLqGain;
+    }
+    if (Math.abs(b.lqGainToAvg - a.lqGainToAvg) > 0.0001) {
+      return b.lqGainToAvg - a.lqGainToAvg;
     }
     return a.currentPts - b.currentPts;
   });
@@ -534,6 +604,7 @@ export function computePinnedAthleteCourseRadar(params: {
     isQualified,
     remainingToQualify,
     currentAvgLQ,
+    personalCeilingPts,
     boostTargets,
     sortedBoostTargets,
   };

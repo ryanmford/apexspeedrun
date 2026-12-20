@@ -9,19 +9,6 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function getSafeHostFromHeaders(
-  forwardedHost?: string | string[],
-  host?: string | string[],
-  fallback = "apexspeedrun.com",
-): string {
-  const rawHeader = forwardedHost || host || fallback;
-  const first = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
-  const cleaned = String(first || fallback)
-    .split(",")[0]
-    .trim();
-  return /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(cleaned) ? cleaned : fallback;
-}
-
 const TRUSTED_EXACT_HOSTNAMES = new Set([
   "apexspeedrun.com",
   "www.apexspeedrun.com",

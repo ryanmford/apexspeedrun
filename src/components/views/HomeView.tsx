@@ -154,14 +154,44 @@ export const HomeView = React.memo(() => {
       }
     };
 
-    sortedCourses.forEach((c) => {
-      const mRuns = [...(c.allTimeAthletesM || [])]
-        .filter((r) => r && Number(r[1]) > 0)
-        .sort((a, b) => Number(a[1]) - Number(b[1]));
+    const isQuickHttpUrl = (url: string): boolean =>
+      url.length > 8 &&
+      (url.startsWith("https://") || url.startsWith("http://"));
+
+    const getOrderedRuns = (
+      raw: [string, number, string?][] | undefined,
+    ): [string, number, string?][] => {
+      if (!raw || raw.length === 0) return [];
+      let needsSort = false;
+      let hasInvalid = false;
+      let prevTime = -Infinity;
+      for (let i = 0; i < raw.length; i++) {
+        const r = raw[i];
+        const t = r ? Number(r[1]) : 0;
+        if (!r || !(t > 0)) {
+          hasInvalid = true;
+          continue;
+        }
+        if (t < prevTime) needsSort = true;
+        prevTime = t;
+      }
+      if (!hasInvalid && !needsSort) return raw;
+      const filtered = hasInvalid
+        ? raw.filter((r) => r && Number(r[1]) > 0)
+        : raw.slice();
+      return needsSort
+        ? filtered.sort((a, b) => Number(a[1]) - Number(b[1]))
+        : filtered;
+    };
+
+    for (let ci = 0; ci < sortedCourses.length; ci++) {
+      const c = sortedCourses[ci];
+      const mRuns = getOrderedRuns(c.allTimeAthletesM);
       const crM = Number(c.allTimeMRecord || c.mRecord || mRuns[0]?.[1] || 0);
-      mRuns.forEach((run, idx) => {
+      for (let idx = 0; idx < mRuns.length; idx++) {
+        const run = mRuns[idx];
         const videoUrl = typeof run?.[2] === "string" ? run[2].trim() : "";
-        if (run && isSafeHttpUrl(videoUrl) && uniquePlayersMap.has(run[0])) {
+        if (run && isQuickHttpUrl(videoUrl) && uniquePlayersMap.has(run[0])) {
           const timeSec = Number(run[1]);
           const pts =
             crM > 0 && timeSec > 0 ? Math.min(100, (crM / timeSec) * 100) : 0;
@@ -173,15 +203,14 @@ export const HomeView = React.memo(() => {
             pts,
           });
         }
-      });
+      }
 
-      const fRuns = [...(c.allTimeAthletesF || [])]
-        .filter((r) => r && Number(r[1]) > 0)
-        .sort((a, b) => Number(a[1]) - Number(b[1]));
+      const fRuns = getOrderedRuns(c.allTimeAthletesF);
       const crF = Number(c.allTimeFRecord || c.fRecord || fRuns[0]?.[1] || 0);
-      fRuns.forEach((run, idx) => {
+      for (let idx = 0; idx < fRuns.length; idx++) {
+        const run = fRuns[idx];
         const videoUrl = typeof run?.[2] === "string" ? run[2].trim() : "";
-        if (run && isSafeHttpUrl(videoUrl) && uniquePlayersMap.has(run[0])) {
+        if (run && isQuickHttpUrl(videoUrl) && uniquePlayersMap.has(run[0])) {
           const timeSec = Number(run[1]);
           const pts =
             crF > 0 && timeSec > 0 ? Math.min(100, (crF / timeSec) * 100) : 0;
@@ -193,8 +222,8 @@ export const HomeView = React.memo(() => {
             pts,
           });
         }
-      });
-    });
+      }
+    }
 
     // Exclude any athlete without at least one verified video run from Player of the Day
     const playersWithVideo = uniquePlayers.filter((p) =>
@@ -237,7 +266,9 @@ export const HomeView = React.memo(() => {
       pOfDay = {
         ...chosenPlayer,
         _gRank: resolvedRank,
-        bestVideoUrl: bestPlayerRun.run[2],
+        bestVideoUrl: isSafeHttpUrl(bestPlayerRun.run[2])
+          ? bestPlayerRun.run[2]
+          : undefined,
         bestVideoCourseName: bestCourseFlags
           ? `${bestCourseFlags} ${bestPlayerRun.course.name}`
           : bestPlayerRun.course.name,
@@ -324,7 +355,7 @@ export const HomeView = React.memo(() => {
         pts: selected.pts.toFixed(2),
         rank: selected.rank,
         isCR: selected.rank === 1,
-        videoUrl: bestRun[2],
+        videoUrl: isSafeHttpUrl(bestRun[2]) ? bestRun[2] : "",
         courseName: cFlagStr
           ? `${cFlagStr} ${targetCourse.name}`
           : targetCourse.name,
@@ -410,15 +441,6 @@ export const HomeView = React.memo(() => {
           onNavigateEntity={navigateToEntity}
         />
 
-        <HomeKpiGrid
-          isLoading={isLoading}
-          kpi={kpiStats}
-          onNavigatePlayers={handleNavigatePlayers}
-          onNavigateCourses={handleNavigateCourses}
-          onNavigateHof={handleNavigateHof}
-          onNavigateRegions={handleNavigateRegions}
-        />
-
         <RecentActivitySection
           isLoading={isLoading}
           theme={theme}
@@ -430,6 +452,15 @@ export const HomeView = React.memo(() => {
           onShowMoreRuns={handleShowMoreRuns}
           onPlayVideo={setPlayingVideoUrl}
           onNavigateEntity={navigateToEntity}
+        />
+
+        <HomeKpiGrid
+          isLoading={isLoading}
+          kpi={kpiStats}
+          onNavigatePlayers={handleNavigatePlayers}
+          onNavigateCourses={handleNavigateCourses}
+          onNavigateHof={handleNavigateHof}
+          onNavigateRegions={handleNavigateRegions}
         />
 
         <CompactPromoFooter scope="page" entityKey="page:home" theme={theme} />

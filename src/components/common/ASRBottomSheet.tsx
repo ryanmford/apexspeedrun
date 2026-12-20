@@ -8,22 +8,30 @@ import React, {
 } from "react";
 import { prefersReducedMotion } from "../../lib/asr-utils";
 
+function getViewportSize() {
+  if (typeof window === "undefined") return { width: 0, height: 0 };
+  const vv = window.visualViewport;
+  return {
+    width: Math.round(vv?.width ?? window.innerWidth),
+    height: Math.round(vv?.height ?? window.innerHeight),
+  };
+}
+
 function useWindowSize() {
-  const [size, setSize] = useState(() => ({
-    width: typeof window !== "undefined" ? window.innerWidth : 0,
-    height: typeof window !== "undefined" ? window.innerHeight : 0,
-  }));
+  const [size, setSize] = useState(getViewportSize);
   useLayoutEffect(() => {
     const handleResize = () => {
+      const next = getViewportSize();
       setSize((prev) =>
-        prev.width === window.innerWidth && prev.height === window.innerHeight
-          ? prev
-          : { width: window.innerWidth, height: window.innerHeight },
+        prev.width === next.width && prev.height === next.height ? prev : next,
       );
     };
     window.addEventListener("resize", handleResize, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", handleResize);
     return () => {
       window.removeEventListener("resize", handleResize);
+      vv?.removeEventListener("resize", handleResize);
     };
   }, []);
   return size;

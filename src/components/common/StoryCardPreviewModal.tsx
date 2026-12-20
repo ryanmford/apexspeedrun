@@ -10,6 +10,7 @@ import {
   nativeShareStoryCardBlob,
 } from "../../lib/asr-story-card";
 import { cn } from "../../lib/asr-utils";
+import { Z_LAYERS, isInAppWebView } from "../../lib/z-layers";
 
 interface StoryCardPreviewModalProps {
   theme: "light" | "dark";
@@ -26,8 +27,10 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
     "idle",
   );
   const [downloadDone, setDownloadDone] = useState(false);
+  const [showLongPressHint, setShowLongPressHint] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const feedbackTimerRef = useRef<number | null>(null);
+  const inAppBrowser = useMemo(() => isInAppWebView(), []);
 
   useEffect(() => {
     if (!preview?.blob) {
@@ -38,11 +41,12 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
     setObjectUrl(url);
     setCopyState("idle");
     setDownloadDone(false);
+    setShowLongPressHint(inAppBrowser);
     setIsSharing(false);
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [preview]);
+  }, [preview, inAppBrowser]);
 
   useEffect(() => {
     return () => {
@@ -84,24 +88,37 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
         closePreview();
       } else if (outcome === "downloaded") {
         setDownloadDone(true);
+        if (inAppBrowser) setShowLongPressHint(true);
         scheduleFeedbackReset();
+      } else {
+        setShowLongPressHint(true);
       }
+    } catch {
+      setShowLongPressHint(true);
     } finally {
       setIsSharing(false);
     }
   };
 
   const handleDownload = () => {
-    const outcome = downloadStoryCardBlob(preview.blob, preview.filename);
-    if (outcome === "downloaded") {
-      setDownloadDone(true);
-      scheduleFeedbackReset();
+    try {
+      const outcome = downloadStoryCardBlob(preview.blob, preview.filename);
+      if (outcome === "downloaded") {
+        setDownloadDone(true);
+        if (inAppBrowser) setShowLongPressHint(true);
+        scheduleFeedbackReset();
+      } else {
+        setShowLongPressHint(true);
+      }
+    } catch {
+      setShowLongPressHint(true);
     }
   };
 
   const handleCopy = async () => {
     const ok = await copyStoryCardBlobToClipboard(preview.blob);
     setCopyState(ok ? "copied" : "failed");
+    if (!ok) setShowLongPressHint(true);
     scheduleFeedbackReset();
   };
 
@@ -123,7 +140,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
       subtitle={preview.shareTitle}
       theme={theme}
       maxWidthClass="max-w-sm"
-      zLayer="z-[240]"
+      zLayer={Z_LAYERS.STORY_CARD}
       footer={
         <div className="flex items-center gap-2">
           {canShare ? (
@@ -233,7 +250,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
             alt={preview.shareTitle}
             referrerPolicy="no-referrer"
             className={cn(
-              "aspect-[9/16] max-h-[56dvh] sm:max-h-[62dvh] w-auto rounded-xl border shadow-2xl select-none object-contain",
+              "aspect-[9/16] max-h-[56vh] max-h-[56dvh] sm:max-h-[62vh] sm:max-h-[62dvh] w-auto rounded-xl border shadow-2xl object-contain [-webkit-touch-callout:default]",
               theme === "dark"
                 ? "border-white/10 bg-[#030303]"
                 : "border-black/10 bg-[#030303]",
@@ -243,6 +260,11 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
         <p className="mt-2.5 font-mono tabular-nums text-[11px] uppercase tracking-wider text-center text-zinc-500">
           1080 × 1920 PNG · Ready for Stories
         </p>
+        {showLongPressHint && (
+          <p className="mt-1 text-[11px] font-medium text-center text-orange-500/90">
+            In-app browser? Long-press the card above to save directly to Photos.
+          </p>
+        )}
       </div>
     </ASRModalShell>
   );

@@ -14,7 +14,6 @@ import {
   normalizeCalendarDateString,
   resolveActiveSeasonYear,
   normalizeDivisionParam,
-  formatDivisionLabel,
   isQualifiedTeam,
   TEAM_SQUAD_SCORING_LIMIT,
   TEAM_QUALIFICATION_PLAYERS_REQUIRED,
@@ -127,8 +126,6 @@ describe("[SPEED-110] Cross-Ecosystem Sync (SKILL-063..070, APW-033..034, HQ-017
       expect(normalizeDivisionParam("2027", 2027)).toBe("2026");
       expect(normalizeDivisionParam("season")).toBe("2026");
       expect(normalizeDivisionParam("all-time")).toBe("all-time");
-      expect(formatDivisionLabel("2026")).toMatch(/^20\d{2}$/);
-      expect(formatDivisionLabel("all-time")).toBe("All-Time");
     });
 
     it("quarantines runs for unlisted courses when courseSetMap is populated and tracks per-(player,course) runCount", () => {

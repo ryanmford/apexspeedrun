@@ -116,9 +116,9 @@ export const StackedSpotPicker = React.memo(
         const pool = boosted.length > 0 ? boosted : courses;
         return [...pool].sort((a, b) => {
           const ga =
-            pinnedBoostMap?.[(a.name || "").toUpperCase()]?.lqGainToWr || 0;
+            pinnedBoostMap?.[(a.name || "").toUpperCase()]?.realisticLqGain || 0;
           const gb =
-            pinnedBoostMap?.[(b.name || "").toUpperCase()]?.lqGainToWr || 0;
+            pinnedBoostMap?.[(b.name || "").toUpperCase()]?.realisticLqGain || 0;
           return gb - ga;
         });
       }
@@ -342,7 +342,7 @@ export const StackedSpotPicker = React.memo(
                           {boostTarget ? (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 font-mono text-[10px] font-black uppercase tabular-nums shrink-0">
                               <TrendingUp size={10} />
-                              +{boostTarget.lqGainToWr.toFixed(2)} LQ
+                              +{boostTarget.realisticLqGain.toFixed(2)} LQ
                             </span>
                           ) : isCleared ? (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 font-mono text-[10px] font-black uppercase shrink-0">

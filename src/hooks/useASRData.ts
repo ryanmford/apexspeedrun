@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import localforage from "localforage";
+import { idbGet, idbRemove, idbSet } from "../lib/idb-cache";
 import { CONFIG, createSlug, normalizeName, trackEvent } from "../lib/asr-utils";
 import {
   hydrateSnapshot,
@@ -375,10 +375,9 @@ function consumePrimedDirectoryPromise(): Promise<DirectorySnapshotWire | null> 
 
 async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
   try {
-    const store = (await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
-      string,
-      DetailCacheEntry<T>
-    > | null;
+    const store = (await idbGet<Record<string, DetailCacheEntry<T>>>(
+      DETAIL_CACHE_KEY,
+    )) as Record<string, DetailCacheEntry<T>> | null;
     if (!store || !store[cacheKey]) return null;
     const entry = store[cacheKey];
     const currentStamp = Number(useDataStore.getState().lastUpdated || 0);
@@ -390,7 +389,7 @@ async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
       return null;
     }
     entry.touchedAt = Date.now();
-    localforage.setItem(DETAIL_CACHE_KEY, store).catch(() => {});
+    idbSet(DETAIL_CACHE_KEY, store).catch(() => {});
     return entry.payload;
   } catch {
     return null;
@@ -400,10 +399,9 @@ async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
 async function writeDetailCache<T>(cacheKey: string, payload: T): Promise<void> {
   try {
     const store =
-      ((await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
-        string,
-        DetailCacheEntry<T>
-      > | null) || {};
+      ((await idbGet<Record<string, DetailCacheEntry<T>>>(
+        DETAIL_CACHE_KEY,
+      )) as Record<string, DetailCacheEntry<T>> | null) || {};
     const snapshotStamp = Number(useDataStore.getState().lastUpdated || 0);
     store[cacheKey] = {
       snapshotStamp,
@@ -419,7 +417,7 @@ async function writeDetailCache<T>(cacheKey: string, payload: T): Promise<void> 
           delete store[oldKey];
         });
     }
-    await localforage.setItem(DETAIL_CACHE_KEY, store);
+    await idbSet(DETAIL_CACHE_KEY, store);
   } catch {
     // Ignore IndexedDB quota errors
   }
@@ -722,12 +720,12 @@ export const useFetchASRData = () => {
 
       if (isInitialFetch) {
         // Reclaim legacy multi-MB raw CSV IndexedDB entry lazily in background
-        localforage.removeItem(LEGACY_RAW_CSV_KEY).catch(() => {});
+        idbRemove(LEGACY_RAW_CSV_KEY).catch(() => {});
 
-        // Stage 1: localforage precomputed snapshot (directory, compact, or full)
+        // Stage 1: IndexedDB precomputed snapshot (directory, compact, or full)
         if (!restored) {
           try {
-            const cachedSnap = await localforage.getItem<
+            const cachedSnap = await idbGet<
               DirectorySnapshotWire | CompactSnapshotWire | ComputedASRState
             >(CONFIG.SNAPSHOT_KEY);
             if (isDirectorySnapshotWire(cachedSnap)) {
@@ -750,7 +748,7 @@ export const useFetchASRData = () => {
               restoredFromLocalCache = true;
             }
           } catch (e) {
-            console.warn("Failed to retrieve snapshot from localforage:", e);
+            console.warn("Failed to retrieve snapshot from IndexedDB:", e);
           }
         }
 
@@ -821,7 +819,7 @@ export const useFetchASRData = () => {
               const savedEtag =
                 (restored && useDataStore.getState().snapshotKind === "full") ||
                 !isInitialFetch
-                  ? await localforage.getItem<string>(ETAG_KEY)
+                  ? await idbGet<string>(ETAG_KEY)
                   : null;
               const headers: Record<string, string> = {};
               if (savedEtag) {
@@ -856,9 +854,9 @@ export const useFetchASRData = () => {
                   lastSyncAtRef.current = Date.now();
                   snapshotHandled = true;
                   try {
-                    await localforage.setItem(CONFIG.SNAPSHOT_KEY, snapPayload);
+                    await idbSet(CONFIG.SNAPSHOT_KEY, snapPayload);
                     if (nextEtag) {
-                      await localforage.setItem(ETAG_KEY, nextEtag);
+                      await idbSet(ETAG_KEY, nextEtag);
                       try {
                         localStorage.setItem(ETAG_HINT_STORAGE_KEY, nextEtag);
                       } catch {
@@ -867,7 +865,7 @@ export const useFetchASRData = () => {
                     }
                   } catch (storageError) {
                     console.warn(
-                      "Could not write snapshot cache to localforage.",
+                      "Could not write snapshot cache to IndexedDB.",
                       storageError,
                     );
                   }
@@ -973,10 +971,7 @@ export const useFetchASRData = () => {
                     });
                     restored = true;
                     try {
-                      await localforage.setItem(
-                        CONFIG.SNAPSHOT_KEY,
-                        staticPayload,
-                      );
+                      await idbSet(CONFIG.SNAPSHOT_KEY, staticPayload);
                       try {
                         localStorage.setItem(
                           ETAG_HINT_STORAGE_KEY,
@@ -1144,9 +1139,9 @@ export const useFetchASRData = () => {
             ...(resultingData as unknown as ComputedASRState),
             weeklyRunActivity,
           });
-          await localforage.setItem(CONFIG.SNAPSHOT_KEY, compact);
+          await idbSet(CONFIG.SNAPSHOT_KEY, compact);
         } catch (storageError) {
-          console.warn("Could not write cache to localforage.", storageError);
+          console.warn("Could not write cache to IndexedDB.", storageError);
         }
       } catch (e: unknown) {
         const errorMessage = e instanceof Error ? e.message : "Unknown Error";

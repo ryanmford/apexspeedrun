@@ -822,13 +822,14 @@ export function InspectorSegmentedControl<T extends string>({
   fullWidth?: boolean;
   equalWidth?: boolean;
   roleVariant?: "group" | "tablist";
-  tone?: "primary" | "subtle";
+  tone?: "primary" | "subtle" | "brand";
   size?: "sm" | "md";
   highlightUnselected?: boolean;
 }) {
   const isDark = theme === "dark";
   const isTablist = roleVariant === "tablist";
   const isSubtle = tone === "subtle";
+  const isBrand = tone === "brand";
   const isUnselected = !options.some((opt) => opt.value === value);
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -852,7 +853,8 @@ export function InspectorSegmentedControl<T extends string>({
       role={isTablist ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
-        "items-center rounded-xl p-0.5 border transition-colors",
+        "items-center border transition-colors",
+        isBrand ? "rounded-2xl p-1 gap-1" : "rounded-xl p-0.5",
         fullWidth
           ? "flex w-full"
           : equalWidth
@@ -862,9 +864,13 @@ export function InspectorSegmentedControl<T extends string>({
           ? isDark
             ? "bg-orange-500/10 border-orange-500/65 ring-1 ring-orange-500/35"
             : "bg-orange-50 border-orange-500/65 ring-1 ring-orange-500/25"
-          : isDark
-            ? "bg-zinc-900 border-white/[0.08]"
-            : "bg-zinc-100 border-black/[0.08]",
+          : isBrand
+            ? isDark
+              ? "bg-zinc-950/90 border-white/[0.12]"
+              : "bg-zinc-100 border-black/[0.10]"
+            : isDark
+              ? "bg-zinc-900 border-white/[0.08]"
+              : "bg-zinc-100 border-black/[0.08]",
         className,
       )}
     >
@@ -892,26 +898,39 @@ export function InspectorSegmentedControl<T extends string>({
                 : fullWidth
                   ? "px-2.5 sm:px-3"
                   : "px-2 sm:px-3",
-              size === "sm"
-                ? "h-[44px] sm:h-[30px]"
-                : "h-[44px] sm:h-[36px]",
+              isBrand
+                ? "h-[44px] sm:h-[40px] rounded-xl font-mono text-[11px] sm:text-xs font-black uppercase tracking-[0.14em]"
+                : cn(
+                    size === "sm"
+                      ? "h-[44px] sm:h-[30px]"
+                      : "h-[44px] sm:h-[36px]",
+                    "rounded-[10px] text-[10px] font-black uppercase tracking-wider",
+                  ),
               !fullWidth &&
                 (size === "sm"
                   ? "min-w-[38px] sm:min-w-[32px]"
                   : "min-w-[44px] sm:min-w-[36px]"),
-              "flex items-center justify-center rounded-[10px] text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
+              "flex items-center justify-center transition-[background-color,color,box-shadow] duration-150 cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
               fullWidth && "flex-1 min-w-0",
               isActive
-                ? isSubtle
+                ? isBrand
                   ? isDark
-                    ? "bg-orange-500/20 text-orange-200 ring-1 ring-inset ring-orange-500/40"
-                    : "bg-orange-500/12 text-orange-800 ring-1 ring-inset ring-orange-500/30"
+                    ? "bg-gradient-to-b from-orange-500 to-orange-600 text-white ring-1 ring-inset ring-orange-300/50 shadow-[0_0_20px_rgba(244,121,47,0.48),inset_0_1px_0_rgba(255,255,255,0.24)]"
+                    : "bg-gradient-to-b from-orange-500 to-orange-600 text-white ring-1 ring-inset ring-orange-400/40 shadow-[0_4px_14px_rgba(214,83,23,0.34),inset_0_1px_0_rgba(255,255,255,0.24)]"
+                  : isSubtle
+                    ? isDark
+                      ? "bg-orange-500/20 text-orange-200 ring-1 ring-inset ring-orange-500/40"
+                      : "bg-orange-500/12 text-orange-800 ring-1 ring-inset ring-orange-500/30"
+                    : isDark
+                      ? "bg-white text-black shadow-xs"
+                      : "bg-zinc-900 text-white shadow-xs"
+                : isBrand
+                  ? isDark
+                    ? "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]"
+                    : "text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.04]"
                   : isDark
-                    ? "bg-white text-black shadow-xs"
-                    : "bg-zinc-900 text-white shadow-xs"
-                : isDark
-                  ? "text-zinc-400 hover:text-white"
-                  : "text-zinc-600 hover:text-zinc-950",
+                    ? "text-zinc-400 hover:text-white"
+                    : "text-zinc-600 hover:text-zinc-950",
             )}
           >
             {opt.label}
@@ -1033,8 +1052,6 @@ export function DivisionSegmentedControl(props: DivisionSegmentedControlProps) {
     />
   );
 }
-
-export const ASRSegmentedControl = InspectorSegmentedControl;
 
 export interface InspectorSpecItem {
   label: string;

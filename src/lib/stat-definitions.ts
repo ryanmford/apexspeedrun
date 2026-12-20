@@ -204,11 +204,6 @@ export const STAT_DEFINITIONS = {
   },
 } as const satisfies Record<string, StatDefinition>;
 
-export function isEmojiOnlyStatLabel(label: string): boolean {
-  const trimmed = label.trim();
-  return trimmed === "🔥" || trimmed === "🪙";
-}
-
 /**
  * Resolves a canonical stat definition for compact KPI strips and spec grids
  * when an item omits explicit hintTitle/hint, scoped by entity context.

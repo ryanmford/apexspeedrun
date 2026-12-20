@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
+import { scrollInstantTo } from '../../lib/z-layers';
 
 export function RouteScrollRestoration() {
   const location = useLocation();
@@ -36,7 +37,7 @@ export function RouteScrollRestoration() {
         const targetY = parseInt(savedScroll, 10);
         if (Number.isFinite(targetY)) {
           const attemptScroll = () => {
-            window.scrollTo({ top: targetY, behavior: "instant" });
+            scrollInstantTo(window, targetY);
           };
 
           attemptScroll();
@@ -49,9 +50,9 @@ export function RouteScrollRestoration() {
       }
     } else if (prevActiveLocStr.current !== null) {
       // New page pathname, scroll to top
-      window.scrollTo({ top: 0, behavior: "instant" });
+      scrollInstantTo(window, 0);
       rafId = requestAnimationFrame(() => {
-        window.scrollTo({ top: 0, behavior: "instant" });
+        scrollInstantTo(window, 0);
       });
     }
 

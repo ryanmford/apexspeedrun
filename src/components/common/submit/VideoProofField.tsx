@@ -5,7 +5,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
-  ClipboardPaste,
   Clock,
   Film,
   Link2,
@@ -16,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { CONFIG, cn } from "../../../lib/asr-utils";
+import { Z_LAYERS } from "../../../lib/z-layers";
 import {
   createTimeoutSignal,
   extractFirstUrlFromText,
@@ -170,20 +170,6 @@ export function VideoProofField({
     onUrlChange("");
   };
 
-  const handlePasteFromClipboard = async () => {
-    try {
-      if (!navigator.clipboard?.readText) return;
-      const text = await navigator.clipboard.readText();
-      const extracted = extractFirstUrlFromText(text) || text.trim();
-      if (extracted) {
-        uploadController.clearError();
-        onUrlChange(extracted);
-      }
-    } catch {
-      // clipboard permission denied — user can paste manually
-    }
-  };
-
   const handleTestPreview = async () => {
     if (!validation?.ok) return;
     if (localPreviewUrl) {
@@ -228,7 +214,10 @@ export function VideoProofField({
     showInlinePreview && localPreviewUrl && typeof document !== "undefined"
       ? createPortal(
           <div
-            className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-black/85"
+            className={cn(
+              "fixed inset-0 flex items-center justify-center p-4 bg-black/85",
+              Z_LAYERS.CONFIRM_OVERLAY,
+            )}
             role="dialog"
             aria-modal="true"
             aria-label="Preview uploaded video"
@@ -359,60 +348,41 @@ export function VideoProofField({
             </a>
           )}
 
-          {/* #2 Priority: Slim Video Link Row */}
-          <div className="relative flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
-              <Link2
-                size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-45"
-              />
-              <input
-                id={id}
-                type="url"
-                value={urlValue}
-                onChange={(e) => {
+          {/* #2 Priority: Full-Width Video Link Input */}
+          <div className="relative w-full">
+            <Link2
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-45"
+            />
+            <input
+              id={id}
+              type="url"
+              value={urlValue}
+              onChange={(e) => {
+                if (uploadError) uploadController.clearError();
+                onUrlChange(e.target.value);
+              }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData("text");
+                const extracted = pasted ? extractFirstUrlFromText(pasted) : "";
+                if (extracted && extracted !== pasted?.trim()) {
+                  e.preventDefault();
                   if (uploadError) uploadController.clearError();
-                  onUrlChange(e.target.value);
-                }}
-                onPaste={(e) => {
-                  const pasted = e.clipboardData?.getData("text");
-                  const extracted = pasted ? extractFirstUrlFromText(pasted) : "";
-                  if (extracted && extracted !== pasted?.trim()) {
-                    e.preventDefault();
-                    if (uploadError) uploadController.clearError();
-                    onUrlChange(extracted);
-                  }
-                }}
-                placeholder="or paste YouTube, IG, etc..."
-                aria-label={label}
-                className={cn(inputCls, "min-h-[42px] pl-8", urlValue && "pr-9")}
-              />
-              {urlValue && (
-                <button
-                  type="button"
-                  onClick={() => onUrlChange("")}
-                  aria-label="Clear video link"
-                  className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-
-            {!urlValue && (
+                  onUrlChange(extracted);
+                }
+              }}
+              placeholder="and/or paste a link to your clip here..."
+              aria-label={label}
+              className={cn(inputCls, "min-h-[42px] pl-8", urlValue && "pr-9")}
+            />
+            {urlValue && (
               <button
                 type="button"
-                onClick={() => void handlePasteFromClipboard()}
-                aria-label="Paste video link from clipboard"
-                className={cn(
-                  "min-h-[42px] px-2.5 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                  isDark
-                    ? "bg-zinc-900 border-white/12 text-zinc-200 hover:bg-zinc-800"
-                    : "bg-zinc-100 border-black/12 text-zinc-800 hover:bg-zinc-200",
-                )}
+                onClick={() => onUrlChange("")}
+                aria-label="Clear video link"
+                className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
               >
-                <ClipboardPaste size={13} className="text-orange-500" />
-                <span>Paste</span>
+                <X size={14} />
               </button>
             )}
           </div>

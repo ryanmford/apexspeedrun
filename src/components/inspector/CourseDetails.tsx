@@ -19,6 +19,8 @@ import {
   XCircle,
   Globe,
   Eye,
+  Swords,
+  X,
 } from "lucide-react";
 import {
   ACTIVE_SEASON_LABEL,
@@ -42,6 +44,10 @@ import {
   type CourseRatingTierId,
 } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
+import {
+  buildCourseChallengeUrl,
+  parseChallengeParams,
+} from "../../lib/challenge-link";
 import { buildStreetViewPanoUrl, computeDistanceKm } from "../../lib/geo-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
@@ -70,6 +76,7 @@ import { ASREmptyState } from "../common/ASREmptyState";
 import { CourseChampions } from "./CourseChampions";
 import { ASRTimeSimulator } from "./ASRTimeSimulator";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
+import { InspectorDisclosure } from "./InspectorDisclosure";
 import {
   ModalHeaderActionsContext,
   ModalScrollContext,
@@ -194,6 +201,7 @@ export const CourseDetails = React.memo(
       courseRunsHistory = {},
     } = dataContext || {};
     const navigate = useNavigate();
+    const location = useLocation();
     const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
     const userLocation = useAppStore((s) => s.userLocation);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
@@ -203,10 +211,17 @@ export const CourseDetails = React.memo(
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
+    const cName = (course?.name || "").toUpperCase();
     const snapshotKind = useDataStore((s) => s.snapshotKind);
-    const hydratedCourses = useDataStore((s) => s.hydratedCourses);
+    const isCourseHydrated = useDataStore((s) =>
+      Boolean(cName && s.hydratedCourses[cName]),
+    );
     const storeLbSeason26 = useDataStore((s) => s.lbSeason26);
     const [copiedGps, setCopiedGps] = useState(false);
+    const [challengeCopied, setChallengeCopied] = useState(false);
+    const [dismissedChallengeKey, setDismissedChallengeKey] = useState<string | null>(
+      null,
+    );
     const [queueFeedback, setQueueFeedback] = useState<
       "queued" | "removed" | "full" | null
     >(null);
@@ -214,6 +229,7 @@ export const CourseDetails = React.memo(
       "idle" | "busy" | "shared" | "saved"
     >("idle");
     const copiedTimerRef = useRef<number | null>(null);
+    const challengeTimerRef = useRef<number | null>(null);
     const queueTimerRef = useRef<number | null>(null);
     const storyTimerRef = useRef<number | null>(null);
 
@@ -221,6 +237,9 @@ export const CourseDetails = React.memo(
       return () => {
         if (copiedTimerRef.current !== null) {
           window.clearTimeout(copiedTimerRef.current);
+        }
+        if (challengeTimerRef.current !== null) {
+          window.clearTimeout(challengeTimerRef.current);
         }
         if (queueTimerRef.current !== null) {
           window.clearTimeout(queueTimerRef.current);
@@ -231,12 +250,22 @@ export const CourseDetails = React.memo(
       };
     }, []);
 
-    const cName = (course?.name || "").toUpperCase();
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
     const toggleQueueCourse = useSessionQueueStore((s) => s.toggleCourse);
     const isQueued = Boolean(cName && queuedCourses.includes(cName));
     const isCourseHydrating =
-      snapshotKind === "directory" && !hydratedCourses[cName];
+      snapshotKind === "directory" && !isCourseHydrated;
+    const incomingChallenge = useMemo(
+      () => parseChallengeParams(location.search),
+      [location.search],
+    );
+    const incomingChallengeKey = incomingChallenge
+      ? `${cName}:${incomingChallenge.challengerName}:${incomingChallenge.timeSec.toFixed(2)}`
+      : null;
+    const activeIncomingChallenge =
+      incomingChallenge && incomingChallengeKey !== dismissedChallengeKey
+        ? incomingChallenge
+        : null;
     const meta = useMemo<Partial<CourseData>>(
       () => cMet[cName] || course || {},
       [cMet, cName, course],
@@ -263,7 +292,6 @@ export const CourseDetails = React.memo(
     );
 
     const [searchParams, setSearchParams] = useSearchParams();
-    const location = useLocation();
     const urlTab = searchParams.get("tab");
 
     useEffect(() => {
@@ -1193,6 +1221,9 @@ export const CourseDetails = React.memo(
       });
       const boostTarget = radar.boostTargets[cName];
 
+      const validTimes = genderRecords.map((r) => r.time).filter((t) => t > 0);
+      const crTime = validTimes.length > 0 ? Math.min(...validTimes) : null;
+
       if (match) {
         const myTime = Number(match.time || 0);
         const myRank = Number(match.rank || 0);
@@ -1208,23 +1239,42 @@ export const CourseDetails = React.memo(
             }
           }
         }
+        const resolvedCr = boostTarget?.crTime || crTime || 0;
+        const myPts =
+          Number(match.pts || 0) ||
+          (resolvedCr > 0 && myTime > 0
+            ? Math.min(100, (resolvedCr / myTime) * 100)
+            : 0);
+        let nextRankLqGain = 0;
+        let isNextRankRealistic = false;
+        if (nextRankTime !== null && myTime > 0 && resolvedCr > 0) {
+          const nextRankPts = Math.min(100, (resolvedCr / nextRankTime) * 100);
+          nextRankLqGain =
+            radar.currentCourses > 0
+              ? Math.max(0, (nextRankPts - myPts) / radar.currentCourses)
+              : 0;
+          isNextRankRealistic =
+            nextRankTime >= myTime * 0.85 - 1e-4 &&
+            nextRankPts <= radar.personalCeilingPts + 0.5;
+        }
         return {
           athleteName: player.name,
           cleared: true as const,
           rank: myRank,
           time: myTime,
-          pts: Number(match.pts || 0),
+          pts: myPts,
           boostTarget,
           nextRankTime,
           nextRank,
+          nextRankLqGain,
+          isNextRankRealistic,
         };
       }
-      const validTimes = genderRecords.map((r) => r.time).filter((t) => t > 0);
       return {
         athleteName: player.name,
         cleared: false as const,
         remainingToQualify: radar.remainingToQualify,
-        crTime: validTimes.length > 0 ? Math.min(...validTimes) : null,
+        crTime,
       };
     }, [
       pinnedPlayerKey,
@@ -1430,7 +1480,83 @@ export const CourseDetails = React.memo(
           ? "Removed from Queue"
           : queueFeedback === "full"
             ? `Queue Full (${MAX_SESSION_QUEUE_COURSES}/${MAX_SESSION_QUEUE_COURSES})`
-            : null;
+            : challengeCopied
+              ? "Challenge Link Copied"
+              : null;
+
+    const challengeSource = useMemo(() => {
+      if (pinnedCourseStatus?.cleared && pinnedCourseStatus.time > 0) {
+        const player = pinnedPlayerKey ? atMet[pinnedPlayerKey] : undefined;
+        return {
+          challengerName: pinnedCourseStatus.athleteName,
+          timeSec: pinnedCourseStatus.time,
+          division: (player?.gender === "F" ? "F" : "M") as "M" | "F",
+          isOwnPr: true,
+        };
+      }
+      const activeRecs = globalGen === "F" ? recordsF : recordsM;
+      const topRec = [...activeRecs]
+        .filter((r) => !r.isInterim && Number(r.time) > 0)
+        .sort((a, b) => Number(a.time) - Number(b.time))[0];
+      if (!topRec) return null;
+      const holderName =
+        String(
+          (topRec.pKey && atMet[topRec.pKey]?.name) ||
+            topRec.name ||
+            topRec.athlete ||
+            "CR",
+        ).trim() || "CR";
+      return {
+        challengerName: holderName,
+        timeSec: Number(topRec.time),
+        division: globalGen as "M" | "F",
+        isOwnPr: false,
+      };
+    }, [pinnedCourseStatus, pinnedPlayerKey, atMet, globalGen, recordsM, recordsF]);
+
+    const handleShareChallengeLink = async () => {
+      if (!challengeSource) return;
+      const origin =
+        typeof window !== "undefined" && window.location?.origin
+          ? window.location.origin
+          : "https://apexspeedrun.com";
+      const displayName = meta.name || course.name || cName;
+      const url = buildCourseChallengeUrl(origin, displayName, {
+        challengerName: challengeSource.challengerName,
+        timeSec: challengeSource.timeSec,
+        division: challengeSource.division,
+      });
+      const text = challengeSource.isOwnPr
+        ? `Beat my ${challengeSource.timeSec.toFixed(2)} on ${displayName} — APEX SPEED RUN`
+        : `Beat ${challengeSource.challengerName}'s ${challengeSource.timeSec.toFixed(2)} on ${displayName} — APEX SPEED RUN`;
+
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function"
+      ) {
+        try {
+          await navigator.share({
+            title: `${displayName} Challenge — APEX SPEED RUN`,
+            text,
+            url,
+          });
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+        }
+      }
+      const ok = await copyTextWithFallback(url, { syncFirst: true });
+      if (ok) {
+        setChallengeCopied(true);
+        if (challengeTimerRef.current !== null) {
+          window.clearTimeout(challengeTimerRef.current);
+        }
+        challengeTimerRef.current = window.setTimeout(() => {
+          setChallengeCopied(false);
+          challengeTimerRef.current = null;
+        }, 2200);
+      }
+    };
 
     const headerUtilityActions = (
       <div className="flex items-center gap-0.5 shrink-0 relative">
@@ -1438,6 +1564,34 @@ export const CourseDetails = React.memo(
           <div className="absolute -bottom-9 right-0 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
             {activeToastText}
           </div>
+        )}
+        {challengeSource && (
+          <button
+            type="button"
+            onClick={() => {
+              void handleShareChallengeLink();
+            }}
+            aria-label={`Send a ${challengeSource.timeSec.toFixed(2)} challenge link for ${meta.name || course.name || cName}`}
+            title={
+              challengeSource.isOwnPr
+                ? `Challenge a friend to beat your ${challengeSource.timeSec.toFixed(2)}`
+                : `Share ${challengeSource.timeSec.toFixed(2)} course challenge link`
+            }
+            className={cn(
+              "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              challengeCopied
+                ? "text-emerald-500 bg-emerald-500/12"
+                : isDark
+                  ? "text-zinc-400 hover:text-orange-400 hover:bg-zinc-800/40"
+                  : "text-zinc-500 hover:text-orange-600 hover:bg-zinc-100",
+            )}
+          >
+            {challengeCopied ? (
+              <Check size={18} strokeWidth={2.5} />
+            ) : (
+              <Swords size={18} strokeWidth={2.25} />
+            )}
+          </button>
         )}
         <button
           type="button"
@@ -1567,12 +1721,21 @@ export const CourseDetails = React.memo(
                 <div className="flex flex-col gap-1.5">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const queue = availableVideos.map((v) => ({
+                        url: v.url,
+                        title: v.modalTitle,
+                      }));
+                      const qIdx = availableVideos.findIndex(
+                        (v) => v.id === activeShowcaseVideo.id,
+                      );
                       setPlayingVideoUrl(
                         activeShowcaseVideo.url,
                         activeShowcaseVideo.modalTitle,
-                      )
-                    }
+                        queue,
+                        qIdx >= 0 ? qIdx : 0,
+                      );
+                    }}
                     aria-label={`Play ${activeShowcaseVideo.title}`}
                     className={cn(
                       "group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
@@ -1791,7 +1954,61 @@ export const CourseDetails = React.memo(
           }
         />
 
-        {/* Flush Contextual Hairline Banners (Sponsor, Bounty, Pinned Status, Local Receipt) */}
+        {/* Flush Contextual Hairline Banners (Challenge, Sponsor, Bounty, Pinned Status, Local Receipt) */}
+        {activeIncomingChallenge && (
+          <div
+            role="region"
+            aria-label="Course time challenge"
+            className={cn(
+              "px-4 py-2.5 border-b flex items-center justify-between gap-2.5",
+              isDark
+                ? "bg-orange-500/[0.11] border-orange-500/35"
+                : "bg-orange-50 border-orange-500/35",
+            )}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-orange-500/20 text-orange-500 flex items-center justify-center shrink-0">
+                <Swords size={14} strokeWidth={2.5} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono font-black uppercase tracking-widest text-orange-500">
+                  Challenge
+                </div>
+                <div className="text-xs font-black tracking-tight truncate tabular-nums">
+                  {activeIncomingChallenge.challengerName} ran{" "}
+                  <span className="font-mono text-orange-500">
+                    {activeIncomingChallenge.timeSec.toFixed(2)}
+                  </span>{" "}
+                  — beat it.
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleOpenSubmit}
+                className="min-h-[38px] sm:min-h-[34px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-400 whitespace-nowrap"
+              >
+                <Plus size={12} strokeWidth={2.5} />
+                <span>Log Time</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedChallengeKey(incomingChallengeKey)}
+                aria-label="Dismiss challenge banner"
+                className={cn(
+                  "min-w-[34px] min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                  isDark
+                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                    : "text-zinc-500 hover:text-black hover:bg-black/5",
+                )}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {hasPaidSponsor && (
           <ASRPatronPill course={meta} theme={theme} isBanner={true} />
         )}
@@ -1879,9 +2096,15 @@ export const CourseDetails = React.memo(
             </div>
             {pinnedCourseStatus.cleared && pinnedCourseStatus.boostTarget ? (
               <span className="font-mono text-[10px] font-black uppercase text-amber-500 tabular-nums shrink-0 whitespace-nowrap">
-                {pinnedCourseStatus.nextRankTime
-                  ? `Beat ${pinnedCourseStatus.nextRankTime.toFixed(2)} · +${pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ`
-                  : `+${pinnedCourseStatus.boostTarget.lqGainToWr.toFixed(2)} LQ`}
+                {pinnedCourseStatus.nextRankTime &&
+                pinnedCourseStatus.isNextRankRealistic &&
+                pinnedCourseStatus.nextRankLqGain > 0.004
+                  ? `Beat ${pinnedCourseStatus.nextRankTime.toFixed(2)} · +${pinnedCourseStatus.nextRankLqGain.toFixed(2)} LQ`
+                  : pinnedCourseStatus.boostTarget.realisticBasis === "cap15"
+                    ? `Trim 15% (${pinnedCourseStatus.boostTarget.realisticTargetTime.toFixed(2)}) · +${pinnedCourseStatus.boostTarget.realisticLqGain.toFixed(2)} LQ`
+                    : pinnedCourseStatus.boostTarget.realisticBasis === "cr"
+                      ? `CR ${pinnedCourseStatus.boostTarget.realisticTargetTime.toFixed(2)} · +${pinnedCourseStatus.boostTarget.realisticLqGain.toFixed(2)} LQ`
+                      : `Avg ${pinnedCourseStatus.boostTarget.realisticTargetTime.toFixed(2)} · +${pinnedCourseStatus.boostTarget.realisticLqGain.toFixed(2)} LQ`}
               </span>
             ) : pinnedCourseStatus.cleared && pinnedCourseStatus.nextRankTime ? (
               <span className="font-mono text-[10px] font-bold uppercase opacity-75 tabular-nums shrink-0 whitespace-nowrap">
@@ -2178,13 +2401,22 @@ export const CourseDetails = React.memo(
                 </div>
               )}
 
-              {/* 52-Week Course Run Activity (mirrors Apex Skill Run Challenge Info) */}
-              <ASRWeeklyActivityChart
-                runs={allCourseRuns as { date?: string | null; count?: number }[]}
-                type="run"
-                themeColor="orange"
-                hideWhenEmpty={true}
-              />
+              {/* 52-Week Course Run Activity (collapsed by default to keep Info compact) */}
+              {allCourseRuns.length > 0 && (
+                <InspectorDisclosure
+                  title="52-Week Run Activity"
+                  subtitle="Weekly run volume over the last year"
+                  badge={allCourseRuns.length}
+                  theme={theme}
+                >
+                  <ASRWeeklyActivityChart
+                    runs={allCourseRuns as { date?: string | null; count?: number }[]}
+                    type="run"
+                    themeColor="orange"
+                    hideWhenEmpty={true}
+                  />
+                </InspectorDisclosure>
+              )}
 
               {/* Setters & Tip (flat hairline rows, zero card-in-card nesting) */}
               {(meta.leadSetters || meta.assistantsetters || meta.setter) && (
@@ -2251,13 +2483,16 @@ export const CourseDetails = React.memo(
                 </div>
               )}
 
-              {/* Record Progression Timeline */}
-              <div className="flex flex-col gap-2.5 text-left w-full">
-                <SectionTitle noPadding>Record History</SectionTitle>
+              {/* Record Progression Timeline (progressive disclosure) */}
+              <InspectorDisclosure
+                title="Record History"
+                subtitle="All-time Men's & Women's record progression"
+                theme={theme}
+              >
                 {isCourseHydrating && !courseRunsHistory[cName]?.length ? (
                   <div
                     className={cn(
-                      "rounded-2xl border overflow-hidden divide-y",
+                      "rounded-xl border overflow-hidden divide-y",
                       isDark
                         ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
                         : "bg-zinc-50 border-black/[0.08] divide-black/[0.06]",
@@ -2287,7 +2522,7 @@ export const CourseDetails = React.memo(
                 ) : (
                   <CourseChampions runs={allCourseRuns} theme={theme} />
                 )}
-              </div>
+              </InspectorDisclosure>
 
               {/* Cross-Ecosystem Spot Deep-Link (mirrors Apex Skill Run) */}
               <a

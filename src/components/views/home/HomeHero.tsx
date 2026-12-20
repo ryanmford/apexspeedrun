@@ -98,16 +98,47 @@ export const HomeHero = React.memo(
       null,
     ]);
     const [hasFirstFrame, setHasFirstFrame] = React.useState(false);
+    const [videoHydrated, setVideoHydrated] = React.useState(false);
     const [shouldSuppressVideo, setShouldSuppressVideo] = React.useState<boolean>(() => {
       if (typeof window === "undefined") return false;
       const reduced = Boolean(
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
       );
       const nav = navigator as Navigator & {
-        connection?: { saveData?: boolean };
+        connection?: { saveData?: boolean; effectiveType?: string };
       };
-      return reduced || Boolean(nav?.connection?.saveData);
+      const conn = nav?.connection;
+      const isSlowCellular =
+        conn?.effectiveType === "slow-2g" ||
+        conn?.effectiveType === "2g" ||
+        conn?.effectiveType === "3g";
+      return reduced || Boolean(conn?.saveData) || isSlowCellular;
     });
+
+    // Defer downloading 1.1–1.6MB hero MP4s until after initial LCP poster & snapshot-directory paint
+    React.useEffect(() => {
+      if (shouldSuppressVideo) return;
+      let cancelled = false;
+      const activate = () => {
+        if (!cancelled) setVideoHydrated(true);
+      };
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === "function") {
+        const idleId = win.requestIdleCallback(activate, { timeout: 650 });
+        return () => {
+          cancelled = true;
+          win.cancelIdleCallback?.(idleId);
+        };
+      }
+      const timerId = window.setTimeout(activate, 350);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timerId);
+      };
+    }, [shouldSuppressVideo]);
 
     const slot0Ref = React.useRef<HTMLVideoElement>(null);
     const slot1Ref = React.useRef<HTMLVideoElement>(null);
@@ -395,7 +426,7 @@ export const HomeHero = React.memo(
       <div
         ref={heroContainerRef}
         className={cn(
-          "relative h-[82dvh] min-h-[500px] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-500 group z-10",
+          "relative h-[82vh] h-[82dvh] min-h-[500px] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-500 group z-10",
           theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
         )}
       >
@@ -414,6 +445,7 @@ export const HomeHero = React.memo(
             )}
           />
           {!shouldSuppressVideo &&
+            videoHydrated &&
             ([0, 1] as const).map((slot) => {
               const media = slot === 0 ? slot0Media : slot1Media;
               const refObj = slot === 0 ? slot0Ref : slot1Ref;

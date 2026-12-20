@@ -133,6 +133,37 @@ export const ASRRankList = ({
     };
   }, [athletes, limit]);
 
+  const listVideoQueue = React.useMemo(() => {
+    if (!hasAnyVideo) return undefined;
+    const queue: { url: string; title?: string | null }[] = [];
+    for (const entry of finalAthletes) {
+      if (Array.isArray(entry)) {
+        const url = typeof entry[2] === "string" ? entry[2].trim() : "";
+        if (!url) continue;
+        const pKey = String(entry[0] ?? "");
+        const meta = atMet[pKey];
+        const name = String(meta?.name || pKey || "Run").trim();
+        const t = Number(entry[1]);
+        queue.push({
+          url,
+          title: Number.isFinite(t) && t > 0 ? `${name} · ${t.toFixed(2)}` : name,
+        });
+      } else if (entry && typeof entry === "object") {
+        const obj = entry as RankListItemObject;
+        if (obj.isDivider) continue;
+        const url = String(obj.videoUrl || obj.demoVideo || "").trim();
+        if (!url) continue;
+        const label = String(obj.label || obj.name || obj.pKey || "Video").trim();
+        const t = Number(obj.time);
+        queue.push({
+          url,
+          title: Number.isFinite(t) && t > 0 ? `${label} · ${t.toFixed(2)}` : label,
+        });
+      }
+    }
+    return queue.length > 1 ? queue : undefined;
+  }, [finalAthletes, hasAnyVideo, atMet]);
+
   const resolvedShowVideoIcon =
     showVideoIcon !== undefined ? showVideoIcon : hasAnyVideo;
 
@@ -691,6 +722,7 @@ export const ASRRankList = ({
                           ? `${titleStr} · ${formattedTimeStr}`
                           : titleStr
                       }
+                      videoQueue={listVideoQueue}
                       mapUrl={
                         hideMapPin
                           ? undefined

@@ -91,7 +91,6 @@ import {
   normalizeHeading,
   shortestAngleDelta,
   getCourseDisplayName,
-  getCourseDifficultyTier,
   matchesCourseDnaFilter,
   buildSessionRouteGeoJson,
 } from "../../components/views/map/map-utils";
@@ -329,6 +328,11 @@ describe("URL safety & 7-provider video proof resolver", () => {
     expect(videoModalSrc).toContain("YT_HANDSHAKE_RETRY_DELAYS_MS");
     expect(videoModalSrc).toContain("ytStepLockUntilRef");
     expect(videoModalSrc).toContain("detectedDriveLayout");
+    expect(videoModalSrc).toContain("detectedVideoLayout");
+    expect(videoModalSrc).toContain("asr-video-modal-h");
+    expect(videoModalSrc).toContain("PLAYBACK_RATES = [0.25, 0.5, 1]");
+    expect(videoModalSrc).not.toContain("buildTimestampedVideoUrl");
+    expect(videoModalSrc).not.toContain("handleToggleAspect");
     expect(videoModalSrc).toContain("Drive stuck or private?");
     expect(videoModalSrc).toContain("fullscreen");
 
@@ -1251,14 +1255,6 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
   it("enables YouTube JS postMessage API, filters courses by DNA/Bounty, builds Session Queue route polylines, and modularizes Rules Studio [SPEED-040]", () => {
     const yt = resolveVideoEmbed("https://www.youtube.com/watch?v=abcDEF12345");
     expect(yt?.src).toContain("enablejsapi=1");
-
-    // Numeric 1..100 course rating tiers + legacy label fallbacks
-    expect(getCourseDifficultyTier("9")).toBe("1-19");
-    expect(getCourseDifficultyTier("35")).toBe("20-39");
-    expect(getCourseDifficultyTier("55")).toBe("40-59");
-    expect(getCourseDifficultyTier("65")).toBe("60-79");
-    expect(getCourseDifficultyTier("97")).toBe("80-100");
-    expect(getCourseDifficultyTier("Blue+")).toBe("60-79");
 
     const bountySprint: CourseData = {
       name: "TIVOLI SPRINT",

@@ -454,8 +454,14 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
         'cn("text-[11px] truncate", bodyTextCls)',
       );
 
+      expect(videoProofSrc).toContain(
+        'placeholder="and/or paste a link to your clip here..."',
+      );
+
       expect(runFormSrc).toContain("QuickFrameTimerModal");
-      expect(runFormSrc).toContain('placeholder="search course name or city..."');
+      expect(runFormSrc).toContain(
+        "`search ${courses} courses, ${cities} cities, & ${countries} countries`",
+      );
       expect(pinPickerSrc).toContain('placeholder="search spot or paste Maps URL..."');
       expect(runFormSrc).toContain('type="date"');
       expect(runFormSrc).not.toContain("formatLocalYesterdayIsoDate");
@@ -468,9 +474,10 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
       expect(runFormSrc).not.toContain(">\n          Athlete\n");
       expect(runFormSrc).toContain(">\n          Player\n");
       expect(runFormSrc).toContain('placeholder="Player name"');
-      expect(runFormSrc).toContain('aria-label="Optional: Filmer, Shoes, & Camera"');
+      expect(runFormSrc).toContain('aria-label="Optional: Camera person, Shoes, & Camera"');
       expect(runFormSrc).toContain(">Optional info<");
-      expect(runFormSrc).toContain('placeholder="Filmer"');
+      expect(runFormSrc).toContain('placeholder="Camera person"');
+      expect(runFormSrc).not.toContain('placeholder="Filmer"');
       expect(runFormSrc).not.toContain("Filmer (optional)");
 
       expect(courseFormSrc).toContain("QuickFrameTimerModal");
@@ -480,14 +487,35 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
       expect(courseFormSrc).toContain('placeholder="Player name"');
       expect(courseFormSrc).not.toContain(">\n                Distance, Surface, &amp; Filmer\n");
       expect(courseFormSrc).toContain(
-        'aria-label="Optional: Distance, Surface, & Filmer"',
+        'aria-label="Optional: Distance, Surface, & Camera person"',
       );
+      expect(courseFormSrc).toContain('placeholder="Camera person"');
       expect(courseFormSrc).toContain(">Optional info<");
+      expect(courseFormSrc).not.toContain("Video Format");
+      expect(courseFormSrc).not.toContain("TIMED 1ST RUN");
+      expect(courseFormSrc).not.toContain("WALKTHROUGH DEMO");
+      expect(courseFormSrc).toContain("Official Timed Run");
+      expect(courseFormSrc).toContain('label="Video Proof"');
+
+      const personInputSrc = readSrc(
+        "src/components/common/submit/PersonAutocompleteInput.tsx",
+      );
+      expect(personInputSrc).toContain("isLockedSingle");
+      expect(personInputSrc).toContain("Add another...");
+      expect(personInputSrc).toContain("showAddCustomOption");
+      expect(personInputSrc).toContain("Add &ldquo;{trimmedDraft}&rdquo;");
 
       expect(submitModalSrc).toContain("runTimingMarks");
       expect(submitModalSrc).toContain("courseTimingMarks");
       expect(submitModalSrc).toContain("completedReceiptImpact");
       expect(submitModalSrc).toContain("Enter the player's name.");
+
+      const serverSrc = readSrc("server.ts");
+      const uploadHookSrc = readSrc("src/lib/use-direct-video-upload.ts");
+      expect(serverSrc).toContain("preferDirectFirst: false");
+      expect(serverSrc).toContain('redirect: "manual"');
+      expect(uploadHookSrc).not.toContain("offset === 0 &&\n            err instanceof Error &&\n            err.message === \"NETWORK_ERROR\"");
+      expect(uploadHookSrc).toContain("if (offset > 0 || end >= total)");
     });
 
     it("parses native clip FPS from MP4 video trak (mdhd + hdlr('vide') + stts) while ignoring audio tracks and snapping NTSC rates", () => {

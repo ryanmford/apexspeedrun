@@ -20,13 +20,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.2.8",
-    "@fontsource/jetbrains-mono": "^5.3.1",
-    "@fontsource/space-grotesk": "^5.3.1",
     "@resvg/resvg-js": "^2.6.2",
     "@tanstack/react-virtual": "^3.13.24",
     "express": "4.22.3",
-    "localforage": "^1.10.0",
     "lucide-react": "^0.546.0",
     "mapbox-gl": "^3.36.0",
     "mediabunny": "^1.66.5",

@@ -48,7 +48,6 @@ const PlayerInspectorContainer = React.memo(
     const cMet = useDataStore((s) => s.cMet);
     const lbAT = useDataStore((s) => s.lbAT);
     const lbSeason26_Courses = useDataStore((s) => s.lbSeason26);
-    const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
     const { setterMet } = useSettersDerived();
     const { pRaw, playerLB_AT, playerLB_2026 } = useLeaderboards();
 
@@ -64,7 +63,6 @@ const PlayerInspectorContainer = React.memo(
         setterMet,
         lbAT_Courses: lbAT,
         lbSeason26_Courses,
-        courseRunsHistory,
       }),
       [
         atMet,
@@ -75,7 +73,6 @@ const PlayerInspectorContainer = React.memo(
         setterMet,
         lbAT,
         lbSeason26_Courses,
-        courseRunsHistory,
       ],
     );
 
@@ -101,6 +98,7 @@ const CourseInspectorContainer = React.memo(
     onEntityClick: (type: string, data: Record<string, unknown>) => void;
     theme: "light" | "dark";
   }) => {
+    const cName = course.name;
     const dataCore = useDataStore((s) => s.data);
     const atMet = useDataStore((s) => s.atMet);
     const cMet = useDataStore((s) => s.cMet);
@@ -109,11 +107,21 @@ const CourseInspectorContainer = React.memo(
     const lbAT = useDataStore((s) => s.lbAT);
     const lbSeason26_Courses = useDataStore((s) => s.lbSeason26);
     const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
-    const courseRecords_M_AT = useDataStore((s) => s.courseRecords_M_AT);
-    const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
-    const courseRecords_M_2026 = useDataStore((s) => s.courseRecords_M_2026);
-    const courseRecords_F_2026 = useDataStore((s) => s.courseRecords_F_2026);
-    const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
+    const courseRecordsM_AT_ForCourse = useDataStore(
+      (s) => s.courseRecords_M_AT?.[cName],
+    );
+    const courseRecordsF_AT_ForCourse = useDataStore(
+      (s) => s.courseRecords_F_AT?.[cName],
+    );
+    const courseRecordsM_2026_ForCourse = useDataStore(
+      (s) => s.courseRecords_M_2026?.[cName],
+    );
+    const courseRecordsF_2026_ForCourse = useDataStore(
+      (s) => s.courseRecords_F_2026?.[cName],
+    );
+    const courseRunsHistoryForCourse = useDataStore(
+      (s) => s.courseRunsHistory?.[cName],
+    );
     const { setterMet } = useSettersDerived();
 
     const dataContext = React.useMemo(
@@ -128,13 +136,24 @@ const CourseInspectorContainer = React.memo(
         lbSeason26: playerLB_2026,
         playerLB_2026,
         setterMet,
-        courseRecords_M_AT,
-        courseRecords_F_AT,
-        courseRecords_M_2026,
-        courseRecords_F_2026,
-        courseRunsHistory,
+        courseRecords_M_AT: courseRecordsM_AT_ForCourse
+          ? { [cName]: courseRecordsM_AT_ForCourse }
+          : {},
+        courseRecords_F_AT: courseRecordsF_AT_ForCourse
+          ? { [cName]: courseRecordsF_AT_ForCourse }
+          : {},
+        courseRecords_M_2026: courseRecordsM_2026_ForCourse
+          ? { [cName]: courseRecordsM_2026_ForCourse }
+          : {},
+        courseRecords_F_2026: courseRecordsF_2026_ForCourse
+          ? { [cName]: courseRecordsF_2026_ForCourse }
+          : {},
+        courseRunsHistory: courseRunsHistoryForCourse
+          ? { [cName]: courseRunsHistoryForCourse }
+          : {},
       }),
       [
+        cName,
         dataCore,
         atMet,
         cMet,
@@ -144,11 +163,11 @@ const CourseInspectorContainer = React.memo(
         lbSeason26_Courses,
         playerLB_2026,
         setterMet,
-        courseRecords_M_AT,
-        courseRecords_F_AT,
-        courseRecords_M_2026,
-        courseRecords_F_2026,
-        courseRunsHistory,
+        courseRecordsM_AT_ForCourse,
+        courseRecordsF_AT_ForCourse,
+        courseRecordsM_2026_ForCourse,
+        courseRecordsF_2026_ForCourse,
+        courseRunsHistoryForCourse,
       ],
     );
 

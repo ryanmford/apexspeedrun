@@ -129,7 +129,7 @@ export const ASRLqOpportunities = React.memo(
           <div className="flex items-center gap-2 shrink-0">
             {topTargets[0] && (
               <span className="hidden sm:inline-flex font-mono text-[10px] font-black uppercase tracking-wider text-amber-500 tabular-nums">
-                +{topTargets[0].lqGainToWr.toFixed(2)} MAX
+                +{topTargets[0].realisticLqGain.toFixed(2)} EST
               </span>
             )}
             {isOpen ? (
@@ -207,7 +207,7 @@ export const ASRLqOpportunities = React.memo(
             {topTargets.length > 0 && (
               <div className="flex flex-col gap-2">
                 <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
-                  BIGGEST LQ UPGRADES (RE-RUN TO LIFT AVERAGE)
+                  BEST REALISTIC LQ UPGRADES (MATCH YOUR PACE)
                 </span>
                 <div
                   className={cn(
@@ -263,14 +263,14 @@ export const ASRLqOpportunities = React.memo(
                                 isDark ? "text-zinc-400" : "text-zinc-600",
                               )}
                             >
-                              PR {target.currentTime.toFixed(2)} · 🥇{" "}
-                              {target.crTime.toFixed(2)} ·{" "}
+                              PR {target.currentTime.toFixed(2)} · Target{" "}
+                              {target.realisticTargetTime.toFixed(2)} ·{" "}
                               {target.currentPts.toFixed(2)} LQ
                             </span>
                           </div>
                           <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
                             <span className="text-xs font-black text-amber-500">
-                              +{target.lqGainToWr.toFixed(2)} LQ
+                              +{target.realisticLqGain.toFixed(2)} LQ
                             </span>
                             <span
                               className={cn(
@@ -278,7 +278,12 @@ export const ASRLqOpportunities = React.memo(
                                 isDark ? "text-zinc-400" : "text-zinc-600",
                               )}
                             >
-                              -{target.timeToShaveForWr.toFixed(2)} to 🥇
+                              -{target.realisticShaveSec.toFixed(2)}{" "}
+                              {target.realisticBasis === "cr"
+                                ? "to 🥇"
+                                : target.realisticBasis === "cap15"
+                                  ? "(-15%)"
+                                  : "to avg"}
                             </span>
                           </div>
                         </button>

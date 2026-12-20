@@ -6,10 +6,7 @@ import type {
   Polygon,
 } from "geojson";
 import type { CourseData } from "../../../types";
-import {
-  buildStreetViewPanoUrl,
-  computeDistanceKm,
-} from "../../../lib/geo-utils";
+import { buildStreetViewPanoUrl } from "../../../lib/geo-utils";
 import {
   getCourseRating,
   getCourseTierConfig,
@@ -812,15 +809,6 @@ export function getSoftProximityAnchor(
   };
 }
 
-export function haversineKm(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number,
-): number {
-  return computeDistanceKm([lat1, lon1], [lat2, lon2]);
-}
-
 export function formatDistanceKm(km: number): string {
   if (!Number.isFinite(km) || km < 0) return "0.00 KM";
   return `${km.toFixed(2)} KM`;
@@ -1290,13 +1278,6 @@ export interface CourseDnaFilterState {
   hasBounty: boolean;
 }
 
-export const DEFAULT_COURSE_DNA_FILTER: CourseDnaFilterState = {
-  difficulty: "all",
-  distance: "all",
-  hasVideo: false,
-  hasBounty: false,
-};
-
 export function hasActiveCourseDnaFilter(
   filter: CourseDnaFilterState,
 ): boolean {
@@ -1402,14 +1383,6 @@ export function formatCourseMicroSpecs(input: {
   }
 
   return parts.join(" · ");
-}
-
-export function getCourseDifficultyTier(
-  raw?: string | number | null,
-): CourseRatingTierId | null {
-  const rating = getCourseRating(raw);
-  if (rating <= 0) return null;
-  return getCourseTierConfig(rating).id;
 }
 
 export function courseHasRulesVideo(course: Partial<CourseData>): boolean {

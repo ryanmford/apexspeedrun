@@ -8,6 +8,9 @@ import {
   TrendingUp,
   Calendar,
   Navigation,
+  Play,
+  Plus,
+  Target,
 } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
@@ -21,11 +24,14 @@ import {
 import {
   cn,
   createSlug,
+  formatLocation,
   getCombinedFlags,
   computeActivityStreaks,
+  isSafeHttpUrl,
   normalizeName,
 } from "../../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../../lib/asr-simulation";
+import { computeNextRankUpPlan } from "../../../lib/challenge-link";
 import { computeDistanceKm } from "../../../lib/geo-utils";
 import { loadCoarseHomeAnchor } from "../map/map-utils";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
@@ -38,6 +44,8 @@ export const HomePinnedCard = React.memo(
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const userLocation = useAppStore((s) => s.userLocation);
+    const openVideo = useAppStore((s) => s.openVideo);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const isLoading = useDataStore((s) => s.isLoading);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
@@ -116,9 +124,58 @@ export const HomePinnedCard = React.memo(
               distanceKm: dist,
               approximate: isApproximateAnchor,
               kind: boost ? "boost" : "unrun",
-              lqGain: boost?.lqGainToWr,
+              lqGain: boost?.realisticLqGain,
             };
           }
+        }
+      }
+
+      const divisionPool =
+        gender === "F" ? playerList_F_AT || [] : playerList_M_AT || [];
+      const preferredBoost =
+        (nearestActionCourse?.kind === "boost"
+          ? radar.boostTargets[nearestActionCourse.course.name.toUpperCase()]
+          : null) ||
+        radar.sortedBoostTargets[0] ||
+        null;
+      const nextRankUp =
+        remainingToQualify === 0
+          ? computeNextRankUpPlan({
+              playerRank: player.currentRank,
+              playerRating: Number(player.rating || 0),
+              currentCourses: radar.currentCourses,
+              personalCeilingPts: radar.personalCeilingPts,
+              divisionPool,
+              playerKey: player.pKey,
+              boostTarget: preferredBoost,
+            })
+          : null;
+
+      let nextRankUpCourse: CourseData | undefined;
+      let nextRankUpCrVideoUrl: string | null = null;
+      if (nextRankUp) {
+        const upperTarget = nextRankUp.courseName.toUpperCase();
+        nextRankUpCourse =
+          cMet?.[upperTarget] ||
+          masterCourseList?.find((c) => c.name?.toUpperCase() === upperTarget);
+        const runsTuple =
+          gender === "F"
+            ? nextRankUpCourse?.allTimeAthletesF
+            : nextRankUpCourse?.allTimeAthletesM;
+        if (runsTuple && runsTuple.length > 0) {
+          const fastestWithVid = runsTuple.find(
+            (r) => typeof r?.[2] === "string" && isSafeHttpUrl(r[2]),
+          );
+          if (fastestWithVid?.[2]) {
+            nextRankUpCrVideoUrl = fastestWithVid[2].trim();
+          }
+        }
+        if (
+          !nextRankUpCrVideoUrl &&
+          nextRankUpCourse?.demoVideo &&
+          isSafeHttpUrl(nextRankUpCourse.demoVideo)
+        ) {
+          nextRankUpCrVideoUrl = nextRankUpCourse.demoVideo.trim();
         }
       }
 
@@ -132,6 +189,9 @@ export const HomePinnedCard = React.memo(
         radar,
         streaks,
         nearestActionCourse,
+        nextRankUp,
+        nextRankUpCourse,
+        nextRankUpCrVideoUrl,
       };
     }, [
       pinnedPlayerKey,
@@ -141,6 +201,7 @@ export const HomePinnedCard = React.memo(
       lbAT,
       userLocation,
       masterCourseList,
+      cMet,
     ]);
 
     if (!pinnedData) {
@@ -172,6 +233,9 @@ export const HomePinnedCard = React.memo(
       radar,
       streaks,
       nearestActionCourse,
+      nextRankUp,
+      nextRankUpCourse,
+      nextRankUpCrVideoUrl,
     } = pinnedData;
     const flag = getCombinedFlags(player).trim();
     const rankDisplay =
@@ -310,6 +374,124 @@ export const HomePinnedCard = React.memo(
             ]}
           />
 
+          {/* Unified Next Rank Up Target Strip */}
+          {!isHydratingPinned && nextRankUp && (
+            <div
+              className={cn(
+                "relative z-10 mt-3.5 rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5",
+                theme === "dark"
+                  ? "bg-orange-500/[0.07] border-orange-500/25"
+                  : "bg-orange-50/80 border-orange-500/25",
+              )}
+            >
+              <div className="min-w-0 flex items-start gap-2">
+                <Target
+                  size={14}
+                  strokeWidth={2.5}
+                  className="text-orange-500 shrink-0 mt-0.5"
+                />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-black uppercase tracking-widest text-orange-500">
+                    Next Rank Up · Pass {nextRankUp.rivalName} for #{nextRankUp.targetRank}
+                  </div>
+                  <p
+                    className={cn(
+                      "text-xs font-medium leading-snug mt-0.5 tabular-nums",
+                      theme === "dark" ? "text-zinc-200" : "text-zinc-800",
+                    )}
+                  >
+                    {nextRankUp.clearsRival ? (
+                      <>
+                        Shave{" "}
+                        <strong className="font-mono text-orange-500">
+                          {nextRankUp.shaveSec.toFixed(2)}
+                        </strong>{" "}
+                        on{" "}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenCourse(
+                              nextRankUp.courseName,
+                              nextRankUpCourse,
+                            )
+                          }
+                          className="font-bold uppercase underline decoration-orange-500/50 underline-offset-2 hover:text-orange-500 cursor-pointer"
+                        >
+                          {nextRankUp.courseName}
+                        </button>{" "}
+                        (hit {nextRankUp.targetTimeSec.toFixed(2)}, +
+                        {nextRankUp.lqGain.toFixed(2)} LQ).
+                      </>
+                    ) : (
+                      <>
+                        {nextRankUp.basis === "cr"
+                          ? "Hit CR on "
+                          : nextRankUp.basis === "cap15"
+                            ? "Trim 15% on "
+                            : "Match your avg on "}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenCourse(
+                              nextRankUp.courseName,
+                              nextRankUpCourse,
+                            )
+                          }
+                          className="font-bold uppercase underline decoration-orange-500/50 underline-offset-2 hover:text-orange-500 cursor-pointer"
+                        >
+                          {nextRankUp.courseName}
+                        </button>{" "}
+                        (hit {nextRankUp.targetTimeSec.toFixed(2)}, -
+                        {nextRankUp.shaveSec.toFixed(2)}, +
+                        {nextRankUp.lqGain.toFixed(2)} LQ) · Need +
+                        {nextRankUp.lqNeeded.toFixed(2)} LQ for #
+                        {nextRankUp.targetRank}.
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {nextRankUpCrVideoUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openVideo(
+                        nextRankUpCrVideoUrl,
+                        `${nextRankUp.courseName} · Course Tape`,
+                      )
+                    }
+                    className={cn(
+                      "min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                      theme === "dark"
+                        ? "bg-zinc-900/90 border-white/12 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-white border-black/12 text-zinc-800 hover:bg-zinc-100",
+                    )}
+                  >
+                    <Play size={11} strokeWidth={2.5} className="fill-current" />
+                    <span>Watch Tape</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    openSubmitModal({
+                      courseName: nextRankUp.courseName,
+                      location: nextRankUpCourse
+                        ? formatLocation(nextRankUpCourse) || undefined
+                        : undefined,
+                    })
+                  }
+                  className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
+                >
+                  <Plus size={11} strokeWidth={2.5} />
+                  <span>Log Run</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Momentum & Action Row */}
           <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-col gap-2 min-w-0">
@@ -426,7 +608,7 @@ export const HomePinnedCard = React.memo(
                         Top gain: {topBoost.courseName}
                       </span>
                       <span className="text-amber-500 font-black shrink-0">
-                        +{topBoost.lqGainToWr.toFixed(2)} LQ
+                        +{topBoost.realisticLqGain.toFixed(2)} LQ
                       </span>
                     </button>
                   </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { cn, normalizeForSearch, normalizeName } from "../../../lib/asr-utils";
 import {
   rankPersonMatch,
@@ -22,6 +22,22 @@ interface PersonAutocompleteInputProps {
   dropdownPlacement?: "bottom" | "top";
 }
 
+function parseCommittedNames(value: string, multi: boolean): string[] {
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  if (!multi) return [trimmed];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of trimmed.split(",")) {
+    const clean = part.trim();
+    const key = normalizeName(clean);
+    if (!clean || !key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
 export function PersonAutocompleteInput({
   id,
   value,
@@ -34,196 +50,398 @@ export function PersonAutocompleteInput({
   isDark,
   inputCls,
   className,
-  showClear = true,
   dropdownPlacement = "bottom",
 }: PersonAutocompleteInputProps) {
+  const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const blurTimerRef = useRef<number | null>(null);
+  const draftRef = useRef("");
+  const pointerInMenuRef = useRef(false);
 
-  useEffect(() => {
-    return () => {
-      if (blurTimerRef.current !== null) {
-        window.clearTimeout(blurTimerRef.current);
-      }
-    };
-  }, []);
+  const selectedNames = useMemo(
+    () => parseCommittedNames(value, multi),
+    [value, multi],
+  );
 
-  const activeToken = useMemo(() => {
-    if (!multi) return value.trim();
-    const segments = value.split(",");
-    return (segments[segments.length - 1] || "").trim();
-  }, [multi, value]);
+  const selectedKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const name of selectedNames) {
+      const k = normalizeName(name);
+      if (k) keys.add(k);
+    }
+    return keys;
+  }, [selectedNames]);
 
-  const matches = useMemo<PersonSuggestion[]>(() => {
-    const q = normalizeForSearch(activeToken);
-    if (q.length < 2) return [];
-
-    const existingKeys = new Set<string>();
-    if (multi) {
-      for (const part of value.split(",").slice(0, -1)) {
-        const k = normalizeName(part);
-        if (k) existingKeys.add(k);
-      }
-    } else {
-      const normExact = normalizeName(activeToken);
-      if (people.some((p) => p.key === normExact && p.name === activeToken)) {
-        return [];
+  const personByKey = useMemo(() => {
+    const map = new Map<string, PersonSuggestion>();
+    for (const p of people) {
+      if (p.key && !map.has(p.key)) {
+        map.set(p.key, p);
       }
     }
+    return map;
+  }, [people]);
+
+  const isLockedSingle = !multi && selectedNames.length >= 1;
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  useEffect(() => {
+    if (isLockedSingle && draft) {
+      setDraft("");
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  }, [isLockedSingle, draft]);
+
+  const trimmedDraft = draft.trim();
+  const normalizedDraftKey = useMemo(
+    () => normalizeName(trimmedDraft),
+    [trimmedDraft],
+  );
+
+  const exactMatchedPerson = useMemo(() => {
+    if (!normalizedDraftKey) return undefined;
+    return personByKey.get(normalizedDraftKey);
+  }, [normalizedDraftKey, personByKey]);
+
+  const matches = useMemo<PersonSuggestion[]>(() => {
+    const q = normalizeForSearch(trimmedDraft);
+    if (q.length < 2) return [];
 
     return people
-      .filter((p) => !existingKeys.has(p.key) && p.searchKey.includes(q))
+      .filter((p) => !selectedKeys.has(p.key) && p.searchKey.includes(q))
       .sort((a, b) => {
         const rel = rankPersonMatch(a.name, q) - rankPersonMatch(b.name, q);
         if (rel !== 0) return rel;
         return b.weight - a.weight;
       })
       .slice(0, 5);
-  }, [activeToken, multi, value, people]);
+  }, [trimmedDraft, selectedKeys, people]);
+
+  const alreadySelected = Boolean(
+    normalizedDraftKey && selectedKeys.has(normalizedDraftKey),
+  );
+
+  const showAddCustomOption = Boolean(
+    trimmedDraft.length >= 2 &&
+      !alreadySelected &&
+      !matches.some((p) => p.key === normalizedDraftKey),
+  );
+
+  const totalOptions = matches.length + (showAddCustomOption ? 1 : 0);
 
   useEffect(() => {
     setActiveIndex(-1);
-  }, [matches.length, activeToken]);
+  }, [totalOptions, trimmedDraft]);
 
-  const handleSelect = (person: PersonSuggestion) => {
-    if (multi) {
-      const parts = value
-        .split(",")
-        .slice(0, -1)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      parts.push(person.name);
-      onChange(parts.join(", "));
-    } else {
-      onChange(person.name);
+  const commitPersonOrName = (rawName: string, matchedPerson?: PersonSuggestion) => {
+    const clean = (matchedPerson?.name || rawName).replace(/,/g, " ").replace(/\s+/g, " ").trim();
+    const key = normalizeName(clean);
+    if (!clean || !key) {
+      setDraft("");
+      setOpen(false);
+      setActiveIndex(-1);
+      return;
     }
-    onSelectPerson?.(person);
+
+    const resolvedPerson = matchedPerson || personByKey.get(key);
+    const canonicalName = resolvedPerson?.name || clean;
+
+    if (multi) {
+      if (!selectedKeys.has(key)) {
+        onChange([...selectedNames, canonicalName].join(", "));
+      }
+    } else {
+      onChange(canonicalName);
+    }
+
+    if (resolvedPerson) {
+      onSelectPerson?.(resolvedPerson);
+    }
+
+    draftRef.current = "";
+    setDraft("");
     setOpen(false);
     setActiveIndex(-1);
   };
 
-  const hasClear = showClear && value.trim().length > 0;
-  const showDropdown = open && matches.length > 0;
+  const handleRemove = (indexToRemove: number) => {
+    if (multi) {
+      const next = selectedNames.filter((_, idx) => idx !== indexToRemove);
+      onChange(next.join(", "));
+    } else {
+      onChange("");
+      draftRef.current = "";
+      setDraft("");
+      setOpen(true);
+      setActiveIndex(-1);
+      window.requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    }
+  };
+
+  const showDropdown = !isLockedSingle && open && totalOptions > 0;
   const listboxId = `${id}-listbox`;
 
   return (
-    <div className={cn("relative", className)}>
-      <div className="relative">
-        <input
-          ref={inputRef}
-          id={id}
-          type="text"
-          role="combobox"
-          aria-expanded={showDropdown}
-          aria-controls={showDropdown ? listboxId : undefined}
-          aria-activedescendant={
-            showDropdown && activeIndex >= 0
-              ? `${id}-opt-${activeIndex}`
-              : undefined
-          }
-          aria-autocomplete="list"
-          value={value}
-          onFocus={() => setOpen(true)}
-          onBlur={() => {
-            if (blurTimerRef.current !== null) {
-              window.clearTimeout(blurTimerRef.current);
+    <div className={cn("relative space-y-1.5", className)}>
+      {selectedNames.length > 0 && (
+        <div className="space-y-1.5">
+          {selectedNames.map((name, idx) => {
+            const matched = personByKey.get(normalizeName(name));
+            return (
+              <div
+                key={`${normalizeName(name)}-${idx}`}
+                className={cn(
+                  "min-h-[44px] w-full rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2",
+                  isDark
+                    ? "bg-orange-500/10 border-orange-500/30 text-zinc-100"
+                    : "bg-orange-50 border-orange-200 text-zinc-900",
+                )}
+              >
+                <div className="min-w-0 flex items-center gap-1.5">
+                  {matched?.flag && (
+                    <span
+                      className="shrink-0 text-sm leading-none"
+                      aria-hidden="true"
+                    >
+                      {matched.flag}
+                    </span>
+                  )}
+                  <span className="font-semibold text-sm truncate">{name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemove(idx)}
+                  aria-label={`Remove ${name}`}
+                  className={cn(
+                    "min-w-[38px] min-h-[38px] -mr-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                    isDark
+                      ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                      : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+                  )}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {!isLockedSingle && (
+        <div className="relative">
+          <input
+            ref={inputRef}
+            id={id}
+            type="text"
+            role="combobox"
+            aria-expanded={showDropdown}
+            aria-controls={showDropdown ? listboxId : undefined}
+            aria-activedescendant={
+              showDropdown && activeIndex >= 0
+                ? `${id}-opt-${activeIndex}`
+                : undefined
             }
-            blurTimerRef.current = window.setTimeout(() => setOpen(false), 160);
-          }}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (!showDropdown) return;
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setActiveIndex((prev) => (prev + 1) % matches.length);
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setActiveIndex((prev) =>
-                prev <= 0 ? matches.length - 1 : prev - 1,
-              );
-            } else if (
-              e.key === "Enter" &&
-              activeIndex >= 0 &&
-              matches[activeIndex]
-            ) {
-              e.preventDefault();
-              handleSelect(matches[activeIndex]);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
+            aria-autocomplete="list"
+            value={draft}
+            onFocus={() => setOpen(true)}
+            onBlur={() => {
+              if (pointerInMenuRef.current) {
+                pointerInMenuRef.current = false;
+                return;
+              }
               setOpen(false);
               setActiveIndex(-1);
-            }
-          }}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
-          autoComplete="off"
-          className={cn(inputCls, hasClear && "pr-11")}
-        />
-        {hasClear && (
-          <button
-            type="button"
-            onClick={() => {
-              onChange("");
-              setOpen(true);
-              setActiveIndex(-1);
-              inputRef.current?.focus();
+              const pending = draftRef.current.trim();
+              if (pending.length >= 2) {
+                commitPersonOrName(pending);
+              }
             }}
-            aria-label={`Clear ${ariaLabel}`}
-            className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
-          >
-            <X size={15} />
-          </button>
-        )}
-      </div>
+            onChange={(e) => {
+              const next = e.target.value;
+              if (multi && next.includes(",")) {
+                const parts = next.split(",");
+                const last = parts.pop() || "";
+                const toAdd: string[] = [];
+                const seen = new Set(selectedKeys);
+                for (const p of parts) {
+                  const clean = p.trim();
+                  const key = normalizeName(clean);
+                  if (!clean || !key || seen.has(key)) continue;
+                  seen.add(key);
+                  const resolved = personByKey.get(key);
+                  toAdd.push(resolved?.name || clean);
+                  if (resolved) onSelectPerson?.(resolved);
+                }
+                if (toAdd.length > 0) {
+                  onChange([...selectedNames, ...toAdd].join(", "));
+                }
+                draftRef.current = last.trimStart();
+                setDraft(last.trimStart());
+                setOpen(true);
+                return;
+              }
+              draftRef.current = next;
+              setDraft(next);
+              setOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && showDropdown) {
+                e.preventDefault();
+                setActiveIndex((prev) => (prev + 1) % totalOptions);
+              } else if (e.key === "ArrowUp" && showDropdown) {
+                e.preventDefault();
+                setActiveIndex((prev) =>
+                  prev <= 0 ? totalOptions - 1 : prev - 1,
+                );
+              } else if (e.key === "Enter") {
+                if (trimmedDraft.length > 0) {
+                  e.preventDefault();
+                  if (activeIndex >= 0 && activeIndex < matches.length) {
+                    commitPersonOrName(
+                      matches[activeIndex].name,
+                      matches[activeIndex],
+                    );
+                  } else if (exactMatchedPerson && !alreadySelected) {
+                    commitPersonOrName(
+                      exactMatchedPerson.name,
+                      exactMatchedPerson,
+                    );
+                  } else if (trimmedDraft.length >= 2) {
+                    commitPersonOrName(trimmedDraft);
+                  }
+                }
+              } else if (e.key === "Escape" && showDropdown) {
+                e.preventDefault();
+                e.stopPropagation();
+                setOpen(false);
+                setActiveIndex(-1);
+              }
+            }}
+            placeholder={
+              multi && selectedNames.length > 0 ? "Add another..." : placeholder
+            }
+            aria-label={ariaLabel}
+            autoComplete="off"
+            className={cn(inputCls, draft.length > 0 && "pr-11")}
+          />
 
-      {showDropdown && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className={cn(
-            "absolute left-0 right-0 z-40 max-h-44 overflow-y-auto rounded-xl border divide-y shadow-2xl",
-            dropdownPlacement === "top" ? "bottom-full mb-1" : "top-full mt-1",
-            isDark
-              ? "bg-zinc-950 border-white/[0.12] divide-white/[0.06] text-zinc-100"
-              : "bg-white border-black/[0.12] divide-black/[0.06] text-zinc-900",
-          )}
-        >
-          {matches.map((p, idx) => (
+          {draft.length > 0 && (
             <button
-              key={p.key}
-              id={`${id}-opt-${idx}`}
               type="button"
-              role="option"
-              aria-selected={idx === activeIndex}
               onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActiveIndex(idx)}
-              onClick={() => handleSelect(p)}
+              onClick={() => {
+                draftRef.current = "";
+                setDraft("");
+                setActiveIndex(-1);
+                inputRef.current?.focus();
+              }}
+              aria-label={`Clear ${ariaLabel}`}
+              className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
+            >
+              <X size={15} />
+            </button>
+          )}
+
+          {showDropdown && (
+            <div
+              id={listboxId}
+              role="listbox"
+              onPointerDown={() => {
+                pointerInMenuRef.current = true;
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pointerInMenuRef.current = true;
+              }}
               className={cn(
-                "w-full min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors",
-                idx === activeIndex
-                  ? isDark
-                    ? "bg-orange-500/15"
-                    : "bg-orange-50"
-                  : isDark
-                    ? "hover:bg-white/[0.05]"
-                    : "hover:bg-black/[0.03]",
+                "absolute left-0 right-0 z-40 max-h-44 overflow-y-auto rounded-xl border divide-y shadow-2xl",
+                dropdownPlacement === "top" ? "bottom-full mb-1" : "top-full mt-1",
+                isDark
+                  ? "bg-zinc-950 border-white/[0.12] divide-white/[0.06] text-zinc-100"
+                  : "bg-white border-black/[0.12] divide-black/[0.06] text-zinc-900",
               )}
             >
-              <span className="font-semibold text-xs sm:text-sm truncate">
-                {p.flag ? `${p.flag} ` : ""}
-                {p.name}
-              </span>
-              <span className="font-mono text-[10px] font-bold uppercase tracking-wider opacity-65 shrink-0 tabular-nums">
-                {p.subtitle}
-              </span>
-            </button>
-          ))}
+              {matches.map((p, idx) => (
+                <button
+                  key={p.key}
+                  id={`${id}-opt-${idx}`}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === activeIndex}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pointerInMenuRef.current = true;
+                  }}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => {
+                    pointerInMenuRef.current = false;
+                    commitPersonOrName(p.name, p);
+                  }}
+                  className={cn(
+                    "w-full min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors",
+                    idx === activeIndex
+                      ? isDark
+                        ? "bg-orange-500/15"
+                        : "bg-orange-50"
+                      : isDark
+                        ? "hover:bg-white/[0.05]"
+                        : "hover:bg-black/[0.03]",
+                  )}
+                >
+                  <span className="font-semibold text-xs sm:text-sm truncate">
+                    {p.flag ? `${p.flag} ` : ""}
+                    {p.name}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider opacity-65 shrink-0 tabular-nums">
+                    {p.subtitle}
+                  </span>
+                </button>
+              ))}
+
+              {showAddCustomOption && (
+                <button
+                  id={`${id}-opt-${matches.length}`}
+                  type="button"
+                  role="option"
+                  aria-selected={activeIndex === matches.length}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pointerInMenuRef.current = true;
+                  }}
+                  onMouseEnter={() => setActiveIndex(matches.length)}
+                  onClick={() => {
+                    pointerInMenuRef.current = false;
+                    commitPersonOrName(trimmedDraft);
+                  }}
+                  className={cn(
+                    "w-full min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors",
+                    activeIndex === matches.length
+                      ? isDark
+                        ? "bg-orange-500/15"
+                        : "bg-orange-50"
+                      : isDark
+                        ? "hover:bg-white/[0.05]"
+                        : "hover:bg-black/[0.03]",
+                  )}
+                >
+                  <span className="min-w-0 inline-flex items-center gap-1.5 font-semibold text-xs sm:text-sm truncate">
+                    <Plus size={14} className="text-orange-500 shrink-0" />
+                    <span className="truncate">Add &ldquo;{trimmedDraft}&rdquo;</span>
+                  </span>
+                  <span className="font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 shrink-0">
+                    New
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,20 +1,16 @@
 import { describe, it, expect } from "vitest";
 import {
   type AnnotatorKeyframe,
-  DEFAULT_AUTO_TRIM_PAD_SEC,
   DEFAULT_FREEZE_DURATION,
   QUICK_RULE_CAPTIONS,
   TOOL_ORDER,
   TOOL_PRESETS,
   buildAxisAlignedQuad,
-  buildNodeRenderScriptV2,
   clientToNormalizedPoint,
-  computeAutoTrimWindow,
   computeFreezeAnimState,
   computeLiveRunClock,
   computeOutputDuration,
   evaluateRulesQa,
-  findActiveFreeze,
   findCrossedKeyframe,
   findNearbyKeyframe,
   flipLaserShapeAndNote,
@@ -24,7 +20,6 @@ import {
   getKeyframeLaserAccents,
   getRuleTokenAccentColor,
   getShapeDisplayName,
-  hasRuleCaptionToken,
   hitTestArrowCurveMidpoint,
   hitTestKeyframeShapeBody,
   hitTestKeyframeVertex,
@@ -45,7 +40,6 @@ import {
   resolveTrimBounds,
   snapPointToAngle,
   stepFrameTime,
-  toggleRuleCaptionChip,
 } from "../annotator-utils";
 import {
   buildAvcCodecCandidates,
@@ -131,7 +125,6 @@ const sampleKeyframes: AnnotatorKeyframe[] = [
 describe("annotator-utils", () => {
   it("defaults pause duration to 1.00s and exposes unified 8-tool palette including GO OVER (orange) and GO UNDER (blue)", () => {
     expect(DEFAULT_FREEZE_DURATION).toBe(1.0);
-    expect(DEFAULT_AUTO_TRIM_PAD_SEC).toBe(2.0);
     expect(TOOL_ORDER).toEqual([
       "start-block",
       "stop-block",
@@ -192,16 +185,6 @@ describe("annotator-utils", () => {
     expect(stepFrameTime(0.01, -5, 60, 10)).toBe(0);
     expect(stepFrameTime(9.99, 10, 60, 10)).toBe(10);
     expect(stepFrameTime(1.0, 3, 0, 10)).toBeCloseTo(1.1, 5);
-  });
-
-  it("finds active freeze frames within tolerance", () => {
-    const freezes = [
-      { id: "f1", time: 2.5, duration: 0.66 },
-      { id: "f2", time: 6.0, duration: 0.66 },
-    ];
-    expect(findActiveFreeze(freezes, 2.52)?.id).toBe("f1");
-    expect(findActiveFreeze(freezes, 2.6)).toBeUndefined();
-    expect(findActiveFreeze(freezes, 6.03, 0.04)?.id).toBe("f2");
   });
 
   it("detects crossed keyframes deterministically even across slow frames", () => {
@@ -296,68 +279,23 @@ describe("annotator-utils", () => {
     ).toBe(true);
   });
 
-  it("migrates legacy v1 annotations JSON into grouped v2 keyframes and round-trips v2", () => {
-    const legacyV1 = {
-      fps: 30,
-      source: "iron_works.mp4",
-      annotations: [
-        {
-          id: "a1",
-          type: "start-block",
-          time: 1.5,
-          freezeDuration: 0.66,
-          color: "#22c55e",
-          lineWidth: 4,
-          points: [
-            { x: 0.1, y: 0.1 },
-            { x: 0.2, y: 0.1 },
-            { x: 0.2, y: 0.2 },
-          ],
-        },
-        {
-          id: "a2",
-          type: "laser",
-          time: 1.52,
-          freezeDuration: 0.66,
-          color: "#facc15",
-          lineWidth: 4,
-          points: [
-            { x: 0.3, y: 0.1 },
-            { x: 0.3, y: 0.9 },
-          ],
-        },
-      ],
-    };
-
-    const migrated = parseAnnotatorProject(legacyV1);
-    expect(migrated?.version).toBe(2);
-    expect(migrated?.fps).toBe(30);
-    expect(migrated?.keyframes).toHaveLength(1);
-    expect(migrated?.keyframes[0].shapes).toHaveLength(2);
-
-    const roundTrip = parseAnnotatorProject(migrated);
-    expect(roundTrip?.keyframes).toHaveLength(1);
-    expect(roundTrip?.keyframes[0].shapes[1].type).toBe("laser");
-  });
-
-  it("generates a v2 Node/FFmpeg render script with grouped keyframes and HUD labels", () => {
-    const script = buildNodeRenderScriptV2({
-      version: 2,
+  it("round-trips v2 annotator project JSON cleanly", () => {
+    const v2Project = {
+      version: 2 as const,
       courseName: "Iron Works",
-      sourceFilename: "leon-iron-works.mp4",
-      fps: 60,
+      sourceFilename: "iron_works.mp4",
+      fps: 30 as const,
       defaultFreezeDuration: 0.66,
       showHudOverlay: true,
       keyframes: sampleKeyframes,
       updatedAt: "2026-11-29T00:00:00.000Z",
-    });
+    };
 
-    expect(script).toContain("leon-iron-works.mp4");
-    expect(script).toContain("iron-works_rules_4k.mp4");
-    expect(script).toContain("PASS LEFT");
-    expect(script).toContain("renderKeyframeOverlayPng");
-    expect(script).toContain('id="occlusion-mask"');
-    expect(script).toContain('mask="url(#occlusion-mask)"');
+    const roundTrip = parseAnnotatorProject(v2Project);
+    expect(roundTrip?.version).toBe(2);
+    expect(roundTrip?.fps).toBe(30);
+    expect(roundTrip?.keyframes).toHaveLength(sampleKeyframes.length);
+    expect(roundTrip?.keyframes[1].shapes[0].type).toBe("laser");
   });
 
   it("hit-tests polygon interiors and laser line segments for whole-shape dragging", () => {
@@ -516,18 +454,6 @@ describe("annotator-utils", () => {
     expect(mergeRuleCaption("ON YOUR RIGHT", "ON YOUR LEFT")).toBe(
       "ON YOUR LEFT · ON YOUR RIGHT",
     );
-    expect(hasRuleCaptionToken(mergedGateNote, "ON YOUR LEFT")).toBe(true);
-    expect(hasRuleCaptionToken(mergedGateNote, "ON YOUR RIGHT")).toBe(true);
-    // Legacy PASS RIGHT notes match ON YOUR RIGHT chip active state
-    expect(hasRuleCaptionToken("PASS RIGHT", "ON YOUR RIGHT")).toBe(true);
-
-    // Multi-select chip toggling
-    const toggledBoth = toggleRuleCaptionChip("ON YOUR RIGHT", "ON YOUR LEFT");
-    expect(toggledBoth).toBe("ON YOUR LEFT · ON YOUR RIGHT");
-    const withModifier = toggleRuleCaptionChip(toggledBoth, "OVER");
-    expect(withModifier).toBe("ON YOUR LEFT · ON YOUR RIGHT · GO OVER");
-    const untoggledLeft = toggleRuleCaptionChip(withModifier, "ON YOUR LEFT");
-    expect(untoggledLeft).toBe("ON YOUR RIGHT · GO OVER");
 
     // Gate keyframe detection, neutral white badge accent, and orphaned laser caption cleanup
     const gateKf: AnnotatorKeyframe = {
@@ -579,27 +505,7 @@ describe("annotator-utils", () => {
     expect(matchCourseNameFromFilename("IMG_4821.MOV", courses)).toBeNull();
   });
 
-  it("computes ±2.00s default auto-trim windows, resolves trim bounds, and flags expected checkpoint mismatches & out-of-trim markers in QA", () => {
-    // Default padSec = 2.0s before first freeze (1.0s -> clamped to 0.0s) and 2.0s after last freeze (8.2s -> 10.2s)
-    const defaultAuto = computeAutoTrimWindow(sampleKeyframes, 12.0);
-    expect(defaultAuto.trimStart).toBeCloseTo(0.0, 3);
-    expect(defaultAuto.trimEnd).toBeCloseTo(10.2, 3);
-
-    const midClipAuto = computeAutoTrimWindow(
-      [
-        { ...sampleKeyframes[0], time: 5.0 },
-        { ...sampleKeyframes[2], time: 9.25 },
-      ],
-      15.0,
-    );
-    expect(midClipAuto.trimStart).toBeCloseTo(3.0, 3);
-    expect(midClipAuto.trimEnd).toBeCloseTo(11.25, 3);
-
-    // Explicit padSec override remains supported
-    const auto1s = computeAutoTrimWindow(sampleKeyframes, 12.0, 1.0);
-    expect(auto1s.trimStart).toBeCloseTo(0.0, 3);
-    expect(auto1s.trimEnd).toBeCloseTo(9.2, 3);
-
+  it("resolves trim bounds and flags expected checkpoint mismatches & out-of-trim markers in QA", () => {
     expect(resolveTrimBounds(10, 2, 8)).toEqual({ startSec: 2, endSec: 8 });
     expect(resolveTrimBounds(10, -5, 99)).toEqual({ startSec: 0, endSec: 10 });
     expect(parseExpectedCheckpointCount("4 CPs")).toBe(4);
@@ -763,9 +669,6 @@ describe("annotator-utils", () => {
 
     expect(getRuleTokenAccentColor("GO OVER")).toBe("#f97316");
     expect(getRuleTokenAccentColor("GO UNDER")).toBe("#38bdf8");
-    // Legacy OVER / UNDER captions transparently canonicalize to GO OVER / GO UNDER
-    expect(hasRuleCaptionToken("OVER", "GO OVER")).toBe(true);
-    expect(hasRuleCaptionToken("UNDER", "GO UNDER")).toBe(true);
     expect(mergeRuleCaption("GO UNDER", "GO OVER")).toBe("GO OVER · GO UNDER");
 
     const overKf: AnnotatorKeyframe = {
@@ -1033,21 +936,7 @@ describe("annotator-utils", () => {
       timerMock.textDraws.find((t) => t.text === "14.28")?.fillStyle,
     ).toBe("#ffffff");
 
-    // 4. Offline SVG render script mirrors black card + flush accent stripe
-    const script = buildNodeRenderScriptV2({
-      version: 2,
-      courseName: "Iron Works",
-      sourceFilename: "run.mp4",
-      fps: 60,
-      defaultFreezeDuration: 1.0,
-      showHudOverlay: true,
-      keyframes: sampleKeyframes,
-      updatedAt: "2026-12-12T00:00:00.000Z",
-    });
-    expect(script).toContain("rgba(6,7,10,0.94)");
-    expect(script).toContain('clip-path="url(#hud-card-clip)"');
-
-    // 5. Subtle endpoint micro-caps & resting vertex handles (expanding only on hover)
+    // 4. Subtle endpoint micro-caps & resting vertex handles (expanding only on hover)
     const laserShape = sampleKeyframes[1].shapes[0];
     const exportCapsMock = createMockCtx();
     renderShapeToCanvas(exportCapsMock.ctx, laserShape, 1280, 720, {

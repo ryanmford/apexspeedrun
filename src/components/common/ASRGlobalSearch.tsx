@@ -39,6 +39,8 @@ import {
   cancelPrefetchCourseDetail,
 } from "../../hooks/useASRData";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
+import { Z_LAYERS } from "../../lib/z-layers";
+import { OverlayBackdrop } from "./OverlayBackdrop";
 import {
   classifyCoordsToWorldRegion,
   loadCoarseHomeAnchor,
@@ -611,7 +613,7 @@ export const ASRGlobalSearch = React.memo(
               id: `boost-course-${c.name}`,
               section: "Suggested courses",
               label: c.name,
-              meta: `+${t.lqGainToWr.toFixed(2)} LQ upside${c.city ? ` · ${c.city}` : ""}`,
+              meta: `+${t.realisticLqGain.toFixed(2)} LQ upside${c.city ? ` · ${c.city}` : ""}`,
               icon: <TrendingUp size={15} className="text-amber-500" />,
               prefetchCourseName: c.name,
               onSelect: () =>
@@ -1118,18 +1120,18 @@ export const ASRGlobalSearch = React.memo(
         role="dialog"
         aria-modal="true"
         aria-label="Global search"
-        className="fixed inset-0 z-[220] flex items-start justify-center pt-[max(4rem,10vh)] sm:pt-[12vh] px-3 sm:px-6 pb-6 pointer-events-auto"
+        className={cn(
+          "fixed inset-0 flex items-start justify-center pt-[max(4rem,10vh)] sm:pt-[12vh] px-3 sm:px-6 pb-6 pointer-events-auto",
+          Z_LAYERS.GLOBAL_SEARCH,
+        )}
       >
-        <div
-          className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm touch-none asr-backdrop-in"
-          onClick={handleClose}
-        />
+        <OverlayBackdrop onClick={handleClose} tone="medium" />
 
         <div
           ref={dialogRef}
           tabIndex={-1}
           className={cn(
-            "relative z-10 w-full max-w-xl max-h-[min(75dvh,var(--asr-search-max-h,75dvh))] flex flex-col rounded-2xl border shadow-2xl overflow-hidden outline-none asr-dialog-in",
+            "relative z-10 w-full max-w-xl max-h-[min(75vh,var(--asr-search-max-h,75vh))] max-h-[min(75dvh,var(--asr-search-max-h,75dvh))] flex flex-col rounded-2xl border shadow-2xl overflow-hidden outline-none asr-dialog-in",
             theme === "dark"
               ? "bg-zinc-950 border-white/12 text-zinc-100"
               : "bg-white border-black/10 text-zinc-900",

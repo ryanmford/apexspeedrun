@@ -97,13 +97,6 @@ export function resolveInitialEntityTarget(
   return null;
 }
 
-export function resolveInitialRouteKey(
-  pathname: string,
-  baseUrl = "/",
-): string {
-  return resolveInitialRouteKeys(pathname, baseUrl)[0] || "";
-}
-
 /**
  * Shared route-chunk preloader so hovering or focusing any navigation link
  * (header, mobile nav dock, hero CTAs) or initial boot warms the destination view chunk once.

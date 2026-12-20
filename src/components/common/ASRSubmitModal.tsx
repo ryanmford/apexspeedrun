@@ -107,6 +107,10 @@ export function splitLocationParts(raw: string): {
   };
 }
 
+const EMPTY_SUBMIT_RECORD: Record<string, never> = {};
+const EMPTY_SUBMIT_COURSES: never[] = [];
+const EMPTY_SUBMIT_BOARDS = { M: {}, F: {} } as const;
+
 export function ASRSubmitModal() {
   const navigate = useNavigate();
   const isOpen = useAppStore((s) => s.isSubmitModalOpen);
@@ -120,18 +124,36 @@ export function ASRSubmitModal() {
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const openVideo = useAppStore((s) => s.openVideo);
 
-  const atMet = useDataStore((s) => s.atMet);
-  const setterMet = useDataStore((s) => s.setterMet);
-  const cMet = useDataStore((s) => s.cMet);
-  const masterCourseList = useDataStore((s) => s.masterCourseList);
-  const courseRecords_M_AT = useDataStore((s) => s.courseRecords_M_AT);
-  const courseRecords_F_AT = useDataStore((s) => s.courseRecords_F_AT);
-  const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
-  const lbAT = useDataStore((s) => s.lbAT);
-  const lbSeason26 = useDataStore((s) => s.lbSeason26);
-  const submissionStatuses = useDataStore((s) => s.submissionStatuses);
+  // When minimized for background XHR uploads (!isOpen), return stable empty refs so
+  // unrelated background sheet/course hydrations do not re-render the hidden form tree.
+  const atMet = useDataStore((s) => (isOpen ? s.atMet : EMPTY_SUBMIT_RECORD));
+  const setterMet = useDataStore((s) =>
+    isOpen ? s.setterMet : EMPTY_SUBMIT_RECORD,
+  );
+  const cMet = useDataStore((s) => (isOpen ? s.cMet : EMPTY_SUBMIT_RECORD));
+  const masterCourseList = useDataStore((s) =>
+    isOpen ? s.masterCourseList : EMPTY_SUBMIT_COURSES,
+  );
+  const courseRecords_M_AT = useDataStore((s) =>
+    isOpen ? s.courseRecords_M_AT : EMPTY_SUBMIT_RECORD,
+  );
+  const courseRecords_F_AT = useDataStore((s) =>
+    isOpen ? s.courseRecords_F_AT : EMPTY_SUBMIT_RECORD,
+  );
+  const courseRunsHistory = useDataStore((s) =>
+    isOpen ? s.courseRunsHistory : EMPTY_SUBMIT_RECORD,
+  );
+  const lbAT = useDataStore((s) => (isOpen ? s.lbAT : EMPTY_SUBMIT_BOARDS));
+  const lbSeason26 = useDataStore((s) =>
+    isOpen ? s.lbSeason26 : EMPTY_SUBMIT_BOARDS,
+  );
+  const submissionStatuses = useDataStore((s) =>
+    isOpen ? s.submissionStatuses : EMPTY_SUBMIT_RECORD,
+  );
   const snapshotKind = useDataStore((s) => s.snapshotKind);
-  const hydratedCourses = useDataStore((s) => s.hydratedCourses);
+  const hydratedCourses = useDataStore((s) =>
+    isOpen ? s.hydratedCourses : EMPTY_SUBMIT_RECORD,
+  );
   const triggerRefresh = useDataStore((s) => s.triggerRefresh);
 
   const theme = (useContext(ThemeContext) || "dark") as "light" | "dark";
@@ -185,7 +207,7 @@ export function ASRSubmitModal() {
 
   // New Course form state
   const [courseStep, setCourseStep] = useState<1 | 2 | 3>(1);
-  const [courseRunMode, setCourseRunMode] = useState<CourseRunMode>("official");
+  const [courseRunMode, setCourseRunMode] = useState<CourseRunMode>("demo");
   const [courseVideoUrl, setCourseVideoUrl] = useState("");
   const [courseUploadedMeta, setCourseUploadedMeta] =
     useState<UploadedClipMeta | null>(null);
@@ -594,6 +616,7 @@ export function ASRSubmitModal() {
       setSelectedCourseName(resolved.name);
       setSelectedCourseLocation(resolved.location);
       setIsCourseContextLocked(targetMode === "run" && Boolean(resolved.name));
+      setCourseRunMode("demo");
       setPlayerName(defaultName);
       setDivision(defaultDiv);
       setFirstRunner(defaultName);
@@ -640,7 +663,7 @@ export function ASRSubmitModal() {
       setShoes(savedDraft.shoes || "");
       setCamera(savedDraft.camera || "");
 
-      setCourseRunMode(savedDraft.courseRunMode || "official");
+      setCourseRunMode(savedDraft.courseRunMode || "demo");
       setNewCourseName(savedDraft.newCourseName || "");
       setCoordsInput(savedDraft.coordsInput || "");
       const combinedLoc = [
@@ -681,7 +704,7 @@ export function ASRSubmitModal() {
     setIsCourseContextLocked(false);
     setHasLabRunTimeOrigin(false);
     setCourseStep(1);
-    setCourseRunMode("official");
+    setCourseRunMode("demo");
     setSelectedCourseName("");
     setSelectedCourseLocation("");
     setRunTimeText("");
@@ -988,7 +1011,7 @@ export function ASRSubmitModal() {
 
   const validateRunNonVideoFields = useCallback((): string | null => {
     if (!selectedCourseName.trim()) {
-      return "Select an existing ASR course or switch to Set a Course.";
+      return "Select an existing ASR course or switch to Set Course.";
     }
     const timeCheck = parseAndValidateRunTime(runTimeText);
     if (timeCheck.ok === false) {
@@ -1027,11 +1050,6 @@ export function ASRSubmitModal() {
       if (firstRunnerDivision !== "M" && firstRunnerDivision !== "F") {
         return "Select MEN or WOMEN division for the 1st runner on Step 1.";
       }
-      const timeCheck = parseAndValidateRunTime(courseRunTimeText);
-      if (timeCheck.ok === false) {
-        return timeCheck.error;
-      }
-    } else if (courseRunTimeText.trim()) {
       const timeCheck = parseAndValidateRunTime(courseRunTimeText);
       if (timeCheck.ok === false) {
         return timeCheck.error;
@@ -1272,7 +1290,7 @@ export function ASRSubmitModal() {
         : effectiveLeadSetters.split(",")[0]?.trim() || effectiveLeadSetters;
 
     let validatedTimeSec: number | undefined;
-    if (courseRunMode === "official" || courseRunTimeText.trim()) {
+    if (courseRunMode === "official") {
       const timeCheck = parseAndValidateRunTime(courseRunTimeText);
       if (timeCheck.ok === false) {
         setSubmitError(timeCheck.error);
@@ -1652,13 +1670,14 @@ export function ASRSubmitModal() {
         courseVideoUrl.trim() ||
           newCourseName.trim() ||
           coordsInput.trim() ||
-          courseRunTimeText.trim(),
+          (courseRunMode === "official" && courseRunTimeText.trim()),
       );
     }
     return Boolean(videoUrl.trim() || runTimeText.trim());
   }, [
     completedReceipt,
     coordsInput,
+    courseRunMode,
     courseRunTimeText,
     courseVideoUrl,
     isAnyUploading,
@@ -1700,8 +1719,8 @@ export function ASRSubmitModal() {
     : receiptsOnlyView
       ? "Your Submissions"
       : submitMode === "course"
-        ? "Set a Course"
-        : "Log a Run";
+        ? "Set Course"
+        : "Submit Run";
 
   const activeFormId =
     submitMode === "course" ? "asr-submit-course-form" : "asr-submit-run-form";
@@ -1730,6 +1749,7 @@ export function ASRSubmitModal() {
       <InspectorSegmentedControl<"run" | "course">
         ariaLabel="Submission type"
         roleVariant="tablist"
+        tone="brand"
         fullWidth
         theme={theme}
         value={submitMode}
@@ -1740,8 +1760,8 @@ export function ASRSubmitModal() {
           setWebhookFallbackNeeded(false);
         }}
         options={[
-          { value: "run", label: `LOG A RUN${runTabPct}` },
-          { value: "course", label: `SET A COURSE${courseTabPct}` },
+          { value: "run", label: `SUBMIT RUN${runTabPct}` },
+          { value: "course", label: `SET COURSE${courseTabPct}` },
         ]}
       />
     );
@@ -1911,7 +1931,7 @@ export function ASRSubmitModal() {
                 <span>
                   {courseRunMode === "official"
                     ? "Submit Course & 1st Run"
-                    : "Submit Walkthrough Demo"}
+                    : "Submit Course"}
                 </span>
                 <ArrowRight size={14} strokeWidth={2.5} className="shrink-0" />
               </>
@@ -2101,6 +2121,7 @@ export function ASRSubmitModal() {
         title={modalTitle}
         headerLeft={headerLeftNode}
         headerRight={headerRightNode}
+        hideCloseButton
         footer={stickyFooterNode}
         preventDismiss={
           isSubmitting ||
@@ -2111,6 +2132,7 @@ export function ASRSubmitModal() {
         scrollResetKey={`${submitMode}:${courseStep}:${Boolean(completedReceipt)}:${receiptsOnlyView}`}
         theme={theme}
         maxWidthClass="max-w-md"
+        panelClassName={!completedReceipt ? "asr-submit-modal-h" : undefined}
       >
         <div className="relative p-3 sm:p-4 space-y-2.5">
           {confirmDiscard && (
@@ -2274,6 +2296,7 @@ export function ASRSubmitModal() {
                     }
                     if (runTimeText && !courseRunTimeText) {
                       setCourseRunTimeText(runTimeText);
+                      setCourseRunMode("official");
                       if (runTimingMarks && !courseTimingMarks) {
                         setCourseTimingMarks(runTimingMarks);
                       }

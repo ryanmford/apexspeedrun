@@ -81,7 +81,6 @@ export const COURSE_INTERFACE_CHIPS = [
 ] as const;
 
 export const COURSE_TYPES = ["Street", "Park", "Campus"] as const;
-export type CourseTypeOption = (typeof COURSE_TYPES)[number];
 
 export const START_TYPES = [
   { value: "open" as const, label: "OPEN START" },

@@ -78,6 +78,7 @@ const ASRVideoLabView = lazyWithRetry(() => import("./components/views/ASRVideoL
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
+import { scrollInstantTo } from "./lib/z-layers";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
 import { hasBlockingModalForSearch } from "./hooks/useModalBehavior";
@@ -515,6 +516,18 @@ function MainAppContent({
 
   const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
   useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (view === "courses") {
+      document.documentElement.setAttribute("data-route-lock", "courses");
+    } else {
+      document.documentElement.removeAttribute("data-route-lock");
+    }
+    return () => {
+      document.documentElement.removeAttribute("data-route-lock");
+    };
+  }, [view]);
+
+  useEffect(() => {
     if (view === "courses") {
       if (!hasVisitedCourses) setHasVisitedCourses(true);
       return;
@@ -525,10 +538,14 @@ function MainAppContent({
       setHasVisitedCourses(false);
       return;
     }
-    // Evict hidden Mapbox WebGL context after 5 minutes away; mapViewport in useAppStore restores camera on return
+    // Evict hidden Mapbox WebGL context sooner on memory-constrained mobile devices (90s)
+    // vs desktop (5 min); mapViewport in useAppStore restores camera on return.
+    const isMobileViewport =
+      typeof window !== "undefined" && window.innerWidth < 768;
+    const idleMs = isMobileViewport ? 90 * 1000 : 5 * 60 * 1000;
     const idleTimer = window.setTimeout(() => {
       setHasVisitedCourses(false);
-    }, 5 * 60 * 1000);
+    }, idleMs);
     return () => window.clearTimeout(idleTimer);
   }, [view, isVideoLabView, hasVisitedCourses]);
 
@@ -574,7 +591,7 @@ function MainAppContent({
         return;
       }
       navigate(targetPath);
-      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      scrollInstantTo(window, 0);
     },
     [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData, view, triggerMapReset],
   );
@@ -583,7 +600,7 @@ function MainAppContent({
     <div
       className={cn(
         "flex flex-col transition-colors duration-200",
-        view === "courses" ? "fixed inset-0 overflow-hidden" : "min-h-[100dvh]",
+        view === "courses" ? "fixed inset-0 overflow-hidden" : "asr-min-h-screen",
         theme === "dark" 
           ? "dark theme-bg-base text-zinc-100 selection:bg-orange-500/30" 
           : "theme-bg-base text-zinc-900 selection:bg-orange-500/20",
@@ -601,10 +618,10 @@ function MainAppContent({
             )}
           />
 
-          {/* Global Noise Texture */}
+          {/* Global Noise Texture — desktop only to avoid full-viewport mobile compositing overhead */}
           <div
             className={cn(
-              "fixed inset-0 pointer-events-none textured-surface",
+              "hidden md:block fixed inset-0 pointer-events-none textured-surface",
               theme === "dark" ? "opacity-[0.03]" : "opacity-[0.04]",
             )}
           />

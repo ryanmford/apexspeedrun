@@ -22,6 +22,7 @@ import {
   formatLocation,
   forwardStoredUtms,
   normalizeCalendarDateString,
+  normalizeCountryKey,
   normalizeForSearch,
   normalizeName,
   rankSearchMatch,
@@ -333,6 +334,22 @@ export function SubmitRunForm({
     return matches.slice(0, 5).map((m) => m.course);
   }, [selectedCourseName, courseQuery, masterCourseList]);
 
+  const courseSearchPlaceholder = useMemo(() => {
+    const courses = masterCourseList.length;
+    if (courses === 0) return "search courses, cities, & countries...";
+    const cities = new Set(
+      masterCourseList
+        .map((c) => c.city)
+        .filter((v): v is string => Boolean(v && v !== "UNKNOWN")),
+    ).size;
+    const countries = new Set(
+      masterCourseList
+        .map((c) => normalizeCountryKey(c.country))
+        .filter(Boolean),
+    ).size;
+    return `search ${courses} courses, ${cities} cities, & ${countries} countries`;
+  }, [masterCourseList]);
+
   const matchedCourseData = useMemo<CourseData | undefined>(() => {
     if (!selectedCourseName) return undefined;
     const upper = selectedCourseName.toUpperCase();
@@ -614,7 +631,7 @@ export function SubmitRunForm({
       {/* Video Proof */}
       <VideoProofField
         id="asr-submit-run-video"
-        label="Run Video"
+        label="Video Proof"
         urlValue={videoUrl}
         onUrlChange={onVideoUrlChange}
         startAtText={startAtText}
@@ -771,7 +788,7 @@ export function SubmitRunForm({
                     e.preventDefault();
                   }
                 }}
-                placeholder="search course name or city..."
+                placeholder={courseSearchPlaceholder}
                 ariaLabel="Search ASR courses"
                 theme={theme}
               />
@@ -1045,14 +1062,6 @@ export function SubmitRunForm({
                       <span>{projectedRunPreview.incentives.fireEmojis}</span>
                     </>
                   )}
-                  {projectedRunPreview.incentives.formattedCoinDelta && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      <span>
-                        {projectedRunPreview.incentives.formattedCoinDelta} 🪙
-                      </span>
-                    </>
-                  )}
                 </>
               )}
             </div>
@@ -1203,7 +1212,7 @@ export function SubmitRunForm({
           <button
             type="button"
             onClick={() => setShowOptionalDetails(true)}
-            aria-label="Optional: Filmer, Shoes, & Camera"
+            aria-label="Optional: Camera person, Shoes, & Camera"
             className={cn(
               "min-h-[42px] px-3 rounded-xl border font-mono text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 tabular-nums",
               optionalFilledCount > 0
@@ -1225,7 +1234,7 @@ export function SubmitRunForm({
         </div>
       </div>
 
-      {/* Upward Floating Overlay Popout for Filmer, Shoes, & Camera (0px modal height growth) */}
+      {/* Upward Floating Overlay Popout for Camera person, Shoes, & Camera (0px modal height growth) */}
       {showOptionalDetails && (
         <>
           <div
@@ -1236,21 +1245,28 @@ export function SubmitRunForm({
           <div
             role="dialog"
             aria-label="Optional info"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowOptionalDetails(false);
+              }
+            }}
             className={cn(
-              "absolute inset-x-0 bottom-0 z-40 rounded-2xl border p-3 space-y-2 shadow-2xl",
+              "absolute inset-x-0 bottom-0 z-40 rounded-2xl border p-3.5 space-y-2.5 shadow-2xl",
               isDark
-                ? "bg-zinc-950 border-white/[0.15]"
-                : "bg-white border-black/[0.15]",
+                ? "bg-[#09090d] border-white/[0.14]"
+                : "bg-white border-black/[0.14]",
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={labelCls}>Optional info</span>
+              <span className={cn(labelCls, "mb-0")}>Optional info</span>
               <button
                 type="button"
                 onClick={() => setShowOptionalDetails(false)}
-                className="min-h-[34px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                className="min-h-[36px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
-                Done
+                DONE
               </button>
             </div>
 
@@ -1259,31 +1275,54 @@ export function SubmitRunForm({
               value={filmer}
               onChange={onFilmerChange}
               people={personSuggestions}
-              placeholder="Filmer"
-              ariaLabel="Filmer name"
+              placeholder="Camera person"
+              ariaLabel="Camera person"
               dropdownPlacement="top"
               isDark={isDark}
-              inputCls={cn(inputCls, "min-h-[40px]")}
+              inputCls={cn(
+                inputCls,
+                "min-h-[44px]",
+                isDark ? "bg-transparent border-white/[0.12]" : "bg-white border-black/[0.12]",
+              )}
             />
 
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={shoes}
-                onChange={(e) => onShoesChange(e.target.value)}
-                placeholder="Shoes"
-                aria-label="Shoes worn"
-                className={cn(inputCls, "min-h-[40px]")}
-              />
-              <input
-                type="text"
-                value={camera}
-                onChange={(e) => onCameraChange(e.target.value)}
-                placeholder="Camera"
-                aria-label="Camera used"
-                className={cn(inputCls, "min-h-[40px]")}
-              />
-            </div>
+            <input
+              type="text"
+              value={shoes}
+              onChange={(e) => onShoesChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setShowOptionalDetails(false);
+                }
+              }}
+              placeholder="Shoes"
+              aria-label="Shoes worn"
+              className={cn(
+                inputCls,
+                "min-h-[44px]",
+                isDark ? "bg-transparent border-white/[0.12]" : "bg-white border-black/[0.12]",
+              )}
+            />
+
+            <input
+              type="text"
+              value={camera}
+              onChange={(e) => onCameraChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setShowOptionalDetails(false);
+                }
+              }}
+              placeholder="Camera"
+              aria-label="Camera used"
+              className={cn(
+                inputCls,
+                "min-h-[44px]",
+                isDark ? "bg-transparent border-white/[0.12]" : "bg-white border-black/[0.12]",
+              )}
+            />
           </div>
         </>
       )}

@@ -149,14 +149,6 @@ export function extractFirstUrlFromText(raw: string): string {
   return "";
 }
 
-export function isLikelyGoogleMapsLink(raw: string): boolean {
-  const s = String(raw || "").trim();
-  if (!s) return false;
-  if (parseAndFormatCoordinates(s)) return true;
-  const extracted = extractFirstUrlFromText(s) || s;
-  return /maps\.app\.goo\.gl|goo\.gl\/maps|google\.com\/maps|maps\.google\.com/i.test(extracted);
-}
-
 export interface SubmitCapabilities {
   directUpload: boolean;
   provider: "r2" | "gdrive" | null;
@@ -417,11 +409,6 @@ export function formatLocalIsoDate(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-export function formatLocalYesterdayIsoDate(now: Date = new Date()): string {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  return formatLocalIsoDate(d);
 }
 
 /**

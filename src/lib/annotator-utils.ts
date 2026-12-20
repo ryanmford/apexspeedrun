@@ -80,12 +80,6 @@ export interface AnnotatorProjectV2 {
   verticalSafeHud?: boolean;
 }
 
-export interface FreezeFrameTiming {
-  id: string;
-  time: number;
-  duration: number;
-}
-
 export interface ShapePreset {
   type: AnnotatorShapeType;
   shortLabel: string;
@@ -227,16 +221,6 @@ export const TOOL_ORDER: AnnotatorToolId[] = [
   "laser-blue",
 ];
 
-export const COLOR_SWATCHES: Array<{ label: string; hex: string }> = [
-  { label: "Yellow (ON YOUR LEFT)", hex: "#facc15" },
-  { label: "Red (ON YOUR RIGHT / STOP)", hex: "#ef4444" },
-  { label: "Green (TIME START)", hex: "#22c55e" },
-  { label: "Orange (GO OVER)", hex: "#f97316" },
-  { label: "Blue (GO UNDER)", hex: "#38bdf8" },
-  { label: "White", hex: "#ffffff" },
-  { label: "Magenta", hex: "#e879f9" },
-];
-
 export const QUICK_RULE_CAPTIONS: string[] = [
   "ON YOUR LEFT",
   "ON YOUR RIGHT",
@@ -253,7 +237,6 @@ export const ERASER_BRUSH_PRESETS: Array<{ label: string; scale: number }> = [
 ];
 
 export const DEFAULT_FREEZE_DURATION = 1.0;
-export const DEFAULT_AUTO_TRIM_PAD_SEC = 2.0;
 export const KEYFRAME_GROUP_TOLERANCE_SEC = 0.05;
 export const FREEZE_INTRO_SEC = 0.14;
 export const FREEZE_OUTRO_SEC = 0.07;
@@ -351,34 +334,6 @@ function orderRuleCaptionTokens(tokens: string[]): string[] {
 
 export function formatRuleCaptionTokens(tokens: string[]): string {
   return orderRuleCaptionTokens(tokens).join(" · ");
-}
-
-export function hasRuleCaptionToken(note: string, chip: string): boolean {
-  const target = canonicalizeRuleToken(chip);
-  if (!target) return false;
-  return splitRuleCaptionTokens(note).some(
-    (t) => canonicalizeRuleToken(t) === target,
-  );
-}
-
-/**
- * Multi-select toggle for rule caption chips so gate checkpoints can have
- * ON YOUR LEFT and ON YOUR RIGHT (plus modifiers like OVER/UNDER) active simultaneously.
- */
-export function toggleRuleCaptionChip(
-  existingNote: string,
-  chip: string,
-): string {
-  const target = canonicalizeRuleToken(chip);
-  if (!target) return existingNote;
-  const current = splitRuleCaptionTokens(existingNote).map(
-    canonicalizeRuleToken,
-  );
-  const exists = current.includes(target);
-  const next = exists
-    ? current.filter((t) => t !== target)
-    : [...current, target];
-  return formatRuleCaptionTokens(next);
 }
 
 /**
@@ -627,26 +582,6 @@ export function matchCourseNameFromFilename(
   return bestScore >= 6 ? bestName : null;
 }
 
-export function computeAutoTrimWindow(
-  keyframes: AnnotatorKeyframe[],
-  duration: number,
-  padSec = DEFAULT_AUTO_TRIM_PAD_SEC,
-): { trimStart: number; trimEnd: number } {
-  const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
-  if (keyframes.length === 0 || safeDur <= 0) {
-    return { trimStart: 0, trimEnd: safeDur };
-  }
-  const sorted = sortKeyframes(keyframes);
-  const first = sorted[0].time;
-  const last = sorted[sorted.length - 1].time;
-  const trimStart = Number(Math.max(0, first - padSec).toFixed(3));
-  const trimEnd = Number(Math.min(safeDur, last + padSec).toFixed(3));
-  if (trimEnd <= trimStart + 0.1) {
-    return { trimStart: 0, trimEnd: safeDur };
-  }
-  return { trimStart, trimEnd };
-}
-
 export function parseExpectedCheckpointCount(raw?: string | number): number | null {
   if (typeof raw === "number") {
     return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
@@ -680,14 +615,6 @@ export function stepFrameTime(
   const next = currentTime + deltaFrames / safeFps;
   const maxDur = duration > 0 ? duration : Infinity;
   return Math.max(0, Math.min(maxDur, Number(next.toFixed(6))));
-}
-
-export function findActiveFreeze<T extends FreezeFrameTiming>(
-  freezes: T[],
-  currentTime: number,
-  toleranceSec = 0.04,
-): T | undefined {
-  return freezes.find((f) => Math.abs(f.time - currentTime) <= toleranceSec);
 }
 
 /**
@@ -1402,59 +1329,6 @@ export function parseAnnotatorProject(raw: unknown): AnnotatorProjectV2 | null {
       ...(typeof obj.verticalSafeHud === "boolean"
         ? { verticalSafeHud: obj.verticalSafeHud }
         : {}),
-    };
-  }
-
-  // Legacy V1 payload (`annotations[]`)
-  if (Array.isArray(obj.annotations)) {
-    const grouped: AnnotatorKeyframe[] = [];
-    for (const rawAnn of obj.annotations) {
-      if (!rawAnn || typeof rawAnn !== "object") continue;
-      const a = rawAnn as Record<string, unknown>;
-      const time = Number(a.time);
-      if (!Number.isFinite(time) || time < 0) continue;
-      const type = normalizeShapeType(a.type);
-      const points = sanitizePoints(a.points);
-      if (points.length < 2) continue;
-
-      const shape: AnnotatorShape = {
-        id: typeof a.id === "string" && a.id ? a.id : makeId("sh"),
-        type,
-        points,
-        color:
-          typeof a.color === "string" && /^#[0-9a-fA-F]{6}$/.test(a.color)
-            ? a.color
-            : SHAPE_PRESETS[type].color,
-        strokeScale: clampStrokeScale(Number(a.lineWidth ?? 4)),
-      };
-
-      const existing = findNearbyKeyframe(grouped, time, 0.04);
-      if (existing) {
-        existing.shapes.push(shape);
-      } else {
-        grouped.push({
-          id: makeId("kf"),
-          time,
-          freezeDuration:
-            Number.isFinite(Number(a.freezeDuration)) && Number(a.freezeDuration) >= 0
-              ? Number(a.freezeDuration)
-              : DEFAULT_FREEZE_DURATION,
-          label: inferKeyframeLabel(grouped, time, type),
-          note: "",
-          shapes: [shape],
-        });
-      }
-    }
-
-    return {
-      version: 2,
-      courseName: typeof obj.courseName === "string" ? obj.courseName : "",
-      sourceFilename: typeof obj.source === "string" ? obj.source : "video.mp4",
-      fps,
-      defaultFreezeDuration: DEFAULT_FREEZE_DURATION,
-      showHudOverlay: true,
-      keyframes: renumberCheckpointLabels(grouped),
-      updatedAt: new Date().toISOString(),
     };
   }
 
@@ -2948,354 +2822,4 @@ function hexWithAlpha(hex: string, alpha: number): string {
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-/**
- * Generates a runnable Node.js + FFmpeg + Resvg 4K/60fps HD render script
- * matching the v2 multi-shape keyframe + non-destructive occlusion masks + HUD layout 1:1.
- */
-export function buildNodeRenderScriptV2(project: AnnotatorProjectV2): string {
-  const safeInput =
-    project.sourceFilename.replace(/[^a-zA-Z0-9._-]/g, "_") || "input.mp4";
-  const outputBase = slugifyFilenamePart(project.courseName, "asr_rules");
-  const defaultOut = `${outputBase}_rules_4k.mp4`;
-  const serialized = JSON.stringify(project, null, 2);
-
-  return `#!/usr/bin/env node
-/**
- * APEX SPEED RUN — Offline 4K HD Rules Video Render Pipeline (v2)
- *
- * Prerequisites:
- *   1. FFmpeg & ffprobe installed on PATH (brew install ffmpeg / apt install ffmpeg)
- *   2. Place this script next to your raw video file: "${safeInput}"
- *   3. Run:
- *        npm install @resvg/resvg-js
- *        node ${outputBase}_hd_render.mjs "${safeInput}" "${defaultOut}"
- */
-
-import fs from "node:fs";
-import path from "node:path";
-import os from "node:os";
-import { execFileSync } from "node:child_process";
-import { Resvg } from "@resvg/resvg-js";
-
-const PROJECT = ${serialized};
-const TARGET_FPS = PROJECT.fps || 60;
-
-const inputPath = path.resolve(process.argv[2] || ${JSON.stringify(safeInput)});
-const outputPath = path.resolve(process.argv[3] || ${JSON.stringify(defaultOut)});
-
-if (!fs.existsSync(inputPath)) {
-  console.error("Input video not found:", inputPath);
-  process.exit(1);
-}
-
-function run(cmd, args) {
-  return execFileSync(cmd, args, { stdio: ["ignore", "pipe", "inherit"] }).toString("utf8");
-}
-
-function escXml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function probeVideo(file) {
-  const raw = run("ffprobe", [
-    "-v", "error",
-    "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration",
-    "-of", "json",
-    file,
-  ]);
-  const info = JSON.parse(raw);
-  const vStream = (info.streams || []).find((s) => s.codec_type === "video");
-  const hasAudio = (info.streams || []).some((s) => s.codec_type === "audio");
-  if (!vStream) throw new Error("No video stream detected in " + file);
-  return {
-    width: Number(vStream.width),
-    height: Number(vStream.height),
-    duration: Number(info.format?.duration || 0),
-    hasAudio,
-  };
-}
-
-function shapeToSvg(shape, w, h, unit) {
-  const pts = (shape.points || []).map((p) => ({ x: p.x * w, y: p.y * h }));
-  if (pts.length < 2) return "";
-  const strokeW = Math.max(2, (shape.strokeScale || 4) * 1.35 * unit);
-  const casingW = strokeW + 3.2 * unit;
-  const ptsStr = pts.map((p) => \`\${p.x.toFixed(2)},\${p.y.toFixed(2)}\`).join(" ");
-
-  if (shape.type === "arrow") {
-    const start = pts[0];
-    const end = pts[pts.length - 1];
-    const angle = Math.atan2(end.y - start.y, end.x - start.x);
-    const headLen = Math.max(16 * unit, strokeW * 3.8);
-    const sx = end.x - Math.cos(angle) * (headLen * 0.65);
-    const sy = end.y - Math.sin(angle) * (headLen * 0.65);
-    const lx = end.x - headLen * Math.cos(angle - Math.PI / 6);
-    const ly = end.y - headLen * Math.sin(angle - Math.PI / 6);
-    const rx = end.x - headLen * Math.cos(angle + Math.PI / 6);
-    const ry = end.y - headLen * Math.sin(angle + Math.PI / 6);
-    return \`
-      <line x1="\${start.x.toFixed(2)}" y1="\${start.y.toFixed(2)}" x2="\${sx.toFixed(2)}" y2="\${sy.toFixed(2)}" stroke="rgba(0,0,0,0.78)" stroke-width="\${casingW.toFixed(2)}" stroke-linecap="round" />
-      <line x1="\${start.x.toFixed(2)}" y1="\${start.y.toFixed(2)}" x2="\${sx.toFixed(2)}" y2="\${sy.toFixed(2)}" stroke="\${shape.color}" stroke-width="\${strokeW.toFixed(2)}" stroke-linecap="round" filter="url(#glow)" />
-      <polygon points="\${end.x.toFixed(2)},\${end.y.toFixed(2)} \${lx.toFixed(2)},\${ly.toFixed(2)} \${rx.toFixed(2)},\${ry.toFixed(2)}" fill="\${shape.color}" stroke="rgba(0,0,0,0.85)" stroke-width="\${(3 * unit).toFixed(2)}" stroke-linejoin="round" />
-    \`;
-  }
-
-  if (shape.type === "laser" || pts.length < 3) {
-    const capR = Math.max(1.7 * unit, strokeW * 0.34);
-    const first = pts[0];
-    const last = pts[pts.length - 1];
-    return \`
-      <polyline points="\${ptsStr}" fill="none" stroke="rgba(0,0,0,0.72)" stroke-width="\${casingW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />
-      <polyline points="\${ptsStr}" fill="none" stroke="\${shape.color}" stroke-width="\${strokeW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)" />
-      <circle cx="\${first.x.toFixed(2)}" cy="\${first.y.toFixed(2)}" r="\${capR.toFixed(2)}" fill="#ffffff" fill-opacity="0.52" stroke="\${shape.color}" stroke-opacity="0.45" stroke-width="\${Math.max(0.8, 0.95 * unit).toFixed(2)}" />
-      <circle cx="\${last.x.toFixed(2)}" cy="\${last.y.toFixed(2)}" r="\${capR.toFixed(2)}" fill="#ffffff" fill-opacity="0.52" stroke="\${shape.color}" stroke-opacity="0.45" stroke-width="\${Math.max(0.8, 0.95 * unit).toFixed(2)}" />
-    \`;
-  }
-
-  const isNoGo = shape.type === "no-go";
-  const dash = isNoGo ? \`stroke-dasharray="\${(12 * unit).toFixed(1)} \${(8 * unit).toFixed(1)}"\` : "";
-  const fillOpacity = isNoGo ? "0.22" : "0.28";
-  let extra = "";
-  if (isNoGo) {
-    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-    const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-    const half = Math.max(10 * unit, 22 * unit);
-    extra = \`
-      <line x1="\${(cx - half).toFixed(1)}" y1="\${(cy - half).toFixed(1)}" x2="\${(cx + half).toFixed(1)}" y2="\${(cy + half).toFixed(1)}" stroke="rgba(0,0,0,0.8)" stroke-width="\${(strokeW + 3 * unit).toFixed(1)}" stroke-linecap="round" />
-      <line x1="\${(cx + half).toFixed(1)}" y1="\${(cy - half).toFixed(1)}" x2="\${(cx - half).toFixed(1)}" y2="\${(cy + half).toFixed(1)}" stroke="rgba(0,0,0,0.8)" stroke-width="\${(strokeW + 3 * unit).toFixed(1)}" stroke-linecap="round" />
-      <line x1="\${(cx - half).toFixed(1)}" y1="\${(cy - half).toFixed(1)}" x2="\${(cx + half).toFixed(1)}" y2="\${(cy + half).toFixed(1)}" stroke="\${shape.color}" stroke-width="\${strokeW.toFixed(1)}" stroke-linecap="round" />
-      <line x1="\${(cx + half).toFixed(1)}" y1="\${(cy - half).toFixed(1)}" x2="\${(cx - half).toFixed(1)}" y2="\${(cy + half).toFixed(1)}" stroke="\${shape.color}" stroke-width="\${strokeW.toFixed(1)}" stroke-linecap="round" />
-    \`;
-  }
-  return \`
-    <polygon points="\${ptsStr}" fill="\${shape.color}" fill-opacity="\${fillOpacity}" stroke="rgba(0,0,0,0.72)" stroke-width="\${casingW.toFixed(2)}" stroke-linejoin="round" \${dash} />
-    <polygon points="\${ptsStr}" fill="none" stroke="\${shape.color}" stroke-width="\${strokeW.toFixed(2)}" stroke-linejoin="round" \${dash} filter="url(#glow)" />
-    \${extra}
-  \`;
-}
-
-function masksToSvgDef(masks, w, h, unit) {
-  if (!masks || masks.length === 0) return "";
-  const paths = masks.map((m) => {
-    const pts = (m.points || []).map((p) => ({ x: p.x * w, y: p.y * h }));
-    if (pts.length === 0) return "";
-    const brushW = Math.max(8, (m.radiusScale || 4) * 5.2 * unit);
-    if (pts.length === 1) {
-      return \`<circle cx="\${pts[0].x.toFixed(2)}" cy="\${pts[0].y.toFixed(2)}" r="\${(brushW / 2).toFixed(2)}" fill="black" />\`;
-    }
-    const ptsStr = pts.map((p) => \`\${p.x.toFixed(2)},\${p.y.toFixed(2)}\`).join(" ");
-    return \`<polyline points="\${ptsStr}" fill="none" stroke="black" stroke-width="\${brushW.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />\`;
-  }).join("\\n");
-  return \`<mask id="occlusion-mask"><rect width="\${w}" height="\${h}" fill="white" />\${paths}</mask>\`;
-}
-
-function renderKeyframeOverlayPng(kf, w, h, outFile) {
-  const unit = Math.max(0.65, Math.min(w, h) / 720);
-  const shapesSvg = (kf.shapes || []).map((s) => shapeToSvg(s, w, h, unit)).join("\\n");
-  const hasMasks = Array.isArray(kf.masks) && kf.masks.length > 0;
-  const maskDef = hasMasks ? masksToSvgDef(kf.masks, w, h, unit) : "";
-  const wrappedShapes = hasMasks
-    ? \`<g mask="url(#occlusion-mask)">\${shapesSvg}</g>\`
-    : shapesSvg;
-
-  let hudSvg = "";
-
-  if (PROJECT.showHudOverlay !== false) {
-    const label = String(kf.label || "").trim().toUpperCase();
-    const rawNote = String(kf.note || "").trim().toUpperCase();
-    const note = label && rawNote === label ? "" : rawNote;
-    const accent = (kf.shapes && kf.shapes[0] && kf.shapes[0].color) || "#ffffff";
-    const margin = Math.round(24 * unit);
-    const stripeW = Math.max(4, Math.round(5.5 * unit));
-    const padX = Math.round(16 * unit);
-    const padY = Math.round(11 * unit);
-    const badgeFont = Math.round(21 * unit);
-    const noteFont = Math.round(18 * unit);
-    const divGap = Math.round(13 * unit);
-    const barH = Math.round(Math.max(badgeFont, noteFont) + padY * 2.0);
-    const labelW = label ? Math.round(label.length * badgeFont * 0.64) : 0;
-    const noteW = note ? Math.round(note.length * noteFont * 0.62) : 0;
-    const contentW =
-      stripeW +
-      padX +
-      labelW +
-      (label && note ? divGap * 2 + 1 : 0) +
-      noteW +
-      padX;
-    const barW = Math.min(w - margin * 2, Math.max(stripeW + padX * 2, contentW));
-    const y = h - margin - barH;
-    const r = Math.round(6 * unit);
-    const labelX = margin + stripeW + padX;
-    const divX = labelX + labelW + divGap;
-    const noteX = label ? divX + 1 + divGap : labelX;
-
-    if (label || note) {
-      hudSvg += \`
-        <clipPath id="hud-card-clip">
-          <rect x="\${margin}" y="\${y}" width="\${barW}" height="\${barH}" rx="\${r}" />
-        </clipPath>
-        <rect x="\${margin}" y="\${y}" width="\${barW}" height="\${barH}" rx="\${r}" fill="rgba(6,7,10,0.94)" />
-        <rect x="\${margin}" y="\${y}" width="\${stripeW}" height="\${barH}" fill="\${accent}" clip-path="url(#hud-card-clip)" />
-        <rect x="\${margin}" y="\${y}" width="\${barW}" height="\${barH}" rx="\${r}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="\${Math.max(1, 1.35 * unit)}" />
-        \${label ? \`<text x="\${labelX}" y="\${y + barH / 2 + badgeFont * 0.34}" font-family="sans-serif" font-weight="800" font-size="\${badgeFont}" fill="#ffffff">\${escXml(label)}</text>\` : ""}
-        \${label && note ? \`<rect x="\${divX}" y="\${y + Math.round(padY * 0.8)}" width="\${Math.max(1, Math.round(1.25 * unit))}" height="\${Math.max(8, barH - Math.round(padY * 1.6))}" fill="rgba(255,255,255,0.18)" />\` : ""}
-        \${note ? \`<text x="\${noteX}" y="\${y + barH / 2 + noteFont * 0.34}" font-family="sans-serif" font-weight="700" font-size="\${noteFont}" fill="#ffffff">\${escXml(note)}</text>\` : ""}
-      \`;
-    }
-
-    const course = String(PROJECT.courseName || "").trim().toUpperCase();
-    if (course) {
-      const cFont = Math.round(13 * unit);
-      const cw = Math.min(w - margin * 2, Math.round(course.length * cFont * 0.66 + padX * 1.4));
-      const ch = Math.round(cFont + padY * 1.3);
-      hudSvg += \`
-        <rect x="\${margin}" y="\${margin}" width="\${cw}" height="\${ch}" rx="\${Math.round(5 * unit)}" fill="rgba(6,7,10,0.92)" stroke="rgba(255,255,255,0.16)" stroke-width="\${Math.max(1, 1.15 * unit)}" />
-        <text x="\${margin + padX * 0.65}" y="\${margin + ch / 2 + cFont * 0.34}" font-family="sans-serif" font-weight="800" font-size="\${cFont}" fill="#ffffff">\${escXml(course)}</text>
-      \`;
-    }
-  }
-
-  const svg = \`<svg xmlns="http://www.w3.org/2000/svg" width="\${w}" height="\${h}" viewBox="0 0 \${w} \${h}">
-  <defs>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="\${(5 * unit).toFixed(1)}" result="blur" />
-      <feMerge>
-        <feMergeNode in="blur" />
-        <feMergeNode in="SourceGraphic" />
-      </feMerge>
-    </filter>
-    \${maskDef}
-  </defs>
-  \${wrappedShapes}
-  \${hudSvg}
-</svg>\`;
-
-  const resvg = new Resvg(svg, { fitTo: { mode: "width", value: w } });
-  fs.writeFileSync(outFile, resvg.render().asPng());
-}
-
-const meta = probeVideo(inputPath);
-const sorted = [...(PROJECT.keyframes || [])]
-  .filter((k) => k.time >= 0 && k.time <= meta.duration && ((k.shapes && k.shapes.length > 0) || k.note))
-  .sort((a, b) => a.time - b.time);
-
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "asr-rules-render-"));
-const segmentFiles = [];
-
-console.log(\`Probed \${meta.width}x\${meta.height}, duration \${meta.duration.toFixed(2)}s, \${sorted.length} freeze keyframes.\`);
-
-try {
-  let cursor = 0;
-  let segIdx = 0;
-
-  const encodeSlice = (start, end) => {
-    if (end - start <= 0.01) return;
-    const out = path.join(tmpDir, \`seg_\${String(segIdx++).padStart(3, "0")}.mp4\`);
-    const args = [
-      "-y",
-      "-ss", start.toFixed(4),
-      "-to", end.toFixed(4),
-      "-i", inputPath,
-      "-r", String(TARGET_FPS),
-      "-c:v", "libx264",
-      "-crf", "16",
-      "-preset", "slow",
-      "-pix_fmt", "yuv420p",
-    ];
-    if (meta.hasAudio) {
-      args.push("-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2");
-    } else {
-      args.push("-an");
-    }
-    args.push(out);
-    run("ffmpeg", args);
-    segmentFiles.push(out);
-  };
-
-  for (let i = 0; i < sorted.length; i++) {
-    const kf = sorted[i];
-    encodeSlice(cursor, kf.time);
-
-    if (kf.freezeDuration > 0.01) {
-      const framePng = path.join(tmpDir, \`frame_\${i}.png\`);
-      const overlayPng = path.join(tmpDir, \`overlay_\${i}.png\`);
-      const freezeOut = path.join(tmpDir, \`seg_\${String(segIdx++).padStart(3, "0")}.mp4\`);
-
-      run("ffmpeg", [
-        "-y",
-        "-ss", kf.time.toFixed(4),
-        "-i", inputPath,
-        "-frames:v", "1",
-        framePng,
-      ]);
-
-      renderKeyframeOverlayPng(kf, meta.width, meta.height, overlayPng);
-
-      const freezeArgs = [
-        "-y",
-        "-loop", "1",
-        "-t", kf.freezeDuration.toFixed(4),
-        "-i", framePng,
-        "-i", overlayPng,
-      ];
-      if (meta.hasAudio) {
-        freezeArgs.push(
-          "-f", "lavfi",
-          "-t", kf.freezeDuration.toFixed(4),
-          "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-        );
-      }
-      freezeArgs.push(
-        "-filter_complex", "[0:v][1:v]overlay=0:0:format=auto,format=yuv420p[v]",
-        "-map", "[v]",
-      );
-      if (meta.hasAudio) {
-        freezeArgs.push("-map", "2:a", "-c:a", "aac", "-b:a", "192k", "-shortest");
-      } else {
-        freezeArgs.push("-an");
-      }
-      freezeArgs.push(
-        "-r", String(TARGET_FPS),
-        "-c:v", "libx264",
-        "-crf", "16",
-        "-preset", "slow",
-        "-pix_fmt", "yuv420p",
-        freezeOut,
-      );
-      run("ffmpeg", freezeArgs);
-      segmentFiles.push(freezeOut);
-    }
-
-    cursor = kf.time;
-  }
-
-  encodeSlice(cursor, meta.duration);
-
-  const concatList = path.join(tmpDir, "concat.txt");
-  fs.writeFileSync(
-    concatList,
-    segmentFiles.map((f) => \`file '\${f.replace(/'/g, "'\\\\''")}'\`).join("\\n"),
-  );
-
-  run("ffmpeg", [
-    "-y",
-    "-f", "concat",
-    "-safe", "0",
-    "-i", concatList,
-    "-c", "copy",
-    "-movflags", "+faststart",
-    outputPath,
-  ]);
-
-  console.log("HD rules video render complete:", outputPath);
-} finally {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-}
-`;
 }

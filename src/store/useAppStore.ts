@@ -60,6 +60,11 @@ export interface StoryCardPreviewPayload {
   shareUrl?: string;
 }
 
+export interface VideoQueueItem {
+  url: string;
+  title?: string | null;
+}
+
 export interface AppState {
   gen: "M" | "F";
   setGen: (gen: "M" | "F") => void;
@@ -67,8 +72,21 @@ export interface AppState {
   setTeamCategory: (cat: "gyms" | "teams") => void;
   playingVideoUrl: string | null;
   playingVideoTitle: string | null;
-  setPlayingVideoUrl: (url: string | null, title?: string | null) => void;
-  openVideo: (url: string, title?: string | null) => void;
+  videoQueue: VideoQueueItem[];
+  videoQueueIndex: number;
+  setPlayingVideoUrl: (
+    url: string | null,
+    title?: string | null,
+    queue?: VideoQueueItem[],
+    queueIndex?: number,
+  ) => void;
+  openVideo: (
+    url: string,
+    title?: string | null,
+    queue?: VideoQueueItem[],
+    queueIndex?: number,
+  ) => void;
+  stepVideoQueue: (delta: -1 | 1) => void;
   closeVideo: () => void;
   showOnboarding: boolean;
   setShowOnboarding: (show: boolean) => void;
@@ -84,7 +102,6 @@ export interface AppState {
   openSubmitModal: (context?: SubmitContext | null) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (val: boolean) => void;
-  openSearch: () => void;
   activeCourseId: string | null;
   setActiveCourseId: (id: string | null) => void;
   pendingMapFocus: PendingMapFocus | null;
@@ -136,12 +153,6 @@ export interface AppState {
   setHomeVisibleRuns: (val: number) => void;
   homeVisibleSets: number;
   setHomeVisibleSets: (val: number) => void;
-
-  // Legacy Rivalry Drawer State (kept for compatibility)
-  isRivalryOpen: boolean;
-  setIsRivalryOpen: (val: boolean) => void;
-  rivalryOpponentKey: string | null;
-  setRivalryOpponentKey: (key: string | null) => void;
 
   // 9:16 Story Card Preview Modal
   storyCardPreview: StoryCardPreviewPayload | null;
@@ -221,11 +232,83 @@ export const useAppStore = create<AppState>((set) => ({
   },
   playingVideoUrl: null,
   playingVideoTitle: null,
-  setPlayingVideoUrl: (playingVideoUrl, title = null) =>
-    set({ playingVideoUrl, playingVideoTitle: playingVideoUrl ? title : null }),
-  openVideo: (url, title = null) =>
-    set({ playingVideoUrl: url, playingVideoTitle: title }),
-  closeVideo: () => set({ playingVideoUrl: null, playingVideoTitle: null }),
+  videoQueue: [],
+  videoQueueIndex: -1,
+  setPlayingVideoUrl: (playingVideoUrl, title = null, queue, queueIndex) => {
+    if (!playingVideoUrl) {
+      set({
+        playingVideoUrl: null,
+        playingVideoTitle: null,
+        videoQueue: [],
+        videoQueueIndex: -1,
+      });
+      return;
+    }
+    const cleanQueue =
+      Array.isArray(queue) && queue.length > 1
+        ? queue.filter((item) => item && typeof item.url === "string" && item.url.trim())
+        : [];
+    const resolvedIdx =
+      cleanQueue.length > 1
+        ? typeof queueIndex === "number" &&
+          queueIndex >= 0 &&
+          queueIndex < cleanQueue.length
+          ? queueIndex
+          : Math.max(
+              0,
+              cleanQueue.findIndex((item) => item.url === playingVideoUrl),
+            )
+        : -1;
+    set({
+      playingVideoUrl,
+      playingVideoTitle: title,
+      videoQueue: cleanQueue.length > 1 ? cleanQueue : [],
+      videoQueueIndex: cleanQueue.length > 1 ? resolvedIdx : -1,
+    });
+  },
+  openVideo: (url, title = null, queue, queueIndex) => {
+    const cleanQueue =
+      Array.isArray(queue) && queue.length > 1
+        ? queue.filter((item) => item && typeof item.url === "string" && item.url.trim())
+        : [];
+    const resolvedIdx =
+      cleanQueue.length > 1
+        ? typeof queueIndex === "number" &&
+          queueIndex >= 0 &&
+          queueIndex < cleanQueue.length
+          ? queueIndex
+          : Math.max(
+              0,
+              cleanQueue.findIndex((item) => item.url === url),
+            )
+        : -1;
+    set({
+      playingVideoUrl: url,
+      playingVideoTitle: title,
+      videoQueue: cleanQueue.length > 1 ? cleanQueue : [],
+      videoQueueIndex: cleanQueue.length > 1 ? resolvedIdx : -1,
+    });
+  },
+  stepVideoQueue: (delta) =>
+    set((prev) => {
+      const len = prev.videoQueue.length;
+      if (len <= 1 || prev.videoQueueIndex < 0) return prev;
+      const nextIdx = (prev.videoQueueIndex + delta + len) % len;
+      const nextItem = prev.videoQueue[nextIdx];
+      if (!nextItem?.url) return prev;
+      return {
+        playingVideoUrl: nextItem.url,
+        playingVideoTitle: nextItem.title ?? null,
+        videoQueueIndex: nextIdx,
+      };
+    }),
+  closeVideo: () =>
+    set({
+      playingVideoUrl: null,
+      playingVideoTitle: null,
+      videoQueue: [],
+      videoQueueIndex: -1,
+    }),
   showOnboarding: false,
   setShowOnboarding: (showOnboarding) => set({ showOnboarding }),
   isSubmitModalOpen: false,
@@ -255,7 +338,6 @@ export const useAppStore = create<AppState>((set) => ({
     })),
   isSearchOpen: false,
   setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
-  openSearch: () => set({ isSearchOpen: true }),
   activeCourseId: null,
   setActiveCourseId: (activeCourseId) => set({ activeCourseId }),
   pendingMapFocus: null,
@@ -354,11 +436,6 @@ export const useAppStore = create<AppState>((set) => ({
   setHomeVisibleRuns: (homeVisibleRuns) => set({ homeVisibleRuns }),
   homeVisibleSets: 10,
   setHomeVisibleSets: (homeVisibleSets) => set({ homeVisibleSets }),
-
-  isRivalryOpen: false,
-  setIsRivalryOpen: (isRivalryOpen) => set({ isRivalryOpen }),
-  rivalryOpponentKey: null,
-  setRivalryOpponentKey: (rivalryOpponentKey) => set({ rivalryOpponentKey }),
 
   storyCardPreview: null,
   openStoryCardPreview: (storyCardPreview) => set({ storyCardPreview }),

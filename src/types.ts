@@ -301,14 +301,6 @@ export interface WeeklyActivityPoint {
   count?: number;
 }
 
-export interface ActivityStreakSummary {
-  runs30d: number;
-  runsYear: number;
-  activeMonths: number;
-  currentMonthStreak: number;
-  bestMonthStreak: number;
-}
-
 export interface SubmissionStatusEntry {
   status: "approved" | "pending" | "rejected";
   note?: string;

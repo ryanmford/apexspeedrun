@@ -1042,7 +1042,7 @@ export const MapCoursesView = React.memo(
               : "";
           return {
             ...item,
-            subtitle: `PR ${target.currentTime.toFixed(2)} · 🥇 ${target.crTime.toFixed(2)} · +${target.lqGainToWr.toFixed(2)} LQ${distSuffix}`,
+            subtitle: `PR ${target.currentTime.toFixed(2)} · Target ${target.realisticTargetTime.toFixed(2)} · +${target.realisticLqGain.toFixed(2)} LQ${distSuffix}`,
           };
         });
       }

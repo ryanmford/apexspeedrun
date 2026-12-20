@@ -212,7 +212,7 @@ export function SubmitCourseForm({
   const [isQuickTimerOpen, setIsQuickTimerOpen] = useState(false);
   const [copiedFallback, setCopiedFallback] = useState(false);
 
-  const leadSettersTouchedRef = useRef(false);
+  const firstRunnerTouchedRef = useRef(false);
 
   const activeLocalFile = uploadController.state.file;
   const isVideoUploading = uploadController.state.uploadPhase !== null;
@@ -340,20 +340,29 @@ export function SubmitCourseForm({
 
   const validateStep1 = (): boolean => {
     if (!courseVideoUrl.trim() && !isVideoUploading) {
-      setStepError(
-        isOfficialMode
-          ? "Upload or paste your 1st run video clip to continue."
-          : "Upload or paste your walkthrough demo clip to continue.",
-      );
+      setStepError("Upload or paste your course video clip to continue.");
       return false;
     }
+    const effectiveSetter = leadSetters.trim() || firstRunner.trim();
+    if (!effectiveSetter) {
+      setStepError("Enter at least one Lead Setter.");
+      return false;
+    }
+    if (!leadSetters.trim()) {
+      onLeadSettersChange(effectiveSetter);
+    }
     if (isOfficialMode) {
-      if (!firstRunner.trim()) {
-        setStepError("Enter the 1st runner's name.");
+      const effectiveRunner =
+        firstRunner.trim() || effectiveSetter.split(",")[0]?.trim() || "";
+      if (!effectiveRunner) {
+        setStepError("Enter the featured player's name.");
         return false;
       }
+      if (!firstRunner.trim()) {
+        onFirstRunnerChange(effectiveRunner);
+      }
       if (firstRunnerDivision !== "M" && firstRunnerDivision !== "F") {
-        setStepError("Select MEN or WOMEN division for the 1st runner.");
+        setStepError("Select MEN or WOMEN division for the featured player.");
         return false;
       }
       const parsed = parseAndValidateRunTime(courseRunTimeText);
@@ -361,28 +370,8 @@ export function SubmitCourseForm({
         setStepError(parsed.error);
         return false;
       }
-      if (!leadSetters.trim() || !leadSettersTouchedRef.current) {
-        onLeadSettersChange(firstRunner.trim());
-      }
-    } else {
-      const effectiveSetter = leadSetters.trim() || firstRunner.trim();
-      if (!effectiveSetter) {
-        setStepError("Enter at least one Lead Setter.");
-        return false;
-      }
-      if (!leadSetters.trim()) {
-        onLeadSettersChange(effectiveSetter);
-      }
-      if (!firstRunner.trim()) {
-        onFirstRunnerChange(effectiveSetter.split(",")[0]?.trim() || effectiveSetter);
-      }
-      if (courseRunTimeText.trim()) {
-        const parsed = parseAndValidateRunTime(courseRunTimeText);
-        if (parsed.ok === false) {
-          setStepError(parsed.error);
-          return false;
-        }
-      }
+    } else if (!firstRunner.trim()) {
+      onFirstRunnerChange(effectiveSetter.split(",")[0]?.trim() || effectiveSetter);
     }
     return true;
   };
@@ -537,34 +526,11 @@ export function SubmitCourseForm({
         </div>
       )}
 
-      {/* STEP 1: Video Proof & Run Mode (kept mounted via hidden so active XHR upload never unmounts) */}
+      {/* STEP 1: Video Proof, Lead Setter(s), & Optional Official Timed Run (kept mounted via hidden so active XHR upload never unmounts) */}
       <div className={cn("space-y-2.5", step !== 1 && "hidden")}>
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className={labelCls}>Video Format</span>
-            <span className={cn("text-[11px] truncate", bodyTextCls)}>
-              {isOfficialMode
-                ? "100% effort · sets initial CR"
-                : "Uncut preview · UNRUN · 0 LQ"}
-            </span>
-          </div>
-          <InspectorSegmentedControl<CourseRunMode>
-            ariaLabel="Course video mode"
-            roleVariant="tablist"
-            fullWidth
-            theme={theme}
-            value={courseRunMode}
-            onChange={onCourseRunModeChange}
-            options={[
-              { value: "official", label: "TIMED 1ST RUN" },
-              { value: "demo", label: "WALKTHROUGH DEMO" },
-            ]}
-          />
-        </div>
-
         <VideoProofField
           id="asr-submit-course-video"
-          label={isOfficialMode ? "1st Run Video" : "Walkthrough Video"}
+          label="Video Proof"
           urlValue={courseVideoUrl}
           onUrlChange={onCourseVideoUrlChange}
           startAtText={courseStartAtText}
@@ -581,11 +547,11 @@ export function SubmitCourseForm({
           uploadController={uploadController}
           onPreviewVideo={onPreviewVideo}
           courseContext={newCourseName || "new-course"}
-          playerContext={isOfficialMode ? firstRunner : leadSetters}
+          playerContext={isOfficialMode ? firstRunner || leadSetters : leadSetters}
           filmingHint={
             isOfficialMode
               ? "Show start contact, checkpoints, and stop contact in one uncut take."
-              : "Walk or jog the full line in one uncut take from start to finish."
+              : "Show start block, checkpoints, and stop block clearly so anyone can run it."
           }
           isDark={isDark}
           inputCls={inputCls}
@@ -593,40 +559,117 @@ export function SubmitCourseForm({
           bodyTextCls={bodyTextCls}
         />
 
-        {isOfficialMode ? (
+        <div className="space-y-1">
+          <label htmlFor="asr-submit-course-lead-setters" className={labelCls}>
+            Lead Setter(s)
+          </label>
+          <PersonAutocompleteInput
+            id="asr-submit-course-lead-setters"
+            value={leadSetters}
+            onChange={(val) => {
+              onLeadSettersChange(val);
+              if (!firstRunnerTouchedRef.current) {
+                const primary = val.split(",")[0]?.trim() || "";
+                onFirstRunnerChange(primary);
+              }
+            }}
+            onSelectPerson={(person) => {
+              if (!firstRunnerTouchedRef.current) {
+                onFirstRunnerChange(person.name);
+                if (
+                  !firstRunnerDivision &&
+                  (person.gender === "M" || person.gender === "F")
+                ) {
+                  onFirstRunnerDivisionChange(person.gender);
+                }
+              }
+            }}
+            people={personSuggestions}
+            multi
+            placeholder="Lead setter name(s)"
+            ariaLabel="Lead setters"
+            dropdownPlacement="top"
+            isDark={isDark}
+            inputCls={inputCls}
+          />
+        </div>
+
+        {/* Single opt-in checkbox: Demo/Rules course listing vs. Official Timed 1st Run */}
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={isOfficialMode}
+          onClick={() => {
+            const nextOfficial = !isOfficialMode;
+            if (nextOfficial && !firstRunner.trim() && leadSetters.trim()) {
+              onFirstRunnerChange(leadSetters.split(",")[0]?.trim() || "");
+            }
+            onCourseRunModeChange(nextOfficial ? "official" : "demo");
+          }}
+          className={cn(
+            "w-full min-h-[52px] px-3 py-2.5 rounded-xl border text-left flex items-start gap-2.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+            isOfficialMode
+              ? isDark
+                ? "bg-orange-500/[0.10] border-orange-500/45"
+                : "bg-orange-50/90 border-orange-500/45"
+              : isDark
+                ? "bg-zinc-900/60 border-white/[0.10] hover:border-white/[0.18]"
+                : "bg-zinc-100/80 border-black/[0.10] hover:border-black/[0.18]",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors",
+              isOfficialMode
+                ? "bg-orange-600 border-orange-500 text-white"
+                : isDark
+                  ? "bg-zinc-950 border-white/25"
+                  : "bg-white border-black/25",
+            )}
+          >
+            {isOfficialMode && <Check size={13} strokeWidth={3} />}
+          </span>
+          <span className="min-w-0 flex-1 space-y-0.5">
+            <span className="block font-mono text-[11px] font-black uppercase tracking-wider leading-tight">
+              Official Timed Run
+            </span>
+            <span className={cn("block text-[11px] leading-snug", bodyTextCls)}>
+              Counts as original course record on leaderboards.
+            </span>
+          </span>
+        </button>
+
+        {isOfficialMode && (
           <>
             <div className="space-y-1">
               <label htmlFor="asr-submit-course-runner" className={labelCls}>
-                1st Runner
+                Featured Player
               </label>
               <div className="flex items-center gap-2">
                 <PersonAutocompleteInput
                   id="asr-submit-course-runner"
                   value={firstRunner}
                   onChange={(val) => {
+                    firstRunnerTouchedRef.current = true;
                     onFirstRunnerChange(val);
-                    if (!leadSettersTouchedRef.current) {
-                      onLeadSettersChange(val);
-                    }
                   }}
                   onSelectPerson={(person) => {
+                    firstRunnerTouchedRef.current = true;
                     if (person.gender === "M" || person.gender === "F") {
                       onFirstRunnerDivisionChange(person.gender);
-                    }
-                    if (!leadSettersTouchedRef.current) {
-                      onLeadSettersChange(person.name);
                     }
                   }}
                   people={personSuggestions}
                   placeholder="Player name"
-                  ariaLabel="First runner name"
+                  ariaLabel="Featured player name"
                   dropdownPlacement="top"
                   isDark={isDark}
                   inputCls={inputCls}
                   className="flex-1 min-w-0"
                 />
                 <DivisionSegmentedControl
-                  ariaLabel="First runner division"
+                  ariaLabel="Featured player division"
                   theme={theme}
                   value={firstRunnerDivision}
                   onChange={onFirstRunnerDivisionChange}
@@ -702,29 +745,6 @@ export function SubmitCourseForm({
               </div>
             </div>
           </>
-        ) : (
-          <div className="space-y-1">
-            <label htmlFor="asr-submit-demo-lead-setters" className={labelCls}>
-              Lead Setter(s)
-            </label>
-            <PersonAutocompleteInput
-              id="asr-submit-demo-lead-setters"
-              value={leadSetters}
-              onChange={(val) => {
-                leadSettersTouchedRef.current = true;
-                onLeadSettersChange(val);
-                const primary = val.split(",")[0]?.trim() || "";
-                onFirstRunnerChange(primary);
-              }}
-              people={personSuggestions}
-              multi
-              placeholder="Lead setter name(s)"
-              ariaLabel="Lead setters"
-              dropdownPlacement="top"
-              isDark={isDark}
-              inputCls={inputCls}
-            />
-          </div>
         )}
       </div>
 
@@ -939,72 +959,30 @@ export function SubmitCourseForm({
             </div>
           </div>
 
-          {isOfficialMode ? (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label htmlFor="asr-course-lead-setters" className={labelCls}>
-                  Lead Setter(s)
-                </label>
-                <PersonAutocompleteInput
-                  id="asr-course-lead-setters"
-                  value={leadSetters}
-                  onChange={(val) => {
-                    leadSettersTouchedRef.current = true;
-                    onLeadSettersChange(val);
-                  }}
-                  people={personSuggestions}
-                  multi
-                  placeholder="Lead setter(s)"
-                  ariaLabel="Lead setters"
-                  dropdownPlacement="top"
-                  isDark={isDark}
-                  inputCls={inputCls}
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="asr-course-asst-setters" className={labelCls}>
-                  Asst. Setter(s)
-                </label>
-                <PersonAutocompleteInput
-                  id="asr-course-asst-setters"
-                  value={assistantSetters}
-                  onChange={onAssistantSettersChange}
-                  people={personSuggestions}
-                  multi
-                  placeholder="Optional"
-                  ariaLabel="Assistant setters"
-                  dropdownPlacement="top"
-                  isDark={isDark}
-                  inputCls={inputCls}
-                />
-              </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="asr-course-asst-setters" className={labelCls}>
+                Assistant Setter(s)
+              </label>
+              {leadSetters.trim() && (
+                <span className={cn("text-[11px] truncate", bodyTextCls)}>
+                  Lead: {leadSetters}
+                </span>
+              )}
             </div>
-          ) : (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="asr-course-asst-setters" className={labelCls}>
-                  Assistant Setter(s)
-                </label>
-                {leadSetters.trim() && (
-                  <span className={cn("text-[11px] truncate", bodyTextCls)}>
-                    Lead: {leadSetters}
-                  </span>
-                )}
-              </div>
-              <PersonAutocompleteInput
-                id="asr-course-asst-setters"
-                value={assistantSetters}
-                onChange={onAssistantSettersChange}
-                people={personSuggestions}
-                multi
-                placeholder="Optional co-setters (comma-separated)"
-                ariaLabel="Assistant setters"
-                dropdownPlacement="top"
-                isDark={isDark}
-                inputCls={inputCls}
-              />
-            </div>
-          )}
+            <PersonAutocompleteInput
+              id="asr-course-asst-setters"
+              value={assistantSetters}
+              onChange={onAssistantSettersChange}
+              people={personSuggestions}
+              multi
+              placeholder="Optional co-setters (comma-separated)"
+              ariaLabel="Assistant setters"
+              dropdownPlacement="top"
+              isDark={isDark}
+              inputCls={inputCls}
+            />
+          </div>
 
           {/* Labeled 2-Column Date Set + Zero-Scroll Optional DNA Trigger */}
           <div className="space-y-1">
@@ -1036,7 +1014,7 @@ export function SubmitCourseForm({
               <button
                 type="button"
                 onClick={() => setShowOptionalDna(true)}
-                aria-label="Optional: Distance, Surface, & Filmer"
+                aria-label="Optional: Distance, Surface, & Camera person"
                 className={cn(
                   "min-h-[42px] px-3 rounded-xl border font-mono text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 tabular-nums",
                   optionalDnaCount > 0
@@ -1060,25 +1038,34 @@ export function SubmitCourseForm({
         </div>
       )}
 
-      {/* STEP 3 POPOUT: Single-Screen Distance, Surface, & Filmer DNA Editor (swaps cleanly in-place with zero scroll) */}
+      {/* STEP 3 POPOUT: Single-Screen Distance, Surface, & Camera person DNA Editor (swaps cleanly in-place with zero scroll) */}
       {step === 3 && showOptionalDna && (
-        <div className="space-y-2">
+        <div
+          className="space-y-2.5"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (customDnaField) commitCustomDnaDraft();
+              setShowOptionalDna(false);
+            }
+          }}
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className={labelCls}>Optional info</span>
+            <span className={cn(labelCls, "mb-0")}>Optional info</span>
             <button
               type="button"
               onClick={() => {
                 if (customDnaField) commitCustomDnaDraft();
                 setShowOptionalDna(false);
               }}
-              className="shrink-0 min-h-[34px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="shrink-0 min-h-[36px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
-              <Check size={12} />
-              <span>Done</span>
+              DONE
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-2">
             <input
               type="text"
               inputMode="decimal"
@@ -1096,17 +1083,19 @@ export function SubmitCourseForm({
               aria-label="Elevation change in meters"
               className={inputCls}
             />
-            <PersonAutocompleteInput
-              id="asr-course-filmer"
-              value={courseFilmer}
-              onChange={onCourseFilmerChange}
-              people={personSuggestions}
-              placeholder="Filmer"
-              ariaLabel="Course filmer"
-              isDark={isDark}
-              inputCls={inputCls}
-            />
           </div>
+
+          <PersonAutocompleteInput
+            id="asr-course-filmer"
+            value={courseFilmer}
+            onChange={onCourseFilmerChange}
+            people={personSuggestions}
+            placeholder="Camera person"
+            ariaLabel="Course camera person"
+            dropdownPlacement="bottom"
+            isDark={isDark}
+            inputCls={inputCls}
+          />
 
           {/* 1-Tap Line Shape Chips */}
           <div className="space-y-1">

@@ -1,0 +1,365 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import {
+  Z_LAYERS,
+  scrollInstantTo,
+  isInAppWebView,
+} from "../z-layers";
+import { idbGet, idbSet, idbRemove } from "../idb-cache";
+import { useAppStore } from "../../store/useAppStore";
+import * as asrUtils from "../asr-utils";
+import * as videoEmbed from "../video-embed";
+import * as courseTiers from "../course-tiers";
+import * as ecosystemLinks from "../ecosystem-links";
+import {
+  buildCourseChallengeUrl,
+  computeNextRankUpPlan,
+  parseChallengeParams,
+} from "../challenge-link";
+import {
+  computePinnedAthleteCourseRadar,
+  MAX_REALISTIC_SESSION_SPEEDUP,
+} from "../asr-simulation";
+import type { PlayerPerformance, PlayerProfile } from "../../types";
+
+const extractZIndex = (cls: string): number => {
+  const match = cls.match(/z-\[(\d+)\]/);
+  return match ? Number(match[1]) : -1;
+};
+
+describe("Z_LAYERS stacking order & cross-browser helpers", () => {
+  it("enforces strict stacking hierarchy so modals and confirmations never collide", () => {
+    expect(extractZIndex(Z_LAYERS.MAP_CHROME)).toBeLessThan(
+      extractZIndex(Z_LAYERS.NAV_DOCK),
+    );
+    expect(extractZIndex(Z_LAYERS.NAV_DOCK)).toBeLessThan(
+      extractZIndex(Z_LAYERS.INSPECTOR_MODAL),
+    );
+    expect(extractZIndex(Z_LAYERS.INSPECTOR_MODAL)).toBeLessThan(
+      extractZIndex(Z_LAYERS.MODAL_SHELL),
+    );
+    expect(extractZIndex(Z_LAYERS.MODAL_SHELL)).toBeLessThan(
+      extractZIndex(Z_LAYERS.GLOBAL_SEARCH),
+    );
+    expect(extractZIndex(Z_LAYERS.GLOBAL_SEARCH)).toBeLessThan(
+      extractZIndex(Z_LAYERS.VIDEO_MODAL),
+    );
+    expect(extractZIndex(Z_LAYERS.VIDEO_MODAL)).toBeLessThan(
+      extractZIndex(Z_LAYERS.CONFIRM_OVERLAY),
+    );
+    expect(extractZIndex(Z_LAYERS.CONFIRM_OVERLAY)).toBeLessThan(
+      extractZIndex(Z_LAYERS.ERROR_BOUNDARY),
+    );
+  });
+
+  it("scrollInstantTo safely sets scrollTop on element targets without throwing", () => {
+    const fakeEl = { scrollTop: 420 } as unknown as HTMLElement;
+    scrollInstantTo(fakeEl, 0);
+    expect(fakeEl.scrollTop).toBe(0);
+    scrollInstantTo(null, 100);
+    scrollInstantTo(undefined, 100);
+  });
+
+  it("isInAppWebView detects common social/community WebView user agents", () => {
+    expect(isInAppWebView("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4) Instagram 320.0")).toBe(true);
+    expect(isInAppWebView("Mozilla/5.0 BytedanceWebview TikTok")).toBe(true);
+    expect(isInAppWebView("Mozilla/5.0 FBAN/FBIOS; FBAV/450")).toBe(true);
+    expect(isInAppWebView("Mozilla/5.0 Skool/2.1")).toBe(true);
+    expect(
+      isInAppWebView(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("idb-cache native IndexedDB helper (memory fallback)", () => {
+  it("persists, reads, and removes values cleanly when IndexedDB is unavailable", async () => {
+    const key = `asr_test_key_${Date.now()}`;
+    expect(await idbGet(key)).toBeNull();
+    await idbSet(key, { courses: 42, ok: true });
+    expect(await idbGet<{ courses: number; ok: boolean }>(key)).toEqual({
+      courses: 42,
+      ok: true,
+    });
+    await idbRemove(key);
+    expect(await idbGet(key)).toBeNull();
+  });
+});
+
+describe("useAppStore video clip queue navigation", () => {
+  beforeEach(() => {
+    useAppStore.getState().closeVideo();
+  });
+
+  it("opens a clip queue, steps forward and backward with wrap-around, and clears on close", () => {
+    const queue = [
+      { url: "https://youtu.be/aaaaaaaaaaa", title: "Run 1" },
+      { url: "https://youtu.be/bbbbbbbbbbb", title: "Run 2" },
+      { url: "https://youtu.be/ccccccccccc", title: "Run 3" },
+    ];
+
+    useAppStore
+      .getState()
+      .openVideo(queue[1].url, queue[1].title, queue, 1);
+
+    expect(useAppStore.getState().playingVideoUrl).toBe(queue[1].url);
+    expect(useAppStore.getState().videoQueueIndex).toBe(1);
+    expect(useAppStore.getState().videoQueue).toHaveLength(3);
+
+    useAppStore.getState().stepVideoQueue(1);
+    expect(useAppStore.getState().videoQueueIndex).toBe(2);
+    expect(useAppStore.getState().playingVideoUrl).toBe(queue[2].url);
+    expect(useAppStore.getState().playingVideoTitle).toBe("Run 3");
+
+    // Wrap forward to 0
+    useAppStore.getState().stepVideoQueue(1);
+    expect(useAppStore.getState().videoQueueIndex).toBe(0);
+    expect(useAppStore.getState().playingVideoUrl).toBe(queue[0].url);
+
+    // Wrap backward to 2
+    useAppStore.getState().stepVideoQueue(-1);
+    expect(useAppStore.getState().videoQueueIndex).toBe(2);
+    expect(useAppStore.getState().playingVideoUrl).toBe(queue[2].url);
+
+    useAppStore.getState().closeVideo();
+    expect(useAppStore.getState().playingVideoUrl).toBeNull();
+    expect(useAppStore.getState().videoQueue).toEqual([]);
+    expect(useAppStore.getState().videoQueueIndex).toBe(-1);
+  });
+
+  it("auto-matches index from URL when queue is supplied without an explicit index", () => {
+    const queue = [
+      { url: "https://youtu.be/11111111111", title: "Clip A" },
+      { url: "https://youtu.be/22222222222", title: "Clip B" },
+    ];
+    useAppStore
+      .getState()
+      .setPlayingVideoUrl(queue[1].url, "Clip B", queue);
+    expect(useAppStore.getState().videoQueueIndex).toBe(1);
+  });
+});
+
+describe("asr-utils modular re-exports parity", () => {
+  it("preserves exact function references for extracted video-embed, course-tiers, and ecosystem-links modules", () => {
+    expect(asrUtils.resolveVideoEmbed).toBe(videoEmbed.resolveVideoEmbed);
+    expect(asrUtils.isSafeHttpUrl).toBe(videoEmbed.isSafeHttpUrl);
+    expect(asrUtils.getCourseRating).toBe(courseTiers.getCourseRating);
+    expect(asrUtils.formatCourseDifficulty).toBe(courseTiers.formatCourseDifficulty);
+    expect(asrUtils.buildSisterAppUrl).toBe(ecosystemLinks.buildSisterAppUrl);
+    expect(asrUtils.forwardStoredUtms).toBe(ecosystemLinks.forwardStoredUtms);
+    expect(asrUtils.sanitizeExternalUrl("https://apexspeedrun.com/courses")).toBe(
+      "https://apexspeedrun.com/courses",
+    );
+    expect(asrUtils.sanitizeExternalUrl("javascript:alert(1)")).toBeNull();
+  });
+});
+
+describe("Challenge a Friend deep links (parseChallengeParams / buildCourseChallengeUrl)", () => {
+  it("round-trips valid course challenge URLs with exact 2-decimal times and division", () => {
+    const url = buildCourseChallengeUrl("https://apexspeedrun.com", "Tivoli 1", {
+      challengerName: "Ben",
+      timeSec: 14.2,
+      division: "M",
+    });
+    expect(url).toBe(
+      "https://apexspeedrun.com/courses/tivoli-1?challenge=Ben&time=14.20&div=M",
+    );
+
+    const parsed = parseChallengeParams(new URL(url).search);
+    expect(parsed).toEqual({
+      challengerName: "Ben",
+      timeSec: 14.2,
+      division: "M",
+    });
+  });
+
+  it("rejects malformed, negative, or missing challenge parameters", () => {
+    expect(parseChallengeParams("")).toBeNull();
+    expect(parseChallengeParams("?challenge=Ben")).toBeNull();
+    expect(parseChallengeParams("?challenge=Ben&time=0")).toBeNull();
+    expect(parseChallengeParams("?challenge=Ben&time=-5")).toBeNull();
+    expect(parseChallengeParams("?challenge=Ben&time=abc")).toBeNull();
+    expect(parseChallengeParams("?challenge=Ben&time=99999")).toBeNull();
+  });
+});
+
+describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
+  const pool = [
+    { pKey: "A", name: "Alice", currentRank: 1, rating: 98.0 },
+    { pKey: "B", name: "Bob", currentRank: 2, rating: 92.5 },
+    { pKey: "ME", name: "Me", currentRank: 3, rating: 91.5 },
+  ];
+
+  it("computes exact shave time to pass the next rival when CR gain clears the gap", () => {
+    // Gap is 1.00 LQ over 10 courses => need +10.00 course pts (80 -> 90)
+    // CR = 10.00s, currentTime = 12.50s (80 LQ), targetTime = 10/0.9 = 11.111s => shave ~1.39s
+    const plan = computeNextRankUpPlan({
+      playerRank: 3,
+      playerRating: 91.5,
+      currentCourses: 10,
+      divisionPool: pool,
+      playerKey: "ME",
+      boostTarget: {
+        courseName: "TIVOLI 1",
+        currentTime: 12.5,
+        crTime: 10.0,
+        currentPts: 80.0,
+        lqGainToWr: 2.0,
+        timeToShaveForWr: 2.5,
+      },
+    });
+    expect(plan).not.toBeNull();
+    expect(plan!.rivalName).toBe("Bob");
+    expect(plan!.targetRank).toBe(2);
+    expect(plan!.clearsRival).toBe(true);
+    expect(plan!.lqGain).toBeCloseTo(1.0, 2);
+    expect(plan!.targetTimeSec).toBeCloseTo(11.11, 2);
+    expect(plan!.shaveSec).toBeCloseTo(1.39, 2);
+  });
+
+  it("caps at CR when hitting CR alone does not fully overtake the rival", () => {
+    const plan = computeNextRankUpPlan({
+      playerRank: 3,
+      playerRating: 88.0,
+      currentCourses: 10,
+      divisionPool: pool,
+      playerKey: "ME",
+      boostTarget: {
+        courseName: "TIVOLI 1",
+        currentTime: 11.0,
+        crTime: 10.0,
+        currentPts: 90.91,
+        lqGainToWr: 0.91,
+        timeToShaveForWr: 1.0,
+      },
+    });
+    expect(plan).not.toBeNull();
+    expect(plan!.clearsRival).toBe(false);
+    expect(plan!.basis).toBe("cr");
+    expect(plan!.targetTimeSec).toBeCloseTo(10.0, 2);
+    expect(plan!.lqGain).toBeCloseTo(0.91, 2);
+    expect(plan!.lqNeeded).toBeCloseTo(4.5, 2);
+  });
+
+  it("never tells a 50 LQ athlete to hit CR when overtaking a rival requires an unrealistic jump", () => {
+    const mkPerf = (
+      label: string,
+      num: number,
+      points: number,
+    ): PlayerPerformance => ({
+      label,
+      num,
+      points,
+      rank: 10,
+      videoUrl: "",
+      date: "2026-01-01",
+      fireCount: 0,
+    });
+    const midPool = [
+      { pKey: "RIVAL", name: "Rival", currentRank: 49, rating: 55.0 },
+      { pKey: "CASUAL", name: "Casual", currentRank: 50, rating: 52.0 },
+    ];
+    const perfs: PlayerPerformance[] = [
+      mkPerf("C1", 25.0, 40.0), // 10.00 CR -> needs 23% faster to match 52 avg => clamps to -15% (21.25)
+      mkPerf("C2", 21.28, 47.0), // 10.00 CR -> matches 52 avg at 19.23 (~9.6% faster)
+      mkPerf("C3", 19.23, 52.0),
+      mkPerf("C4", 18.87, 53.0),
+      mkPerf("C5", 18.52, 54.0),
+      mkPerf("C6", 18.52, 54.0),
+      mkPerf("C7", 18.18, 55.0),
+      mkPerf("C8", 18.18, 55.0),
+      mkPerf("C9", 17.86, 56.0),
+      mkPerf("C10", 17.24, 58.0),
+    ];
+    const boards: Record<string, Record<string, number>> = {};
+    for (let i = 1; i <= 10; i++) {
+      boards[`C${i}`] = { PRO: 10.0 };
+    }
+    const player = {
+      pKey: "CASUAL",
+      name: "Casual",
+      gender: "M",
+      rating: 52.4,
+      courses: 10,
+      currentRank: 50,
+    } as PlayerProfile;
+
+    const radar = computePinnedAthleteCourseRadar({
+      player,
+      performances: perfs,
+      courseLeaderboards: boards,
+    });
+
+    expect(radar.personalCeilingPts).toBeLessThan(60);
+    const c1 = radar.boostTargets["C1"];
+    expect(c1.realisticBasis).toBe("cap15");
+    expect(c1.realisticTargetTime).toBeCloseTo(
+      25.0 * (1 - MAX_REALISTIC_SESSION_SPEEDUP),
+      2,
+    );
+    expect(c1.realisticLqGain).toBeCloseTo((47.0588 - 40.0) / 10, 2);
+    expect(c1.realisticLqGain).toBeLessThan(c1.lqGainToWr);
+
+    const c2 = radar.boostTargets["C2"];
+    expect(c2.realisticBasis).toBe("avg");
+    expect(c2.realisticTargetTime).toBeCloseTo(10.0 / (radar.currentAvgLQ / 100), 2);
+
+    const plan = computeNextRankUpPlan({
+      playerRank: 50,
+      playerRating: 52.0,
+      currentCourses: radar.currentCourses,
+      personalCeilingPts: radar.personalCeilingPts,
+      divisionPool: midPool,
+      playerKey: "CASUAL",
+      boostTarget: c1,
+    });
+    expect(plan).not.toBeNull();
+    expect(plan!.clearsRival).toBe(false);
+    expect(plan!.basis).toBe("cap15");
+    expect(plan!.targetTimeSec).toBeCloseTo(21.25, 2);
+    expect(plan!.lqGain).toBeCloseTo(c1.realisticLqGain, 2);
+  });
+
+  it("handles single-course athletes with a realistic 15% speedup target instead of 0 gain", () => {
+    const radar = computePinnedAthleteCourseRadar({
+      player: { pKey: "NEW", name: "Newbie", gender: "M", rating: 50, courses: 1 } as PlayerProfile,
+      performances: [
+        {
+          label: "C1",
+          num: 20.0,
+          points: 50.0,
+          rank: 2,
+          videoUrl: "",
+          date: "2026-01-01",
+          fireCount: 0,
+        },
+      ],
+      courseLeaderboards: { C1: { PRO: 10.0, NEW: 20.0 } },
+    });
+    expect(radar.sortedBoostTargets).toHaveLength(1);
+    const t = radar.sortedBoostTargets[0];
+    expect(t.realisticBasis).toBe("cap15");
+    expect(t.realisticTargetTime).toBeCloseTo(17.0, 2);
+    expect(t.realisticLqGain).toBeGreaterThan(8);
+  });
+
+  it("returns null for #1 ranked or unranked players", () => {
+    expect(
+      computeNextRankUpPlan({
+        playerRank: 1,
+        playerRating: 98.0,
+        currentCourses: 10,
+        divisionPool: pool,
+        playerKey: "A",
+        boostTarget: {
+          courseName: "TIVOLI 1",
+          currentTime: 11.0,
+          crTime: 10.0,
+          currentPts: 90.91,
+          lqGainToWr: 0.91,
+          timeToShaveForWr: 1.0,
+        },
+      }),
+    ).toBeNull();
+  });
+});

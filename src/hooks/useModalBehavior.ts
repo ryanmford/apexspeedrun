@@ -12,6 +12,22 @@ interface ModalEntry {
 const modalStack: ModalEntry[] = [];
 let savedBodyOverflow: string | null = null;
 let savedBodyPaddingRight: string | null = null;
+let savedBodyPosition: string | null = null;
+let savedBodyTop: string | null = null;
+let savedBodyLeft: string | null = null;
+let savedBodyRight: string | null = null;
+let savedBodyWidth: string | null = null;
+let savedScrollY = 0;
+let usedFixedScrollLock = false;
+
+function isIOSWebKit(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /iP(ad|hone|od)/i.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
 
 function isElementVisible(el: HTMLElement): boolean {
   return el.offsetParent !== null || el.getClientRects().length > 0;
@@ -23,20 +39,39 @@ function pushModal(id: string, allowGlobalSearch: boolean) {
   if (modalStack.length === 0 && typeof document !== "undefined") {
     savedBodyOverflow = document.body.style.overflow;
     savedBodyPaddingRight = document.body.style.paddingRight;
-    const scrollbarWidth =
-      typeof window !== "undefined"
-        ? Math.max(0, window.innerWidth - document.documentElement.clientWidth)
-        : 0;
-    if (scrollbarWidth > 0) {
-      const computedPadding =
-        parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
-      document.body.style.paddingRight = `${computedPadding + scrollbarWidth}px`;
-      document.documentElement.style.setProperty(
-        "--asr-scrollbar-comp",
-        `${scrollbarWidth}px`,
-      );
+    document.documentElement.setAttribute("data-modal-lock", "true");
+
+    if (isIOSWebKit() && typeof window !== "undefined") {
+      usedFixedScrollLock = true;
+      savedScrollY = window.scrollY || window.pageYOffset || 0;
+      savedBodyPosition = document.body.style.position;
+      savedBodyTop = document.body.style.top;
+      savedBodyLeft = document.body.style.left;
+      savedBodyRight = document.body.style.right;
+      savedBodyWidth = document.body.style.width;
+      document.body.style.position = "fixed";
+      document.body.style.top = `-${savedScrollY}px`;
+      document.body.style.left = "0";
+      document.body.style.right = "0";
+      document.body.style.width = "100%";
+      document.body.style.overflow = "hidden";
+    } else {
+      usedFixedScrollLock = false;
+      const scrollbarWidth =
+        typeof window !== "undefined"
+          ? Math.max(0, window.innerWidth - document.documentElement.clientWidth)
+          : 0;
+      if (scrollbarWidth > 0) {
+        const computedPadding =
+          parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
+        document.body.style.paddingRight = `${computedPadding + scrollbarWidth}px`;
+        document.documentElement.style.setProperty(
+          "--asr-scrollbar-comp",
+          `${scrollbarWidth}px`,
+        );
+      }
+      document.body.style.overflow = "hidden";
     }
-    document.body.style.overflow = "hidden";
   }
   modalStack.push({ id, allowGlobalSearch });
 }
@@ -45,9 +80,27 @@ function popModal(id: string) {
   const idx = modalStack.findIndex((m) => m.id === id);
   if (idx !== -1) modalStack.splice(idx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
+    document.documentElement.removeAttribute("data-modal-lock");
     document.body.style.overflow = savedBodyOverflow ?? "";
     document.body.style.paddingRight = savedBodyPaddingRight ?? "";
     document.documentElement.style.removeProperty("--asr-scrollbar-comp");
+    if (usedFixedScrollLock) {
+      document.body.style.position = savedBodyPosition ?? "";
+      document.body.style.top = savedBodyTop ?? "";
+      document.body.style.left = savedBodyLeft ?? "";
+      document.body.style.right = savedBodyRight ?? "";
+      document.body.style.width = savedBodyWidth ?? "";
+      if (typeof window !== "undefined") {
+        window.scrollTo(0, savedScrollY);
+      }
+      usedFixedScrollLock = false;
+      savedBodyPosition = null;
+      savedBodyTop = null;
+      savedBodyLeft = null;
+      savedBodyRight = null;
+      savedBodyWidth = null;
+      savedScrollY = 0;
+    }
     savedBodyOverflow = null;
     savedBodyPaddingRight = null;
   }
@@ -55,10 +108,6 @@ function popModal(id: string) {
 
 function isTopModal(id: string): boolean {
   return modalStack.length > 0 && modalStack[modalStack.length - 1].id === id;
-}
-
-export function hasOpenModal(): boolean {
-  return modalStack.length > 0;
 }
 
 export function hasBlockingModalForSearch(): boolean {

@@ -4,6 +4,7 @@ import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRLocationsCard } from "./ASRLocationsCard";
 import { ASRLqOpportunities } from "./ASRLqOpportunities";
+import { InspectorDisclosure } from "./InspectorDisclosure";
 import {
   Building2,
   Users,
@@ -293,9 +294,8 @@ export const PlayerDetails = React.memo(
     } = usePlayerDetailsData(player, contentMode, dataContext);
 
     const snapshotKind = useDataStore((s) => s.snapshotKind);
-    const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
-    const isPlayerHydrating =
-      snapshotKind === "directory" && !hydratedPlayers[pKey];
+    const isPlayerHydrated = useDataStore((s) => Boolean(s.hydratedPlayers[pKey]));
+    const isPlayerHydrating = snapshotKind === "directory" && !isPlayerHydrated;
 
     const targetKey = String(meta?.pKey || player.pKey || meta?.name || player.name || "");
     const isPinned = Boolean(targetKey && pinnedPlayerKey === targetKey);
@@ -749,6 +749,11 @@ export const PlayerDetails = React.memo(
       return hasShoe ? rawShoe : "Unknown";
     }, [vitals.shoe]);
 
+    // Lazy-subscribe to courseRunsHistory only when BIO tab is active (avoids re-renders on RUNS/SETS)
+    const bioCourseRunsHistory = useDataStore((s) =>
+      effectiveContentTab === "bio" ? s.courseRunsHistory : null,
+    );
+
     // Lazy-compute Joined date only when BIO tab is active (avoids full courseRunsHistory scan on mount)
     const memberSince = useMemo(() => {
       if (effectiveContentTab !== "bio") return "";
@@ -758,7 +763,7 @@ export const PlayerDetails = React.memo(
         if (d) dates.push(d);
       });
       const playerKey = meta?.pKey || player.pKey;
-      const historyMap = dataContext.courseRunsHistory;
+      const historyMap = bioCourseRunsHistory || dataContext.courseRunsHistory;
       if (playerKey && historyMap) {
         Object.values(historyMap).forEach((entries) => {
           entries.forEach((entry) => {
@@ -779,7 +784,7 @@ export const PlayerDetails = React.memo(
       if (dates.length === 0) return "";
       dates.sort((a, b) => a.getTime() - b.getTime());
       return formatYYYYMMDD(dates[0]);
-    }, [effectiveContentTab, allRuns, rankListSets, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
+    }, [effectiveContentTab, allRuns, rankListSets, bioCourseRunsHistory, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
 
     const wrPct =
       (stats.courses || stats.runs) > 0
@@ -1709,13 +1714,22 @@ export const PlayerDetails = React.memo(
                     </div>
                   </div>
 
-                  {/* 52-Week Activity (auto-hides if 0 recent activity) */}
-                  <ASRWeeklyActivityChart
-                    runs={combinedActivity}
-                    type="activity"
-                    themeColor="orange"
-                    hideWhenEmpty
-                  />
+                  {/* 52-Week Activity (collapsed by default to keep Bio compact) */}
+                  {combinedActivity.length > 0 && (
+                    <InspectorDisclosure
+                      title="52-Week Activity"
+                      subtitle="Weekly runs & sets logged over the past year"
+                      badge={combinedActivity.length}
+                      theme={theme}
+                    >
+                      <ASRWeeklyActivityChart
+                        runs={combinedActivity}
+                        type="activity"
+                        themeColor="orange"
+                        hideWhenEmpty
+                      />
+                    </InspectorDisclosure>
+                  )}
 
                 </InspectorTabContainer>
               )}

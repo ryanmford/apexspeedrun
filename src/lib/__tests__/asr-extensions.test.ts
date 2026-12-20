@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { computeAllState } from "../asr-data-compute";
 import { dehydrateSnapshot, hydrateSnapshot } from "../asr-snapshot";
-import { escapeHtml, getSafeHostFromHeaders, isValidSheetGid } from "../server-utils";
-import { computeDistanceKm, isSignificantGpsMove } from "../geo-utils";
-import { formatAnnotatorTimer, stepFrameTime, findActiveFreeze } from "../annotator-utils";
+import { escapeHtml, isValidSheetGid } from "../server-utils";
+import { computeDistanceKm } from "../geo-utils";
+import { formatAnnotatorTimer, stepFrameTime } from "../annotator-utils";
 import { normalizeName } from "../asr-utils";
 import type { ComputedASRState } from "../../types";
 
@@ -99,15 +99,6 @@ describe("server-utils header and HTML hygiene", () => {
     );
   });
 
-  it("accepts clean hostnames and rejects forged or injected Host headers", () => {
-    expect(getSafeHostFromHeaders("apexspeedrun.com", undefined)).toBe("apexspeedrun.com");
-    expect(getSafeHostFromHeaders("localhost:3000, proxy.internal", undefined)).toBe("localhost:3000");
-    expect(getSafeHostFromHeaders(["sub.apexspeedrun.com"], undefined)).toBe("sub.apexspeedrun.com");
-    expect(getSafeHostFromHeaders("evil.com/path?x=1", undefined)).toBe("apexspeedrun.com");
-    expect(getSafeHostFromHeaders(`" onclick="alert(1)`, undefined)).toBe("apexspeedrun.com");
-    expect(getSafeHostFromHeaders(undefined, undefined, "fallback.local")).toBe("fallback.local");
-  });
-
   it("validates Google Sheet gid values as strict unsigned integer strings", () => {
     expect(isValidSheetGid("0")).toBe(true);
     expect(isValidSheetGid("184920341")).toBe(true);
@@ -128,16 +119,6 @@ describe("geo-utils Haversine distance and GPS movement gate", () => {
     expect(km).toBeLessThan(41);
     expect(computeDistanceKm(boulder, boulder)).toBe(0);
   });
-
-  it("gates tiny GPS jitter under 50m and triggers on moves >= 50m", () => {
-    const start: [number, number] = [40.015, -105.2705];
-    // First fix always significant
-    expect(isSignificantGpsMove(null, start, 0.05)).toBe(true);
-    // ~11m north (0.0001 deg lat) -> suppressed
-    expect(isSignificantGpsMove(start, [40.0151, -105.2705], 0.05)).toBe(false);
-    // ~111m north (0.001 deg lat) -> significant
-    expect(isSignificantGpsMove(start, [40.016, -105.2705], 0.05)).toBe(true);
-  });
 });
 
 describe("annotator-utils timing and freeze frame helpers", () => {
@@ -154,15 +135,5 @@ describe("annotator-utils timing and freeze frame helpers", () => {
     expect(stepFrameTime(1.0, -30, 30, 10)).toBeCloseTo(0, 5);
     expect(stepFrameTime(0.01, -10, 30, 10)).toBe(0);
     expect(stepFrameTime(9.99, 10, 30, 10)).toBe(10);
-  });
-
-  it("matches active freeze frames within tolerance window", () => {
-    const freezes = [
-      { id: "start", time: 1.25, duration: 0.66 },
-      { id: "stop", time: 8.75, duration: 0.66 },
-    ];
-    expect(findActiveFreeze(freezes, 1.27)?.id).toBe("start");
-    expect(findActiveFreeze(freezes, 8.72)?.id).toBe("stop");
-    expect(findActiveFreeze(freezes, 5.0)).toBeUndefined();
   });
 });

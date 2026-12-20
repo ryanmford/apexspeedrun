@@ -80,6 +80,7 @@ export interface ASRListItemProps {
   statsLayout?: "stacked" | "columns";
   videoUrl?: string | null;
   videoTitle?: string;
+  videoQueue?: { url: string; title?: string | null }[];
   icon?: React.ReactNode;
   onClick?: (e?: React.MouseEvent | React.KeyboardEvent) => void;
   badgeContent?: React.ReactNode;
@@ -105,6 +106,7 @@ export const ASRListItem = React.memo(
     statsLayout = "stacked",
     videoUrl,
     videoTitle,
+    videoQueue,
     icon,
     onClick,
     badgeContent,
@@ -346,7 +348,16 @@ export const ASRListItem = React.memo(
                       link_url: videoUrl,
                       link_type: "video",
                     });
-                    setPlayingVideoUrl(videoUrl, videoTitle || accessibleTitle);
+                    const qIdx =
+                      videoQueue && videoQueue.length > 1
+                        ? videoQueue.findIndex((q) => q.url === videoUrl)
+                        : -1;
+                    setPlayingVideoUrl(
+                      videoUrl,
+                      videoTitle || accessibleTitle,
+                      videoQueue,
+                      qIdx >= 0 ? qIdx : undefined,
+                    );
                   }}
                   className={cn(
                     "pointer-events-auto w-11 h-11 rounded-xl flex items-center justify-center transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",

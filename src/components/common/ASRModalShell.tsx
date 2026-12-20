@@ -4,6 +4,8 @@ import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+import { Z_LAYERS } from "../../lib/z-layers";
+import { OverlayBackdrop } from "./OverlayBackdrop";
 
 interface ASRModalShellProps {
   isOpen: boolean;
@@ -13,11 +15,13 @@ interface ASRModalShellProps {
   subtitle?: string;
   theme: "light" | "dark";
   maxWidthClass?: string;
+  panelClassName?: string;
   zLayer?: string;
   headerLeft?: React.ReactNode;
   headerRight?: React.ReactNode;
   footer?: React.ReactNode;
   hideHeader?: boolean;
+  hideCloseButton?: boolean;
   allowGlobalSearch?: boolean;
   preventDismiss?: boolean;
   onBlockedDismiss?: () => void;
@@ -33,11 +37,13 @@ export const ASRModalShell = ({
   subtitle,
   theme,
   maxWidthClass = "max-w-lg",
-  zLayer = "z-[200]",
+  panelClassName,
+  zLayer = Z_LAYERS.MODAL_SHELL,
   headerLeft,
   headerRight,
   footer,
   hideHeader = false,
+  hideCloseButton = false,
   allowGlobalSearch = false,
   preventDismiss = false,
   onBlockedDismiss,
@@ -91,20 +97,20 @@ export const ASRModalShell = ({
       aria-labelledby={!isMinimized && title && !headerLeft ? titleId : undefined}
       aria-label={!isMinimized && title && headerLeft ? title : undefined}
     >
-      <div
-        ref={backdropRef}
-        className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm touch-none asr-backdrop-in"
+      <OverlayBackdrop
+        backdropRef={backdropRef}
         onClick={preventDismiss ? onBlockedDismiss : onClose}
-        aria-hidden="true"
+        tone="medium"
       />
       <div
         ref={containerRef}
         tabIndex={-1}
         {...swipeHandlers}
         className={cn(
-          "relative w-full rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border-t sm:border",
+          "relative w-full rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col asr-max-h-sheet outline-none asr-dialog-in border-t sm:border",
           !footer && "pb-[env(safe-area-inset-bottom)] sm:pb-0",
           maxWidthClass,
+          panelClassName,
           theme === "dark"
             ? "bg-zinc-950 text-zinc-100 border-white/[0.08]"
             : "bg-white text-zinc-900 border-black/[0.08]",
@@ -157,23 +163,27 @@ export const ASRModalShell = ({
                 </>
               )}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {headerRight}
-              <button
-                type="button"
-                onClick={preventDismiss ? onBlockedDismiss : onClose}
-                disabled={preventDismiss && !onBlockedDismiss}
-                aria-label="Close modal"
-                className={cn(
-                  "min-w-[44px] min-h-[44px] -mr-1 flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed",
-                  theme === "dark"
-                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+            {(headerRight || !hideCloseButton) && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {headerRight}
+                {!hideCloseButton && (
+                  <button
+                    type="button"
+                    onClick={preventDismiss ? onBlockedDismiss : onClose}
+                    disabled={preventDismiss && !onBlockedDismiss}
+                    aria-label="Close modal"
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] -mr-1 flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed",
+                      theme === "dark"
+                        ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                        : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+                    )}
+                  >
+                    <X size={18} strokeWidth={2.5} />
+                  </button>
                 )}
-              >
-                <X size={18} strokeWidth={2.5} />
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         )}
         <div

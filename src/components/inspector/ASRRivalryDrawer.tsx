@@ -1491,5 +1491,3 @@ export const ASRCompareDrawer = React.memo(
     );
   },
 );
-
-export const ASRRivalryDrawer = ASRCompareDrawer;

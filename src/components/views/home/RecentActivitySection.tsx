@@ -38,7 +38,12 @@ interface RecentActivitySectionProps {
   homeVisibleRuns: number;
   onShowMoreSets: () => void;
   onShowMoreRuns: () => void;
-  onPlayVideo: (url: string, title?: string) => void;
+  onPlayVideo: (
+    url: string,
+    title?: string,
+    queue?: { url: string; title?: string | null }[],
+    queueIndex?: number,
+  ) => void;
   onNavigateEntity: (type: string, data: Record<string, unknown>) => void;
 }
 
@@ -113,6 +118,37 @@ export const RecentActivitySection = React.memo(
     const hasMore = isRunsTab
       ? recentFeed.length > homeVisibleRuns
       : recentSets.length > homeVisibleSets;
+
+    const visibleRunsQueue = React.useMemo(() => {
+      return recentFeed
+        .slice(0, homeVisibleRuns)
+        .filter((item) => Boolean(item.videoUrl))
+        .map((item) => {
+          const pName = String(item.name || "").trim();
+          const cName = String(
+            item.courseName || item.course?.name || "UNKNOWN COURSE",
+          ).trim();
+          const res = formatRunTimeResult(item.result, item.time);
+          return {
+            url: item.videoUrl!,
+            title: `${pName} · ${cName} (${res})`,
+          };
+        });
+    }, [recentFeed, homeVisibleRuns]);
+
+    const visibleSetsQueue = React.useMemo(() => {
+      return recentSets
+        .slice(0, homeVisibleSets)
+        .map((item) => {
+          const url = item.rulesVideo || item.allTimeMVideo || item.allTimeFVideo;
+          if (!url) return null;
+          return {
+            url,
+            title: `${item.name} · Course Rules`,
+          };
+        })
+        .filter((x): x is { url: string; title: string } => Boolean(x));
+    }, [recentSets, homeVisibleSets]);
 
     return (
       <div className="w-full">
@@ -415,12 +451,18 @@ export const RecentActivitySection = React.memo(
                                             ? "border-black/15 dark:border-white/15 bg-zinc-950"
                                             : "border-orange-500/25 bg-orange-500/10 text-orange-500 hover:bg-orange-500/20",
                                         )}
-                                        onClick={() =>
+                                        onClick={() => {
+                                          const title = `${playerName} · ${courseName} (${resultVal})`;
+                                          const qIdx = visibleRunsQueue.findIndex(
+                                            (q) => q.url === videoLink,
+                                          );
                                           onPlayVideo(
                                             videoLink,
-                                            `${playerName} · ${courseName} (${resultVal})`,
-                                          )
-                                        }
+                                            title,
+                                            visibleRunsQueue,
+                                            qIdx >= 0 ? qIdx : 0,
+                                          );
+                                        }}
                                       >
                                         {showThumb && thumbUrl ? (
                                           <>
@@ -620,12 +662,18 @@ export const RecentActivitySection = React.memo(
                                             ? "border-black/15 dark:border-white/15 bg-zinc-950"
                                             : "border-emerald-500/25 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20",
                                         )}
-                                        onClick={() =>
+                                        onClick={() => {
+                                          const title = `${item.name} · Course Rules`;
+                                          const qIdx = visibleSetsQueue.findIndex(
+                                            (q) => q.url === videoLink,
+                                          );
                                           onPlayVideo(
                                             videoLink,
-                                            `${item.name} · Course Rules`,
-                                          )
-                                        }
+                                            title,
+                                            visibleSetsQueue,
+                                            qIdx >= 0 ? qIdx : 0,
+                                          );
+                                        }}
                                       >
                                         {showThumb && thumbUrl ? (
                                           <>

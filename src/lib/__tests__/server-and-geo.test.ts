@@ -4,7 +4,6 @@ import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   escapeHtml,
-  getSafeHostFromHeaders,
   isTrustedRequestHost,
   resolveTrustedRequestOrigin,
   isValidSheetGid,
@@ -38,24 +37,6 @@ describe("server-utils", () => {
     expect(escapeHtml(`<script>alert("x" & 'y')</script>`)).toBe(
       "&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;",
     );
-  });
-
-  it("extracts safe hostnames and rejects header injection", () => {
-    expect(getSafeHostFromHeaders("apexspeedrun.com", "evil.com")).toBe(
-      "apexspeedrun.com",
-    );
-    expect(
-      getSafeHostFromHeaders("sub.example.com:3000, proxy.internal"),
-    ).toBe("sub.example.com:3000");
-    expect(
-      getSafeHostFromHeaders(["localhost:3000", "ignored.test"]),
-    ).toBe("localhost:3000");
-    expect(
-      getSafeHostFromHeaders("evil.com/path?x=1", undefined, "apexspeedrun.com"),
-    ).toBe("apexspeedrun.com");
-    expect(
-      getSafeHostFromHeaders("bad host\r\nX-Injected: 1"),
-    ).toBe("apexspeedrun.com");
   });
 
   it("validates numeric Google Sheet GIDs only", () => {

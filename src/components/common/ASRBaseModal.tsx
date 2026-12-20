@@ -18,6 +18,8 @@ import {
 } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+import { Z_LAYERS, scrollInstantTo } from "../../lib/z-layers";
+import { OverlayBackdrop } from "./OverlayBackdrop";
 
 interface ModalHistoryItem {
   data?: {
@@ -180,10 +182,7 @@ export const ASRBaseModal = React.memo(
 
         const attemptScroll = () => {
           if (scrollContainerRef.current) {
-            scrollContainerRef.current.scrollTo({
-              top: targetY,
-              behavior: "instant",
-            });
+            scrollInstantTo(scrollContainerRef.current, targetY);
             setIsScrolled(targetY > 48);
           }
         };
@@ -275,20 +274,18 @@ export const ASRBaseModal = React.memo(
         aria-modal="true"
         aria-labelledby={hasRootTitleNode ? titleId : undefined}
         aria-label={hasRootTitleNode ? undefined : title || "Detail"}
-        className="fixed inset-0 z-[110] flex items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-12 overflow-hidden"
+        className={cn(
+          "fixed inset-0 flex items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-12 overflow-hidden",
+          Z_LAYERS.INSPECTOR_MODAL,
+        )}
       >
-        <div
-          ref={backdropRef}
-          className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm touch-none asr-backdrop-in"
-          onClick={onClose}
-          aria-hidden="true"
-        />
+        <OverlayBackdrop backdropRef={backdropRef} onClick={onClose} tone="default" />
         <div
           ref={modalRef}
           tabIndex={-1}
           {...swipeHandlers}
           className={cn(
-            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:h-[86vh] sm:max-h-[840px] sm:max-w-[520px] mx-auto sm:rounded-2xl overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
+            "relative flex-1 sm:flex-none flex flex-col w-full asr-h-screen sm:h-[86vh] sm:max-h-[840px] sm:max-w-[520px] mx-auto sm:rounded-2xl overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
             isDark
               ? "bg-[#030303] text-zinc-100 sm:ring-white/[0.08]"
               : "bg-white text-zinc-900 sm:ring-black/[0.08]",

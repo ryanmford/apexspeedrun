@@ -2,18 +2,22 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Route,
   X,
   Navigation,
   Pencil,
+  Play,
   Plus,
   Trash2,
   CheckCircle2,
   Link2,
   Check,
   SlidersHorizontal,
+  ClipboardCheck,
+  List,
 } from "lucide-react";
 import {
   MAX_CIRCUIT_TITLE_LENGTH,
@@ -37,8 +41,38 @@ import {
   createSlug,
   formatLocation,
   getCombinedFlags,
+  isSafeHttpUrl,
 } from "../../../lib/asr-utils";
 import type { CourseData } from "../../../types";
+
+const FIELD_DONE_STORAGE_KEY = "asr_field_session_done_v1";
+
+function loadFieldDoneStops(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(FIELD_DONE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFieldDoneStops(stops: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (stops.length === 0) {
+      window.localStorage.removeItem(FIELD_DONE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(FIELD_DONE_STORAGE_KEY, JSON.stringify(stops));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function parseMeters(raw?: string): number {
   if (!raw) return 0;
@@ -439,6 +473,7 @@ export const SessionCircuitDrawer = React.memo(
     );
     const gen = useAppStore((s) => s.gen);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const openVideo = useAppStore((s) => s.openVideo);
     const isDark = theme === "dark";
 
     const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -447,7 +482,49 @@ export const SessionCircuitDrawer = React.memo(
     const [copiedCircuit, setCopiedCircuit] = useState(false);
     const [justOptimized, setJustOptimized] = useState(false);
     const [showCapNotice, setShowCapNotice] = useState(false);
+    const [fieldMode, setFieldMode] = useState(false);
+    const [fieldStopIdx, setFieldStopIdx] = useState(0);
+    const [fieldDoneStops, setFieldDoneStops] = useState<string[]>(() =>
+      loadFieldDoneStops(),
+    );
     const titleInputRef = useRef<HTMLInputElement>(null);
+
+    const fieldDoneSet = useMemo(() => new Set(fieldDoneStops), [fieldDoneStops]);
+
+    useEffect(() => {
+      if (resolvedItems.length === 0) {
+        setFieldStopIdx(0);
+        return;
+      }
+      if (fieldStopIdx >= resolvedItems.length) {
+        setFieldStopIdx(resolvedItems.length - 1);
+      }
+    }, [resolvedItems.length, fieldStopIdx]);
+
+    const toggleFieldStopDone = (upperName: string, advanceOnDone = false) => {
+      setFieldDoneStops((prev) => {
+        const exists = prev.includes(upperName);
+        const next = exists
+          ? prev.filter((k) => k !== upperName)
+          : [...prev, upperName];
+        saveFieldDoneStops(next);
+        if (!exists && advanceOnDone && resolvedItems.length > 1) {
+          const nextDone = new Set(next);
+          const nextUndoneIdx = resolvedItems.findIndex(
+            (item, idx) => idx > fieldStopIdx && !nextDone.has(item.upperName),
+          );
+          if (nextUndoneIdx !== -1) {
+            setFieldStopIdx(nextUndoneIdx);
+          } else {
+            const firstUndoneIdx = resolvedItems.findIndex(
+              (item) => !nextDone.has(item.upperName),
+            );
+            if (firstUndoneIdx !== -1) setFieldStopIdx(firstUndoneIdx);
+          }
+        }
+        return next;
+      });
+    };
 
     useEffect(() => {
       if (!isEditingTitle) {
@@ -515,6 +592,8 @@ export const SessionCircuitDrawer = React.memo(
         return;
       }
       setConfirmClear(false);
+      setFieldDoneStops([]);
+      saveFieldDoneStops([]);
       clearQueue();
       onClose();
     };
@@ -736,7 +815,38 @@ export const SessionCircuitDrawer = React.memo(
             STOPS ({resolvedItems.length}/{MAX_SESSION_QUEUE_COURSES})
           </span>
           <div className="flex items-center gap-1 shrink-0 -my-1 sm:my-0">
-            {summary.validCoordCount >= 2 && (
+            <button
+              type="button"
+              aria-pressed={fieldMode}
+              onClick={() => setFieldMode((v) => !v)}
+              title={
+                fieldMode
+                  ? "Return to full stop list"
+                  : "Switch to step-by-step Field Session Checklist"
+              }
+              className={cn(
+                "min-h-[44px] sm:min-h-[34px] px-2 rounded-lg border inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                fieldMode
+                  ? "bg-orange-600 border-orange-500 text-white"
+                  : isDark
+                    ? "border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                    : "border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.05]",
+              )}
+            >
+              {fieldMode ? (
+                <>
+                  <List size={11} strokeWidth={2.5} />
+                  <span>LIST</span>
+                </>
+              ) : (
+                <>
+                  <ClipboardCheck size={11} strokeWidth={2.5} className="text-orange-500" />
+                  <span>FIELD MODE</span>
+                </>
+              )}
+            </button>
+
+            {summary.validCoordCount >= 2 && !fieldMode && (
               <button
                 type="button"
                 onClick={handleOptimizeRoute}
@@ -786,13 +896,276 @@ export const SessionCircuitDrawer = React.memo(
               )}
             >
               <SlidersHorizontal size={11} />
-              <span>{circuitOnly ? "MAP: CIRCUIT" : "MAP: ALL PINS"}</span>
+              <span>{circuitOnly ? "MAP: CIRCUIT" : "MAP: ALL"}</span>
               {circuitOnly && <Check size={11} strokeWidth={2.5} className="shrink-0" />}
             </button>
           </div>
         </div>
 
-        {/* Full-Height Scrollable Stop List */}
+        {/* Field Session Checklist Takeover OR Full-Height Scrollable Stop List */}
+        {fieldMode && resolvedItems.length > 0 ? (
+          (() => {
+            const safeIdx = Math.min(fieldStopIdx, resolvedItems.length - 1);
+            const activeItem = resolvedItems[safeIdx];
+            const { upperName, course, distanceKm, meters, isCleared, personalBestSec } =
+              activeItem;
+            const flag = getCombinedFlags(course).trim();
+            const mRec = Number(course.allTimeMRecord || course.mRecord || 0);
+            const fRec = Number(course.allTimeFRecord || course.fRecord || 0);
+            const activeRec =
+              gen === "F" && fRec > 0 ? fRec : mRec > 0 ? mRec : fRec;
+            const isStopDone = fieldDoneSet.has(upperName);
+            const doneCount = resolvedItems.filter((it) =>
+              fieldDoneSet.has(it.upperName),
+            ).length;
+            const stopDirectionsUrl =
+              Array.isArray(course.parsedCoords) && course.parsedCoords.length === 2
+                ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                    `${course.parsedCoords[0]},${course.parsedCoords[1]}`,
+                  )}&travelmode=walking`
+                : null;
+            const activeRunsTuple =
+              gen === "F" ? course.allTimeAthletesF : course.allTimeAthletesM;
+            const firstRunVideo = activeRunsTuple?.find(
+              (r) => typeof r?.[2] === "string" && isSafeHttpUrl(r[2]),
+            )?.[2];
+            const demoOrCrVideo =
+              (course.demoVideo && isSafeHttpUrl(course.demoVideo)
+                ? course.demoVideo.trim()
+                : null) ||
+              (firstRunVideo ? firstRunVideo.trim() : null);
+
+            return (
+              <div
+                data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+                className="flex-1 overflow-y-auto overscroll-contain px-3 sm:px-4 py-3 flex flex-col gap-3"
+                style={{
+                  touchAction: currentSnap >= 0.45 ? "pan-y" : "none",
+                  paddingBottom:
+                    currentSnap < 1
+                      ? `calc(${Math.max(0, (1 - currentSnap) * 100).toFixed(1)}dvh + 5.5rem + var(--safe-bottom, 0px))`
+                      : "1.5rem",
+                }}
+              >
+                {/* Stop Progress Header & Prev/Next */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-mono text-[11px] font-black uppercase tracking-widest text-orange-500 tabular-nums">
+                    STOP {safeIdx + 1} / {resolvedItems.length} · {doneCount} DONE
+                  </div>
+                  {resolvedItems.length > 1 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFieldStopIdx(
+                            (safeIdx - 1 + resolvedItems.length) %
+                              resolvedItems.length,
+                          )
+                        }
+                        aria-label="Previous stop"
+                        className={cn(
+                          "min-w-[40px] min-h-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                          isDark
+                            ? "border-white/12 bg-white/[0.04] text-zinc-200 hover:bg-white/10"
+                            : "border-black/12 bg-black/[0.03] text-zinc-800 hover:bg-black/10",
+                        )}
+                      >
+                        <ChevronLeft size={15} strokeWidth={2.5} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFieldStopIdx((safeIdx + 1) % resolvedItems.length)
+                        }
+                        aria-label="Next stop"
+                        className={cn(
+                          "min-w-[40px] min-h-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                          isDark
+                            ? "border-white/12 bg-white/[0.04] text-zinc-200 hover:bg-white/10"
+                            : "border-black/12 bg-black/[0.03] text-zinc-800 hover:bg-black/10",
+                        )}
+                      >
+                        <ChevronRight size={15} strokeWidth={2.5} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Focused Active Stop Card */}
+                <div
+                  className={cn(
+                    "rounded-2xl border p-4 flex flex-col gap-3",
+                    isStopDone
+                      ? isDark
+                        ? "bg-emerald-500/[0.08] border-emerald-500/35"
+                        : "bg-emerald-50/70 border-emerald-500/35"
+                      : isDark
+                        ? "bg-zinc-950/90 border-white/12"
+                        : "bg-white border-black/12",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectCourse(course)}
+                    className="text-left group cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-xl"
+                  >
+                    <div className="flex items-center gap-2">
+                      {flag && <span className="text-base">{flag}</span>}
+                      <h3 className="font-display text-lg font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors">
+                        {course.name}
+                      </h3>
+                      {(isStopDone || isCleared) && (
+                        <CheckCircle2
+                          size={15}
+                          className="text-emerald-500 shrink-0"
+                        />
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums opacity-75 flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1">
+                      {formatLocation(course) && (
+                        <span className="uppercase">{formatLocation(course)}</span>
+                      )}
+                      {meters > 0 && <span>{Math.round(meters)}m</span>}
+                      {activeRec > 0 && <span>🥇 {activeRec.toFixed(2)}</span>}
+                      {personalBestSec !== null && (
+                        <span className="text-emerald-500 font-bold opacity-100">
+                          PR {personalBestSec.toFixed(2)}
+                        </span>
+                      )}
+                      {typeof distanceKm === "number" && (
+                        <span className="text-orange-500 font-bold opacity-100">
+                          {distanceKm.toFixed(2)} KM
+                        </span>
+                      )}
+                    </div>
+                  </button>
+
+                  {/* Primary Outdoor Actions */}
+                  <div className="grid grid-cols-1 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSubmitModal({
+                          courseName: course.name,
+                          location: formatLocation(course) || undefined,
+                        })
+                      }
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 active:scale-[0.98] text-white font-display font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    >
+                      <Plus size={16} strokeWidth={2.5} />
+                      <span>LOG RUN ON THIS COURSE</span>
+                    </button>
+
+                    <div
+                      className={cn(
+                        "grid gap-2",
+                        stopDirectionsUrl && demoOrCrVideo
+                          ? "grid-cols-2"
+                          : "grid-cols-1",
+                      )}
+                    >
+                      {stopDirectionsUrl && (
+                        <a
+                          href={stopDirectionsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={cn(
+                            "min-h-[44px] px-3 rounded-xl border font-display font-black text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                            isDark
+                              ? "bg-white/[0.04] border-white/12 text-zinc-100 hover:bg-white/[0.08]"
+                              : "bg-zinc-100 border-black/12 text-zinc-900 hover:bg-zinc-200",
+                          )}
+                        >
+                          <Navigation
+                            size={13}
+                            className="text-orange-500 fill-orange-500 shrink-0"
+                          />
+                          <span>DIRECTIONS</span>
+                        </a>
+                      )}
+                      {demoOrCrVideo && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openVideo(demoOrCrVideo, `${course.name} · Reference`)
+                          }
+                          className={cn(
+                            "min-h-[44px] px-3 rounded-xl border font-display font-black text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                            isDark
+                              ? "bg-white/[0.04] border-white/12 text-zinc-100 hover:bg-white/[0.08]"
+                              : "bg-zinc-100 border-black/12 text-zinc-900 hover:bg-zinc-200",
+                          )}
+                        >
+                          <Play
+                            size={13}
+                            strokeWidth={2.5}
+                            className="text-orange-500 fill-current shrink-0"
+                          />
+                          <span>WATCH DEMO</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleFieldStopDone(upperName, true)}
+                      className={cn(
+                        "w-full min-h-[44px] px-3 rounded-xl border font-mono font-black text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+                        isStopDone
+                          ? "bg-emerald-600 border-emerald-500 text-white"
+                          : isDark
+                            ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                            : "border-emerald-600/35 bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
+                      )}
+                    >
+                      <Check size={14} strokeWidth={2.5} />
+                      <span>
+                        {isStopDone
+                          ? "DONE · TAP TO UNDO"
+                          : resolvedItems.length > 1
+                            ? "MARK DONE · NEXT STOP"
+                            : "MARK STOP DONE"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Numbered Stop Quick-Jump Rail */}
+                {resolvedItems.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {resolvedItems.map((item, idx) => {
+                      const isCurrent = idx === safeIdx;
+                      const isDone = fieldDoneSet.has(item.upperName);
+                      return (
+                        <button
+                          key={item.upperName}
+                          type="button"
+                          onClick={() => setFieldStopIdx(idx)}
+                          aria-label={`Jump to stop ${idx + 1}: ${item.course.name}`}
+                          className={cn(
+                            "min-w-[40px] min-h-[40px] px-2.5 rounded-xl border font-mono text-xs font-black tabular-nums inline-flex items-center justify-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                            isCurrent
+                              ? "bg-orange-600 border-orange-500 text-white"
+                              : isDone
+                                ? isDark
+                                  ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-400"
+                                  : "bg-emerald-50 border-emerald-500/35 text-emerald-700"
+                                : isDark
+                                  ? "bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white"
+                                  : "bg-black/[0.03] border-black/10 text-zinc-600 hover:text-black",
+                          )}
+                        >
+                          <span>{idx + 1}</span>
+                          {isDone && <Check size={11} strokeWidth={3} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()
+        ) : (
         <div
           data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
           className="flex-1 overflow-y-auto overscroll-contain divide-y divide-black/[0.06] dark:divide-white/[0.06]"
@@ -976,6 +1349,7 @@ export const SessionCircuitDrawer = React.memo(
             </div>
           )}
         </div>
+        )}
       </div>
     );
   },

@@ -11,15 +11,6 @@ export function computeDistanceKm(a: [number, number], b: [number, number]): num
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-export function isSignificantGpsMove(
-  prev: [number, number] | null,
-  next: [number, number],
-  thresholdKm = 0.05,
-): boolean {
-  if (!prev) return true;
-  return computeDistanceKm(prev, next) >= thresholdKm;
-}
-
 export function computeCircuitDistanceKm(
   stops: ReadonlyArray<[number, number]>,
   startCoords?: [number, number] | null,

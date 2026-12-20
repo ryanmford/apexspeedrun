@@ -1386,6 +1386,9 @@ async function startServer() {
           ...upstreamJson,
           chunkRelayUrl: "/api/submit/upload-chunk",
           chunkRelayToken: signChunkRelayToken(upstreamJson.uploadUrl),
+          // Upstream Drive session was initialized with PRIMARY_SITE_ORIGIN; force same-origin
+          // chunk relay so preview/dev origins never hit CORS rejection on Drive's final 200 OK.
+          preferDirectFirst: false,
         });
       }
       return res.json(upstreamJson);
@@ -1442,6 +1445,7 @@ async function startServer() {
         method: "PUT",
         headers: forwardHeaders,
         body: rawBody.length > 0 ? new Uint8Array(rawBody) : undefined,
+        redirect: "manual",
         signal: AbortSignal.timeout(50_000),
       });
       const rangeHeader = upstreamResp.headers.get("range");
@@ -1454,7 +1458,8 @@ async function startServer() {
       }
       const text = await upstreamResp.text();
       return res.status(upstreamResp.status).send(text);
-    } catch {
+    } catch (err) {
+      console.error("[upload-chunk] Drive relay fetch failed:", err);
       return res.status(502).json({ ok: false, error: "Chunk relay interrupted." });
     }
   });
