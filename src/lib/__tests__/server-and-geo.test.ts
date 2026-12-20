@@ -26,6 +26,9 @@ import {
   pruneOrphanRenderedOgPngs,
   OG_SAFE_ZONE_MAX_Y,
   OG_IMAGE_CACHE_BUST,
+  getOgFontData,
+  getSpaceGroteskFontData,
+  getJetBrainsMonoFontData,
   getOgImageSvg,
   clampOgText,
 } from "../asr-og";
@@ -492,5 +495,19 @@ describe("public asset integrity invariants", () => {
     }
     const gitignore = await fs.readFile(path.join(root, ".gitignore"), "utf-8");
     expect(gitignore).toContain("public/assets/aistudio/");
+  });
+
+  it("loads distinct Inter, Space Grotesk, and JetBrains Mono WOFF fonts for Satori OG rendering", async () => {
+    const [inter, display, mono] = await Promise.all([
+      getOgFontData(),
+      getSpaceGroteskFontData(),
+      getJetBrainsMonoFontData(),
+    ]);
+    expect(inter.byteLength).toBeGreaterThan(10_000);
+    expect(display.byteLength).toBeGreaterThan(10_000);
+    expect(mono.byteLength).toBeGreaterThan(10_000);
+    // Ensure display and mono did not silently fall back to Inter
+    expect(display.equals(inter)).toBe(false);
+    expect(mono.equals(inter)).toBe(false);
   });
 });
