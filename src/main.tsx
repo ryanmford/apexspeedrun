@@ -17,39 +17,52 @@ import {
 
 // Tag iOS standalone Home Screen PWAs & kick off parallel route + snapshot + deep-link entity requests before first paint
 if (typeof window !== "undefined") {
-  captureInboundUtms();
-  for (const key of resolveInitialRouteKeys(
-    window.location.pathname,
-    import.meta.env.BASE_URL,
-  )) {
-    preloadRouteChunk(key, { force: true });
-  }
-  primeInitialSnapshotFetch();
-  primeInitialEntityDetailFetch(
-    resolveInitialEntityTarget(window.location.pathname, import.meta.env.BASE_URL),
-  );
+  try {
+    captureInboundUtms();
+    for (const key of resolveInitialRouteKeys(
+      window.location.pathname,
+      import.meta.env.BASE_URL,
+    )) {
+      preloadRouteChunk(key, { force: true });
+    }
+    primeInitialSnapshotFetch();
+    primeInitialEntityDetailFetch(
+      resolveInitialEntityTarget(window.location.pathname, import.meta.env.BASE_URL),
+    );
 
-  const isIOS =
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const isStandalone =
-    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
-    window.matchMedia?.("(display-mode: standalone)").matches;
-  if (isIOS && isStandalone) {
-    document.documentElement.dataset.iosPwa = "true";
+    const isIOS =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isStandalone =
+      (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+      window.matchMedia?.("(display-mode: standalone)").matches;
+    if (isIOS && isStandalone) {
+      document.documentElement.dataset.iosPwa = "true";
+    }
+  } catch (err) {
+    console.warn("Pre-mount priming skipped:", err);
   }
 }
 
 // Register Service Worker for PWA in production; unregister stale SWs in dev
-if ('serviceWorker' in navigator) {
-  if (import.meta.env.PROD) {
-    registerSW({ immediate: true });
-  } else {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const registration of registrations) {
-        registration.unregister();
-      }
-    });
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  try {
+    if (import.meta.env.PROD) {
+      registerSW({ immediate: true });
+    } else {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => {
+          for (const registration of registrations) {
+            void registration.unregister();
+          }
+        })
+        .catch(() => {
+          // Ignore SW restriction errors in sandboxed iframes
+        });
+    }
+  } catch {
+    // Ignore SW API errors in restricted environments
   }
 }
 
@@ -71,10 +84,13 @@ if (typeof window !== "undefined") {
   });
 }
 
-createRoot(document.getElementById("root")!).render(
+const rootEl = document.getElementById("root")!;
+rootEl.removeAttribute("data-asr-boot-fallback");
+createRoot(rootEl).render(
   <StrictMode>
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <App />
     </BrowserRouter>
   </StrictMode>,
 );
+(window as Window & { __asrMarkMounted?: () => void }).__asrMarkMounted?.();

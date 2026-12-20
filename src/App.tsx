@@ -276,9 +276,6 @@ export default function App() {
     setThemeState(next);
   }, []);
 
-  // Initiate global data fetching
-  useFetchASRData();
-
   return (
     <GlobalErrorBoundary theme={theme}>
       <ThemeContext.Provider value={theme}>
@@ -301,6 +298,9 @@ function MainAppContent({
   setTheme: (theme: "light" | "dark") => void;
   syncThemeFromExternal: (theme: "light" | "dark") => void;
 }) {
+  // Initiate global data fetching inside GlobalErrorBoundary so boot errors never leave #root empty
+  useFetchASRData();
+
   const isLoading = useDataStore((s) => s.isLoading);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
   const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);

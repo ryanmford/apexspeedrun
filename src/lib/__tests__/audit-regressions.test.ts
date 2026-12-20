@@ -839,6 +839,31 @@ describe("[SPEED-091] Cross-ecosystem audit parity: frame-ancestors HTTP CSP, 5m
       expect(fs.statSync(p).size).toBeGreaterThan(10_000);
     }
   });
+
+  it("guards pre-hydration splash against permanent hangs and stubs /@vite/client WebSockets when DISABLE_HMR=true", () => {
+    const indexHtml = readRepoFile("index.html");
+    expect(indexHtml).toContain("window.__asrMarkMounted");
+    expect(indexHtml).toContain("asr_boot_recover_ts");
+    expect(indexHtml).toContain("clearStaleWorkersAndCaches");
+    expect(indexHtml).toContain("data-asr-boot-fallback");
+
+    const mainTsx = readRepoFile("src/main.tsx");
+    expect(mainTsx).toContain("__asrMarkMounted?.()");
+    expect(mainTsx).toContain('removeAttribute("data-asr-boot-fallback")');
+
+    const appTsx = readRepoFile("src/App.tsx");
+    const appExportIdx = appTsx.indexOf("export default function App()");
+    const mainContentIdx = appTsx.indexOf("function MainAppContent(");
+    const fetchHookIdx = appTsx.indexOf("useFetchASRData();");
+    expect(appExportIdx).toBeGreaterThan(-1);
+    expect(mainContentIdx).toBeGreaterThan(appExportIdx);
+    expect(fetchHookIdx).toBeGreaterThan(mainContentIdx);
+
+    const viteCfg = readRepoFile("vite.config.ts");
+    expect(viteCfg).toContain("NO_WS_VITE_CLIENT_SHIM");
+    expect(viteCfg).toContain("reqPath === '/@vite/client'");
+    expect(viteCfg).toContain("hmrDisabled ? { ws: false } : {}");
+  });
 });
 
 
