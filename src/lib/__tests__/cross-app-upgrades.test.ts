@@ -585,5 +585,54 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("validates every hardcoded base64 data: URI across src/ and index.html has RFC-4648 mod-4 length and intact PNG IHDR..IEND chunks", () => {
+    const targets: string[] = [path.join(ROOT, "index.html")];
+    const collect = (dir: string) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) collect(full);
+        else if (/\.(ts|tsx|css|html)$/.test(ent.name)) targets.push(full);
+      }
+    };
+    collect(path.join(ROOT, "src"));
+
+    let checkedCount = 0;
+    const dataUriRe = /data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)/g;
+    for (const filePath of targets) {
+      const content = fs.readFileSync(filePath, "utf8");
+      let match: RegExpExecArray | null;
+      while ((match = dataUriRe.exec(content)) !== null) {
+        checkedCount++;
+        const mime = match[1];
+        const b64 = match[2];
+        expect(
+          b64.length % 4,
+          `Invalid base64 length (${b64.length}) in ${path.relative(ROOT, filePath)} — triggers net::ERR_INVALID_URL in Chromium`,
+        ).toBe(0);
+        expect(b64).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+
+        if (mime === "image/png") {
+          const buf = Buffer.from(b64, "base64");
+          expect(buf.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+          let offset = 8;
+          const chunkTypes: string[] = [];
+          while (offset + 8 <= buf.length) {
+            const chunkLen = buf.readUInt32BE(offset);
+            const chunkType = buf
+              .subarray(offset + 4, offset + 8)
+              .toString("ascii");
+            chunkTypes.push(chunkType);
+            offset += 12 + chunkLen;
+          }
+          expect(offset).toBe(buf.length);
+          expect(chunkTypes[0]).toBe("IHDR");
+          expect(chunkTypes[chunkTypes.length - 1]).toBe("IEND");
+        }
+      }
+    }
+    expect(checkedCount).toBeGreaterThanOrEqual(1);
+  });
 });
+
 

@@ -324,14 +324,16 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
   page.on("console", (msg) => {
     if (msg.type() === "error") {
       const txt = msg.text();
+      const locUrl = msg.location()?.url || "";
+      const combined = locUrl ? `${txt} (${locUrl.slice(0, 140)})` : txt;
       if (
         /mapbox|webgl|failed to load resource.*(?:tiles|api\/snapshot|snapshot-directory|fonts\.g|404)|status of 404/i.test(
-          txt,
+          combined,
         )
       ) {
         return;
       }
-      consoleErrors.push(txt);
+      consoleErrors.push(combined);
     }
   });
   page.on("pageerror", (err) => {
