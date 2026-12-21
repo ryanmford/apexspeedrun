@@ -20,6 +20,7 @@ import {
   createSlug,
   forwardStoredUtms,
   getCourseTierConfig,
+  trackEvent,
 } from "../../../lib/asr-utils";
 import type {
   NearbyCoursePin,
@@ -1307,7 +1308,13 @@ export function SubmitCourseForm({
                 href={skoolAuditUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => void handleCopyFallbackTemplate()}
+                onClick={() => {
+                  trackEvent("outbound_click", {
+                    link_url: skoolAuditUrl,
+                    link_type: "submit_course_skool_fallback",
+                  });
+                  void handleCopyFallbackTemplate();
+                }}
                 className="min-h-[40px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5"
               >
                 <span>Post in Skool</span>

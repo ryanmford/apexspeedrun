@@ -41,9 +41,14 @@ import {
   sanitizeExternalUrl,
   scrollToTopSmooth,
   copyTextWithFallback,
+  trackEvent,
   type CourseRatingTierId,
 } from "../../lib/asr-utils";
-import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
+import { appendEcosystemUtm } from "../../lib/promo-policy";
+import {
+  MAX_REALISTIC_SESSION_SPEEDUP,
+  computePinnedAthleteCourseRadar,
+} from "../../lib/asr-simulation";
 import {
   buildCourseChallengeUrl,
   parseChallengeParams,
@@ -1254,7 +1259,7 @@ export const CourseDetails = React.memo(
               ? Math.max(0, (nextRankPts - myPts) / radar.currentCourses)
               : 0;
           isNextRankRealistic =
-            nextRankTime >= myTime * 0.85 - 1e-4 &&
+            nextRankTime >= myTime * (1 - MAX_REALISTIC_SESSION_SPEEDUP) - 1e-4 &&
             nextRankPts <= radar.personalCeilingPts + 0.5;
         }
         return {
@@ -2040,6 +2045,12 @@ export const CourseDetails = React.memo(
                 href={safeBountyUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() =>
+                  trackEvent("outbound_click", {
+                    link_url: safeBountyUrl,
+                    link_type: "bounty_pool",
+                  })
+                }
                 className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-400 shrink-0"
               >
                 <span>Bounty Pool</span>
@@ -2100,8 +2111,8 @@ export const CourseDetails = React.memo(
                 pinnedCourseStatus.isNextRankRealistic &&
                 pinnedCourseStatus.nextRankLqGain > 0.004
                   ? `Beat ${pinnedCourseStatus.nextRankTime.toFixed(2)} · +${pinnedCourseStatus.nextRankLqGain.toFixed(2)} LQ`
-                  : pinnedCourseStatus.boostTarget.realisticBasis === "cap15"
-                    ? `Trim 15% (${pinnedCourseStatus.boostTarget.realisticTargetTime.toFixed(2)}) · +${pinnedCourseStatus.boostTarget.realisticLqGain.toFixed(2)} LQ`
+                  : pinnedCourseStatus.boostTarget.realisticBasis === "cap10"
+                    ? `Trim 10% (${pinnedCourseStatus.boostTarget.realisticTargetTime.toFixed(2)}) · +${pinnedCourseStatus.boostTarget.realisticLqGain.toFixed(2)} LQ`
                     : pinnedCourseStatus.boostTarget.realisticBasis === "cr"
                       ? `CR ${pinnedCourseStatus.boostTarget.realisticTargetTime.toFixed(2)} · +${pinnedCourseStatus.boostTarget.realisticLqGain.toFixed(2)} LQ`
                       : `Avg ${pinnedCourseStatus.boostTarget.realisticTargetTime.toFixed(2)} · +${pinnedCourseStatus.boostTarget.realisticLqGain.toFixed(2)} LQ`}
@@ -2467,6 +2478,12 @@ export const CourseDetails = React.memo(
                           href={safeSetterTipUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() =>
+                            trackEvent("outbound_click", {
+                              link_url: safeSetterTipUrl,
+                              link_type: "tip_setter",
+                            })
+                          }
                           className={cn(
                             "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                             isDark
@@ -2526,37 +2543,54 @@ export const CourseDetails = React.memo(
               </InspectorDisclosure>
 
               {/* Cross-Ecosystem Spot Deep-Link (mirrors Apex Skill Run) */}
-              <a
-                href={buildSisterAppUrl(CONFIG.LINKS.APW, {
-                  path: buildApwEntityPath("course", courseSlug, {
-                    name: courseDisplayName,
+              {(() => {
+                const courseApwUrl = appendEcosystemUtm(
+                  buildSisterAppUrl(CONFIG.LINKS.APW, {
+                    path: buildApwEntityPath("course", courseSlug, {
+                      name: courseDisplayName,
+                    }),
+                    theme,
+                    forwardUtms: false,
                   }),
-                  theme,
-                  forwardUtms: false,
-                })}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={cn(
-                  "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                  isDark
-                    ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-white/30 hover:text-white"
-                    : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-zinc-900/30 hover:text-zinc-950",
-                )}
-              >
-                <span className="inline-flex items-center gap-2 truncate">
-                  <Globe
-                    size={14}
+                  "course_apw_card",
+                  "apw",
+                  "course",
+                );
+                return (
+                  <a
+                    href={courseApwUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent("outbound_click", {
+                        link_url: courseApwUrl,
+                        link_type: "course_apw_card",
+                        promo_scope: "course",
+                      })
+                    }
                     className={cn(
-                      "shrink-0",
-                      isDark ? "text-zinc-300" : "text-zinc-700",
+                      "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      isDark
+                        ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-white/30 hover:text-white"
+                        : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-zinc-900/30 hover:text-zinc-950",
                     )}
-                  />
-                  <span className="truncate">
-                    Explore Spot on Apex Parkour World
-                  </span>
-                </span>
-                <ArrowUpRight size={14} className="opacity-60 shrink-0" />
-              </a>
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <Globe
+                        size={14}
+                        className={cn(
+                          "shrink-0",
+                          isDark ? "text-zinc-300" : "text-zinc-700",
+                        )}
+                      />
+                      <span className="truncate">
+                        Open Spot on Apex Parkour World
+                      </span>
+                    </span>
+                    <ArrowUpRight size={14} className="opacity-60 shrink-0" />
+                  </a>
+                );
+              })()}
 
             </InspectorTabContainer>
           )}
@@ -2566,6 +2600,7 @@ export const CourseDetails = React.memo(
             {!hasPaidSponsor && (
               <AdoptCourseStrip
                 courseName={courseDisplayName}
+                locationLabel={locationLabel}
                 theme={theme}
               />
             )}
@@ -2579,6 +2614,7 @@ export const CourseDetails = React.memo(
               entityState={meta.stateProv}
               entityLocation={locationLabel}
               hasPaidSponsor={hasPaidSponsor}
+              runCount={allCourseRuns.length}
               theme={theme}
             />
           </div>

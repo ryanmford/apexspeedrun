@@ -16,6 +16,7 @@ import {
   resolvePlayerCountries,
   robustSort,
 } from "./asr-utils.ts";
+import { computeDistanceKm } from "./geo-utils.ts";
 
 const toTimestamp = (d?: Date | string): number => {
   if (!d) return Infinity;
@@ -364,9 +365,9 @@ export function computeSimulatedGlobalImpact(
   );
 }
 
-export const MAX_REALISTIC_SESSION_SPEEDUP = 0.15;
+export const MAX_REALISTIC_SESSION_SPEEDUP = 0.1;
 
-export type RealisticBoostBasis = "avg" | "cap15" | "cr";
+export type RealisticBoostBasis = "avg" | "cap10" | "cr";
 
 export interface CourseBoostTarget {
   courseName: string;
@@ -545,13 +546,14 @@ export function computePinnedAthleteCourseRadar(params: {
         ? Math.max(0, (100 - currentPts) / currentCourses)
         : 0;
 
-    // Personal-pace realistic target: anchor to matching the athlete's own proven
-    // average LQ, clamped so a single-session target never demands >15% speedup.
-    // For single-course athletes (where avg === their only run), target up to -15%.
+    // Personal-pace realistic target:
+    // - Multi-course athletes below their average target getting back to their own
+    //   proven average LQ as the first milestone (even if that requires >10% faster).
+    // - Single-course athletes (where avg === their only run) cap at -10%.
     const minSessionTime = time * (1 - MAX_REALISTIC_SESSION_SPEEDUP);
     const realisticTargetTime =
       currentCourses > 1
-        ? Math.max(crTime, targetTimeForAvg, minSessionTime)
+        ? Math.max(crTime, targetTimeForAvg)
         : Math.max(crTime, minSessionTime);
     const realisticTargetPts =
       crTime > 0
@@ -565,8 +567,8 @@ export function computePinnedAthleteCourseRadar(params: {
     const realisticBasis: RealisticBoostBasis =
       realisticTargetTime <= crTime + 1e-4
         ? "cr"
-        : currentCourses <= 1 || minSessionTime > targetTimeForAvg + 1e-4
-          ? "cap15"
+        : currentCourses <= 1
+          ? "cap10"
           : "avg";
 
     boostTargets[courseKey] = {
@@ -607,6 +609,212 @@ export function computePinnedAthleteCourseRadar(params: {
     personalCeilingPts,
     boostTargets,
     sortedBoostTargets,
+  };
+}
+
+export type OpportunityLocationSource =
+  | "nearby"
+  | "home_city"
+  | "home_country"
+  | "global";
+
+export interface OpportunitySelection {
+  target: CourseBoostTarget | null;
+  source: OpportunityLocationSource;
+  course?: CourseData;
+  distanceKm?: number;
+  approximate?: boolean;
+  regionLabel?: string;
+}
+
+const DEFAULT_LOCAL_OPPORTUNITY_RADIUS_KM = 150;
+
+function resolveCourseCityAndCountry(course?: CourseData): {
+  cityKey: string;
+  cityLabel: string;
+  countryKey: string;
+  countryLabel: string;
+} {
+  const rawCity = String(course?.city || "").trim();
+  const rawCountry = String(course?.country || "").trim();
+  const countryKey = rawCountry ? normalizeCountryKey(rawCountry) : "";
+  const cityKey =
+    rawCity && rawCity.toUpperCase() !== "UNKNOWN"
+      ? `${rawCity.toLowerCase()}|${countryKey}`
+      : "";
+  return {
+    cityKey,
+    cityLabel: rawCity && rawCity.toUpperCase() !== "UNKNOWN" ? rawCity : "",
+    countryKey:
+      countryKey && countryKey !== "UNKNOWN" ? countryKey : "",
+    countryLabel:
+      rawCountry && rawCountry.toUpperCase() !== "UNKNOWN" ? rawCountry : "",
+  };
+}
+
+export function selectBestOpportunityCourse(params: {
+  boostTargets: Record<string, CourseBoostTarget>;
+  sortedBoostTargets: CourseBoostTarget[];
+  performances: PlayerPerformance[];
+  courses?: CourseData[];
+  courseMap?: Record<string, CourseData>;
+  coords?: [number, number] | null;
+  approximateCoords?: boolean;
+  localRadiusKm?: number;
+}): OpportunitySelection {
+  const {
+    boostTargets,
+    sortedBoostTargets,
+    performances,
+    courses = [],
+    courseMap = {},
+    coords = null,
+    approximateCoords = false,
+    localRadiusKm = DEFAULT_LOCAL_OPPORTUNITY_RADIUS_KM,
+  } = params;
+
+  if (sortedBoostTargets.length === 0) {
+    return { target: null, source: "global" };
+  }
+
+  const lookupCourse = (name: string): CourseData | undefined => {
+    const upper = String(name || "").trim().toUpperCase();
+    if (!upper) return undefined;
+    return (
+      courseMap[upper] ||
+      courses.find((c) => c?.name?.trim().toUpperCase() === upper)
+    );
+  };
+
+  // Tier 1: Live GPS or cached anchor — best realistic LQ gain within local radius
+  if (
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1])
+  ) {
+    const localCandidates: Array<{
+      target: CourseBoostTarget;
+      course: CourseData;
+      distanceKm: number;
+    }> = [];
+    for (const target of sortedBoostTargets) {
+      const course = lookupCourse(target.courseName);
+      if (!course?.parsedCoords) continue;
+      const dist = computeDistanceKm(coords, course.parsedCoords);
+      if (Number.isFinite(dist) && dist <= localRadiusKm) {
+        localCandidates.push({ target, course, distanceKm: dist });
+      }
+    }
+    if (localCandidates.length > 0) {
+      localCandidates.sort((a, b) => {
+        if (Math.abs(b.target.realisticLqGain - a.target.realisticLqGain) > 0.0001) {
+          return b.target.realisticLqGain - a.target.realisticLqGain;
+        }
+        return a.distanceKm - b.distanceKm;
+      });
+      const best = localCandidates[0];
+      const geo = resolveCourseCityAndCountry(best.course);
+      return {
+        target: best.target,
+        source: "nearby",
+        course: best.course,
+        distanceKm: best.distanceKm,
+        approximate: approximateCoords,
+        regionLabel: geo.cityLabel || geo.countryLabel || undefined,
+      };
+    }
+  }
+
+  // Tier 2: Most-completed region fallback (city first, then country)
+  const cityCounts = new Map<string, { count: number; label: string }>();
+  const countryCounts = new Map<string, { count: number; label: string }>();
+  const seenCompleted = new Set<string>();
+  for (const perf of performances || []) {
+    const upper = String(perf?.label || perf?.course || "")
+      .trim()
+      .toUpperCase();
+    if (!upper || seenCompleted.has(upper)) continue;
+    seenCompleted.add(upper);
+    const course = lookupCourse(upper);
+    if (!course) continue;
+    const geo = resolveCourseCityAndCountry(course);
+    if (geo.cityKey) {
+      const prev = cityCounts.get(geo.cityKey);
+      cityCounts.set(geo.cityKey, {
+        count: (prev?.count || 0) + 1,
+        label: prev?.label || geo.cityLabel,
+      });
+    }
+    if (geo.countryKey) {
+      const prev = countryCounts.get(geo.countryKey);
+      countryCounts.set(geo.countryKey, {
+        count: (prev?.count || 0) + 1,
+        label: prev?.label || geo.countryLabel,
+      });
+    }
+  }
+
+  const boostByCity = new Map<string, CourseBoostTarget[]>();
+  const boostByCountry = new Map<string, CourseBoostTarget[]>();
+  for (const target of sortedBoostTargets) {
+    const course = lookupCourse(target.courseName);
+    if (!course) continue;
+    const geo = resolveCourseCityAndCountry(course);
+    if (geo.cityKey) {
+      const list = boostByCity.get(geo.cityKey) || [];
+      list.push(target);
+      boostByCity.set(geo.cityKey, list);
+    }
+    if (geo.countryKey) {
+      const list = boostByCountry.get(geo.countryKey) || [];
+      list.push(target);
+      boostByCountry.set(geo.countryKey, list);
+    }
+  }
+
+  const rankedCities = Array.from(cityCounts.entries()).sort(
+    (a, b) => b[1].count - a[1].count,
+  );
+  for (const [cityKey, meta] of rankedCities) {
+    if (meta.count < 2 && rankedCities[0][1].count >= 2) break;
+    const list = boostByCity.get(cityKey);
+    if (list && list.length > 0) {
+      const best = list[0];
+      return {
+        target: best,
+        source: "home_city",
+        course: lookupCourse(best.courseName),
+        regionLabel: meta.label,
+      };
+    }
+  }
+
+  const rankedCountries = Array.from(countryCounts.entries()).sort(
+    (a, b) => b[1].count - a[1].count,
+  );
+  for (const [countryKey, meta] of rankedCountries) {
+    const list = boostByCountry.get(countryKey);
+    if (list && list.length > 0) {
+      const best = list[0];
+      return {
+        target: best,
+        source: "home_country",
+        course: lookupCourse(best.courseName),
+        regionLabel: meta.label,
+      };
+    }
+  }
+
+  // Tier 3: Global top realistic boost target
+  const top = sortedBoostTargets[0];
+  const topCourse = lookupCourse(top.courseName) || lookupCourse(boostTargets[top.courseKey]?.courseName || "");
+  const topGeo = resolveCourseCityAndCountry(topCourse);
+  return {
+    target: top,
+    source: "global",
+    course: topCourse,
+    regionLabel: topGeo.cityLabel || topGeo.countryLabel || undefined,
   };
 }
 

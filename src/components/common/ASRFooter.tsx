@@ -1,10 +1,11 @@
 import React, { useContext, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import {
-  Link2,
+  BookOpen,
   ArrowUpRight,
 } from "lucide-react";
-import { CONFIG, buildSisterAppUrl, cn } from "../../lib/asr-utils";
+import { CONFIG, buildSisterAppUrl, cn, trackEvent } from "../../lib/asr-utils";
+import { appendEcosystemUtm } from "../../lib/promo-policy";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { ThemeContext } from "../../theme-context";
 import { useDataStore } from "../../store/useDataStore";
@@ -147,6 +148,12 @@ export const ASRFooter = React.memo(() => {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Speed Run Instagram"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.INSTAGRAM,
+                  link_type: "footer_instagram",
+                })
+              }
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <InstagramIcon size={20} className="w-5 h-5" />
@@ -156,47 +163,135 @@ export const ASRFooter = React.memo(() => {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Movement YouTube"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.YOUTUBE,
+                  link_type: "footer_youtube",
+                })
+              }
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <YoutubeIcon size={20} className="w-5 h-5" />
             </a>
-            <a
-              href={CONFIG.LINKS.BEACONS}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Apex Speed Run Links"
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-            >
-              <Link2 className="w-5 h-5" />
-            </a>
+            {(() => {
+              const substackUrl = appendEcosystemUtm(
+                CONFIG.LINKS.SUBSTACK,
+                "footer",
+                "apex-blog",
+              );
+              return (
+                <a
+                  href={substackUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Apex Movement Substack"
+                  onClick={() =>
+                    trackEvent("outbound_click", {
+                      link_url: substackUrl,
+                      link_type: "footer_substack",
+                    })
+                  }
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                >
+                  <BookOpen className="w-5 h-5" />
+                </a>
+              );
+            })()}
           </div>
 
           {/* Apex Network Ecosystem Cross-Links */}
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-bold tracking-widest uppercase">
-            <a
-              href={buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, { theme })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-            >
-              Apex Skill Run <ArrowUpRight className="w-3 h-3 opacity-60" />
-            </a>
-            <a
-              href={buildSisterAppUrl(CONFIG.LINKS.APW, { theme })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-            >
-              Apex Parkour World <ArrowUpRight className="w-3 h-3 opacity-60" />
-            </a>
-            <a
-              href={buildSisterAppUrl(CONFIG.LINKS.HQ, { theme })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-            >
-              Apex Movement CO <ArrowUpRight className="w-3 h-3 opacity-60" />
-            </a>
+            {(() => {
+              const skillRunUrl = appendEcosystemUtm(
+                buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
+                  theme,
+                  forwardUtms: false,
+                }),
+                "footer",
+                "skill-run",
+              );
+              const apwUrl = appendEcosystemUtm(
+                buildSisterAppUrl(CONFIG.LINKS.APW, {
+                  theme,
+                  forwardUtms: false,
+                }),
+                "footer",
+                "apw",
+              );
+              const hqUrl = appendEcosystemUtm(
+                buildSisterAppUrl(CONFIG.LINKS.HQ, {
+                  theme,
+                  forwardUtms: false,
+                }),
+                "footer",
+                "apex-co",
+              );
+              const shopUrl = appendEcosystemUtm(
+                CONFIG.LINKS.SHOP,
+                "footer",
+                "apex-merch",
+              );
+              return (
+                <>
+                  <a
+                    href={skillRunUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent("outbound_click", {
+                        link_url: skillRunUrl,
+                        link_type: "footer_skill_run",
+                      })
+                    }
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    Apex Skill Run <ArrowUpRight className="w-3 h-3 opacity-60" />
+                  </a>
+                  <a
+                    href={apwUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent("outbound_click", {
+                        link_url: apwUrl,
+                        link_type: "footer_apw",
+                      })
+                    }
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    Apex Parkour World <ArrowUpRight className="w-3 h-3 opacity-60" />
+                  </a>
+                  <a
+                    href={hqUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent("outbound_click", {
+                        link_url: hqUrl,
+                        link_type: "footer_hq",
+                      })
+                    }
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    Apex Movement CO <ArrowUpRight className="w-3 h-3 opacity-60" />
+                  </a>
+                  <a
+                    href={shopUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      trackEvent("outbound_click", {
+                        link_url: shopUrl,
+                        link_type: "footer_shop",
+                      })
+                    }
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    Shop <ArrowUpRight className="w-3 h-3 opacity-60" />
+                  </a>
+                </>
+              );
+            })()}
           </div>
 
           <div className="flex items-center justify-center gap-2 sm:gap-4 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase shrink-0 whitespace-nowrap">

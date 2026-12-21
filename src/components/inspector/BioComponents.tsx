@@ -76,6 +76,7 @@ export const BioRow = React.memo(
           href={href}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={onClick}
           className="block h-full transition-transform active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-xl"
         >
           {content}

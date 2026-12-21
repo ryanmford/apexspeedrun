@@ -788,6 +788,7 @@ export const RegionDetails = React.memo(
               entityName={region.name}
               entityCountry={potentialCountry}
               entityLocation={region.name}
+              courseCount={sortedRegionalCourses.length}
               theme={theme}
             />
           </div>

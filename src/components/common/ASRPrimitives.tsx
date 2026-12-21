@@ -9,19 +9,19 @@ import React, {
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
+  BookOpen,
   Building2,
+  MapPin,
   Network,
   ArrowUp,
   ArrowDown,
   ChevronDown,
   Check,
   Plus,
-  Waypoints,
   Zap,
   Globe,
   TrendingUp,
   ShoppingBag,
-  Compass,
 } from "lucide-react";
 import { ACTIVE_SEASON_LABEL, cn, trackEvent } from "../../lib/asr-utils";
 import {
@@ -38,6 +38,7 @@ import {
   type StatContext,
 } from "../../lib/stat-definitions";
 import { useAppStore } from "../../store/useAppStore";
+import { YoutubeIcon } from "./SocialIcons";
 
 export { InstagramIcon, YoutubeIcon } from "./SocialIcons";
 
@@ -488,7 +489,8 @@ export interface CompactPromoFooterProps {
   entityState?: string;
   entityLocation?: string;
   hasPaidSponsor?: boolean;
-  isCertifiedSetter?: boolean;
+  runCount?: number;
+  courseCount?: number;
   onSubmitRun?: () => void;
   theme: "light" | "dark";
   className?: string;
@@ -496,14 +498,15 @@ export interface CompactPromoFooterProps {
 
 const PROMO_ICON_MAP: Record<PromoIconName, React.ReactNode> = {
   plus: <Plus size={16} strokeWidth={2.5} className="text-zinc-900 dark:text-white" />,
+  "map-pin": <MapPin size={15} />,
   network: <Network size={15} />,
-  waypoints: <Waypoints size={15} />,
+  "book-open": <BookOpen size={15} />,
+  youtube: <YoutubeIcon size={15} />,
   zap: <Zap size={15} />,
   globe: <Globe size={15} />,
   "trending-up": <TrendingUp size={15} />,
   building: <Building2 size={15} />,
   "shopping-bag": <ShoppingBag size={15} />,
-  compass: <Compass size={15} />,
 };
 
 const PROMO_ACCENT_STYLES: Record<
@@ -545,15 +548,17 @@ const PROMO_ACCENT_STYLES: Record<
 export const AdoptCourseStrip = React.memo(
   ({
     courseName,
+    locationLabel,
     theme,
     className,
   }: {
     courseName?: string;
+    locationLabel?: string;
     theme: "light" | "dark";
     className?: string;
   }) => {
     const isDark = theme === "dark";
-    const href = getAdoptCourseHref(courseName);
+    const href = getAdoptCourseHref(courseName, locationLabel);
     return (
       <a
         href={href}
@@ -586,7 +591,7 @@ export const AdoptCourseStrip = React.memo(
             Adopt This Course
           </span>
           <span className="hidden sm:inline text-[11px] opacity-55 truncate">
-            · Fund upkeep &amp; showcase your brand
+            · Put your brand on this line
           </span>
         </div>
         <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 inline-flex items-center gap-1 shrink-0">
@@ -608,7 +613,8 @@ const CompactPromoFooterInner = React.memo(
     entityState,
     entityLocation,
     hasPaidSponsor,
-    isCertifiedSetter,
+    runCount,
+    courseCount,
     onSubmitRun,
     theme,
     className,
@@ -630,7 +636,8 @@ const CompactPromoFooterInner = React.memo(
           entityLocation,
           userLocation,
           hasPaidSponsor,
-          isCertifiedSetter,
+          runCount,
+          courseCount,
         }).id,
     );
 
@@ -646,7 +653,8 @@ const CompactPromoFooterInner = React.memo(
         entityLocation,
         userLocation,
         hasPaidSponsor,
-        isCertifiedSetter,
+        runCount,
+        courseCount,
       });
       return eligible.find((p) => p.id === chosenId) || eligible[0];
     }, [
@@ -661,7 +669,8 @@ const CompactPromoFooterInner = React.memo(
       entityLocation,
       userLocation,
       hasPaidSponsor,
-      isCertifiedSetter,
+      runCount,
+      courseCount,
     ]);
 
     if (!promo) return null;
@@ -719,7 +728,7 @@ const CompactPromoFooterInner = React.memo(
       </>
     );
 
-    if (promo.action === "submit") {
+    if (promo.action === "submit" || promo.action === "submit-course") {
       return (
         <button
           type="button"
@@ -728,8 +737,20 @@ const CompactPromoFooterInner = React.memo(
               promo_id: promo.id,
               promo_scope: scope,
             });
-            if (onSubmitRun) {
+            if (promo.action === "submit-course") {
+              openSubmitModal({
+                mode: "course",
+                ...(entityKind === "region" && entityName
+                  ? { prefillCity: entityName }
+                  : {}),
+                ...(entityLocation || entityCountry
+                  ? { location: entityLocation || entityCountry }
+                  : {}),
+              });
+            } else if (onSubmitRun) {
               onSubmitRun();
+            } else if (entityKind === "course" && entityName) {
+              openSubmitModal({ mode: "run", courseName: entityName });
             } else {
               openSubmitModal();
             }

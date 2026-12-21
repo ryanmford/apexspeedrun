@@ -93,9 +93,9 @@ export interface NextRankUpTarget {
 /**
  * Computes a realistic time-to-shave target on a boost course to overtake the next
  * player ahead on the global leaderboard. Overtaking the rival is only marked
- * achievable in one session when it stays within both the 15% single-session speedup
+ * achievable in one session when it stays within both the 10% single-session speedup
  * cap and the athlete's proven personal LQ ceiling; otherwise it returns their
- * realistic next step (match own avg, trim 15%, or hit CR only when within reach).
+ * realistic next step (match own avg, trim 10%, or hit CR only when within reach).
  */
 export function computeNextRankUpPlan(params: {
   playerRank: number | string | undefined;
@@ -244,7 +244,7 @@ export function computeNextRankUpPlan(params: {
     boostTarget.currentTime - fallbackTargetTime,
   );
   const fallbackBasis: RealisticBoostBasis =
-    fallbackTargetTime <= boostTarget.crTime + 1e-4 ? "cr" : "cap15";
+    fallbackTargetTime <= boostTarget.crTime + 1e-4 ? "cr" : "cap10";
 
   return {
     targetRank: nextAhead.rank,

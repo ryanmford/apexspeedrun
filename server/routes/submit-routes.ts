@@ -5,7 +5,12 @@ import {
   resolveTrustedRequestOrigin,
   isPrivateOrLoopbackHost,
 } from "../../src/lib/server-utils.ts";
-import { fixCountryEntity, getCourseRating } from "../../src/lib/asr-utils.ts";
+import {
+  INAUGURAL_SEASON_YEAR,
+  fixCountryEntity,
+  getCourseRating,
+  resolveActiveSeasonYear,
+} from "../../src/lib/asr-utils.ts";
 import {
   getDirectUploadCapabilities,
   getConfiguredUploadPublicOrigin,
@@ -82,6 +87,17 @@ const CHUNK_RELAY_SECRET = (() => {
 })();
 const CHUNK_RELAY_TTL_MS = 60 * 60_000;
 
+function resolveEventYear(isoDate: string): string {
+  const yearStr = isoDate.slice(0, 4);
+  const yearNum = parseInt(yearStr, 10);
+  const activeYear = resolveActiveSeasonYear();
+  return Number.isFinite(yearNum) &&
+    yearNum >= INAUGURAL_SEASON_YEAR &&
+    yearNum <= activeYear
+    ? yearStr
+    : "";
+}
+
 function isValidGoogleDriveUploadSessionUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -145,7 +161,7 @@ export function registerSubmitRoutes(
 ): void {
   const { isProd } = deps;
   const submitJsonParser = express.json({ limit: "64kb" });
-  const uploadChunkRawParser = express.raw({ type: "*/*", limit: "12mb" });
+  const uploadChunkRawParser = express.raw({ type: "*/*", limit: "4mb" });
 
   const allowedCorsOrigins = new Set<string>([
     "https://apexspeedrun.com",
@@ -177,13 +193,6 @@ export function registerSubmitRoutes(
       if (
         !isProd &&
         (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-      ) {
-        return true;
-      }
-      if (
-        parsed.protocol === "https:" &&
-        (parsed.hostname.endsWith(".run.app") ||
-          parsed.hostname.endsWith(".googleusercontent.com"))
       ) {
         return true;
       }
@@ -477,50 +486,59 @@ export function registerSubmitRoutes(
     }
   });
 
-  app.put(
-    "/api/submit/upload-chunk",
-    uploadChunkRawParser,
-    async (req, res) => {
-      const relayToken =
-        typeof req.headers["x-upload-relay-token"] === "string"
-          ? req.headers["x-upload-relay-token"].trim()
-          : "";
-      const targetDriveUrl = relayToken
-        ? verifyChunkRelayToken(relayToken)
-        : null;
-      if (!targetDriveUrl) {
-        const badRl = uploadInvalidRelayIpLimiter.allow(getClientIp(req));
-        if (!badRl.allowed) {
-          res.setHeader("Retry-After", String(badRl.retryAfterSec));
-          return res
-            .status(429)
-            .json({ ok: false, error: "Too many invalid upload requests." });
-        }
-        return res
-          .status(403)
-          .json({ ok: false, error: "Invalid or expired upload session." });
-      }
-      const sessionKey = crypto
-        .createHash("sha256")
-        .update(targetDriveUrl)
-        .digest("hex")
-        .slice(0, 24);
-      const rl = uploadChunkRateLimiter.allow(sessionKey);
-      if (!rl.allowed) {
-        res.setHeader("Retry-After", String(rl.retryAfterSec));
+  const verifyUploadChunkPreParser: express.RequestHandler = (req, res, next) => {
+    const relayToken =
+      typeof req.headers["x-upload-relay-token"] === "string"
+        ? req.headers["x-upload-relay-token"].trim()
+        : "";
+    const targetDriveUrl = relayToken
+      ? verifyChunkRelayToken(relayToken)
+      : null;
+    if (!targetDriveUrl) {
+      const badRl = uploadInvalidRelayIpLimiter.allow(getClientIp(req));
+      if (!badRl.allowed) {
+        res.setHeader("Retry-After", String(badRl.retryAfterSec));
         return res
           .status(429)
-          .json({ ok: false, error: "Too many upload chunks. Wait a moment." });
+          .json({ ok: false, error: "Too many invalid upload requests." });
       }
-      const contentRange =
-        typeof req.headers["content-range"] === "string"
-          ? req.headers["content-range"].trim()
-          : "";
-      if (!/^bytes (?:\d+-\d+|\*)\/\d+$/i.test(contentRange)) {
-        return res
-          .status(400)
-          .json({ ok: false, error: "Invalid Content-Range header." });
-      }
+      return res
+        .status(403)
+        .json({ ok: false, error: "Invalid or expired upload session." });
+    }
+    const sessionKey = crypto
+      .createHash("sha256")
+      .update(targetDriveUrl)
+      .digest("hex")
+      .slice(0, 24);
+    const rl = uploadChunkRateLimiter.allow(sessionKey);
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res
+        .status(429)
+        .json({ ok: false, error: "Too many upload chunks. Wait a moment." });
+    }
+    const contentRange =
+      typeof req.headers["content-range"] === "string"
+        ? req.headers["content-range"].trim()
+        : "";
+    if (!/^bytes (?:\d+-\d+|\*)\/\d+$/i.test(contentRange)) {
+      return res
+        .status(400)
+        .json({ ok: false, error: "Invalid Content-Range header." });
+    }
+    res.locals.targetDriveUrl = targetDriveUrl;
+    res.locals.uploadContentRange = contentRange;
+    return next();
+  };
+
+  app.put(
+    "/api/submit/upload-chunk",
+    verifyUploadChunkPreParser,
+    uploadChunkRawParser,
+    async (req, res) => {
+      const targetDriveUrl = String(res.locals.targetDriveUrl || "");
+      const contentRange = String(res.locals.uploadContentRange || "");
       const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       const contentType =
         typeof req.headers["content-type"] === "string"
@@ -875,7 +893,12 @@ export function registerSubmitRoutes(
     ).toUpperCase();
     const rawPlayer = sanitizeSheetCell(body.player, 80);
     const rawDivision = String(body.division || "").trim().toUpperCase();
-    const division: "M" | "F" = rawDivision === "F" ? "F" : "M";
+    if (rawDivision !== "M" && rawDivision !== "F") {
+      return res
+        .status(400)
+        .json({ ok: false, error: "Select M or F division." });
+    }
+    const division: "M" | "F" = rawDivision;
     if (!rawCourse || rawCourse.length < 2) {
       return res.status(400).json({ ok: false, error: "Select a course." });
     }
@@ -967,7 +990,7 @@ export function registerSubmitRoutes(
       player: rawPlayer,
       runTimeSec: timeCheck.seconds,
       division,
-      event: isoDate.startsWith("2026") ? "2026" : "",
+      event: resolveEventYear(isoDate),
       videoUrl: finalVideoUrl,
       filmer: sanitizeSheetCell(body.filmer, 80),
       camera: sanitizeSheetCell(body.camera, 60),
@@ -1173,7 +1196,13 @@ export function registerSubmitRoutes(
       : videoCheck.normalizedUrl;
 
     const rawDivision = String(body.division || "").trim().toUpperCase();
-    const division: "M" | "F" = rawDivision === "F" ? "F" : "M";
+    if (courseRunMode === "official" && rawDivision !== "M" && rawDivision !== "F") {
+      return res
+        .status(400)
+        .json({ ok: false, error: "Select M or F division for the featured player." });
+    }
+    const division: "M" | "F" | "" =
+      rawDivision === "M" || rawDivision === "F" ? rawDivision : "";
     const rawDate = typeof body.date === "string" ? body.date.trim() : "";
     const isoDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
       ? rawDate
@@ -1218,7 +1247,7 @@ export function registerSubmitRoutes(
       player: firstRunner,
       runTimeSec: validatedTimeSec,
       division,
-      event: isoDate.startsWith("2026") ? "2026" : "",
+      event: resolveEventYear(isoDate),
       videoUrl: finalVideoUrl,
       filmer: sanitizeSheetCell(body.filmer, 80),
       camera: sanitizeSheetCell(body.camera, 60),

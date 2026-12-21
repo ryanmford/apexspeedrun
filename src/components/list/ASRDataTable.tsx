@@ -88,6 +88,7 @@ interface MemoizedVirtualRowProps<T> {
   hoveredCourseId?: string | null;
   highlightedKey?: string | null;
   measureElement: (node: Element | null) => void;
+  scrollMargin: number;
 }
 
 const MemoizedVirtualRow = React.memo(
@@ -109,8 +110,9 @@ const MemoizedVirtualRow = React.memo(
     hoveredCourseId,
     highlightedKey,
     measureElement,
+    scrollMargin,
   }: MemoizedVirtualRowProps<Record<string, unknown>>) => {
-    const absoluteTransform = `translateY(${virtualRow.start}px)`;
+    const absoluteTransform = `translateY(${virtualRow.start - scrollMargin}px)`;
     const isDark = theme === "dark";
 
     const stats = React.useMemo(() => {
@@ -338,10 +340,43 @@ export const ASRDataTable = React.memo(
         [stableKeys],
       );
 
+      const listContainerRef = React.useRef<HTMLDivElement | null>(null);
+      const pendingCenterRafRef = React.useRef<number | null>(null);
+      const [scrollMargin, setScrollMargin] = React.useState(0);
+
+      React.useLayoutEffect(() => {
+        if (scrollElementRef) {
+          setScrollMargin(0);
+          return;
+        }
+        const updateMargin = () => {
+          const el = listContainerRef.current;
+          if (!el || typeof window === "undefined") return;
+          const next = Math.round(el.getBoundingClientRect().top + window.scrollY);
+          setScrollMargin((prev) => (Math.abs(prev - next) > 1 ? next : prev));
+        };
+        updateMargin();
+        const raf = requestAnimationFrame(updateMargin);
+        window.addEventListener("resize", updateMargin);
+        return () => {
+          cancelAnimationFrame(raf);
+          window.removeEventListener("resize", updateMargin);
+        };
+      }, [scrollElementRef, data?.length, isLoading]);
+
+      React.useEffect(() => {
+        return () => {
+          if (pendingCenterRafRef.current !== null) {
+            cancelAnimationFrame(pendingCenterRafRef.current);
+          }
+        };
+      }, []);
+
       const windowVirtualizer = useWindowVirtualizer({
         count: !scrollElementRef ? data?.length || 0 : 0,
         estimateSize,
         overscan: 6,
+        scrollMargin,
         initialRect: { width: 400, height: 640 },
         getItemKey,
       });
@@ -366,6 +401,8 @@ export const ASRDataTable = React.memo(
         ? elementVirtualizer
         : windowVirtualizer;
 
+      const activeScrollMargin = scrollElementRef ? 0 : scrollMargin;
+
       React.useImperativeHandle(
         ref,
         () => ({
@@ -373,10 +410,79 @@ export const ASRDataTable = React.memo(
             index: number,
             align: "start" | "center" | "end" | "auto" = "center",
           ) => {
-            virtualizer.scrollToIndex(index, { align });
+            if (scrollElementRef || typeof window === "undefined") {
+              virtualizer.scrollToIndex(index, { align });
+              return;
+            }
+            const el = listContainerRef.current;
+            const liveMargin = el
+              ? el.getBoundingClientRect().top + window.scrollY
+              : scrollMargin;
+            setScrollMargin((prev) =>
+              Math.abs(prev - liveMargin) > 1 ? Math.round(liveMargin) : prev,
+            );
+            const vh = window.innerHeight;
+            const headerEl = document.querySelector("header");
+            const headerRect = headerEl?.getBoundingClientRect();
+            const topInset =
+              headerRect && headerRect.bottom > 0 && headerRect.top <= 4
+                ? headerRect.bottom
+                : 0;
+            const mobileNavEl = document.querySelector(
+              'nav[aria-label="Mobile navigation"]',
+            );
+            const navRect = mobileNavEl?.getBoundingClientRect();
+            const bottomInset =
+              navRect && navRect.height > 0 && navRect.top < vh
+                ? vh - navRect.top
+                : 0;
+            const visibleCenterY = topInset + (vh - topInset - bottomInset) / 2;
+
+            const offsetResult = windowVirtualizer.getOffsetForIndex(index, "start");
+            const relOffset = offsetResult
+              ? Math.max(0, offsetResult[0] - windowVirtualizer.options.scrollMargin)
+              : index * estimateSize();
+            const estHeight = estimateSize();
+
+            let targetTop = liveMargin + relOffset;
+            if (align === "center") {
+              targetTop = liveMargin + relOffset + estHeight / 2 - visibleCenterY;
+            } else if (align === "start") {
+              targetTop = liveMargin + relOffset - topInset - 8;
+            } else if (align === "end") {
+              targetTop = liveMargin + relOffset + estHeight - (vh - bottomInset) + 8;
+            }
+
+            window.scrollTo({
+              top: Math.max(0, Math.round(targetTop)),
+              behavior: "auto",
+            });
+
+            if (pendingCenterRafRef.current !== null) {
+              cancelAnimationFrame(pendingCenterRafRef.current);
+            }
+            pendingCenterRafRef.current = requestAnimationFrame(() => {
+              pendingCenterRafRef.current = null;
+              const rowEl = listContainerRef.current?.querySelector(
+                `[data-index="${index}"]`,
+              );
+              if (!rowEl) return;
+              const rect = rowEl.getBoundingClientRect();
+              let delta = 0;
+              if (align === "center") {
+                delta = rect.top + rect.height / 2 - visibleCenterY;
+              } else if (align === "start") {
+                delta = rect.top - topInset - 8;
+              } else if (align === "end") {
+                delta = rect.bottom - (vh - bottomInset) + 8;
+              }
+              if (Math.abs(delta) > 4) {
+                window.scrollBy({ top: Math.round(delta), behavior: "auto" });
+              }
+            });
           },
         }),
-        [virtualizer],
+        [virtualizer, windowVirtualizer, scrollElementRef, scrollMargin, estimateSize],
       );
 
       const statColumns = React.useMemo(
@@ -558,6 +664,7 @@ export const ASRDataTable = React.memo(
           <div className={cn(getListFrameClass(isDark, { overflowVisible: true }), "w-full")}>
             {headerRow}
             <div
+              ref={listContainerRef}
               className={cn(
                 "overflow-hidden",
                 showRankings ? "rounded-b-2xl" : "rounded-2xl",
@@ -590,6 +697,7 @@ export const ASRDataTable = React.memo(
                     hoveredCourseId={hoveredCourseId}
                     highlightedKey={highlightedKey}
                     measureElement={virtualizer.measureElement}
+                    scrollMargin={activeScrollMargin}
                   />
                 );
               })}

@@ -1,44 +1,56 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  appendEcosystemUtm,
   appendPromoUtm,
   getAdoptCourseHref,
   getEligiblePromos,
   pickRandomPromo,
   resetLastShownPromo,
 } from "../promo-policy";
-import { isUtmForwardHost } from "../asr-utils";
+import { CONFIG, isUtmForwardHost } from "../asr-utils";
 
 describe("promo-policy", () => {
   beforeEach(() => {
     resetLastShownPromo();
   });
 
-  it("strictly restricts personal player profiles to FREE grassroots promos only", () => {
+  it("strictly restricts personal player profiles to FREE grassroots promos only and omits setter-cert", () => {
     const eligible = getEligiblePromos({
       scope: "player",
       theme: "dark",
       entityKind: "player",
       entityName: "Olof Wood",
       entitySlug: "olof-wood",
-      isCertifiedSetter: false,
     });
 
-    expect(eligible.length).toBe(3);
+    expect(eligible.length).toBe(4);
     expect(eligible.every((item) => item.tier === "free")).toBe(true);
 
     const ids = new Set(eligible.map((item) => item.id));
     expect(ids.has("submit-run")).toBe(true);
+    expect(ids.has("submit-course")).toBe(true);
     expect(ids.has("parkour-skool")).toBe(true);
-    expect(ids.has("setter-cert")).toBe(true);
-    // Skill Run & APW live permanently as compact identity rows in Bio
+    expect(ids.has("apex-blog")).toBe(true);
+    // Skill Run & APW live permanently as compact identity rows in Bio; YouTube stays off personal profiles
     expect(ids.has("skill-run")).toBe(false);
     expect(ids.has("apw")).toBe(false);
+    expect(ids.has("youtube")).toBe(false);
 
     // Paid / commercial promos must NEVER appear on personal profiles
     expect(ids.has("coach-mentorship")).toBe(false);
     expect(ids.has("apex-denver")).toBe(false);
     expect(ids.has("apex-merch")).toBe(false);
-    expect(ids.has("apex-co")).toBe(false);
+
+    // Course Setter Certification must never appear anywhere
+    expect((ids as Set<string>).has("setter-cert")).toBe(false);
+    expect((ids as Set<string>).has("apex-co")).toBe(false);
+
+    // Keep Apex Parkour Skool URL and subtitle intact
+    const skool = eligible.find((item) => item.id === "parkour-skool");
+    expect(skool?.subtitle).toBe(
+      "Free community, training programs, & live coaching calls",
+    );
+    expect(skool?.href).toContain(CONFIG.SKOOL_LINK);
 
     for (let i = 0; i < 60; i++) {
       const picked = pickRandomPromo(
@@ -55,20 +67,29 @@ describe("promo-policy", () => {
     }
   });
 
-  it("excludes Course Setter Certification on already-certified setter profiles", () => {
-    const eligible = getEligiblePromos({
-      scope: "player",
+  it("excludes Course Setter Certification across all scopes and matches HQ links for Substack & Shop", () => {
+    const coursePromos = getEligiblePromos({
+      scope: "course",
       theme: "dark",
-      entityKind: "setter",
-      entityName: "Ryan Ford",
-      entitySlug: "ryan-ford",
-      isCertifiedSetter: true,
+      entityKind: "course",
+      entityName: "C4C",
+      entitySlug: "c4c",
+      entityCountry: "USA",
+      entityState: "Colorado",
+      runCount: 12,
     });
+    expect(
+      coursePromos.some((p) => p.title.toLowerCase().includes("certification")),
+    ).toBe(false);
 
-    const ids = new Set(eligible.map((item) => item.id));
-    expect(ids.has("setter-cert")).toBe(false);
-    expect(ids.has("submit-run")).toBe(true);
-    expect(ids.has("parkour-skool")).toBe(true);
+    const blog = coursePromos.find((p) => p.id === "apex-blog");
+    expect(blog?.href).toContain("https://apexmovement.substack.com/");
+    expect(blog?.href).toContain("utm_source=apexspeedrun");
+    expect(blog?.href).toContain("utm_campaign=apex-blog");
+
+    const merch = coursePromos.find((p) => p.id === "apex-merch");
+    expect(merch?.href).toContain("https://shop.apexmovement.com/");
+    expect(merch?.href).toContain("utm_campaign=apex-merch");
   });
 
   it("geo-targets Apex Denver to Colorado/US and excludes non-US courses & self-promo", () => {
@@ -85,6 +106,20 @@ describe("promo-policy", () => {
     const denverCo = coloradoCourse.find((p) => p.id === "apex-denver");
     expect(denverCo).toBeDefined();
     expect(denverCo?.weight).toBe(3);
+    expect(denverCo?.subtitle).toBe("Train at the flagship gym in Colorado");
+
+    const texasCourse = getEligiblePromos({
+      scope: "course",
+      theme: "dark",
+      entityKind: "course",
+      entityName: "Austin Line",
+      entityCountry: "USA",
+      entityState: "Texas",
+      entityLocation: "Austin, TX, USA",
+    });
+    const denverTx = texasCourse.find((p) => p.id === "apex-denver");
+    expect(denverTx?.weight).toBe(1);
+    expect(denverTx?.subtitle).toBe("Visiting Colorado? Drop in at Apex Denver");
 
     const londonCourse = getEligiblePromos({
       scope: "course",
@@ -145,8 +180,8 @@ describe("promo-policy", () => {
     expect(denverViewerOnLondonCourse.some((p) => p.id === "apex-denver")).toBe(false);
   });
 
-  it("uses Apex Movement CO branding, links to apexmovement.co, and appends UTM tags", () => {
-    const eligible = getEligiblePromos({
+  it("handles course deduplication and contextual low-run / empty-region prompts", () => {
+    const busyCourse = getEligiblePromos({
       scope: "course",
       theme: "light",
       entityKind: "course",
@@ -154,59 +189,80 @@ describe("promo-policy", () => {
       entitySlug: "c4c",
       entityCountry: "USA",
       entityState: "Colorado",
+      runCount: 15,
     });
+    // High-run courses omit Submit a Run and APW (dedicated APW card already shown above)
+    expect(busyCourse.some((p) => p.id === "submit-run")).toBe(false);
+    expect(busyCourse.some((p) => p.id === "apw")).toBe(false);
+    expect(busyCourse.some((p) => p.id === "submit-course")).toBe(false);
 
-    // Courses omit redundant Submit a Run
-    expect(eligible.some((p) => p.id === "submit-run")).toBe(false);
-
-    const apexCo = eligible.find((p) => p.id === "apex-co");
-    expect(apexCo?.title).toBe("Apex Movement CO");
-    expect(apexCo?.href).toContain("https://apexmovement.co/");
-    expect(apexCo?.href).toContain("theme=light");
-    expect(apexCo?.href).toContain("utm_source=apexspeedrun");
-    expect(apexCo?.href).toContain("utm_medium=promo_footer");
-    expect(apexCo?.href).toContain("utm_campaign=apex-co");
-    expect(apexCo?.href).toContain("utm_content=course");
-
-    const mentorship = eligible.find((p) => p.id === "coach-mentorship");
+    const mentorship = busyCourse.find((p) => p.id === "coach-mentorship");
     expect(mentorship?.title).toBe("Apex Method Mentorship");
     expect(mentorship?.href).toContain("https://apexmovement.co/coach");
     expect(mentorship?.href).toContain("utm_campaign=coach-mentorship");
 
-    const skillRun = eligible.find((p) => p.id === "skill-run");
+    const skillRun = busyCourse.find((p) => p.id === "skill-run");
     expect(skillRun?.accent).toBe("blue");
 
-    const apw = eligible.find((p) => p.id === "apw");
-    expect(apw?.href).toContain("q=C4C");
-    expect(apw?.href).toContain("theme=light");
-    expect(apw?.href).toContain("utm_campaign=apw");
+    // Low-run course surfaces Claim the Record
+    const freshCourse = getEligiblePromos({
+      scope: "course",
+      theme: "dark",
+      entityKind: "course",
+      entityName: "New Line",
+      runCount: 0,
+    });
+    const claim = freshCourse.find((p) => p.id === "submit-run");
+    expect(claim?.title).toBe("Claim the Record");
+    expect(claim?.weight).toBe(3);
+
+    // Empty region surfaces Set a Course with high weight; non-empty region omits it
+    const emptyRegion = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      entityKind: "region",
+      entityName: "Reykjavik",
+      courseCount: 0,
+    });
+    expect(emptyRegion.find((p) => p.id === "submit-course")?.weight).toBe(4);
+
+    const populatedRegion = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      entityKind: "region",
+      entityName: "Denver",
+      courseCount: 5,
+    });
+    expect(populatedRegion.some((p) => p.id === "submit-course")).toBe(false);
   });
 
-  it("builds prefilled Adopt This Course mailto links without mutating non-http URLs", () => {
-    const mailto = getAdoptCourseHref("C4C");
-    expect(mailto).toBe(
-      "mailto:apexmovement@gmail.com?subject=Course%20Sponsorship%20Enquiry%3A%20C4C",
-    );
+  it("builds prefilled Adopt This Course mailto links with optional location without mutating non-http URLs", () => {
+    const mailto = getAdoptCourseHref("C4C", "Boulder, CO");
+    expect(mailto).toContain("mailto:apexmovement@gmail.com?");
+    expect(mailto).toContain("subject=Course%20Sponsorship%20Enquiry%3A%20C4C");
+    expect(mailto).toContain("Location%3A%20Boulder%2C%20CO");
     expect(appendPromoUtm(mailto, "adopt-course", "course")).toBe(mailto);
   });
 
-  it("avoids repeating the immediately previous promo across consecutive picks", () => {
+  it("cycles through unseen promos before repeating", () => {
     const ctx = {
-      scope: "course" as const,
+      scope: "player" as const,
       theme: "dark" as const,
-      entityCountry: "USA",
-      entityState: "Colorado",
+      entityKind: "player" as const,
     };
-    const first = pickRandomPromo(ctx, { rng: () => 0 });
-    const second = pickRandomPromo(ctx, { rng: () => 0 });
-    expect(second.id).not.toBe(first.id);
+    const seen = new Set<string>();
+    for (let i = 0; i < 4; i++) {
+      seen.add(pickRandomPromo(ctx, { rng: () => 0 }).id);
+    }
+    expect(seen.size).toBe(4);
   });
 
   it("normalizes www. across canonical Apex hosts for UTM forwarding and skips third-party hosts", () => {
     expect(isUtmForwardHost("https://www.skool.com/apexparkour")).toBe(true);
     expect(isUtmForwardHost("https://skool.com/apexparkour")).toBe(true);
     expect(isUtmForwardHost("https://www.apexmovement.co/coach")).toBe(true);
-    expect(isUtmForwardHost("https://apexmovement.com")).toBe(true);
+    expect(isUtmForwardHost("https://apexmovement.substack.com/")).toBe(true);
+    expect(isUtmForwardHost("https://shop.apexmovement.com/")).toBe(true);
     expect(isUtmForwardHost("https://www.apexskillrun.com/challenges/tivoli")).toBe(true);
     expect(isUtmForwardHost("https://apexparkourworld.com/")).toBe(true);
     expect(isUtmForwardHost("https://www.apexspeedrun.com/courses/c4c")).toBe(true);
@@ -225,8 +281,15 @@ describe("promo-policy", () => {
     expect(skoolWithUtm).toContain("utm_campaign=parkour-skool");
     expect(skoolWithUtm).toContain("utm_content=player");
 
+    const footerSubstack = appendEcosystemUtm(
+      "https://apexmovement.substack.com/",
+      "footer",
+      "apex-blog",
+    );
+    expect(footerSubstack).toContain("utm_medium=footer");
+    expect(footerSubstack).toContain("utm_campaign=apex-blog");
+
     const externalVenmo = "https://venmo.com/u/ryanmford";
     expect(appendPromoUtm(externalVenmo, "tip-setter", "course")).toBe(externalVenmo);
   });
 });
-

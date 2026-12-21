@@ -34,7 +34,9 @@ import {
   normalizeSocialUrl,
   resolveCountryEntities,
   scrollToTopSmooth,
+  trackEvent,
 } from "../../lib/asr-utils";
+import { appendEcosystemUtm } from "../../lib/promo-policy";
 import { BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
@@ -404,7 +406,10 @@ export const PlayerDetails = React.memo(
             setterLevelLabel: computedSetterLevel
               ? `SETTER LVL ${computedSetterLevel}`
               : "COURSE SETTER",
-            isCertified: Boolean(computedSetterLevel || meta?.certLevel),
+            isCertified: Boolean(
+              computedSetterLevel ||
+                (meta?.certLevel && meta.certLevel !== "NONE"),
+            ),
             sets: setterInfo?.sets || coursesSet.length,
             leads: leadCount,
             assists: assistCount,
@@ -487,7 +492,7 @@ export const PlayerDetails = React.memo(
       coursesSet.length > 0 ||
       Boolean(computedSetterLevel) ||
       Boolean(setterInfo?.sets) ||
-      Boolean(meta?.certLevel);
+      Boolean(meta?.certLevel && meta.certLevel !== "NONE");
     const showSetsTab =
       hasSetterActivity ||
       ((urlTab === "sets" || initialTab === "sets") && isPlayerHydrating);
@@ -515,14 +520,26 @@ export const PlayerDetails = React.memo(
       effectiveUiTab === "sets" || (coursesSet.length > 0 && allRuns.length === 0)
         ? "setter"
         : "player";
-    const skillRunProfileUrl = buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
-      path: buildSkillRunEntityPath(apwEntityKind, playerSlug),
-      theme,
-    });
-    const apwProfileUrl = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: buildApwEntityPath(apwEntityKind, playerSlug),
-      theme,
-    });
+    const skillRunProfileUrl = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
+        path: buildSkillRunEntityPath(apwEntityKind, playerSlug),
+        theme,
+        forwardUtms: false,
+      }),
+      "bio_row",
+      "skill-run",
+      "player",
+    );
+    const apwProfileUrl = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.APW, {
+        path: buildApwEntityPath(apwEntityKind, playerSlug),
+        theme,
+        forwardUtms: false,
+      }),
+      "bio_row",
+      "apw",
+      "player",
+    );
 
     const handleFindUnrunCourses = useCallback(() => {
       if (targetKey && pinnedPlayerKey !== targetKey) {
@@ -1674,6 +1691,13 @@ export const PlayerDetails = React.memo(
                         label="Apex Skill Run"
                         value="View Skill Profile"
                         href={skillRunProfileUrl}
+                        onClick={() =>
+                          trackEvent("outbound_click", {
+                            link_url: skillRunProfileUrl,
+                            link_type: "bio_skill_run",
+                            promo_scope: "player",
+                          })
+                        }
                       />
                       <BioRow
                         theme={theme}
@@ -1681,6 +1705,13 @@ export const PlayerDetails = React.memo(
                         label="Apex Parkour World"
                         value="View Level-Up Passport"
                         href={apwProfileUrl}
+                        onClick={() =>
+                          trackEvent("outbound_click", {
+                            link_url: apwProfileUrl,
+                            link_type: "bio_apw",
+                            promo_scope: "player",
+                          })
+                        }
                       />
                     </div>
                   </div>
@@ -1713,7 +1744,6 @@ export const PlayerDetails = React.memo(
                   entityKind={apwEntityKind}
                   entityName={meta?.name || player.name}
                   entitySlug={playerSlug}
-                  isCertifiedSetter={Boolean(computedSetterLevel)}
                   theme={theme}
                 />
               </div>

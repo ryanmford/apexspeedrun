@@ -18,8 +18,9 @@ import {
 import {
   computePinnedAthleteCourseRadar,
   MAX_REALISTIC_SESSION_SPEEDUP,
+  selectBestOpportunityCourse,
 } from "../asr-simulation";
-import type { PlayerPerformance, PlayerProfile } from "../../types";
+import type { CourseData, PlayerPerformance, PlayerProfile } from "../../types";
 
 const extractZIndex = (cls: string): number => {
   const match = cls.match(/z-\[(\d+)\]/);
@@ -190,10 +191,34 @@ describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
     { pKey: "ME", name: "Me", currentRank: 3, rating: 91.5 },
   ];
 
-  it("computes exact shave time to pass the next rival when CR gain clears the gap", () => {
-    // Gap is 1.00 LQ over 10 courses => need +10.00 course pts (80 -> 90)
-    // CR = 10.00s, currentTime = 12.50s (80 LQ), targetTime = 10/0.9 = 11.111s => shave ~1.39s
-    const plan = computeNextRankUpPlan({
+  it("computes exact shave time to pass the next rival when gain is within 10%", () => {
+    // Gap is 0.50 LQ over 10 courses => need +5.00 course pts (80 -> 85)
+    // CR = 10.00s, currentTime = 12.50s (80 LQ), targetTime = 10/0.85 = 11.765s (~5.9% faster)
+    const withinCap = computeNextRankUpPlan({
+      playerRank: 3,
+      playerRating: 92.0,
+      currentCourses: 10,
+      divisionPool: pool,
+      playerKey: "ME",
+      boostTarget: {
+        courseName: "TIVOLI 1",
+        currentTime: 12.5,
+        crTime: 10.0,
+        currentPts: 80.0,
+        lqGainToWr: 2.0,
+        timeToShaveForWr: 2.5,
+      },
+    });
+    expect(withinCap).not.toBeNull();
+    expect(withinCap!.rivalName).toBe("Bob");
+    expect(withinCap!.targetRank).toBe(2);
+    expect(withinCap!.clearsRival).toBe(true);
+    expect(withinCap!.lqGain).toBeCloseTo(0.5, 2);
+    expect(withinCap!.targetTimeSec).toBeCloseTo(11.76, 2);
+    expect(withinCap!.shaveSec).toBeCloseTo(0.74, 2);
+
+    // 1.00 LQ gap needs 11.11s (~11.1% cut) -> exceeds 10% cap, falls back to cap10 (11.25s)
+    const overCap = computeNextRankUpPlan({
       playerRank: 3,
       playerRating: 91.5,
       currentCourses: 10,
@@ -208,13 +233,10 @@ describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
         timeToShaveForWr: 2.5,
       },
     });
-    expect(plan).not.toBeNull();
-    expect(plan!.rivalName).toBe("Bob");
-    expect(plan!.targetRank).toBe(2);
-    expect(plan!.clearsRival).toBe(true);
-    expect(plan!.lqGain).toBeCloseTo(1.0, 2);
-    expect(plan!.targetTimeSec).toBeCloseTo(11.11, 2);
-    expect(plan!.shaveSec).toBeCloseTo(1.39, 2);
+    expect(overCap).not.toBeNull();
+    expect(overCap!.clearsRival).toBe(false);
+    expect(overCap!.basis).toBe("cap10");
+    expect(overCap!.targetTimeSec).toBeCloseTo(11.25, 2);
   });
 
   it("caps at CR when hitting CR alone does not fully overtake the rival", () => {
@@ -260,8 +282,8 @@ describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
       { pKey: "CASUAL", name: "Casual", currentRank: 50, rating: 52.0 },
     ];
     const perfs: PlayerPerformance[] = [
-      mkPerf("C1", 25.0, 40.0), // 10.00 CR -> needs 23% faster to match 52 avg => clamps to -15% (21.25)
-      mkPerf("C2", 21.28, 47.0), // 10.00 CR -> matches 52 avg at 19.23 (~9.6% faster)
+      mkPerf("C1", 25.0, 40.0), // 10.00 CR -> well below avg, first milestone targets avg (~19.23) even though >10% faster
+      mkPerf("C2", 21.28, 47.0), // 10.00 CR -> matches avg (~9.6% faster)
       mkPerf("C3", 19.23, 52.0),
       mkPerf("C4", 18.87, 53.0),
       mkPerf("C5", 18.52, 54.0),
@@ -290,14 +312,14 @@ describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
       courseLeaderboards: boards,
     });
 
+    expect(MAX_REALISTIC_SESSION_SPEEDUP).toBeCloseTo(0.1, 4);
     expect(radar.personalCeilingPts).toBeLessThan(60);
     const c1 = radar.boostTargets["C1"];
-    expect(c1.realisticBasis).toBe("cap15");
-    expect(c1.realisticTargetTime).toBeCloseTo(
-      25.0 * (1 - MAX_REALISTIC_SESSION_SPEEDUP),
-      2,
-    );
-    expect(c1.realisticLqGain).toBeCloseTo((47.0588 - 40.0) / 10, 2);
+    const expectedC1AvgTime = 10.0 / (radar.currentAvgLQ / 100);
+    expect(c1.realisticBasis).toBe("avg");
+    expect(c1.realisticTargetTime).toBeCloseTo(expectedC1AvgTime, 2);
+    expect(c1.realisticTargetTime).toBeLessThan(25.0 * (1 - MAX_REALISTIC_SESSION_SPEEDUP));
+    expect(c1.realisticLqGain).toBeCloseTo((radar.currentAvgLQ - 40.0) / 10, 2);
     expect(c1.realisticLqGain).toBeLessThan(c1.lqGainToWr);
 
     const c2 = radar.boostTargets["C2"];
@@ -315,12 +337,12 @@ describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
     });
     expect(plan).not.toBeNull();
     expect(plan!.clearsRival).toBe(false);
-    expect(plan!.basis).toBe("cap15");
-    expect(plan!.targetTimeSec).toBeCloseTo(21.25, 2);
+    expect(plan!.basis).toBe("avg");
+    expect(plan!.targetTimeSec).toBeCloseTo(expectedC1AvgTime, 2);
     expect(plan!.lqGain).toBeCloseTo(c1.realisticLqGain, 2);
   });
 
-  it("handles single-course athletes with a realistic 15% speedup target instead of 0 gain", () => {
+  it("handles single-course athletes with a realistic 10% speedup target instead of 0 gain", () => {
     const radar = computePinnedAthleteCourseRadar({
       player: { pKey: "NEW", name: "Newbie", gender: "M", rating: 50, courses: 1 } as PlayerProfile,
       performances: [
@@ -338,9 +360,9 @@ describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
     });
     expect(radar.sortedBoostTargets).toHaveLength(1);
     const t = radar.sortedBoostTargets[0];
-    expect(t.realisticBasis).toBe("cap15");
-    expect(t.realisticTargetTime).toBeCloseTo(17.0, 2);
-    expect(t.realisticLqGain).toBeGreaterThan(8);
+    expect(t.realisticBasis).toBe("cap10");
+    expect(t.realisticTargetTime).toBeCloseTo(18.0, 2);
+    expect(t.realisticLqGain).toBeCloseTo(5.56, 2);
   });
 
   it("returns null for #1 ranked or unranked players", () => {
@@ -363,3 +385,120 @@ describe("computeNextRankUpPlan exact seconds-to-shave targeting", () => {
     ).toBeNull();
   });
 });
+
+describe("selectBestOpportunityCourse location awareness", () => {
+  const mkCourse = (
+    name: string,
+    city: string,
+    country: string,
+    parsedCoords: [number, number],
+  ): CourseData =>
+    ({
+      name,
+      city,
+      country,
+      parsedCoords,
+    }) as CourseData;
+
+  const oahuCourse = mkCourse("HONOLULU WALL", "Honolulu", "USA", [21.3069, -157.8583]);
+  const phxCourse = mkCourse("HANCE 1", "Phoenix", "USA", [33.4628, -112.073]);
+  const boulderA = mkCourse("BOULDER A", "Boulder", "USA", [40.015, -105.2705]);
+  const boulderB = mkCourse("BOULDER B", "Boulder", "USA", [40.02, -105.28]);
+  const tokyoCourse = mkCourse("SHIBUYA GAP", "Tokyo", "Japan", [35.6595, 139.7005]);
+  const courses = [oahuCourse, phxCourse, boulderA, boulderB, tokyoCourse];
+  const courseMap = Object.fromEntries(courses.map((c) => [c.name.toUpperCase(), c]));
+
+  const mkBoost = (courseName: string, realisticLqGain: number) => ({
+    courseName,
+    courseKey: courseName.toUpperCase(),
+    currentTime: 20,
+    crTime: 10,
+    currentPts: 50,
+    targetTimeForAvg: 15,
+    timeToShaveForAvg: 5,
+    timeToShaveForWr: 10,
+    lqGainToAvg: realisticLqGain,
+    lqGainToWr: 5,
+    realisticTargetTime: 15,
+    realisticTargetPts: 66.67,
+    realisticShaveSec: 5,
+    realisticLqGain,
+    realisticBasis: "avg" as const,
+  });
+
+  const mkPerf = (label: string): PlayerPerformance =>
+    ({
+      label,
+      num: 15,
+      points: 70,
+      rank: 2,
+      videoUrl: "",
+      date: "2026-01-01",
+      fireCount: 0,
+    }) as PlayerPerformance;
+
+  const sortedBoostTargets = [
+    mkBoost("SHIBUYA GAP", 2.5),
+    mkBoost("HANCE 1", 1.8),
+    mkBoost("BOULDER A", 0.9),
+    mkBoost("HONOLULU WALL", 0.4),
+  ];
+  const boostTargets = Object.fromEntries(sortedBoostTargets.map((b) => [b.courseKey, b]));
+
+  it("prefers a nearby course within 150 km over higher-gain distant courses", () => {
+    const res = selectBestOpportunityCourse({
+      boostTargets,
+      sortedBoostTargets,
+      performances: [mkPerf("BOULDER A"), mkPerf("BOULDER B"), mkPerf("HANCE 1")],
+      courses,
+      courseMap,
+      coords: [21.31, -157.86],
+    });
+    expect(res.source).toBe("nearby");
+    expect(res.target?.courseName).toBe("HONOLULU WALL");
+    expect(res.distanceKm).toBeLessThan(5);
+  });
+
+  it("falls back to most-completed city when no GPS coordinates are available", () => {
+    const res = selectBestOpportunityCourse({
+      boostTargets,
+      sortedBoostTargets,
+      performances: [mkPerf("BOULDER A"), mkPerf("BOULDER B"), mkPerf("HANCE 1")],
+      courses,
+      courseMap,
+      coords: null,
+    });
+    expect(res.source).toBe("home_city");
+    expect(res.target?.courseName).toBe("BOULDER A");
+    expect(res.regionLabel).toBe("Boulder");
+  });
+
+  it("falls back to most-completed country when home city has no boost targets", () => {
+    const res = selectBestOpportunityCourse({
+      boostTargets: { "SHIBUYA GAP": boostTargets["SHIBUYA GAP"], "HANCE 1": boostTargets["HANCE 1"] },
+      sortedBoostTargets: [boostTargets["SHIBUYA GAP"], boostTargets["HANCE 1"]],
+      performances: [mkPerf("BOULDER A"), mkPerf("BOULDER B"), mkPerf("SHIBUYA GAP")],
+      courses,
+      courseMap,
+      coords: null,
+    });
+    expect(res.source).toBe("home_country");
+    expect(res.target?.courseName).toBe("HANCE 1");
+    expect(res.regionLabel).toBe("USA");
+  });
+
+  it("falls back to global top boost when neither GPS nor completed regions match", () => {
+    const res = selectBestOpportunityCourse({
+      boostTargets,
+      sortedBoostTargets,
+      performances: [],
+      courses,
+      courseMap,
+      coords: null,
+    });
+    expect(res.source).toBe("global");
+    expect(res.target?.courseName).toBe("SHIBUYA GAP");
+    expect(res.regionLabel).toBe("Tokyo");
+  });
+});
+

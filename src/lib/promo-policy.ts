@@ -16,7 +16,7 @@ import { classifyTimeZoneToWorldRegion } from "../components/views/map/map-utils
  *   Future athlete-level commercialization is permitted ONLY via an explicit per-athlete
  *   opt-in sponsor field (e.g. athleteSponsorName / athleteSponsorUrl), never from this pool.
  * - "course": Primary commercial surface. Unsponsored courses display a permanent slim
- *   "Adopt This Course" sponsorship strip plus 1 randomly rotated commercial/ecosystem card.
+ *   "Adopt This Course" sponsorship strip plus 1 rotated commercial/ecosystem card.
  *   Already-sponsored courses show their top paid Sponsor pill plus 1 rotated card.
  * - "page": Non-personal views & community profiles (Home, Rankings, HOF, Gyms/Teams, Regions).
  *   Rotates 1 card across commercial + ecosystem + free promos.
@@ -27,27 +27,29 @@ export type PromoTier = "free" | "paid";
 
 export type PromoIconName =
   | "plus"
+  | "map-pin"
   | "network"
-  | "waypoints"
+  | "book-open"
+  | "youtube"
   | "zap"
   | "globe"
   | "trending-up"
   | "building"
-  | "shopping-bag"
-  | "compass";
+  | "shopping-bag";
 
 export type PromoAccent = "orange" | "blue" | "emerald" | "amber" | "zinc";
 
 export type PromoId =
   | "submit-run"
+  | "submit-course"
   | "parkour-skool"
-  | "setter-cert"
+  | "apex-blog"
+  | "youtube"
   | "skill-run"
   | "apw"
   | "coach-mentorship"
   | "apex-denver"
-  | "apex-merch"
-  | "apex-co";
+  | "apex-merch";
 
 export interface PromoContext {
   scope: PromoScope;
@@ -61,7 +63,8 @@ export interface PromoContext {
   userLocation?: [number, number] | null;
   timeZone?: string | null;
   hasPaidSponsor?: boolean;
-  isCertifiedSetter?: boolean;
+  runCount?: number;
+  courseCount?: number;
 }
 
 export interface ResolvedPromoItem {
@@ -71,7 +74,7 @@ export interface ResolvedPromoItem {
   subtitle: string;
   ctaLabel?: string;
   href?: string;
-  action?: "submit";
+  action?: "submit" | "submit-course";
   icon: PromoIconName;
   accent: PromoAccent;
   weight: number;
@@ -80,6 +83,7 @@ export interface ResolvedPromoItem {
 
 const DENVER_COORDS: [number, number] = [39.7392, -104.9903];
 const DENVER_RADIUS_KM = 150;
+const SEEN_PROMOS_STORAGE_KEY = "asr_seen_promos_v1";
 
 const COLORADO_TOKENS = [
   "colorado",
@@ -184,8 +188,7 @@ function isDenverEligible(ctx: PromoContext): boolean {
     Number.isFinite(ctx.userLocation[1])
   ) {
     const [lat, lng] = ctx.userLocation;
-    const isRoughlyUS = lat >= 24 && lat <= 50 && lng >= -126 && lng <= -66;
-    return isRoughlyUS;
+    return lat >= 24 && lat <= 50 && lng >= -126 && lng <= -66;
   }
 
   const tzRegion = classifyTimeZoneToWorldRegion(resolvePromoTimeZone(ctx));
@@ -196,18 +199,21 @@ function isDenverEligible(ctx: PromoContext): boolean {
   return true;
 }
 
-export function appendPromoUtm(
+export function appendEcosystemUtm(
   rawUrl: string,
-  promoId: string,
-  scope: PromoScope,
+  medium: string,
+  campaign: string,
+  content?: string,
 ): string {
   if (!isUtmForwardHost(rawUrl)) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
     parsed.searchParams.set("utm_source", "apexspeedrun");
-    parsed.searchParams.set("utm_medium", "promo_footer");
-    parsed.searchParams.set("utm_campaign", promoId);
-    parsed.searchParams.set("utm_content", scope);
+    parsed.searchParams.set("utm_medium", medium);
+    parsed.searchParams.set("utm_campaign", campaign);
+    if (content) {
+      parsed.searchParams.set("utm_content", content);
+    }
     const inbound = getStoredInboundUtms();
     if (inbound.utm_term && !parsed.searchParams.has("utm_term")) {
       parsed.searchParams.set("utm_term", inbound.utm_term);
@@ -218,17 +224,48 @@ export function appendPromoUtm(
   }
 }
 
-export function getAdoptCourseHref(courseName?: string): string {
+export function appendPromoUtm(
+  rawUrl: string,
+  promoId: string,
+  scope: PromoScope,
+): string {
+  return appendEcosystemUtm(rawUrl, "promo_footer", promoId, scope);
+}
+
+export function getAdoptCourseHref(
+  courseName?: string,
+  locationLabel?: string,
+): string {
   const cleanName = String(courseName || "").trim();
-  return `mailto:apexmovement@gmail.com?subject=${encodeURIComponent(
-    cleanName
-      ? `Course Sponsorship Enquiry: ${cleanName}`
-      : "Course Sponsorship Enquiry",
-  )}`;
+  const cleanLoc = String(locationLabel || "").trim();
+  const subject = cleanName
+    ? `Course Sponsorship Enquiry: ${cleanName}`
+    : "Course Sponsorship Enquiry";
+  const bodyLines = cleanName
+    ? [
+        `Course: ${cleanName}`,
+        cleanLoc ? `Location: ${cleanLoc}` : "",
+        "",
+        "Interested in sponsoring this course.",
+      ].filter((line, idx, arr) => line !== "" || (idx > 0 && arr[idx - 1] !== ""))
+    : [];
+  const params = new URLSearchParams({ subject });
+  if (bodyLines.length > 0) {
+    params.set("body", bodyLines.join("\n"));
+  }
+  return `mailto:apexmovement@gmail.com?${params.toString().replace(/\+/g, "%20")}`;
 }
 
 export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
-  const { scope, theme, entityKind, entityName, entitySlug, isCertifiedSetter } = ctx;
+  const {
+    scope,
+    theme,
+    entityKind,
+    entityName,
+    entitySlug,
+    runCount,
+    courseCount,
+  } = ctx;
   const cleanName = String(entityName || "").trim();
   const cleanSlug = String(entitySlug || "").trim();
 
@@ -265,19 +302,40 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
   const coloradoBoost = isColoradoOrNearDenver(ctx);
   const denverAllowed = isDenverEligible(ctx);
   const isGymProfile = entityKind === "gym";
+  const isLowRunCourse =
+    scope === "course" && typeof runCount === "number" && runCount <= 2;
+  const isEmptyRegion =
+    entityKind === "region" && typeof courseCount === "number" && courseCount === 0;
 
   const catalog: ResolvedPromoItem[] = [
     // --- FREE / GRASSROOTS POOL ---
     {
       id: "submit-run",
       tier: "free",
-      title: "Submit a Run",
-      subtitle: "Clock is open. Log verified video proof.",
+      title: isLowRunCourse ? "Claim the Record" : "Submit a Run",
+      subtitle: isLowRunCourse
+        ? runCount === 0
+          ? "0 runs. Set the first time."
+          : "Open board. Log a faster run."
+        : "Clock is open. Log verified video proof.",
       action: "submit",
       icon: "plus",
       accent: "orange",
-      weight: scope === "player" ? 2 : 1,
+      weight: isLowRunCourse ? 3 : scope === "player" ? 2 : 1,
       analyticsType: "promo_submit_run",
+    },
+    {
+      id: "submit-course",
+      tier: "free",
+      title: "Set a Course",
+      subtitle: isEmptyRegion
+        ? "No courses here yet. Claim lead setter."
+        : "Map a permanent line in your city.",
+      action: "submit-course",
+      icon: "map-pin",
+      accent: "emerald",
+      weight: isEmptyRegion ? 4 : 1,
+      analyticsType: "promo_submit_course",
     },
     {
       id: "parkour-skool",
@@ -291,21 +349,37 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       analyticsType: "promo_parkour_skool",
     },
     {
-      id: "setter-cert",
+      id: "apex-blog",
       tier: "free",
-      title: "Course Setter Certification",
-      subtitle: "Design & validate official courses worldwide",
-      href: appendPromoUtm(CONFIG.SKOOL_LINK, "setter-cert", scope),
-      icon: "waypoints",
-      accent: "emerald",
+      title: "Apex Substack",
+      subtitle:
+        scope === "course"
+          ? "Speed parkour & course notes"
+          : scope === "player"
+            ? "Training notes & breakdowns"
+            : "Essays on speed & training",
+      href: appendPromoUtm(CONFIG.LINKS.SUBSTACK, "apex-blog", scope),
+      icon: "book-open",
+      accent: "zinc",
       weight: 1,
-      analyticsType: "promo_setter_cert",
+      analyticsType: "promo_apex_blog",
+    },
+    {
+      id: "youtube",
+      tier: "free",
+      title: "Apex YouTube",
+      subtitle: "Raw 4K runs & breakdowns",
+      href: CONFIG.LINKS.YOUTUBE,
+      icon: "youtube",
+      accent: "zinc",
+      weight: 1,
+      analyticsType: "promo_youtube",
     },
     {
       id: "skill-run",
       tier: "free",
       title: "Apex Skill Run",
-      subtitle: "Test precision on 100-level skill challenges",
+      subtitle: "100-level precision challenges",
       href: skillRunHref,
       icon: "zap",
       accent: "blue",
@@ -316,10 +390,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       id: "apw",
       tier: "free",
       title: "Apex Parkour World",
-      subtitle:
-        scope === "course"
-          ? "Open this spot on Apex Parkour World"
-          : "Unified career levels, spots, & coaches",
+      subtitle: "Career levels, spots & coaches",
       href: apwHref,
       icon: "globe",
       accent: "zinc",
@@ -332,7 +403,9 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       id: "coach-mentorship",
       tier: "paid",
       title: "Apex Method Mentorship",
-      subtitle: "Turn parkour craft into coaching systems & income",
+      subtitle: isGymProfile
+        ? "Coaching systems for your gym"
+        : "Turn parkour craft into coaching income",
       href: appendPromoUtm(
         buildSisterAppUrl(CONFIG.LINKS.COACH_MENTORSHIP, {
           theme,
@@ -350,7 +423,9 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       id: "apex-denver",
       tier: "paid",
       title: "Apex Denver",
-      subtitle: "Train at the flagship Apex gym in Colorado",
+      subtitle: coloradoBoost
+        ? "Train at the flagship gym in Colorado"
+        : "Visiting Colorado? Drop in at Apex Denver",
       href: appendPromoUtm(CONFIG.LINKS.DENVER, "apex-denver", scope),
       icon: "building",
       accent: "emerald",
@@ -360,28 +435,13 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
     {
       id: "apex-merch",
       tier: "paid",
-      title: "Apex Movement Gear",
-      subtitle: "Official Apex apparel & training essentials",
+      title: "Apex Merch",
+      subtitle: "Tees & training essentials",
       href: appendPromoUtm(CONFIG.LINKS.SHOP, "apex-merch", scope),
       icon: "shopping-bag",
       accent: "zinc",
       weight: 1,
       analyticsType: "promo_apex_merch",
-    },
-    {
-      id: "apex-co",
-      tier: "paid",
-      title: "Apex Movement CO",
-      subtitle: "Coaching mentorship & the full Apex ecosystem",
-      href: appendPromoUtm(
-        buildSisterAppUrl(CONFIG.LINKS.HQ, { theme, forwardUtms: false }),
-        "apex-co",
-        scope,
-      ),
-      icon: "compass",
-      accent: "zinc",
-      weight: 1,
-      analyticsType: "promo_apex_co",
     },
   ];
 
@@ -390,8 +450,9 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
     // (Skill Run & APW live permanently as compact identity rows in Bio)
     if (scope === "player") {
       if (item.tier !== "free") return false;
-      if (item.id === "skill-run" || item.id === "apw") return false;
-      if (item.id === "setter-cert" && isCertifiedSetter) return false;
+      if (item.id === "skill-run" || item.id === "apw" || item.id === "youtube") {
+        return false;
+      }
       return true;
     }
 
@@ -400,10 +461,16 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       return false;
     }
 
-    // Course profiles already have a top primary "Submit" CTA
+    // Course profiles already have a top primary "Submit" CTA and dedicated APW card
     if (scope === "course") {
-      if (item.id === "submit-run") return false;
+      if (item.id === "submit-run" && !isLowRunCourse) return false;
+      if (item.id === "apw" || item.id === "submit-course") return false;
       return true;
+    }
+
+    // On non-empty general pages, skip "Set a Course" so it stays high-signal
+    if (item.id === "submit-course" && !isEmptyRegion) {
+      return false;
     }
 
     return true;
@@ -411,9 +478,42 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
 }
 
 let lastShownPromoId: PromoId | null = null;
+let sessionSeenMemory: PromoId[] = [];
+
+function readSeenPromos(): PromoId[] {
+  if (typeof sessionStorage === "undefined") return sessionSeenMemory;
+  try {
+    const raw = sessionStorage.getItem(SEEN_PROMOS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is PromoId => typeof id === "string")
+      : [];
+  } catch {
+    return sessionSeenMemory;
+  }
+}
+
+function writeSeenPromos(ids: PromoId[]): void {
+  sessionSeenMemory = ids;
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(SEEN_PROMOS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore restricted sessionStorage frames
+  }
+}
 
 export function resetLastShownPromo(): void {
   lastShownPromoId = null;
+  sessionSeenMemory = [];
+  if (typeof sessionStorage !== "undefined") {
+    try {
+      sessionStorage.removeItem(SEEN_PROMOS_STORAGE_KEY);
+    } catch {
+      // Ignore restricted sessionStorage frames
+    }
+  }
 }
 
 export function pickRandomPromo(
@@ -429,12 +529,30 @@ export function pickRandomPromo(
     throw new Error(`No eligible promos configured for scope "${ctx.scope}"`);
   }
 
-  const excludeId =
-    options && "excludeId" in options ? options.excludeId : lastShownPromoId;
-  const pool =
-    eligible.length > 1 && excludeId
-      ? eligible.filter((item) => item.id !== excludeId)
-      : eligible;
+  const hasExplicitExclude = Boolean(options && "excludeId" in options);
+  const excludeId = hasExplicitExclude ? options!.excludeId : lastShownPromoId;
+
+  let pool = eligible;
+  if (eligible.length > 1) {
+    if (!hasExplicitExclude) {
+      const seen = readSeenPromos();
+      const unseen = eligible.filter(
+        (item) => !seen.includes(item.id) && item.id !== excludeId,
+      );
+      if (unseen.length > 0) {
+        pool = unseen;
+      } else if (excludeId) {
+        const nonRepeat = eligible.filter((item) => item.id !== excludeId);
+        pool = nonRepeat.length > 0 ? nonRepeat : eligible;
+        if (options?.rememberSelection !== false) {
+          writeSeenPromos([]);
+        }
+      }
+    } else if (excludeId) {
+      const nonRepeat = eligible.filter((item) => item.id !== excludeId);
+      pool = nonRepeat.length > 0 ? nonRepeat : eligible;
+    }
+  }
 
   const totalWeight = pool.reduce((sum, item) => sum + Math.max(1, item.weight), 0);
   const rand = options?.rng
@@ -455,6 +573,10 @@ export function pickRandomPromo(
 
   if (options?.rememberSelection !== false) {
     lastShownPromoId = chosen.id;
+    const prev = readSeenPromos();
+    const next = prev.includes(chosen.id) ? prev : [...prev, chosen.id];
+    const allEligibleSeen = eligible.every((item) => next.includes(item.id));
+    writeSeenPromos(allEligibleSeen ? [chosen.id] : next);
   }
   return chosen;
 }

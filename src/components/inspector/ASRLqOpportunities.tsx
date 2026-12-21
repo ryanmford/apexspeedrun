@@ -7,7 +7,7 @@ import {
   Target,
   Plus,
 } from "lucide-react";
-import { cn, formatLocation } from "../../lib/asr-utils";
+import { ACTIVE_SEASON_LABEL, cn, formatLocation } from "../../lib/asr-utils";
 import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
@@ -121,7 +121,7 @@ export const ASRLqOpportunities = React.memo(
                 )}
               >
                 {!radar.isQualified
-                  ? `${radar.currentCourses}/${radar.requiredCourses} courses to unlock ${mode === "2026" ? "2026" : "All-Time"} rank`
+                  ? `${radar.currentCourses}/${radar.requiredCourses} courses to unlock ${mode === "2026" ? ACTIVE_SEASON_LABEL : "All-Time"} rank`
                   : `${radar.sortedBoostTargets.length} course${radar.sortedBoostTargets.length === 1 ? "" : "s"} below ${radar.currentAvgLQ.toFixed(2)} avg LQ`}
               </span>
             </div>
@@ -158,7 +158,7 @@ export const ASRLqOpportunities = React.memo(
               >
                 <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest">
                   <span className="text-amber-500">
-                    RANK QUALIFICATION ({mode === "2026" ? "2026" : "ALL-TIME"})
+                    RANK QUALIFICATION ({mode === "2026" ? ACTIVE_SEASON_LABEL : "ALL-TIME"})
                   </span>
                   <span
                     className={cn(
@@ -281,8 +281,8 @@ export const ASRLqOpportunities = React.memo(
                               -{target.realisticShaveSec.toFixed(2)}{" "}
                               {target.realisticBasis === "cr"
                                 ? "to 🥇"
-                                : target.realisticBasis === "cap15"
-                                  ? "(-15%)"
+                                : target.realisticBasis === "cap10"
+                                  ? "(-10%)"
                                   : "to avg"}
                             </span>
                           </div>

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Pin,
@@ -8,6 +8,7 @@ import {
   TrendingUp,
   Calendar,
   Navigation,
+  LocateFixed,
   Play,
   Plus,
   Target,
@@ -30,10 +31,16 @@ import {
   isSafeHttpUrl,
   normalizeName,
 } from "../../../lib/asr-utils";
-import { computePinnedAthleteCourseRadar } from "../../../lib/asr-simulation";
+import {
+  computePinnedAthleteCourseRadar,
+  selectBestOpportunityCourse,
+} from "../../../lib/asr-simulation";
 import { computeNextRankUpPlan } from "../../../lib/challenge-link";
 import { computeDistanceKm } from "../../../lib/geo-utils";
-import { loadCoarseHomeAnchor } from "../map/map-utils";
+import {
+  loadCoarseHomeAnchor,
+  saveCoarseHomeAnchor,
+} from "../map/map-utils";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
 import { HomePinPromptCard } from "./HomePinPromptCard";
 import type { CourseData, PlayerProfile } from "../../../types";
@@ -44,6 +51,8 @@ export const HomePinnedCard = React.memo(
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const userLocation = useAppStore((s) => s.userLocation);
+    const setUserLocation = useAppStore((s) => s.setUserLocation);
+    const setUserLocationAccuracy = useAppStore((s) => s.setUserLocationAccuracy);
     const openVideo = useAppStore((s) => s.openVideo);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const isLoading = useDataStore((s) => s.isLoading);
@@ -58,6 +67,52 @@ export const HomePinnedCard = React.memo(
     const navigate = useNavigate();
     const location = useLocation();
     const { navigateToEntity } = useAppNavigation();
+    const [isLocating, setIsLocating] = useState(false);
+
+    const requestLocationFix = useCallback(
+      (options?: { silent?: boolean }) => {
+        if (typeof navigator === "undefined" || !navigator.geolocation) return;
+        if (!options?.silent) setIsLocating(true);
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const coords: [number, number] = [
+              pos.coords.latitude,
+              pos.coords.longitude,
+            ];
+            setUserLocation(coords);
+            setUserLocationAccuracy(pos.coords.accuracy || null);
+            saveCoarseHomeAnchor(coords);
+            if (!options?.silent) setIsLocating(false);
+          },
+          () => {
+            if (!options?.silent) setIsLocating(false);
+          },
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+        );
+      },
+      [setUserLocation, setUserLocationAccuracy],
+    );
+
+    // Silently refresh live GPS only if permission is already granted (zero unsolicited prompt)
+    useEffect(() => {
+      if (userLocation || typeof navigator === "undefined" || !navigator.permissions?.query) {
+        return;
+      }
+      let cancelled = false;
+      navigator.permissions
+        .query({ name: "geolocation" as PermissionName })
+        .then((status) => {
+          if (!cancelled && status.state === "granted") {
+            requestLocationFix({ silent: true });
+          }
+        })
+        .catch(() => {
+          // Permissions API unsupported or blocked
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [userLocation, requestLocationFix]);
 
     const pinnedData = useMemo(() => {
       if (!pinnedPlayerKey) return null;
@@ -99,10 +154,21 @@ export const HomePinnedCard = React.memo(
         if (cnUpper) clearedNames.add(cnUpper);
       }
 
-      // GPS or cached coarse-anchor nearest unrun or LQ-boost course (zero extra network calls)
+      // Select best opportunity: live/cached GPS nearby (150 km) -> most-completed city/country -> global
       const coarseAnchor = !userLocation ? loadCoarseHomeAnchor() : null;
       const effectiveCoords = userLocation || coarseAnchor;
       const isApproximateAnchor = !userLocation && Boolean(coarseAnchor);
+
+      const opportunity = selectBestOpportunityCourse({
+        boostTargets: radar.boostTargets,
+        sortedBoostTargets: radar.sortedBoostTargets,
+        performances: perfs,
+        courses: masterCourseList || [],
+        courseMap: cMet || {},
+        coords: effectiveCoords,
+        approximateCoords: isApproximateAnchor,
+      });
+
       let nearestActionCourse: {
         course: CourseData;
         distanceKm: number;
@@ -132,12 +198,6 @@ export const HomePinnedCard = React.memo(
 
       const divisionPool =
         gender === "F" ? playerList_F_AT || [] : playerList_M_AT || [];
-      const preferredBoost =
-        (nearestActionCourse?.kind === "boost"
-          ? radar.boostTargets[nearestActionCourse.course.name.toUpperCase()]
-          : null) ||
-        radar.sortedBoostTargets[0] ||
-        null;
       const nextRankUp =
         remainingToQualify === 0
           ? computeNextRankUpPlan({
@@ -147,7 +207,7 @@ export const HomePinnedCard = React.memo(
               personalCeilingPts: radar.personalCeilingPts,
               divisionPool,
               playerKey: player.pKey,
-              boostTarget: preferredBoost,
+              boostTarget: opportunity.target,
             })
           : null;
 
@@ -156,6 +216,7 @@ export const HomePinnedCard = React.memo(
       if (nextRankUp) {
         const upperTarget = nextRankUp.courseName.toUpperCase();
         nextRankUpCourse =
+          opportunity.course ||
           cMet?.[upperTarget] ||
           masterCourseList?.find((c) => c.name?.toUpperCase() === upperTarget);
         const runsTuple =
@@ -188,6 +249,7 @@ export const HomePinnedCard = React.memo(
         remainingToQualify,
         radar,
         streaks,
+        opportunity,
         nearestActionCourse,
         nextRankUp,
         nextRankUpCourse,
@@ -232,6 +294,7 @@ export const HomePinnedCard = React.memo(
       remainingToQualify,
       radar,
       streaks,
+      opportunity,
       nearestActionCourse,
       nextRankUp,
       nextRankUpCourse,
@@ -374,123 +437,174 @@ export const HomePinnedCard = React.memo(
             ]}
           />
 
-          {/* Unified Next Rank Up Target Strip */}
-          {!isHydratingPinned && nextRankUp && (
-            <div
-              className={cn(
-                "relative z-10 mt-3.5 rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5",
-                theme === "dark"
-                  ? "bg-orange-500/[0.07] border-orange-500/25"
-                  : "bg-orange-50/80 border-orange-500/25",
-              )}
-            >
-              <div className="min-w-0 flex items-start gap-2">
-                <Target
-                  size={14}
-                  strokeWidth={2.5}
-                  className="text-orange-500 shrink-0 mt-0.5"
-                />
-                <div className="min-w-0">
-                  <div className="text-[10px] font-mono font-black uppercase tracking-widest text-orange-500">
-                    Next Rank Up · Pass {nextRankUp.rivalName} for #{nextRankUp.targetRank}
+          {/* Clean Next Rank Up Target Strip */}
+          {!isHydratingPinned && nextRankUp && (() => {
+            const locBadge =
+              opportunity.source === "nearby" &&
+              typeof opportunity.distanceKm === "number"
+                ? `${opportunity.approximate ? "~" : ""}${opportunity.distanceKm.toFixed(2)} KM`
+                : opportunity.regionLabel
+                  ? opportunity.regionLabel
+                  : null;
+            const targetPrefix = nextRankUp.clearsRival
+              ? "BEAT"
+              : nextRankUp.basis === "cr"
+                ? "CR"
+                : nextRankUp.basis === "cap10"
+                  ? "-10%"
+                  : "AVG";
+            return (
+              <div
+                className={cn(
+                  "relative z-10 mt-3.5 rounded-xl border px-3.5 py-3 flex flex-col gap-2",
+                  theme === "dark"
+                    ? "bg-orange-500/[0.06] border-orange-500/20"
+                    : "bg-orange-50/70 border-orange-500/20",
+                )}
+              >
+                {/* Line 1: Single-line eyebrow + gap / locate action */}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Target
+                      size={12}
+                      strokeWidth={2.5}
+                      className="text-orange-500 shrink-0"
+                    />
+                    <span className="text-[10px] font-mono font-black uppercase tracking-[0.12em] text-orange-500 whitespace-nowrap">
+                      Next · #{nextRankUp.targetRank}
+                    </span>
+                    <span
+                      className={cn(
+                        "hidden sm:inline text-[10px] font-mono font-bold uppercase tracking-wider truncate",
+                        theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+                      )}
+                    >
+                      {nextRankUp.rivalName}
+                    </span>
                   </div>
-                  <p
-                    className={cn(
-                      "text-xs font-medium leading-snug mt-0.5 tabular-nums",
-                      theme === "dark" ? "text-zinc-200" : "text-zinc-800",
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[10px] font-mono font-black uppercase tracking-wider text-orange-500/90 tabular-nums whitespace-nowrap">
+                      {nextRankUp.clearsRival
+                        ? "1 run away"
+                        : `+${nextRankUp.lqNeeded.toFixed(2)} LQ gap`}
+                    </span>
+                    {!userLocation && (
+                      <button
+                        type="button"
+                        onClick={() => requestLocationFix()}
+                        disabled={isLocating}
+                        aria-label="Use current location for nearby courses"
+                        title="Use current location"
+                        className={cn(
+                          "min-w-[28px] min-h-[28px] -my-1 -mr-1 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                          theme === "dark"
+                            ? "text-zinc-400 hover:text-orange-400 hover:bg-white/10"
+                            : "text-zinc-500 hover:text-orange-600 hover:bg-black/5",
+                          isLocating && "animate-pulse text-orange-500",
+                        )}
+                      >
+                        <LocateFixed size={13} strokeWidth={2.25} />
+                      </button>
                     )}
-                  >
-                    {nextRankUp.clearsRival ? (
-                      <>
-                        Shave{" "}
-                        <strong className="font-mono text-orange-500">
-                          {nextRankUp.shaveSec.toFixed(2)}
-                        </strong>{" "}
-                        on{" "}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleOpenCourse(
-                              nextRankUp.courseName,
-                              nextRankUpCourse,
-                            )
-                          }
-                          className="font-bold uppercase underline decoration-orange-500/50 underline-offset-2 hover:text-orange-500 cursor-pointer"
+                  </div>
+                </div>
+
+                {/* Line 2: Course + single-line tabular stats + compact actions */}
+                <div className="flex items-center justify-between gap-3 min-w-0">
+                  <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenCourse(
+                            nextRankUp.courseName,
+                            nextRankUpCourse,
+                          )
+                        }
+                        className={cn(
+                          "font-display text-sm font-black uppercase tracking-tight truncate hover:text-orange-500 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded",
+                          theme === "dark" ? "text-zinc-50" : "text-zinc-950",
+                        )}
+                      >
+                        {nextRankUp.courseName}
+                      </button>
+                      {locBadge && (
+                        <span
+                          className={cn(
+                            "text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 whitespace-nowrap",
+                            opportunity.source === "nearby"
+                              ? "text-orange-500/80"
+                              : theme === "dark"
+                                ? "text-zinc-500"
+                                : "text-zinc-500",
+                          )}
                         >
-                          {nextRankUp.courseName}
-                        </button>{" "}
-                        (hit {nextRankUp.targetTimeSec.toFixed(2)}, +
-                        {nextRankUp.lqGain.toFixed(2)} LQ).
-                      </>
-                    ) : (
-                      <>
-                        {nextRankUp.basis === "cr"
-                          ? "Hit CR on "
-                          : nextRankUp.basis === "cap15"
-                            ? "Trim 15% on "
-                            : "Match your avg on "}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleOpenCourse(
-                              nextRankUp.courseName,
-                              nextRankUpCourse,
-                            )
-                          }
-                          className="font-bold uppercase underline decoration-orange-500/50 underline-offset-2 hover:text-orange-500 cursor-pointer"
-                        >
-                          {nextRankUp.courseName}
-                        </button>{" "}
-                        (hit {nextRankUp.targetTimeSec.toFixed(2)}, -
-                        {nextRankUp.shaveSec.toFixed(2)}, +
-                        {nextRankUp.lqGain.toFixed(2)} LQ) · Need +
-                        {nextRankUp.lqNeeded.toFixed(2)} LQ for #
-                        {nextRankUp.targetRank}.
-                      </>
+                          {locBadge}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={cn(
+                        "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono font-bold tabular-nums leading-tight",
+                        theme === "dark" ? "text-zinc-400" : "text-zinc-600",
+                      )}
+                    >
+                      <span className="whitespace-nowrap">
+                        {targetPrefix} {nextRankUp.targetTimeSec.toFixed(2)}
+                      </span>
+                      <span className="whitespace-nowrap">
+                        -{nextRankUp.shaveSec.toFixed(2)}
+                      </span>
+                      <span className="text-amber-500 font-black whitespace-nowrap">
+                        +{nextRankUp.lqGain.toFixed(2)} LQ
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {nextRankUpCrVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openVideo(
+                            nextRankUpCrVideoUrl,
+                            `${nextRankUp.courseName} · Course Tape`,
+                          )
+                        }
+                        aria-label={`Watch ${nextRankUp.courseName} tape`}
+                        title="Watch Tape"
+                        className={cn(
+                          "min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:scale-95",
+                          theme === "dark"
+                            ? "bg-zinc-900/90 border-white/12 text-zinc-200 hover:bg-zinc-800"
+                            : "bg-white border-black/12 text-zinc-800 hover:bg-zinc-100",
+                        )}
+                      >
+                        <Play size={13} strokeWidth={2.5} className="fill-current" />
+                      </button>
                     )}
-                  </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSubmitModal({
+                          courseName: nextRankUp.courseName,
+                          location: nextRankUpCourse
+                            ? formatLocation(nextRankUpCourse) || undefined
+                            : undefined,
+                        })
+                      }
+                      aria-label={`Log run on ${nextRankUp.courseName}`}
+                      title="Log Run"
+                      className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:scale-95 whitespace-nowrap"
+                    >
+                      <Plus size={12} strokeWidth={2.5} />
+                      <span>Log</span>
+                    </button>
+                  </div>
                 </div>
               </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {nextRankUpCrVideoUrl && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openVideo(
-                        nextRankUpCrVideoUrl,
-                        `${nextRankUp.courseName} · Course Tape`,
-                      )
-                    }
-                    className={cn(
-                      "min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-                      theme === "dark"
-                        ? "bg-zinc-900/90 border-white/12 text-zinc-200 hover:bg-zinc-800"
-                        : "bg-white border-black/12 text-zinc-800 hover:bg-zinc-100",
-                    )}
-                  >
-                    <Play size={11} strokeWidth={2.5} className="fill-current" />
-                    <span>Watch Tape</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    openSubmitModal({
-                      courseName: nextRankUp.courseName,
-                      location: nextRankUpCourse
-                        ? formatLocation(nextRankUpCourse) || undefined
-                        : undefined,
-                    })
-                  }
-                  className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
-                >
-                  <Plus size={11} strokeWidth={2.5} />
-                  <span>Log Run</span>
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Momentum & Action Row */}
           <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -536,7 +650,10 @@ export const HomePinnedCard = React.memo(
               </p>
 
               {!isHydratingPinned &&
-                (nearestActionCourse ? (
+                (nearestActionCourse &&
+                (!nextRankUp ||
+                  nearestActionCourse.course.name.toUpperCase() !==
+                    nextRankUp.courseName.toUpperCase()) ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -581,7 +698,7 @@ export const HomePinnedCard = React.memo(
                       </span>
                     </button>
                   </div>
-                ) : topBoost && remainingToQualify === 0 ? (
+                ) : !nextRankUp && topBoost && remainingToQualify === 0 ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"

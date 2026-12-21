@@ -15,7 +15,9 @@ import {
   buildSkillRunEntityPath,
   cn,
   getSearchShortcutLabel,
+  trackEvent,
 } from "../../lib/asr-utils";
+import { appendEcosystemUtm } from "../../lib/promo-policy";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
 import { preloadRouteChunk } from "../../lib/route-preload";
@@ -194,15 +196,29 @@ export const ASRHeader = React.memo(
       country: activeEntityCountry,
       city: activeEntityCity,
     });
-    const skillRunHref = buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
-      path: skillRunPath,
-      theme,
-    });
-    const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: apwPath,
-      theme,
-    });
-    const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
+    const skillRunHref = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.SKILL_RUN, {
+        path: skillRunPath,
+        theme,
+        forwardUtms: false,
+      }),
+      "header_switcher",
+      "skill-run",
+    );
+    const apwHref = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.APW, {
+        path: apwPath,
+        theme,
+        forwardUtms: false,
+      }),
+      "header_switcher",
+      "apw",
+    );
+    const hqHref = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.HQ, { theme, forwardUtms: false }),
+      "header_switcher",
+      "apex-co",
+    );
 
     return (
       <header
@@ -344,7 +360,13 @@ export const ASRHeader = React.memo(
                   href={skillRunHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setIsNetworkOpen(false)}
+                  onClick={() => {
+                    trackEvent("outbound_click", {
+                      link_url: skillRunHref,
+                      link_type: "header_skill_run",
+                    });
+                    setIsNetworkOpen(false);
+                  }}
                   className={cn(
                     "mt-0.5 flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     theme === "dark"
@@ -380,7 +402,13 @@ export const ASRHeader = React.memo(
                   href={apwHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setIsNetworkOpen(false)}
+                  onClick={() => {
+                    trackEvent("outbound_click", {
+                      link_url: apwHref,
+                      link_type: "header_apw",
+                    });
+                    setIsNetworkOpen(false);
+                  }}
                   className={cn(
                     "mt-0.5 flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     theme === "dark"
@@ -419,7 +447,13 @@ export const ASRHeader = React.memo(
                   href={hqHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setIsNetworkOpen(false)}
+                  onClick={() => {
+                    trackEvent("outbound_click", {
+                      link_url: hqHref,
+                      link_type: "header_hq",
+                    });
+                    setIsNetworkOpen(false);
+                  }}
                   className={cn(
                     "mt-0.5 flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                     theme === "dark"

@@ -26,6 +26,7 @@ import {
   normalizeForSearch,
   normalizeName,
   rankSearchMatch,
+  trackEvent,
 } from "../../../lib/asr-utils";
 import type { PersonSuggestion } from "../../../lib/submit-geo";
 import {
@@ -1389,7 +1390,13 @@ export function SubmitRunForm({
                 href={skoolAuditUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => void handleCopyFallbackTemplate()}
+                onClick={() => {
+                  trackEvent("outbound_click", {
+                    link_url: skoolAuditUrl,
+                    link_type: "submit_run_skool_fallback",
+                  });
+                  void handleCopyFallbackTemplate();
+                }}
                 className="min-h-[44px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5"
               >
                 <span>Post in Skool</span>
