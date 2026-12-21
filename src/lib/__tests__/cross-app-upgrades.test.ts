@@ -253,5 +253,34 @@ describe("[SPEED-127] Cross-App Upgrades Wave", () => {
 
       expect(fs.existsSync(path.join(ROOT, "src/hooks/useAppCalculations.ts"))).toBe(false);
     });
+
+    it("keeps explicit .ts extensions on every relative import reachable from server.ts (Render Node 22 ESM guard)", () => {
+      const visited = new Set<string>();
+      const missingExt: string[] = [];
+      const queue = [path.join(ROOT, "server.ts")];
+      const specRe = /(?:from|import\s*\()\s*["'](\.[^"']+)["']/g;
+
+      while (queue.length > 0) {
+        const filePath = queue.pop()!;
+        if (visited.has(filePath) || !fs.existsSync(filePath)) continue;
+        visited.add(filePath);
+        const content = fs.readFileSync(filePath, "utf8");
+        let match: RegExpExecArray | null;
+        specRe.lastIndex = 0;
+        while ((match = specRe.exec(content)) !== null) {
+          const spec = match[1];
+          // Dynamic import("vite") is bare specifier (not matched); relative specifiers must end in .ts/.js/.json
+          if (!/\.(ts|js|mjs|cjs|json)$/.test(spec)) {
+            missingExt.push(`${path.relative(ROOT, filePath)} -> ${spec}`);
+            continue;
+          }
+          if (spec.endsWith(".ts")) {
+            queue.push(path.resolve(path.dirname(filePath), spec));
+          }
+        }
+      }
+
+      expect(missingExt).toEqual([]);
+    });
   });
 });

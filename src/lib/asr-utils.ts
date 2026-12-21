@@ -1,4 +1,4 @@
-import { parseSafeHttpUrl } from "./video-embed";
+import { parseSafeHttpUrl } from "./video-embed.ts";
 
 export const CONFIG = {
   SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v70_compact_snap",
@@ -1580,7 +1580,7 @@ export {
   formatCourseDifficulty,
   type CourseRatingTierId,
   type CourseRatingTierConfig,
-} from "./course-tiers";
+} from "./course-tiers.ts";
 
 export {
   parseSafeHttpUrl,
@@ -1599,7 +1599,7 @@ export {
   shouldBypassVideoIframe,
   type VideoEmbedProvider,
   type VideoEmbedSpec,
-} from "./video-embed";
+} from "./video-embed.ts";
 
 export {
   INBOUND_UTM_STORAGE_KEY,
@@ -1609,7 +1609,7 @@ export {
   getStoredInboundUtms,
   forwardStoredUtms,
   buildSisterAppUrl,
-} from "./ecosystem-links";
+} from "./ecosystem-links.ts";
 
 export const getSearchShortcutLabel = (): string => {
   if (typeof navigator === "undefined") return "Ctrl K";
