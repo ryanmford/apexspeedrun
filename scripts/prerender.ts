@@ -37,6 +37,7 @@ import {
   buildCourseJsonLd,
   buildRobotsTxt,
   buildSitemapXml,
+  deriveDatasetLastmod,
 } from "../src/lib/asr-seo.ts";
 import {
   getOgFontData,
@@ -1038,7 +1039,7 @@ async function run() {
   });
 
   // 8. Write sitemap.xml & robots.txt + unified OG asset cache dirty marker
-  const lastmod = new Date().toISOString().split("T")[0];
+  const lastmod = deriveDatasetLastmod(data);
   const uniqueUrls = Array.from(new Set(sitemapUrls));
   const sitemapXml = buildSitemapXml(uniqueUrls, lastmod);
   const robotsTxt = buildRobotsTxt(BASE_URL);

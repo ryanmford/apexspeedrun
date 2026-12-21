@@ -14,6 +14,7 @@ import {
   formatLocation,
   normalizeCountryKey,
   normalizeDivisionParam,
+  safeDecodeSegment,
 } from "../lib/asr-utils";
 import { CourseData, PlayerProfile, SetterProfile, TeamProfile } from "../types";
 import { consumeModalHistorySlotForNavigation } from "./useModalBehavior";
@@ -59,13 +60,7 @@ export const useURLState = () => {
   }), [eventType, isAllTimeContext, setEventType, searchParams, setSearchParams]);
 };
 
-export function safeDecodeSegment(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return null;
-  }
-}
+export { safeDecodeSegment };
 
 interface ForwardStackEntry {
   pathname: string;

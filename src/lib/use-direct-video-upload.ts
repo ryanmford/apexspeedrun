@@ -15,12 +15,14 @@ import { extractVideoFileMetadata } from "./video-metadata";
 export type UploadSlotKey = "run" | "course";
 export type UploadPhase = "init" | "uploading" | "finalizing" | null;
 
-const GDRIVE_SMALL_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB (multiple of 256 KiB)
-const GDRIVE_LARGE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB (multiple of 256 KiB)
+const RELAY_GDRIVE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MiB relay chunks (multiple of 256 KiB, safely under 4 MB proxy ceilings)
+const DIRECT_GDRIVE_SMALL_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MiB direct chunks (multiple of 256 KiB)
+const DIRECT_GDRIVE_LARGE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MiB direct chunks (multiple of 256 KiB)
 const GDRIVE_LARGE_FILE_THRESHOLD = 40 * 1024 * 1024;
-const CHUNK_TIMEOUT_MS = 45_000;
+const CHUNK_TIMEOUT_MS = 120_000;
 const MAX_CHUNK_RETRIES = 5;
 const CHUNK_RETRY_DELAYS_MS = [1200, 2500, 4500, 6500, 8500];
+const RESUMABLE_SESSION_MAX_AGE_MS = 45 * 60_000;
 const R2_MAX_RETRIES = 3;
 const R2_STALL_TIMEOUT_MS = 45_000;
 const R2_MAX_CEILING_MS = 10 * 60_000;
@@ -70,6 +72,115 @@ interface ActiveUploadTask {
   aborted: boolean;
   xhr: XMLHttpRequest | null;
   durationSec: number | null;
+}
+
+interface CachedResumableSession {
+  fileKey: string;
+  createdAt: number;
+  uploadUrl: string;
+  uploadToken: string;
+  contentType: string;
+  relayUrl?: string;
+  relayToken?: string;
+  preferDirectFirst: boolean;
+  context?: { course?: string; player?: string };
+}
+
+export interface ParsedDriveChunkResponse {
+  status: number;
+  rangeHeader: string | null;
+  fileId: string;
+  responseText: string;
+}
+
+function getFileFingerprint(file: File): string {
+  return `${file.name}|${file.size}|${file.lastModified}|${file.type || ""}`;
+}
+
+export function parseCommittedOffsetFromRange(
+  rangeHeader: string | null | undefined,
+): number | null {
+  if (!rangeHeader) return null;
+  const match =
+    rangeHeader.match(/bytes\s*=\s*0-(\d+)/i) ||
+    rangeHeader.match(/bytes\s+0-(\d+)/i);
+  if (!match?.[1]) return null;
+  const endByte = Number(match[1]);
+  return Number.isFinite(endByte) && endByte >= 0 ? endByte + 1 : null;
+}
+
+/**
+ * Unwraps either a raw Google Drive PUT response (200/201/308/4xx/5xx) or an
+ * Express `?envelope=1` HTTP-200 JSON relay envelope (`{ ok, driveStatus, rangeHeader, fileId, body }`).
+ */
+export function parseDriveChunkResponse(raw: {
+  status: number;
+  responseText: string;
+  rangeHeader: string | null;
+}): ParsedDriveChunkResponse {
+  const trimmed = (raw.responseText || "").trim();
+  if (raw.status === 200 && trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        driveStatus?: unknown;
+        rangeHeader?: unknown;
+        fileId?: unknown;
+        id?: unknown;
+        body?: unknown;
+      };
+      if (typeof parsed.driveStatus === "number") {
+        const fileId =
+          typeof parsed.fileId === "string" && parsed.fileId.trim()
+            ? parsed.fileId.trim()
+            : "";
+        const rangeHeader =
+          typeof parsed.rangeHeader === "string" && parsed.rangeHeader.trim()
+            ? parsed.rangeHeader.trim()
+            : raw.rangeHeader;
+        const bodyText =
+          typeof parsed.body === "string"
+            ? parsed.body
+            : fileId
+              ? JSON.stringify({ id: fileId })
+              : raw.responseText;
+        return {
+          status: parsed.driveStatus,
+          rangeHeader: rangeHeader || null,
+          fileId,
+          responseText: bodyText,
+        };
+      }
+      if (typeof parsed.id === "string" && parsed.id.trim()) {
+        return {
+          status: raw.status,
+          rangeHeader: raw.rangeHeader,
+          fileId: parsed.id.trim(),
+          responseText: raw.responseText,
+        };
+      }
+    } catch {
+      // fall through to raw status handling
+    }
+  }
+
+  let fileId = "";
+  if (raw.status >= 200 && raw.status < 300 && trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as { id?: unknown };
+      if (typeof parsed.id === "string" && parsed.id.trim()) {
+        fileId = parsed.id.trim();
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }
+
+  return {
+    status: raw.status,
+    rangeHeader: raw.rangeHeader,
+    fileId,
+    responseText: raw.responseText,
+  };
 }
 
 export function formatUploadFileSizeMb(bytes?: number | null): string {
@@ -138,6 +249,7 @@ export interface SlotUploadController {
   cancelUpload: () => void;
   clearClip: () => void;
   clearError: () => void;
+  retryUpload: () => Promise<void>;
   retryFinalize: () => Promise<boolean>;
 }
 
@@ -147,10 +259,11 @@ export interface SlotUploadController {
  * Key guarantees:
  * 1. Switching between `LOG A RUN` and `SET A COURSE` tabs never unmounts or aborts an in-flight upload.
  * 2. `promoteSlot("run", "course")` or `promoteSlot("course", "run")` seamlessly transfers an active
- *    XHR upload (`0%..99%` or completed `100%`), local preview Blob URL, GPS, date, and native FPS
- *    between tabs without restarting from `0%`.
- * 3. Direct Google Drive uploads fail over instantaneously to `/api/submit/upload-chunk` on chunk-0
- *    CORS/shield blocks instead of burning 23 seconds of retries.
+ *    XHR upload (`0%..99%` or completed `100%`), resumable session, local preview Blob URL, GPS, date,
+ *    and native FPS between tabs without restarting from `0%`.
+ * 3. Direct Google Drive uploads fail over to `/api/submit/upload-chunk?envelope=1` at ANY offset
+ *    (protecting against chunk-0 shields/CORS and final-chunk 200 OK CORS drops), using 2 MiB relay
+ *    chunks with HTTP-200 JSON envelopes and 45m resumable session recovery on `Retry`.
  * 4. Screen Wake Lock automatically re-acquires on `visibilitychange` after brief mobile app switches.
  */
 export function useModalVideoUploads({
@@ -178,9 +291,25 @@ export function useModalVideoUploads({
   onUploadCompleteRef.current = onUploadComplete;
 
   const nextTaskIdRef = useRef(1);
+  const slotStartSeqRef = useRef<Record<UploadSlotKey, number>>({
+    run: 0,
+    course: 0,
+  });
   const tasksRef = useRef<Record<UploadSlotKey, ActiveUploadTask | null>>({
     run: null,
     course: null,
+  });
+  const resumableSessionsRef = useRef<
+    Record<UploadSlotKey, CachedResumableSession | null>
+  >({
+    run: null,
+    course: null,
+  });
+  const lastContextRef = useRef<
+    Record<UploadSlotKey, { course?: string; player?: string } | undefined>
+  >({
+    run: undefined,
+    course: undefined,
   });
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
@@ -275,6 +404,7 @@ export function useModalVideoUploads({
     return () => {
       abortTaskForSlot("run");
       abortTaskForSlot("course");
+      resumableSessionsRef.current = { run: null, course: null };
       revokeUrlSafe(slotsRef.current.run.localPreviewUrl);
       if (
         slotsRef.current.course.localPreviewUrl &&
@@ -321,77 +451,77 @@ export function useModalVideoUploads({
       rangeHeader: string | null;
     }> => {
       return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      task.xhr = xhr;
-      let stallTimer: number | null = null;
-      let timedOutByStall = false;
+        const xhr = new XMLHttpRequest();
+        task.xhr = xhr;
+        let stallTimer: number | null = null;
+        let timedOutByStall = false;
 
-      const clearStallTimer = () => {
-        if (stallTimer !== null) {
-          window.clearTimeout(stallTimer);
-          stallTimer = null;
+        const clearStallTimer = () => {
+          if (stallTimer !== null) {
+            window.clearTimeout(stallTimer);
+            stallTimer = null;
+          }
+        };
+
+        const resetStallTimer = () => {
+          if (!params.stallTimeoutMs) return;
+          clearStallTimer();
+          stallTimer = window.setTimeout(() => {
+            timedOutByStall = true;
+            xhr.abort();
+          }, params.stallTimeoutMs);
+        };
+
+        xhr.open("PUT", params.url, true);
+        xhr.timeout = params.timeoutMs ?? CHUNK_TIMEOUT_MS;
+        if (params.contentType) {
+          xhr.setRequestHeader("Content-Type", params.contentType);
         }
-      };
+        if (params.contentRange) {
+          xhr.setRequestHeader("Content-Range", params.contentRange);
+        }
+        if (params.relayToken) {
+          xhr.setRequestHeader("X-Upload-Relay-Token", params.relayToken);
+        }
 
-      const resetStallTimer = () => {
-        if (!params.stallTimeoutMs) return;
-        clearStallTimer();
-        stallTimer = window.setTimeout(() => {
-          timedOutByStall = true;
-          xhr.abort();
-        }, params.stallTimeoutMs);
-      };
+        xhr.upload.onprogress = (evt) => {
+          resetStallTimer();
+          if (evt.lengthComputable && params.onChunkProgress) {
+            params.onChunkProgress(evt.loaded);
+          }
+        };
 
-      xhr.open("PUT", params.url, true);
-      xhr.timeout = params.timeoutMs ?? CHUNK_TIMEOUT_MS;
-      if (params.contentType) {
-        xhr.setRequestHeader("Content-Type", params.contentType);
-      }
-      if (params.contentRange) {
-        xhr.setRequestHeader("Content-Range", params.contentRange);
-      }
-      if (params.relayToken) {
-        xhr.setRequestHeader("X-Upload-Relay-Token", params.relayToken);
-      }
+        xhr.onload = () => {
+          clearStallTimer();
+          if (task.xhr === xhr) task.xhr = null;
+          resolve({
+            status: xhr.status,
+            responseText: xhr.responseText || "",
+            rangeHeader: xhr.getResponseHeader("Range"),
+          });
+        };
 
-      xhr.upload.onprogress = (evt) => {
+        xhr.onerror = () => {
+          clearStallTimer();
+          if (task.xhr === xhr) task.xhr = null;
+          reject(new Error("NETWORK_ERROR"));
+        };
+
+        xhr.ontimeout = () => {
+          clearStallTimer();
+          if (task.xhr === xhr) task.xhr = null;
+          reject(new Error("TIMEOUT"));
+        };
+
+        xhr.onabort = () => {
+          clearStallTimer();
+          if (task.xhr === xhr) task.xhr = null;
+          reject(new Error(timedOutByStall && !task.aborted ? "TIMEOUT" : "ABORTED"));
+        };
+
         resetStallTimer();
-        if (evt.lengthComputable && params.onChunkProgress) {
-          params.onChunkProgress(evt.loaded);
-        }
-      };
-
-      xhr.onload = () => {
-        clearStallTimer();
-        if (task.xhr === xhr) task.xhr = null;
-        resolve({
-          status: xhr.status,
-          responseText: xhr.responseText || "",
-          rangeHeader: xhr.getResponseHeader("Range"),
-        });
-      };
-
-      xhr.onerror = () => {
-        clearStallTimer();
-        if (task.xhr === xhr) task.xhr = null;
-        reject(new Error("NETWORK_ERROR"));
-      };
-
-      xhr.ontimeout = () => {
-        clearStallTimer();
-        if (task.xhr === xhr) task.xhr = null;
-        reject(new Error("TIMEOUT"));
-      };
-
-      xhr.onabort = () => {
-        clearStallTimer();
-        if (task.xhr === xhr) task.xhr = null;
-        reject(new Error(timedOutByStall && !task.aborted ? "TIMEOUT" : "ABORTED"));
-      };
-
-      resetStallTimer();
-      xhr.send(params.body);
-    });
+        xhr.send(params.body);
+      });
     },
     [],
   );
@@ -402,23 +532,35 @@ export function useModalVideoUploads({
       uploadUrl: string,
       total: number,
       relayToken?: string,
-    ): Promise<{ offset?: number; completedText?: string } | null> => {
+    ): Promise<{
+      offset?: number;
+      completedText?: string;
+      fileId?: string;
+      expired?: boolean;
+    } | null> => {
       try {
-        const probe = await sendXhrPut(task, {
+        const rawProbe = await sendXhrPut(task, {
           url: uploadUrl,
           body: null,
           contentRange: `bytes */${total}`,
           relayToken,
-          timeoutMs: 12_000,
+          timeoutMs: 15_000,
         });
+        const probe = parseDriveChunkResponse(rawProbe);
         if (probe.status >= 200 && probe.status < 300) {
-          return { completedText: probe.responseText };
+          return {
+            completedText: probe.responseText,
+            fileId: probe.fileId || undefined,
+          };
         }
         if (probe.status === 308) {
-          const rangeMatch = probe.rangeHeader?.match(/bytes=0-(\d+)/i);
+          const nextOffset = parseCommittedOffsetFromRange(probe.rangeHeader);
           return {
-            offset: rangeMatch?.[1] ? Number(rangeMatch[1]) + 1 : undefined,
+            offset: nextOffset !== null ? nextOffset : 0,
           };
+        }
+        if (probe.status === 404 || probe.status === 410) {
+          return { expired: true };
         }
         return null;
       } catch {
@@ -438,170 +580,263 @@ export function useModalVideoUploads({
         relayToken?: string;
         fallbackRelayUrl?: string;
         fallbackRelayToken?: string;
+        initialOffset?: number;
       },
-    ): Promise<string> => {
+    ): Promise<{ fileId: string; responseText: string }> => {
       const total = file.size;
-    let activeUrl = initialUploadUrl;
-    let activeRelayToken = options.relayToken;
-    let switchedToFallbackRelay = false;
+      let activeUrl = initialUploadUrl;
+      let activeRelayToken = options.relayToken;
+      let switchedToFallbackRelay = false;
 
-    let offset = 0;
+      let offset = Math.max(0, Math.min(total, options.initialOffset ?? 0));
 
-    while (offset < total) {
-      if (task.aborted) throw new Error("ABORTED");
-      // Relay mode keeps chunks <= 4 MB (well under server 12 MB body limit & faster Render proxy flush);
-      // direct browser-to-Google-Drive uses 8 MB chunks on >= 40 MB files for maximum wire speed.
-      const chunkSize = activeRelayToken
-        ? GDRIVE_SMALL_CHUNK_BYTES
-        : total >= GDRIVE_LARGE_FILE_THRESHOLD
-          ? GDRIVE_LARGE_CHUNK_BYTES
-          : GDRIVE_SMALL_CHUNK_BYTES;
-      const end = Math.min(offset + chunkSize, total);
-      const chunk = file.slice(offset, end);
-      const contentRange = `bytes ${offset}-${end - 1}/${total}`;
-      let attempt = 0;
-      let chunkDone = false;
-
-      while (!chunkDone) {
+      while (offset < total) {
         if (task.aborted) throw new Error("ABORTED");
-        try {
-          const res = await sendXhrPut(task, {
-            url: activeUrl,
-            body: chunk,
-            contentType,
-            contentRange,
-            relayToken: activeRelayToken,
-            onChunkProgress: (loaded) => {
-              const overall = Math.min(total, offset + loaded);
-              patchTaskSlot(task, {
-                uploadedBytes: overall,
-                uploadProgress: Math.max(
-                  1,
-                  Math.min(97, Math.round((overall / total) * 100)),
-                ),
-              });
-            },
-          });
+        // Relay mode keeps chunks at 2 MiB (safely below 4 MB gateway ceilings, multiple of 256 KiB);
+        // direct browser-to-Google-Drive uses 8 MiB chunks on >= 40 MB files for maximum wire speed.
+        const chunkSize = activeRelayToken
+          ? RELAY_GDRIVE_CHUNK_BYTES
+          : total >= GDRIVE_LARGE_FILE_THRESHOLD
+            ? DIRECT_GDRIVE_LARGE_CHUNK_BYTES
+            : DIRECT_GDRIVE_SMALL_CHUNK_BYTES;
+        const end = Math.min(offset + chunkSize, total);
+        const chunk = file.slice(offset, end);
+        const contentRange = `bytes ${offset}-${end - 1}/${total}`;
+        let attempt = 0;
+        let chunkDone = false;
 
-          if (res.status >= 200 && res.status < 300) {
-            patchTaskSlot(task, { uploadedBytes: total, statusNote: null });
-            return res.responseText;
-          }
-          if (res.status === 308) {
-            const rangeMatch = res.rangeHeader?.match(/bytes=0-(\d+)/i);
-            offset = rangeMatch?.[1] ? Number(rangeMatch[1]) + 1 : end;
-            patchTaskSlot(task, {
-              uploadedBytes: offset,
-              uploadProgress: Math.max(
-                1,
-                Math.min(97, Math.round((offset / total) * 100)),
-              ),
-              statusNote: null,
-            });
-            chunkDone = true;
-            continue;
-          }
-          if (res.status >= 500 || res.status === 429 || res.status === 408) {
-            throw new Error(`HTTP_${res.status}`);
-          }
-          throw new Error(
-            "Upload couldn't finish. Check your connection and try again, or paste a link instead.",
-          );
-        } catch (err) {
-          if (err instanceof Error && err.message === "ABORTED") throw err;
-
-          // Instant failover from direct Google Drive PUT to server chunk relay at ANY offset
-          // (protects against chunk-0 shields/CORS as well as final-chunk 200 OK CORS mismatches)
-          if (
-            !switchedToFallbackRelay &&
-            !activeRelayToken &&
-            err instanceof Error &&
-            err.message === "NETWORK_ERROR" &&
-            options.fallbackRelayUrl &&
-            options.fallbackRelayToken
-          ) {
-            switchedToFallbackRelay = true;
-            activeUrl = options.fallbackRelayUrl;
-            activeRelayToken = options.fallbackRelayToken;
-            patchTaskSlot(task, { statusNote: "Switching to relay..." });
-
-            // If Drive already accepted bytes (or finished the final chunk whose 200 OK was
-            // blocked by browser CORS), recover immediately through the relay with 0 re-upload.
-            if (offset > 0 || end >= total) {
-              const probed = await queryGoogleDriveResumeOffset(
-                task,
-                activeUrl,
-                total,
-                activeRelayToken,
-              );
-              if (probed?.completedText) {
-                patchTaskSlot(task, { uploadedBytes: total, statusNote: null });
-                return probed.completedText;
-              }
-              if (typeof probed?.offset === "number" && probed.offset > offset) {
-                offset = probed.offset;
+        while (!chunkDone) {
+          if (task.aborted) throw new Error("ABORTED");
+          try {
+            const rawRes = await sendXhrPut(task, {
+              url: activeUrl,
+              body: chunk,
+              contentType,
+              contentRange,
+              relayToken: activeRelayToken,
+              onChunkProgress: (loaded) => {
+                // Weight in-flight socket buffer bytes at 0.85x (capped at 95%) so the bar never
+                // prematurely sits at 99% while the final chunk is still committing on Google Drive.
+                const weightedLoaded = Math.round(loaded * 0.85);
+                const overall = Math.min(total, offset + weightedLoaded);
                 patchTaskSlot(task, {
-                  uploadedBytes: offset,
+                  uploadedBytes: overall,
                   uploadProgress: Math.max(
                     1,
-                    Math.min(97, Math.round((offset / total) * 100)),
+                    Math.min(95, Math.round((overall / total) * 100)),
                   ),
                 });
-              }
-            }
-            // Re-slice at 4 MB relay chunk size immediately without counting as a failed retry or sleeping
-            break;
-          }
-
-          attempt++;
-          const isRetryable =
-            err instanceof Error &&
-            (err.message === "NETWORK_ERROR" ||
-              err.message === "TIMEOUT" ||
-              err.message.startsWith("HTTP_"));
-          if (!isRetryable || attempt > MAX_CHUNK_RETRIES) {
-            throw new Error(
-              err instanceof Error &&
-                !err.message.startsWith("HTTP_") &&
-                err.message !== "NETWORK_ERROR" &&
-                err.message !== "TIMEOUT"
-                ? err.message
-                : "Connection dropped while uploading. Check your signal and try again.",
-              { cause: err },
-            );
-          }
-          const delayMs = CHUNK_RETRY_DELAYS_MS[attempt - 1] ?? 6000;
-          patchTaskSlot(task, {
-            statusNote: `Reconnecting (${attempt}/${MAX_CHUNK_RETRIES})...`,
-          });
-          await new Promise((r) => window.setTimeout(r, delayMs));
-          if (task.aborted) throw new Error("ABORTED", { cause: err });
-
-          const probed = await queryGoogleDriveResumeOffset(
-            task,
-            activeUrl,
-            total,
-            activeRelayToken,
-          );
-          if (probed?.completedText) {
-            patchTaskSlot(task, { uploadedBytes: total, statusNote: null });
-            return probed.completedText;
-          }
-          if (typeof probed?.offset === "number" && probed.offset > offset) {
-            offset = probed.offset;
-            patchTaskSlot(task, {
-              uploadedBytes: offset,
-              uploadProgress: Math.max(
-                1,
-                Math.min(97, Math.round((offset / total) * 100)),
-              ),
+              },
             });
-            chunkDone = true;
+            const res = parseDriveChunkResponse(rawRes);
+
+            if (res.status >= 200 && res.status < 300) {
+              patchTaskSlot(task, {
+                uploadedBytes: total,
+                uploadProgress: 97,
+                statusNote: null,
+              });
+              return { fileId: res.fileId, responseText: res.responseText };
+            }
+            if (res.status === 308) {
+              const committed = parseCommittedOffsetFromRange(res.rangeHeader);
+              offset = committed !== null ? committed : end;
+              patchTaskSlot(task, {
+                uploadedBytes: offset,
+                uploadProgress: Math.max(
+                  1,
+                  Math.min(96, Math.round((offset / total) * 100)),
+                ),
+                statusNote: null,
+              });
+              chunkDone = true;
+              continue;
+            }
+            if (res.status === 404 || res.status === 410) {
+              resumableSessionsRef.current[task.slot] = null;
+              throw new Error("DRIVE_SESSION_EXPIRED");
+            }
+            if (res.status >= 500 || res.status === 429 || res.status === 408) {
+              throw new Error(`HTTP_${res.status}`);
+            }
+            throw new Error(
+              "Upload couldn't finish. Check your connection and try again, or paste a link instead.",
+            );
+          } catch (err) {
+            if (err instanceof Error && err.message === "ABORTED") throw err;
+            if (err instanceof Error && err.message === "DRIVE_SESSION_EXPIRED") {
+              resumableSessionsRef.current[task.slot] = null;
+              throw new Error(
+                "Upload session expired. Tap Retry to start a fresh upload.",
+                { cause: err },
+              );
+            }
+
+            // Instant failover from direct Google Drive PUT to server chunk relay at ANY offset
+            // (protects against chunk-0 shields/CORS as well as final-chunk 200 OK CORS mismatches)
+            if (
+              !switchedToFallbackRelay &&
+              !activeRelayToken &&
+              err instanceof Error &&
+              err.message === "NETWORK_ERROR" &&
+              options.fallbackRelayUrl &&
+              options.fallbackRelayToken
+            ) {
+              switchedToFallbackRelay = true;
+              activeUrl = options.fallbackRelayUrl;
+              activeRelayToken = options.fallbackRelayToken;
+              patchTaskSlot(task, { statusNote: "Switching to relay..." });
+
+              // If Drive already accepted bytes (or finished the final chunk whose 200 OK was
+              // blocked by browser CORS), recover immediately through the relay with 0 re-upload.
+              if (offset > 0 || end >= total) {
+                const probed = await queryGoogleDriveResumeOffset(
+                  task,
+                  activeUrl,
+                  total,
+                  activeRelayToken,
+                );
+                if (probed?.expired) {
+                  resumableSessionsRef.current[task.slot] = null;
+                  throw new Error(
+                    "Upload session expired. Tap Retry to start a fresh upload.",
+                    { cause: err },
+                  );
+                }
+                if (probed?.completedText !== undefined || probed?.fileId) {
+                  patchTaskSlot(task, {
+                    uploadedBytes: total,
+                    uploadProgress: 97,
+                    statusNote: null,
+                  });
+                  return {
+                    fileId: probed.fileId || "",
+                    responseText: probed.completedText || "",
+                  };
+                }
+                if (typeof probed?.offset === "number" && probed.offset > offset) {
+                  offset = probed.offset;
+                  patchTaskSlot(task, {
+                    uploadedBytes: offset,
+                    uploadProgress: Math.max(
+                      1,
+                      Math.min(96, Math.round((offset / total) * 100)),
+                    ),
+                  });
+                }
+              }
+              // Re-slice at 2 MiB relay chunk size immediately without counting as a failed retry or sleeping
+              break;
+            }
+
+            // Before sleeping or failing, probe Drive so an already-committed final chunk finishes immediately
+            const immediateProbe = await queryGoogleDriveResumeOffset(
+              task,
+              activeUrl,
+              total,
+              activeRelayToken,
+            );
+            if (immediateProbe?.expired) {
+              resumableSessionsRef.current[task.slot] = null;
+              throw new Error(
+                "Upload session expired. Tap Retry to start a fresh upload.",
+                { cause: err },
+              );
+            }
+            if (
+              immediateProbe?.completedText !== undefined ||
+              immediateProbe?.fileId
+            ) {
+              patchTaskSlot(task, {
+                uploadedBytes: total,
+                uploadProgress: 97,
+                statusNote: null,
+              });
+              return {
+                fileId: immediateProbe.fileId || "",
+                responseText: immediateProbe.completedText || "",
+              };
+            }
+            if (
+              typeof immediateProbe?.offset === "number" &&
+              immediateProbe.offset > offset
+            ) {
+              offset = immediateProbe.offset;
+              patchTaskSlot(task, {
+                uploadedBytes: offset,
+                uploadProgress: Math.max(
+                  1,
+                  Math.min(96, Math.round((offset / total) * 100)),
+                ),
+                statusNote: null,
+              });
+              chunkDone = true;
+              continue;
+            }
+
+            attempt++;
+            const isRetryable =
+              err instanceof Error &&
+              (err.message === "NETWORK_ERROR" ||
+                err.message === "TIMEOUT" ||
+                err.message.startsWith("HTTP_"));
+            if (!isRetryable || attempt > MAX_CHUNK_RETRIES) {
+              throw new Error(
+                err instanceof Error &&
+                  !err.message.startsWith("HTTP_") &&
+                  err.message !== "NETWORK_ERROR" &&
+                  err.message !== "TIMEOUT"
+                  ? err.message
+                  : "Connection dropped while uploading. Tap Retry to resume where you left off.",
+                { cause: err },
+              );
+            }
+            const delayMs = CHUNK_RETRY_DELAYS_MS[attempt - 1] ?? 6000;
+            patchTaskSlot(task, {
+              statusNote: `Reconnecting (${attempt}/${MAX_CHUNK_RETRIES})...`,
+            });
+            await new Promise((r) => window.setTimeout(r, delayMs));
+            if (task.aborted) throw new Error("ABORTED", { cause: err });
+
+            const probed = await queryGoogleDriveResumeOffset(
+              task,
+              activeUrl,
+              total,
+              activeRelayToken,
+            );
+            if (probed?.expired) {
+              resumableSessionsRef.current[task.slot] = null;
+              throw new Error(
+                "Upload session expired. Tap Retry to start a fresh upload.",
+                { cause: err },
+              );
+            }
+            if (probed?.completedText !== undefined || probed?.fileId) {
+              patchTaskSlot(task, {
+                uploadedBytes: total,
+                uploadProgress: 97,
+                statusNote: null,
+              });
+              return {
+                fileId: probed.fileId || "",
+                responseText: probed.completedText || "",
+              };
+            }
+            if (typeof probed?.offset === "number" && probed.offset > offset) {
+              offset = probed.offset;
+              patchTaskSlot(task, {
+                uploadedBytes: offset,
+                uploadProgress: Math.max(
+                  1,
+                  Math.min(96, Math.round((offset / total) * 100)),
+                ),
+              });
+              chunkDone = true;
+            }
           }
         }
       }
-    }
-    throw new Error("Upload ended without confirmation. Please try again.");
+      throw new Error("Upload ended without confirmation. Tap Retry to finish.");
     },
     [patchTaskSlot, queryGoogleDriveResumeOffset, sendXhrPut],
   );
@@ -643,6 +878,7 @@ export function useModalVideoUploads({
           if (doneResp.ok && doneJson.ok && doneJson.publicUrl) {
             if (task.aborted) return false;
             const currentSlot = task.slot;
+            resumableSessionsRef.current[currentSlot] = null;
             const latestDur =
               task.durationSec ?? slotsRef.current[currentSlot].durationSec ?? undefined;
             const completedMeta: UploadedClipMeta = {
@@ -767,7 +1003,9 @@ export function useModalVideoUploads({
 
   const adoptHydratedFile = useCallback(
     (slot: UploadSlotKey, file: File) => {
+      slotStartSeqRef.current[slot] += 1;
       abortTaskForSlot(slot);
+      resumableSessionsRef.current[slot] = null;
       revokeUrlSafe(slotsRef.current[slot].localPreviewUrl);
       const objUrl = URL.createObjectURL(file);
       setSlots((prev) => ({
@@ -791,8 +1029,10 @@ export function useModalVideoUploads({
       file: File,
       context?: { course?: string; player?: string },
     ) => {
+      const startSeq = ++slotStartSeqRef.current[slot];
       const caps = capabilitiesRef.current;
       const capsLoading = capabilitiesLoadingRef.current;
+      lastContextRef.current[slot] = context;
 
       const setValidationErr = (msg: string) => {
         setSlots((prev) => ({
@@ -817,6 +1057,10 @@ export function useModalVideoUploads({
         return;
       }
       const validContainer = await sniffVideoContainer(file);
+      // Monotonic sequence guard: if another selection/cancel happened during async container sniff, bail cleanly
+      if (slotStartSeqRef.current[slot] !== startSeq) {
+        return;
+      }
       if (!validContainer) {
         setValidationErr(
           "File does not look like a playable video clip. Pick an MP4, MOV, or WebM from your camera roll.",
@@ -825,16 +1069,35 @@ export function useModalVideoUploads({
       }
 
       abortTaskForSlot(slot);
-      revokeUrlSafe(slotsRef.current[slot].localPreviewUrl);
 
-      const objUrl = URL.createObjectURL(file);
+      const fileKey = getFileFingerprint(file);
+      const cachedSession = resumableSessionsRef.current[slot];
+      const canReuseSession = Boolean(
+        cachedSession &&
+          cachedSession.fileKey === fileKey &&
+          Date.now() - cachedSession.createdAt < RESUMABLE_SESSION_MAX_AGE_MS,
+      );
+      if (!canReuseSession) {
+        resumableSessionsRef.current[slot] = null;
+      }
+
+      const existingState = slotsRef.current[slot];
+      const reusePreviewUrl =
+        existingState.file === file && existingState.localPreviewUrl
+          ? existingState.localPreviewUrl
+          : null;
+      if (!reusePreviewUrl) {
+        revokeUrlSafe(existingState.localPreviewUrl);
+      }
+
+      const objUrl = reusePreviewUrl || URL.createObjectURL(file);
       const shouldDirectUpload = caps.directUpload || capsLoading;
       const task: ActiveUploadTask = {
         id: nextTaskIdRef.current++,
         slot,
         aborted: false,
         xhr: null,
-        durationSec: null,
+        durationSec: existingState.file === file ? existingState.durationSec : null,
       };
       tasksRef.current[slot] = shouldDirectUpload ? task : null;
 
@@ -846,19 +1109,125 @@ export function useModalVideoUploads({
           localPreviewUrl: objUrl,
           fileName: file.name,
           fileSize: file.size,
+          durationSec: existingState.file === file ? existingState.durationSec : null,
+          detectedFps: existingState.file === file ? existingState.detectedFps : null,
+          detectedCoords:
+            existingState.file === file ? existingState.detectedCoords : null,
+          detectedRecordedDate:
+            existingState.file === file ? existingState.detectedRecordedDate : null,
           uploadPhase: shouldDirectUpload ? "init" : null,
           uploadProgress: shouldDirectUpload ? 0 : null,
-          statusNote: shouldDirectUpload ? "Starting upload..." : null,
+          statusNote: shouldDirectUpload
+            ? canReuseSession
+              ? "Resuming upload..."
+              : "Starting upload..."
+            : null,
         },
       }));
 
-      probeLocalClipMetadata(slot, file, objUrl, shouldDirectUpload ? task : null);
+      if (!reusePreviewUrl) {
+        probeLocalClipMetadata(slot, file, objUrl, shouldDirectUpload ? task : null);
+      }
 
       if (!shouldDirectUpload) {
         return;
       }
 
       try {
+        // Attempt to resume a live <45m Google Drive session for the exact same file before re-initializing
+        if (canReuseSession && cachedSession) {
+          const resumeHasRelay = Boolean(
+            cachedSession.relayUrl && cachedSession.relayToken,
+          );
+          const resumeStartWithRelay =
+            resumeHasRelay && !cachedSession.preferDirectFirst;
+          const probeUrl = resumeStartWithRelay
+            ? cachedSession.relayUrl!
+            : cachedSession.uploadUrl;
+          const probeToken = resumeStartWithRelay
+            ? cachedSession.relayToken
+            : undefined;
+
+          const probed = await queryGoogleDriveResumeOffset(
+            task,
+            probeUrl,
+            file.size,
+            probeToken,
+          );
+          if (task.aborted) return;
+
+          if (probed && !probed.expired) {
+            let resumeFileId = probed.fileId || "";
+            let resumeRespText = probed.completedText || "";
+
+            if (probed.completedText === undefined && !resumeFileId) {
+              const resumeOffset = Math.max(0, probed.offset ?? 0);
+              patchTaskSlot(task, {
+                uploadPhase: "uploading",
+                uploadedBytes: resumeOffset,
+                uploadProgress:
+                  file.size > 0
+                    ? Math.max(
+                        1,
+                        Math.min(96, Math.round((resumeOffset / file.size) * 100)),
+                      )
+                    : 1,
+                statusNote: resumeOffset > 0 ? "Resuming from last chunk..." : null,
+              });
+
+              const resumed = await uploadGoogleDriveResumable(
+                task,
+                resumeStartWithRelay
+                  ? cachedSession.relayUrl!
+                  : cachedSession.uploadUrl,
+                file,
+                cachedSession.contentType,
+                {
+                  relayToken: resumeStartWithRelay
+                    ? cachedSession.relayToken
+                    : undefined,
+                  fallbackRelayUrl:
+                    resumeHasRelay && cachedSession.preferDirectFirst
+                      ? cachedSession.relayUrl
+                      : undefined,
+                  fallbackRelayToken:
+                    resumeHasRelay && cachedSession.preferDirectFirst
+                      ? cachedSession.relayToken
+                      : undefined,
+                  initialOffset: resumeOffset,
+                },
+              );
+              if (task.aborted) return;
+              resumeFileId = resumed.fileId;
+              resumeRespText = resumed.responseText;
+            }
+
+            if (!resumeFileId && resumeRespText) {
+              try {
+                const parsed = JSON.parse(resumeRespText) as { id?: string };
+                resumeFileId = parsed.id || "";
+              } catch {
+                // ignore parse errors
+              }
+            }
+
+            if (resumeFileId && cachedSession.uploadToken) {
+              await finalizeDriveUploadForTask(
+                task,
+                resumeFileId,
+                cachedSession.uploadToken,
+                {
+                  fileName: file.name,
+                  sizeBytes: file.size,
+                },
+              );
+              return;
+            }
+          }
+          // Cached session expired or unrecoverable -> clear and start a fresh upload-init
+          resumableSessionsRef.current[task.slot] = null;
+        }
+
         type UploadInitResponse = {
           ok?: boolean;
           provider?: "r2" | "gdrive";
@@ -928,9 +1297,7 @@ export function useModalVideoUploads({
 
         if (task.aborted) return;
         if (!initResp || !initResp.ok || !initJson.ok || !initJson.uploadUrl) {
-          revokeUrlSafe(slotsRef.current[task.slot].localPreviewUrl);
           patchTaskSlot(task, {
-            localPreviewUrl: null,
             uploadProgress: null,
             uploadPhase: null,
             statusNote: null,
@@ -961,7 +1328,20 @@ export function useModalVideoUploads({
             : undefined;
           const startWithRelay = hasRelay && !initJson.preferDirectFirst;
 
-          const uploadedResponseText = await uploadGoogleDriveResumable(
+          // Cache resumable Drive session so tapping Retry resumes from Drive's last committed byte
+          resumableSessionsRef.current[task.slot] = {
+            fileKey,
+            createdAt: Date.now(),
+            uploadUrl: initJson.uploadUrl,
+            uploadToken: initJson.uploadToken,
+            contentType: resolvedContentType,
+            relayUrl: relayFullUrl,
+            relayToken: initJson.chunkRelayToken,
+            preferDirectFirst: Boolean(initJson.preferDirectFirst),
+            context,
+          };
+
+          const uploaded = await uploadGoogleDriveResumable(
             task,
             startWithRelay ? relayFullUrl! : initJson.uploadUrl,
             file,
@@ -977,22 +1357,22 @@ export function useModalVideoUploads({
             },
           );
           if (task.aborted) return;
-          let fileId = "";
-          try {
-            const driveResp = JSON.parse(uploadedResponseText) as { id?: string };
-            fileId = driveResp.id || "";
-          } catch {
-            // ignore parse errors
+          let fileId = uploaded.fileId;
+          if (!fileId && uploaded.responseText) {
+            try {
+              const driveResp = JSON.parse(uploaded.responseText) as { id?: string };
+              fileId = driveResp.id || "";
+            } catch {
+              // ignore parse errors
+            }
           }
           if (!fileId) {
-            revokeUrlSafe(slotsRef.current[task.slot].localPreviewUrl);
             patchTaskSlot(task, {
-              localPreviewUrl: null,
               uploadProgress: null,
               uploadPhase: null,
               statusNote: null,
               error:
-                "Upload finished but could not verify the file. Please try again.",
+                "Upload finished but could not verify the file. Tap Retry to finish.",
             });
             if (tasksRef.current[task.slot] === task) {
               tasksRef.current[task.slot] = null;
@@ -1094,16 +1474,14 @@ export function useModalVideoUploads({
         if (task.aborted || (err instanceof Error && err.message === "ABORTED")) {
           return;
         }
-        revokeUrlSafe(slotsRef.current[task.slot].localPreviewUrl);
         patchTaskSlot(task, {
-          localPreviewUrl: null,
           uploadPhase: null,
           uploadProgress: null,
           statusNote: null,
           error:
             err instanceof Error && err.message
               ? err.message
-              : "Upload interrupted. Check your connection and try again.",
+              : "Upload interrupted. Tap Retry to resume.",
         });
         if (tasksRef.current[task.slot] === task) {
           tasksRef.current[task.slot] = null;
@@ -1115,6 +1493,7 @@ export function useModalVideoUploads({
       finalizeDriveUploadForTask,
       patchTaskSlot,
       probeLocalClipMetadata,
+      queryGoogleDriveResumeOffset,
       sendXhrPut,
       uploadGoogleDriveResumable,
     ],
@@ -1122,7 +1501,9 @@ export function useModalVideoUploads({
 
   const cancelSlotUpload = useCallback(
     (slot: UploadSlotKey) => {
+      slotStartSeqRef.current[slot] += 1;
       abortTaskForSlot(slot);
+      resumableSessionsRef.current[slot] = null;
       revokeUrlSafe(slotsRef.current[slot].localPreviewUrl);
       setSlots((prev) => ({
         ...prev,
@@ -1146,6 +1527,7 @@ export function useModalVideoUploads({
     async (slot: UploadSlotKey): Promise<boolean> => {
       const current = slotsRef.current[slot];
       if (!current.pendingFinalize) return false;
+      abortTaskForSlot(slot);
       const task: ActiveUploadTask = {
         id: nextTaskIdRef.current++,
         slot,
@@ -1164,7 +1546,20 @@ export function useModalVideoUploads({
         },
       );
     },
-    [finalizeDriveUploadForTask],
+    [abortTaskForSlot, finalizeDriveUploadForTask],
+  );
+
+  const retrySlotUpload = useCallback(
+    async (slot: UploadSlotKey): Promise<void> => {
+      const current = slotsRef.current[slot];
+      if (current.pendingFinalize) {
+        await retrySlotFinalize(slot);
+        return;
+      }
+      if (!current.file) return;
+      await startFileUpload(slot, current.file, lastContextRef.current[slot]);
+    },
+    [retrySlotFinalize, startFileUpload],
   );
 
   /**
@@ -1192,6 +1587,10 @@ export function useModalVideoUploads({
 
       tasksRef.current[from] = null;
       tasksRef.current[to] = movingTask;
+      resumableSessionsRef.current[to] = resumableSessionsRef.current[from];
+      resumableSessionsRef.current[from] = null;
+      lastContextRef.current[to] = lastContextRef.current[from];
+      lastContextRef.current[from] = undefined;
       if (movingTask) {
         movingTask.slot = to;
       }
@@ -1222,8 +1621,12 @@ export function useModalVideoUploads({
   );
 
   const resetAllUploads = useCallback(() => {
+    slotStartSeqRef.current.run += 1;
+    slotStartSeqRef.current.course += 1;
     abortTaskForSlot("run");
     abortTaskForSlot("course");
+    resumableSessionsRef.current = { run: null, course: null };
+    lastContextRef.current = { run: undefined, course: undefined };
     revokeUrlSafe(slotsRef.current.run.localPreviewUrl);
     if (
       slotsRef.current.course.localPreviewUrl &&
@@ -1245,6 +1648,7 @@ export function useModalVideoUploads({
       cancelUpload: () => cancelSlotUpload(slot),
       clearClip: () => cancelSlotUpload(slot),
       clearError: () => clearSlotError(slot),
+      retryUpload: () => retrySlotUpload(slot),
       retryFinalize: () => retrySlotFinalize(slot),
     }),
     [
@@ -1252,6 +1656,7 @@ export function useModalVideoUploads({
       cancelSlotUpload,
       clearSlotError,
       retrySlotFinalize,
+      retrySlotUpload,
       startFileUpload,
     ],
   );

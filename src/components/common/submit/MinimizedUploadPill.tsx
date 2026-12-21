@@ -30,7 +30,7 @@ export function MinimizedUploadPill({
   return createPortal(
     <div
       className={cn(
-        "fixed right-3 sm:right-6 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-6 z-[190] flex items-center gap-1 rounded-2xl border shadow-2xl p-1",
+        "fixed right-3 sm:right-6 bottom-[calc(var(--asr-dock-clearance,5rem)+0.5rem)] md:bottom-5 z-[190] flex items-center gap-1 rounded-2xl border shadow-2xl p-1",
         isDark
           ? "bg-zinc-950/95 border-white/15 text-zinc-100"
           : "bg-white/95 border-black/15 text-zinc-900",

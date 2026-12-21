@@ -3,6 +3,12 @@ import { Play, MapPin } from "lucide-react";
 import { THEME, cn, trackEvent, formatFlagsWithSpace, ACTIVE_SEASON_LABEL } from "../lib/asr-utils";
 import { ThemeContext } from "../theme-context";
 import { useAppStore } from "../store/useAppStore";
+import { ASRVideoThumb } from "./common/ASRVideoThumb";
+import {
+  LIST_VIDEO_THUMB_GUTTER_CLS,
+  LIST_VIDEO_ICON_GUTTER_CLS,
+  getListStatColumnWidthClass,
+} from "./list/list-shared";
 
 export const ASRRankBadge = React.memo(
   ({
@@ -73,6 +79,7 @@ export interface ASRListItemStat {
 
 export interface ASRListItemProps {
   rank?: string | number | null;
+  hideRank?: boolean;
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   variant?: "hairline";
@@ -81,6 +88,8 @@ export interface ASRListItemProps {
   videoUrl?: string | null;
   videoTitle?: string;
   videoQueue?: { url: string; title?: string | null }[];
+  videoVariant?: "thumb" | "icon";
+  videoThumbAccent?: "orange" | "emerald";
   icon?: React.ReactNode;
   onClick?: (e?: React.MouseEvent | React.KeyboardEvent) => void;
   badgeContent?: React.ReactNode;
@@ -100,6 +109,7 @@ export interface ASRListItemProps {
 export const ASRListItem = React.memo(
   ({
     rank,
+    hideRank = false,
     title,
     subtitle,
     stats = [],
@@ -107,6 +117,8 @@ export const ASRListItem = React.memo(
     videoUrl,
     videoTitle,
     videoQueue,
+    videoVariant = "thumb",
+    videoThumbAccent = "orange",
     icon,
     onClick,
     badgeContent,
@@ -135,6 +147,28 @@ export const ASRListItem = React.memo(
     const isInteractiveRow = Boolean(onClick && !isUnclaimed);
     const accessibleTitle =
       typeof title === "string" && title.trim() ? title.trim() : "View details";
+
+    const handlePlayVideo = (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!videoUrl) return;
+      trackEvent("outbound_click", {
+        link_url: videoUrl,
+        link_type: "video",
+      });
+      const qIdx =
+        videoQueue && videoQueue.length > 1
+          ? videoQueue.findIndex((q) => q.url === videoUrl)
+          : -1;
+      setPlayingVideoUrl(
+        videoUrl,
+        videoTitle || accessibleTitle,
+        videoQueue,
+        qIdx >= 0 ? qIdx : undefined,
+      );
+    };
+
+    const showLeadingSlot = Boolean(icon || mapUrl || !hideRank);
 
     return (
       <div
@@ -182,40 +216,41 @@ export const ASRListItem = React.memo(
         )}
 
         <div className="relative z-10 pointer-events-none flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-          {icon ? (
-            <div className="shrink-0">{icon}</div>
-          ) : (
-            <div
-              className={cn(
-                "shrink-0 flex items-center justify-center",
-                isCompact ? "w-7" : "w-7 sm:w-9",
-              )}
-            >
-              {mapUrl ? (
-                <a
-                  href={
-                    mapUrl.startsWith("http")
-                      ? mapUrl
-                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapUrl)}`
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Open ${typeof title === "string" ? title : "course"} directions`}
-                  onClick={(e) => e.stopPropagation()}
-                  className={cn(
-                    "pointer-events-auto w-11 h-11 -m-2 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    theme === "dark"
-                      ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                      : "text-zinc-500 hover:text-black hover:bg-black/5",
-                  )}
-                >
-                  <MapPin className="w-4 h-4" strokeWidth={2.5} />
-                </a>
-              ) : (
-                <ASRRankBadge rank={rank} size="md" />
-              )}
-            </div>
-          )}
+          {showLeadingSlot &&
+            (icon ? (
+              <div className="shrink-0">{icon}</div>
+            ) : (
+              <div
+                className={cn(
+                  "shrink-0 flex items-center justify-center",
+                  isCompact ? "w-7" : "w-7 sm:w-9",
+                )}
+              >
+                {mapUrl ? (
+                  <a
+                    href={
+                      mapUrl.startsWith("http")
+                        ? mapUrl
+                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapUrl)}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${typeof title === "string" ? title : "course"} directions`}
+                    onClick={(e) => e.stopPropagation()}
+                    className={cn(
+                      "pointer-events-auto w-11 h-11 -m-2 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      theme === "dark"
+                        ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                        : "text-zinc-500 hover:text-black hover:bg-black/5",
+                    )}
+                  >
+                    <MapPin className="w-4 h-4" strokeWidth={2.5} />
+                  </a>
+                ) : (
+                  <ASRRankBadge rank={rank} size="md" />
+                )}
+              </div>
+            ))}
 
           <div className="flex flex-col min-w-0 text-left">
             <div className="flex items-center gap-1 min-w-0">
@@ -271,11 +306,7 @@ export const ASRListItem = React.memo(
                   key={idx}
                   className={cn(
                     "flex items-center justify-end text-right shrink-0",
-                    s.width
-                      ? s.width
-                      : isCompact
-                        ? "min-w-[54px]"
-                        : "min-w-[58px] sm:min-w-[76px]",
+                    getListStatColumnWidthClass(s.width, isCompact),
                   )}
                 >
                   <span
@@ -302,7 +333,7 @@ export const ASRListItem = React.memo(
             <div
               className={cn(
                 "flex flex-col items-end justify-center text-right",
-                isCompact ? "min-w-[54px]" : "min-w-[58px] sm:min-w-[76px]",
+                getListStatColumnWidthClass(undefined, isCompact),
               )}
             >
               {(stats || []).map((s, idx: number) => (
@@ -336,40 +367,44 @@ export const ASRListItem = React.memo(
           )}
 
           {showVideoIcon && (
-            <div className="flex items-center justify-center shrink-0 ml-1 w-11">
+            <div
+              className={cn(
+                "flex items-center justify-center",
+                videoVariant === "icon"
+                  ? LIST_VIDEO_ICON_GUTTER_CLS
+                  : LIST_VIDEO_THUMB_GUTTER_CLS,
+              )}
+            >
               {videoUrl ? (
-                <button
-                  type="button"
-                  aria-label={`Watch ${typeof title === "string" ? title : "run"} video`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    trackEvent("outbound_click", {
-                      link_url: videoUrl,
-                      link_type: "video",
-                    });
-                    const qIdx =
-                      videoQueue && videoQueue.length > 1
-                        ? videoQueue.findIndex((q) => q.url === videoUrl)
-                        : -1;
-                    setPlayingVideoUrl(
-                      videoUrl,
-                      videoTitle || accessibleTitle,
-                      videoQueue,
-                      qIdx >= 0 ? qIdx : undefined,
-                    );
-                  }}
-                  className={cn(
-                    "pointer-events-auto w-11 h-11 rounded-xl flex items-center justify-center transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    theme === "dark"
-                      ? "text-zinc-300 hover:text-white hover:bg-white/10"
-                      : "text-zinc-600 hover:text-black hover:bg-black/5",
-                  )}
-                >
-                  <Play className="w-[17px] h-[17px]" strokeWidth={2.5} />
-                </button>
+                videoVariant === "icon" ? (
+                  <button
+                    type="button"
+                    aria-label={`Watch ${typeof title === "string" ? title : "run"} video`}
+                    onClick={handlePlayVideo}
+                    className={cn(
+                      "pointer-events-auto w-11 h-11 rounded-xl flex items-center justify-center transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      theme === "dark"
+                        ? "text-zinc-300 hover:text-white hover:bg-white/10"
+                        : "text-zinc-600 hover:text-black hover:bg-black/5",
+                    )}
+                  >
+                    <Play className="w-[17px] h-[17px]" strokeWidth={2.5} />
+                  </button>
+                ) : (
+                  <ASRVideoThumb
+                    videoUrl={videoUrl}
+                    size="sm"
+                    accent={videoThumbAccent}
+                    ariaLabel={`Watch ${typeof title === "string" ? title : "run"} video`}
+                    title={videoTitle || accessibleTitle}
+                    onPlay={handlePlayVideo}
+                  />
+                )
               ) : (
-                <div className="w-11 h-11" aria-hidden="true" />
+                <div
+                  className={videoVariant === "icon" ? "w-11 h-11" : "w-16 h-10"}
+                  aria-hidden="true"
+                />
               )}
             </div>
           )}

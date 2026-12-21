@@ -1988,3 +1988,11 @@ export const isCoarsePointerDevice = (): boolean => {
   }
   return window.matchMedia("(pointer: coarse)").matches;
 };
+
+export function safeDecodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}

@@ -87,6 +87,9 @@ interface ASRRankListProps {
   rowVariant?: "hairline";
   hideMapPin?: boolean;
   showVideoIcon?: boolean;
+  strictRunVideo?: boolean;
+  hideRank?: boolean;
+  videoThumbAccent?: "orange" | "emerald";
 }
 
 export const ASRRankList = ({
@@ -105,6 +108,9 @@ export const ASRRankList = ({
   scrollElementRef,
   hideMapPin = false,
   showVideoIcon,
+  strictRunVideo = false,
+  hideRank = false,
+  videoThumbAccent = "orange",
 }: ASRRankListProps) => {
   const theme = useContext(ThemeContext);
   const modalScrollRef = useContext(ModalScrollContext);
@@ -122,7 +128,9 @@ export const ASRRankList = ({
       if (entry && typeof entry === "object") {
         const obj = entry as RankListItemObject;
         if (obj.isDivider) return false;
-        return Boolean(obj.videoUrl || obj.demoVideo);
+        return Boolean(
+          strictRunVideo ? obj.videoUrl : obj.videoUrl || obj.demoVideo,
+        );
       }
       return false;
     });
@@ -131,7 +139,7 @@ export const ASRRankList = ({
       finalAthletes: _finalAthletes,
       hasAnyVideo: _hasAnyVideo,
     };
-  }, [athletes, limit]);
+  }, [athletes, limit, strictRunVideo]);
 
   const listVideoQueue = React.useMemo(() => {
     if (!hasAnyVideo) return undefined;
@@ -151,7 +159,10 @@ export const ASRRankList = ({
       } else if (entry && typeof entry === "object") {
         const obj = entry as RankListItemObject;
         if (obj.isDivider) continue;
-        const url = String(obj.videoUrl || obj.demoVideo || "").trim();
+        const rawUrl = strictRunVideo
+          ? obj.videoUrl
+          : obj.videoUrl || obj.demoVideo;
+        const url = String(rawUrl || "").trim();
         if (!url) continue;
         const label = String(obj.label || obj.name || obj.pKey || "Video").trim();
         const t = Number(obj.time);
@@ -162,7 +173,7 @@ export const ASRRankList = ({
       }
     }
     return queue.length > 1 ? queue : undefined;
-  }, [finalAthletes, hasAnyVideo, atMet]);
+  }, [finalAthletes, hasAnyVideo, atMet, strictRunVideo]);
 
   const resolvedShowVideoIcon =
     showVideoIcon !== undefined ? showVideoIcon : hasAnyVideo;
@@ -631,6 +642,7 @@ export const ASRRankList = ({
                   <ASRListItem
                     variant="hairline"
                     isCompact={isCompact}
+                    hideRank={hideRank}
                     rank={
                       isArray
                         ? i + 1
@@ -715,7 +727,9 @@ export const ASRRankList = ({
                       flag={getCombinedFlags(item, meta)}
                       stats={stats}
                       videoUrl={
-                        explicitVideoUrl || item.videoUrl || item.demoVideo
+                        strictRunVideo
+                          ? explicitVideoUrl || item.videoUrl
+                          : explicitVideoUrl || item.videoUrl || item.demoVideo
                       }
                       videoTitle={
                         !isArray && points !== undefined && formattedTimeStr !== "--:--"
@@ -723,6 +737,7 @@ export const ASRRankList = ({
                           : titleStr
                       }
                       videoQueue={listVideoQueue}
+                      videoThumbAccent={videoThumbAccent}
                       mapUrl={
                         hideMapPin
                           ? undefined

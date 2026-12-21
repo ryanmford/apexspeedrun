@@ -1,4 +1,13 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -8,10 +17,13 @@ import {
   Clock,
   Loader2,
   Minimize2,
+  RotateCcw,
+  WifiOff,
 } from "lucide-react";
 import { fetchCourseDetail } from "../../hooks/useASRData";
 import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 import { consumeModalHistorySlotForNavigation } from "../../hooks/useModalBehavior";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { computeSimulatedPlacement } from "../../lib/asr-simulation";
 import {
   ACTIVE_SEASON_LABEL,
@@ -64,18 +76,27 @@ import { ASRModalShell } from "./ASRModalShell";
 import { InspectorSegmentedControl } from "./ASRPrimitives";
 import { MinimizedUploadPill } from "./submit/MinimizedUploadPill";
 import type { QuickFrameTimerMarks } from "./submit/QuickFrameTimerModal";
-import {
-  SubmitConfirmation,
-  type ReceiptImpactPreview,
-} from "./submit/SubmitConfirmation";
-import { SubmitCourseForm } from "./submit/SubmitCourseForm";
-import { SubmitReceiptsSection } from "./submit/SubmitReceiptsSection";
+import type { ReceiptImpactPreview } from "./submit/SubmitConfirmation";
 import { SubmitRunForm } from "./submit/SubmitRunForm";
 import {
   DEFAULT_PROPOSED_COURSE_LEVEL,
   normalizeProposedCourseRatingString,
   type VideoMetaDetected,
 } from "./submit/types";
+
+const SubmitCourseForm = lazy(() =>
+  import("./submit/SubmitCourseForm").then((m) => ({ default: m.SubmitCourseForm })),
+);
+const SubmitConfirmation = lazy(() =>
+  import("./submit/SubmitConfirmation").then((m) => ({
+    default: m.SubmitConfirmation,
+  })),
+);
+const SubmitReceiptsSection = lazy(() =>
+  import("./submit/SubmitReceiptsSection").then((m) => ({
+    default: m.SubmitReceiptsSection,
+  })),
+);
 
 export function splitLocationParts(raw: string): {
   city: string;
@@ -181,6 +202,12 @@ export function ASRSubmitModal() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [webhookFallbackNeeded, setWebhookFallbackNeeded] = useState(false);
   const [queuedAutoSubmit, setQueuedAutoSubmit] = useState(false);
+  const [networkRetryMode, setNetworkRetryMode] = useState<"run" | "course" | null>(
+    null,
+  );
+  const pendingRunIdRef = useRef<string | null>(null);
+  const pendingCourseIdRef = useRef<string | null>(null);
+  const isOnline = useOnlineStatus();
 
   const [runTimingMarks, setRunTimingMarks] =
     useState<QuickFrameTimerMarks | null>(null);
@@ -357,8 +384,12 @@ export function ASRSubmitModal() {
     setIsMinimized,
   ]);
 
-  // Prefetch direct-upload capabilities on mount & modal open
+  // Prefetch direct-upload capabilities & lazy submit sub-flows on mount / modal open
   useEffect(() => {
+    if (isOpen) {
+      void import("./submit/SubmitCourseForm");
+      void import("./submit/SubmitConfirmation");
+    }
     let active = true;
     const cached = getCachedSubmitCapabilities();
     setCapabilities(cached.capabilities);
@@ -1092,7 +1123,9 @@ export function ASRSubmitModal() {
       return;
     }
 
-    const runId = createSubmissionId("run");
+    const runId = pendingRunIdRef.current || createSubmissionId("run");
+    pendingRunIdRef.current = runId;
+    setNetworkRetryMode(null);
     const upperCourse = selectedCourseName.trim().toUpperCase();
     const cleanPlayer = playerName.trim();
     const pKey = normalizeName(cleanPlayer);
@@ -1222,14 +1255,17 @@ export function ASRSubmitModal() {
         camera: camera.trim(),
         ...(filmer.trim() ? { filmer: filmer.trim() } : {}),
       });
+      pendingRunIdRef.current = null;
+      setNetworkRetryMode(null);
       clearSubmitDraft();
       setSubmitDraft(null);
       setCompletedReceipt(receipt);
       triggerRefresh();
     } catch {
       setWebhookFallbackNeeded(true);
+      setNetworkRetryMode("run");
       setSubmitError(
-        "Network timeout while saving your run. Tap Submit Run to retry or copy a backup below.",
+        "Signal dropped while saving your run. Tap Retry Now when signal returns — your clip & ID are preserved.",
       );
     } finally {
       setIsSubmitting(false);
@@ -1299,7 +1335,9 @@ export function ASRSubmitModal() {
       validatedTimeSec = timeCheck.seconds;
     }
 
-    const runId = createSubmissionId("course");
+    const runId = pendingCourseIdRef.current || createSubmissionId("course");
+    pendingCourseIdRef.current = runId;
+    setNetworkRetryMode(null);
     setIsSubmitting(true);
     try {
       let finalRunId = runId;
@@ -1446,13 +1484,16 @@ export function ASRSubmitModal() {
         country: loc.country || undefined,
         ...(courseFilmer.trim() ? { filmer: courseFilmer.trim() } : {}),
       });
+      pendingCourseIdRef.current = null;
+      setNetworkRetryMode(null);
       clearSubmitDraft();
       setCompletedReceipt(receipt);
       triggerRefresh();
     } catch {
       setWebhookFallbackNeeded(true);
+      setNetworkRetryMode("course");
       setSubmitError(
-        "Network timeout while saving this course. Tap Submit to retry or copy a backup below.",
+        "Signal dropped while saving this course. Tap Retry Now when signal returns — your clip & ID are preserved.",
       );
     } finally {
       setIsSubmitting(false);
@@ -1638,6 +1679,9 @@ export function ASRSubmitModal() {
 
   const handleSubmitAnother = () => {
     resetAllUploads();
+    pendingRunIdRef.current = null;
+    pendingCourseIdRef.current = null;
+    setNetworkRetryMode(null);
     setCompletedReceipt(null);
     setSubmitError(null);
     setWebhookFallbackNeeded(false);
@@ -2208,42 +2252,106 @@ export function ASRSubmitModal() {
             </>
           )}
 
+          {(!isOnline || networkRetryMode !== null) && !completedReceipt && (
+            <div
+              role="status"
+              className={cn(
+                "rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 text-xs",
+                !isOnline
+                  ? isDark
+                    ? "bg-amber-500/10 border-amber-500/35 text-amber-200"
+                    : "bg-amber-50 border-amber-300 text-amber-950"
+                  : isDark
+                    ? "bg-orange-500/10 border-orange-500/35 text-orange-100"
+                    : "bg-orange-50 border-orange-300 text-orange-950",
+              )}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <WifiOff
+                  size={14}
+                  className={cn(
+                    "shrink-0",
+                    !isOnline ? "text-amber-500" : "text-orange-500",
+                  )}
+                />
+                <span className="font-medium leading-snug">
+                  {!isOnline
+                    ? "Offline — your clip & details stay saved here until signal returns."
+                    : "Back online — tap Retry Now to finish submitting with your saved ID."}
+                </span>
+              </div>
+              {isOnline && networkRetryMode !== null && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    if (networkRetryMode === "course") {
+                      void handleSubmitCourse();
+                    } else {
+                      void handleSubmitRun();
+                    }
+                  }}
+                  className="shrink-0 min-h-[38px] px-3 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                >
+                  <RotateCcw size={12} />
+                  <span>Retry Now</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {completedReceipt ? (
-            <SubmitConfirmation
-              receipt={completedReceipt}
-              impactPreview={completedReceiptImpact}
-              localVideoFile={
-                completedReceipt.kind === "course"
-                  ? courseController.state.file
-                  : runController.state.file
+            <Suspense
+              fallback={
+                <div className="py-12 flex items-center justify-center">
+                  <Loader2 size={20} className="animate-spin text-orange-500" />
+                </div>
               }
-              onOpenInVideoLab={handleOpenReceiptInVideoLab}
-              canOpenCourse={canOpenReceiptCourse}
-              onOpenCourse={handleOpenCourseFromReceipt}
-              isDark={isDark}
-              bodyTextCls={bodyTextCls}
-              onPreviewVideo={(url, title) => openVideo(url, title || null)}
-              onSubmitAnother={handleSubmitAnother}
-              onClose={() => setIsOpen(false)}
-            />
+            >
+              <SubmitConfirmation
+                receipt={completedReceipt}
+                impactPreview={completedReceiptImpact}
+                localVideoFile={
+                  completedReceipt.kind === "course"
+                    ? courseController.state.file
+                    : runController.state.file
+                }
+                onOpenInVideoLab={handleOpenReceiptInVideoLab}
+                canOpenCourse={canOpenReceiptCourse}
+                onOpenCourse={handleOpenCourseFromReceipt}
+                isDark={isDark}
+                bodyTextCls={bodyTextCls}
+                onPreviewVideo={(url, title) => openVideo(url, title || null)}
+                onSubmitAnother={handleSubmitAnother}
+                onClose={() => setIsOpen(false)}
+              />
+            </Suspense>
           ) : receiptsOnlyView ? (
-            <SubmitReceiptsSection
-              receipts={receipts}
-              submissionStatuses={submissionStatuses}
-              courseRunsHistory={courseRunsHistory}
-              lbAT_Courses={lbAT}
-              cMet={cMet}
-              showReceipts
-              onToggleShow={() => {}}
-              fullPage
-              onBackToForm={() => setReceiptsOnlyView(false)}
-              onPreviewVideo={(url, title) => openVideo(url, title || null)}
-              onOpenCourse={handleOpenCourseFromReceipt}
-              onEditRejected={handleEditRejectedReceipt}
-              onRemoveReceipt={(id) => removeLocalReceipt(id)}
-              isDark={isDark}
-              bodyTextCls={bodyTextCls}
-            />
+            <Suspense
+              fallback={
+                <div className="py-12 flex items-center justify-center">
+                  <Loader2 size={20} className="animate-spin text-orange-500" />
+                </div>
+              }
+            >
+              <SubmitReceiptsSection
+                receipts={receipts}
+                submissionStatuses={submissionStatuses}
+                courseRunsHistory={courseRunsHistory}
+                lbAT_Courses={lbAT}
+                cMet={cMet}
+                showReceipts
+                onToggleShow={() => {}}
+                fullPage
+                onBackToForm={() => setReceiptsOnlyView(false)}
+                onPreviewVideo={(url, title) => openVideo(url, title || null)}
+                onOpenCourse={handleOpenCourseFromReceipt}
+                onEditRejected={handleEditRejectedReceipt}
+                onRemoveReceipt={(id) => removeLocalReceipt(id)}
+                isDark={isDark}
+                bodyTextCls={bodyTextCls}
+              />
+            </Suspense>
           ) : (
             <>
               {submitMode === "run" ? (
@@ -2361,7 +2469,14 @@ export function ASRSubmitModal() {
                   bodyTextCls={bodyTextCls}
                 />
               ) : (
-                <SubmitCourseForm
+                <Suspense
+                  fallback={
+                    <div className="py-12 flex items-center justify-center">
+                      <Loader2 size={20} className="animate-spin text-orange-500" />
+                    </div>
+                  }
+                >
+                  <SubmitCourseForm
                   formId="asr-submit-course-form"
                   step={courseStep}
                   onStepChange={setCourseStep}
@@ -2468,6 +2583,7 @@ export function ASRSubmitModal() {
                   labelCls={labelCls}
                   bodyTextCls={bodyTextCls}
                 />
+                </Suspense>
               )}
             </>
           )}

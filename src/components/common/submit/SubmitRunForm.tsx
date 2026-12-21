@@ -1187,7 +1187,7 @@ export function SubmitRunForm({
             )}
           </label>
         </div>
-        <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+        <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
           <input
             id="asr-submit-run-date"
             type="date"
@@ -1205,7 +1205,7 @@ export function SubmitRunForm({
             }
             className={cn(
               inputCls,
-              "min-h-[42px] px-2.5 font-mono text-[16px]",
+              "min-w-0 w-full max-w-full min-h-[42px] px-2.5 font-mono text-[16px]",
               dateAutoFromClip && "border-emerald-500/45",
             )}
           />

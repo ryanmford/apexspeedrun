@@ -121,6 +121,7 @@
         var isDark = theme === "dark";
         var bg = isDark ? "#030303" : "#FAFAFA";
         var fg = isDark ? "#f4f4f5" : "#18181b";
+        document.documentElement.dataset.asrTheme = theme;
         document.documentElement.classList.toggle("dark", isDark);
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
         document.documentElement.style.backgroundColor = bg;

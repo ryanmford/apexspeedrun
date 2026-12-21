@@ -15,7 +15,6 @@ import {
   Map as MapIcon,
   Zap,
   Globe,
-  Play,
 } from "lucide-react";
 import {
   ACTIVE_SEASON_LABEL,
@@ -34,7 +33,6 @@ import {
   normalizeCountryKey,
   normalizeSocialUrl,
   resolveCountryEntities,
-  resolveVideoThumbnailUrl,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { BioRow } from "./BioComponents";
@@ -55,6 +53,7 @@ import {
 import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASRCompareDrawer } from "./ASRRivalryDrawer";
 import { ASRRankList } from "../list/ASRRankList";
+import { ASRVideoThumb } from "../common/ASRVideoThumb";
 import { ASREmptyState } from "../common/ASREmptyState";
 import {
   ModalHeaderActionsContext,
@@ -921,13 +920,8 @@ export const PlayerDetails = React.memo(
         rank,
         isCR: rank === 1,
         videoUrl,
-        thumbUrl: resolveVideoThumbnailUrl(videoUrl, "sm"),
       };
     }, [rankListRuns, allRuns]);
-
-    const [failedFeaturedThumbs, setFailedFeaturedThumbs] = useState<
-      Record<string, boolean>
-    >({});
 
     const headerUtilityActions = (
       <div className="flex items-center gap-0.5 shrink-0">
@@ -1216,37 +1210,12 @@ export const PlayerDetails = React.memo(
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        {featuredVideoRun.thumbUrl &&
-                        !failedFeaturedThumbs[featuredVideoRun.thumbUrl] ? (
-                          <div className="relative w-12 h-8 rounded-lg overflow-hidden bg-zinc-950 border border-black/15 dark:border-white/15 shrink-0">
-                            <img
-                              src={featuredVideoRun.thumbUrl}
-                              alt=""
-                              aria-hidden="true"
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              onError={() =>
-                                setFailedFeaturedThumbs((prev) => ({
-                                  ...prev,
-                                  [featuredVideoRun.thumbUrl!]: true,
-                                }))
-                              }
-                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-                            />
-                            <span
-                              aria-hidden="true"
-                              className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors flex items-center justify-center"
-                            >
-                              <span className="w-5 h-5 rounded-full bg-orange-600/95 text-white flex items-center justify-center">
-                                <Play size={10} strokeWidth={2.5} className="fill-current ml-0.5" />
-                              </span>
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="w-8 h-8 rounded-lg bg-orange-600 group-hover:bg-orange-500 text-white flex items-center justify-center shrink-0 transition-colors">
-                            <Play size={14} strokeWidth={2.5} className="fill-current ml-0.5" />
-                          </div>
-                        )}
+                        <ASRVideoThumb
+                          videoUrl={featuredVideoRun.videoUrl}
+                          size="xs"
+                          accent="orange"
+                          interactive={false}
+                        />
                         <div className="flex flex-col min-w-0">
                           <span className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-none">
                             {featuredVideoRun.isCR
@@ -1386,6 +1355,7 @@ export const PlayerDetails = React.memo(
                       entityType="course"
                       rowVariant="hairline"
                       hideMapPin
+                      strictRunVideo={true}
                     />
                   ) : isPlayerHydrating && !runLocFilter.country && !runLocFilter.city ? (
                     <div
@@ -1581,7 +1551,8 @@ export const PlayerDetails = React.memo(
                       entityType="course"
                       rowVariant="hairline"
                       hideMapPin
-                      showVideoIcon={false}
+                      hideRank={true}
+                      videoThumbAccent="emerald"
                     />
                   ) : setLocFilter.country || setLocFilter.city ? (
                     <ASREmptyState

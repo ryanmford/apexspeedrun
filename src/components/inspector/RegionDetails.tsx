@@ -767,7 +767,7 @@ export const RegionDetails = React.memo(
                   entityType="course"
                   rowVariant="hairline"
                   hideMapPin
-                  showVideoIcon={false}
+                  hideRank={true}
                 />
               ) : (
                 <ASREmptyState

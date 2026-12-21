@@ -86,6 +86,7 @@ export function VideoProofField({
   const [isExpandingPreview, setIsExpandingPreview] = useState(false);
 
   const {
+    file: activeFile,
     uploadPhase,
     uploadProgress,
     uploadedBytes,
@@ -433,7 +434,7 @@ export function VideoProofField({
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center justify-end flex-wrap gap-1 shrink-0">
               {localPreviewUrl && (
                 <button
                   type="button"
@@ -506,7 +507,7 @@ export function VideoProofField({
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center justify-end flex-wrap gap-1 shrink-0">
             {(localPreviewUrl || onPreviewVideo) && (
               <button
                 type="button"
@@ -640,7 +641,7 @@ export function VideoProofField({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center justify-end flex-wrap gap-1 shrink-0">
                 {supportsTimestamp && (
                   <button
                     type="button"
@@ -711,10 +712,14 @@ export function VideoProofField({
             <AlertCircle size={14} className="shrink-0 mt-0.5 text-rose-500" />
             <span className="leading-tight line-clamp-2">{uploadError}</span>
           </div>
-          {pendingFinalize && (
+          {(pendingFinalize || activeFile) && (
             <button
               type="button"
-              onClick={() => void uploadController.retryFinalize()}
+              onClick={() =>
+                void (pendingFinalize
+                  ? uploadController.retryFinalize()
+                  : uploadController.retryUpload())
+              }
               className="shrink-0 min-h-[38px] px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer"
             >
               <RotateCcw size={12} />

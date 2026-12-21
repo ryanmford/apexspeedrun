@@ -191,7 +191,10 @@ export function PersonAutocompleteInput({
   return (
     <div className={cn("relative space-y-1.5", className)}>
       {selectedNames.length > 0 && (
-        <div className="space-y-1.5">
+        <div
+          id={isLockedSingle ? id : undefined}
+          className="space-y-1.5"
+        >
           {selectedNames.map((name, idx) => {
             const matched = personByKey.get(normalizeName(name));
             return (

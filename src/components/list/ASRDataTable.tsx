@@ -8,11 +8,13 @@ import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import {
-  prefetchCourseDetail,
-  cancelPrefetchCourseDetail,
-  prefetchPlayerDetail,
-  cancelPrefetchPlayerDetail,
-} from "../../hooks/useASRData";
+  ASRListDividerRow,
+  LIST_VIDEO_THUMB_GUTTER_CLS,
+  LIST_VIDEO_ICON_GUTTER_CLS,
+  getListFrameClass,
+  getListStatColumnWidthClass,
+  triggerEntityRowPrefetch,
+} from "./list-shared";
 
 interface ColumnDef<T> {
   key: keyof T | string;
@@ -38,9 +40,12 @@ interface ASRDataTableProps<T = Record<string, unknown>> {
   isLoading?: boolean;
   scrollElementRef?: React.RefObject<HTMLElement | null>;
   showRankings?: boolean;
+  hideRankColumn?: boolean;
   hideSubtitle?: boolean;
   middleLabel?: string;
+  headerRightControl?: React.ReactNode;
   showVideoColumn?: boolean;
+  videoVariant?: "thumb" | "icon";
   enableMapHighlight?: boolean;
   highlightedKey?: string | null;
 }
@@ -71,9 +76,12 @@ interface MemoizedVirtualRowProps<T> {
   isLast: boolean;
   theme: "light" | "dark";
   isCompact?: boolean;
+  hideRankColumn?: boolean;
   hideSubtitle?: boolean;
   statColumns: ColumnDef<T>[];
   showVideoColumn: boolean;
+  videoVariant: "thumb" | "icon";
+  videoQueue?: { url: string; title?: string | null }[];
   onItemClick?: (item: T) => void;
   onItemHover?: (item: T, isHovering: boolean) => void;
   activeCourseId?: string | null;
@@ -89,9 +97,12 @@ const MemoizedVirtualRow = React.memo(
     isLast,
     theme,
     isCompact,
+    hideRankColumn,
     hideSubtitle,
     statColumns,
     showVideoColumn,
+    videoVariant,
+    videoQueue,
     onItemClick,
     onItemHover,
     activeCourseId,
@@ -126,9 +137,11 @@ const MemoizedVirtualRow = React.memo(
 
     if (item.isDivider) {
       return (
-        <div
-          data-index={virtualRow.index}
-          ref={measureElement}
+        <ASRListDividerRow
+          isDark={isDark}
+          label={String(item.label || "")}
+          dataIndex={virtualRow.index}
+          measureRef={measureElement}
           style={{
             position: "absolute",
             top: 0,
@@ -136,29 +149,7 @@ const MemoizedVirtualRow = React.memo(
             width: "100%",
             transform: absoluteTransform,
           }}
-          className={cn(
-            "flex items-center gap-3 px-4 py-2.5 border-b",
-            isDark
-              ? "bg-white/[0.03] border-white/[0.06]"
-              : "bg-black/[0.03] border-black/[0.06]",
-          )}
-        >
-          <div
-            className={cn(
-              "h-[1px] flex-1",
-              isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
-            )}
-          />
-          <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
-            {item.label}
-          </span>
-          <div
-            className={cn(
-              "h-[1px] flex-1",
-              isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
-            )}
-          />
-        </div>
+        />
       );
     }
 
@@ -185,6 +176,7 @@ const MemoizedVirtualRow = React.memo(
           variant="hairline"
           isCompact={isCompact}
           rank={item.currentRank}
+          hideRank={hideRankColumn}
           title={item.displayName || item.name}
           subtitle={hideSubtitle ? null : (item.subtitle as React.ReactNode) || null}
           flag={item.region || item.flag || item.country}
@@ -192,6 +184,8 @@ const MemoizedVirtualRow = React.memo(
           statsLayout="columns"
           videoUrl={item.videoUrl || item.demoVideo}
           videoTitle={String(item.displayName || item.name || "").trim() || undefined}
+          videoQueue={videoQueue}
+          videoVariant={videoVariant}
           mapUrl={item.mapUrl}
           shouldFade={item.shouldFade}
           badgeContent={item.badgeContent}
@@ -237,9 +231,12 @@ export const ASRDataTable = React.memo(
         onItemClick,
         isLoading = false,
         showRankings = true,
+        hideRankColumn = false,
         hideSubtitle = false,
         middleLabel = "PLAYER / DATA",
+        headerRightControl,
         showVideoColumn = false,
+        videoVariant = "thumb",
         enableMapHighlight = false,
         highlightedKey = null,
         scrollElementRef,
@@ -279,32 +276,43 @@ export const ASRDataTable = React.memo(
 
           if (isHovering) {
             prefetchEntity(item);
-            if (isCourseItem && itemName) {
-              prefetchCourseDetail(itemName);
-            } else if (isPlayerItem) {
-              prefetchPlayerDetail(itemPKey || itemName);
-            }
-            if (enableMapHighlight) {
-              setHoveredCourseId(
-                (item?.id as string) ||
-                  (item?.pKey as string) ||
-                  itemName ||
-                  null,
-              );
-            }
-          } else {
-            if (isCourseItem && itemName) {
-              cancelPrefetchCourseDetail(itemName);
-            } else if (isPlayerItem) {
-              cancelPrefetchPlayerDetail(itemPKey || itemName);
-            }
-            if (enableMapHighlight) {
-              setHoveredCourseId(null);
-            }
+          }
+          triggerEntityRowPrefetch({
+            isHovering,
+            isCourse: isCourseItem,
+            isPlayerOrSetter: isPlayerItem,
+            courseName: itemName || undefined,
+            playerKey: (itemPKey || itemName) || undefined,
+          });
+          if (enableMapHighlight) {
+            setHoveredCourseId(
+              isHovering
+                ? (item?.id as string) ||
+                    (item?.pKey as string) ||
+                    itemName ||
+                    null
+                : null,
+            );
           }
         },
         [prefetchEntity, setHoveredCourseId, enableMapHighlight],
       );
+
+      const tableVideoQueue = React.useMemo(() => {
+        if (!showVideoColumn || !data || data.length === 0) return undefined;
+        const queue: { url: string; title?: string | null }[] = [];
+        for (const raw of data) {
+          const item = raw as VirtualTableRowItem;
+          if (!item || item.isDivider) continue;
+          const url = String(item.videoUrl || item.demoVideo || "").trim();
+          if (!url) continue;
+          queue.push({
+            url,
+            title: String(item.displayName || item.name || "Video").trim(),
+          });
+        }
+        return queue.length > 1 ? queue : undefined;
+      }, [showVideoColumn, data]);
 
       const estimateSize = React.useCallback(() => {
         if (isCompact) return 58;
@@ -389,14 +397,7 @@ export const ASRDataTable = React.memo(
             aria-label="Loading records"
             className={cn("flex flex-col w-full pt-2 asr-fade-in", outerSpacingCls)}
           >
-            <div
-              className={cn(
-                "rounded-2xl border overflow-hidden divide-y w-full",
-                isDark
-                  ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
-                  : "bg-white border-black/[0.08] divide-black/[0.06]",
-              )}
-            >
+            <div className={cn(getListFrameClass(isDark, { divide: true }), "w-full")}>
               {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
                 <div
                   key={i}
@@ -406,12 +407,14 @@ export const ASRDataTable = React.memo(
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div
-                      className={cn(
-                        "w-7 h-4 rounded animate-pulse shrink-0",
-                        barSubtle,
-                      )}
-                    />
+                    {!hideRankColumn && (
+                      <div
+                        className={cn(
+                          "w-7 h-4 rounded animate-pulse shrink-0",
+                          barSubtle,
+                        )}
+                      />
+                    )}
                     <div className="flex flex-col gap-1.5 min-w-0 flex-1">
                       <div
                         className={cn("h-3.5 w-36 rounded animate-pulse", barBg)}
@@ -464,7 +467,9 @@ export const ASRDataTable = React.memo(
         );
       }
 
-      const hasHeaderControl = statColumns.some((c) => Boolean(c.headerControl));
+      const hasHeaderControl =
+        Boolean(headerRightControl) ||
+        statColumns.some((c) => Boolean(c.headerControl));
 
       const headerRow = showRankings ? (
         <div
@@ -481,14 +486,16 @@ export const ASRDataTable = React.memo(
           )}
         >
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-            <div
-              className={cn(
-                "shrink-0 flex items-center justify-center text-center",
-                isCompact ? "w-7" : "w-7 sm:w-9",
-              )}
-            >
-              #
-            </div>
+            {!hideRankColumn && (
+              <div
+                className={cn(
+                  "shrink-0 flex items-center justify-center text-center",
+                  isCompact ? "w-7" : "w-7 sm:w-9",
+                )}
+              >
+                #
+              </div>
+            )}
             <div className="flex flex-col min-w-0 flex-1 text-left">
               {middleLabel}
             </div>
@@ -500,11 +507,7 @@ export const ASRDataTable = React.memo(
                 key={i}
                 className={cn(
                   "flex justify-end text-right shrink-0",
-                  c.width
-                    ? c.width
-                    : isCompact
-                      ? "min-w-[54px]"
-                      : "min-w-[58px] sm:min-w-[76px]",
+                  getListStatColumnWidthClass(c.width, isCompact),
                 )}
               >
                 {c.headerControl ? (
@@ -532,21 +535,27 @@ export const ASRDataTable = React.memo(
                 )}
               </div>
             ))}
-            {showVideoColumn && <div className="shrink-0 w-11 ml-1" />}
+            {headerRightControl && (
+              <div className="ml-2 shrink-0 flex items-center">
+                {headerRightControl}
+              </div>
+            )}
+            {showVideoColumn && (
+              <div
+                className={
+                  videoVariant === "icon"
+                    ? LIST_VIDEO_ICON_GUTTER_CLS
+                    : LIST_VIDEO_THUMB_GUTTER_CLS
+                }
+              />
+            )}
           </div>
         </div>
       ) : null;
 
       return (
         <div className={cn("flex flex-col w-full", outerSpacingCls)}>
-          <div
-            className={cn(
-              "rounded-2xl border w-full",
-              isDark
-                ? "bg-zinc-950/70 border-white/[0.08]"
-                : "bg-white border-black/[0.08]",
-            )}
-          >
+          <div className={cn(getListFrameClass(isDark, { overflowVisible: true }), "w-full")}>
             {headerRow}
             <div
               className={cn(
@@ -569,9 +578,12 @@ export const ASRDataTable = React.memo(
                     isLast={virtualRow.index === data.length - 1}
                     theme={theme}
                     isCompact={isCompact}
+                    hideRankColumn={hideRankColumn}
                     hideSubtitle={hideSubtitle}
                     statColumns={statColumns}
                     showVideoColumn={showVideoColumn}
+                    videoVariant={videoVariant}
+                    videoQueue={tableVideoQueue}
                     onItemClick={onItemClick}
                     onItemHover={handleItemHover}
                     activeCourseId={activeCourseId}

@@ -447,7 +447,7 @@ describe("[SPEED-110] Cross-Ecosystem Sync (SKILL-063..070, APW-033..034, HQ-017
 
       expect(read("vite.config.ts")).toContain("cleanupOutdatedCaches: true");
 
-      const serverSrc = read("server.ts");
+      const serverSrc = read("server/routes/og-routes.ts");
       expect(serverSrc).toContain("ALLOWED_OG_QUERY_KEYS");
       expect(serverSrc).toContain("isKnownAppRoute");
       expect(serverSrc).toContain('"Retry-After"');

@@ -5,7 +5,10 @@ import {
   normalizeName,
   resolvePlayerCountries,
 } from "./asr-utils.ts";
+import { escapeHtml } from "./server-utils.ts";
 import type { ComputedASRState, CourseData, TeamProfile } from "../types.ts";
+
+export { escapeHtml };
 
 export interface SeoInjectionOptions {
   title: string;
@@ -20,15 +23,6 @@ export interface SeoInjectionOptions {
   ogImageAlt?: string;
   noIndex?: boolean;
   jsonLd?: Record<string, unknown> | null;
-}
-
-export function escapeHtml(value: string): string {
-  return String(value || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 export function escapeJsonLd(data: unknown): string {
@@ -461,17 +455,85 @@ export function buildRobotsTxt(origin: string): string {
   ].join("\n");
 }
 
+export interface SitemapUrlEntry {
+  loc: string;
+  lastmod?: string | null;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function toIsoDateOnly(raw: unknown): string | null {
+  if (!raw) return null;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().split("T")[0];
+  }
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (ISO_DATE_RE.test(str)) return str;
+  const parsed = Date.parse(str);
+  if (!Number.isFinite(parsed)) return null;
+  return new Date(parsed).toISOString().split("T")[0];
+}
+
+/**
+ * Derives an honest, deterministic YYYY-MM-DD `<lastmod>` from the latest real
+ * run or course-set timestamp in the dataset so hourly cron/cache refreshes with
+ * zero new runs never churn `sitemap.xml`.
+ */
+export function deriveDatasetLastmod(
+  state: Partial<ComputedASRState> | null | undefined,
+): string | null {
+  if (!state) return null;
+  let latestIso = "";
+  const consider = (raw: unknown) => {
+    const iso = toIsoDateOnly(raw);
+    if (iso && iso > latestIso) latestIso = iso;
+  };
+
+  for (const item of state.recentFeed || []) {
+    consider(item?.timeString);
+  }
+  for (const course of state.masterCourseList || []) {
+    consider(course?.dateSet);
+    consider(course?.date);
+  }
+
+  return latestIso || null;
+}
+
 export function buildSitemapXml(
-  urls: string[],
-  lastmod = new Date().toISOString().split("T")[0],
+  urls: Array<string | SitemapUrlEntry>,
+  defaultLastmod?: string | null,
 ): string {
-  const uniqueUrls = Array.from(new Set(urls));
-  const safeLastmod = escapeHtml(lastmod);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${uniqueUrls
-    .map(
-      (u) =>
-        `  <url>\n    <loc>${escapeHtml(u)}</loc>\n    <lastmod>${safeLastmod}</lastmod>\n  </url>`,
-    )
+  const seen = new Set<string>();
+  const normalized: SitemapUrlEntry[] = [];
+  for (const item of urls) {
+    const loc = typeof item === "string" ? item : item.loc;
+    if (!loc || seen.has(loc)) continue;
+    seen.add(loc);
+    const explicitLastmod =
+      typeof item === "string" ? undefined : item.lastmod;
+    normalized.push({
+      loc,
+      lastmod:
+        explicitLastmod !== undefined
+          ? explicitLastmod
+          : defaultLastmod ?? null,
+    });
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${normalized
+    .map((entry) => {
+      const safeLoc = escapeHtml(entry.loc);
+      const validDate =
+        typeof entry.lastmod === "string" && ISO_DATE_RE.test(entry.lastmod.trim())
+          ? entry.lastmod.trim()
+          : null;
+      return validDate
+        ? `  <url>\n    <loc>${safeLoc}</loc>\n    <lastmod>${escapeHtml(validDate)}</lastmod>\n  </url>`
+        : `  <url>\n    <loc>${safeLoc}</loc>\n  </url>`;
+    })
     .join("\n")}\n</urlset>\n`;
 }
 

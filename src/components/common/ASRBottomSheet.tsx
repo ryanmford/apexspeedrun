@@ -381,6 +381,45 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
               onSnapChange(targetSnap);
             }
           }}
+          onKeyDown={(e) => {
+            if (
+              e.key !== "ArrowUp" &&
+              e.key !== "ArrowDown" &&
+              e.key !== "Home" &&
+              e.key !== "End"
+            ) {
+              return;
+            }
+            e.preventDefault();
+            const current = activeSnap ?? initialSnap;
+            let closestIdx = 0;
+            let bestDiff = Infinity;
+            sortedSnaps.forEach((s, idx) => {
+              const diff = Math.abs(s - current);
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                closestIdx = idx;
+              }
+            });
+            let nextIdx = closestIdx;
+            if (e.key === "ArrowUp") {
+              nextIdx = Math.min(sortedSnaps.length - 1, closestIdx + 1);
+            } else if (e.key === "ArrowDown") {
+              nextIdx = Math.max(0, closestIdx - 1);
+            } else if (e.key === "Home") {
+              nextIdx = sortedSnaps.length - 1;
+            } else if (e.key === "End") {
+              nextIdx = 0;
+            }
+            const targetSnap = sortedSnaps[nextIdx] ?? current;
+            applyVisualY(getVisualY(targetSnap), true);
+            if (onSnapChange) {
+              if (targetSnap !== activeSnap) {
+                skipEffectSnapRef.current = targetSnap;
+              }
+              onSnapChange(targetSnap);
+            }
+          }}
           className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500"
         >
           <div className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25" />

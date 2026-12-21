@@ -3,7 +3,6 @@ import {
   MapPin,
   ChevronDown,
   Activity,
-  Play,
   Timer,
   Waypoints,
 } from "lucide-react";
@@ -13,7 +12,6 @@ import {
   getCombinedFlags,
   normalizeName,
   parseCalendarDate,
-  resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import {
   prefetchPlayerDetail,
@@ -23,6 +21,7 @@ import {
 } from "../../../hooks/useASRData";
 import { ASREmptyState } from "../../common/ASREmptyState";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
+import { ASRVideoThumb } from "../../common/ASRVideoThumb";
 import type { CourseData, RecentFeedItem } from "../../../types";
 
 export interface RecentSetItem extends CourseData {
@@ -107,9 +106,6 @@ export const RecentActivitySection = React.memo(
     onNavigateEntity,
   }: RecentActivitySectionProps) => {
     const [activeTab, setActiveTab] = useState<"runs" | "sets">("runs");
-    const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>(
-      {},
-    );
 
     const isRunsTab = activeTab === "runs";
     const isEmpty = isRunsTab
@@ -437,67 +433,29 @@ export const RecentActivitySection = React.memo(
                                   </div>
                                 </div>
 
-                                {videoLink && (() => {
-                                  const thumbUrl = resolveVideoThumbnailUrl(videoLink, "sm");
-                                  const showThumb = Boolean(thumbUrl && !failedThumbs[thumbUrl]);
-                                  return (
-                                    <div className="relative z-20 flex items-center justify-center shrink-0">
-                                      <button
-                                        type="button"
-                                        aria-label={`Watch run video by ${playerName} on ${courseName}`}
-                                        className={cn(
-                                          "group/vid relative w-16 sm:w-[72px] h-11 rounded-xl overflow-hidden border flex items-center justify-center transition-all active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                                          showThumb
-                                            ? "border-black/15 dark:border-white/15 bg-zinc-950"
-                                            : "border-orange-500/25 bg-orange-500/10 text-orange-500 hover:bg-orange-500/20",
-                                        )}
-                                        onClick={() => {
-                                          const title = `${playerName} · ${courseName} (${resultVal})`;
-                                          const qIdx = visibleRunsQueue.findIndex(
-                                            (q) => q.url === videoLink,
-                                          );
-                                          onPlayVideo(
-                                            videoLink,
-                                            title,
-                                            visibleRunsQueue,
-                                            qIdx >= 0 ? qIdx : 0,
-                                          );
-                                        }}
-                                      >
-                                        {showThumb && thumbUrl ? (
-                                          <>
-                                            <img
-                                              src={thumbUrl}
-                                              alt={`${playerName} run preview`}
-                                              loading="lazy"
-                                              referrerPolicy="no-referrer"
-                                              onError={() =>
-                                                setFailedThumbs((prev) => ({
-                                                  ...prev,
-                                                  [thumbUrl]: true,
-                                                }))
-                                              }
-                                              className="w-full h-full object-cover transition-transform duration-200 group-hover/vid:scale-105"
-                                            />
-                                            <span
-                                              aria-hidden="true"
-                                              className="absolute inset-0 bg-black/35 group-hover/vid:bg-black/20 transition-colors flex items-center justify-center"
-                                            >
-                                              <span className="w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center">
-                                                <Play className="w-3 h-3 fill-current ml-0.5" />
-                                              </span>
-                                            </span>
-                                          </>
-                                        ) : (
-                                          <Play
-                                            className="w-4 h-4 fill-current"
-                                            strokeWidth={2.5}
-                                          />
-                                        )}
-                                      </button>
-                                    </div>
-                                  );
-                                })()}
+                                {videoLink && (
+                                  <div className="relative z-20 flex items-center justify-center shrink-0">
+                                    <ASRVideoThumb
+                                      videoUrl={videoLink}
+                                      size="md"
+                                      accent="orange"
+                                      ariaLabel={`Watch run video by ${playerName} on ${courseName}`}
+                                      title={`${playerName} · ${courseName} (${resultVal})`}
+                                      onPlay={() => {
+                                        const title = `${playerName} · ${courseName} (${resultVal})`;
+                                        const qIdx = visibleRunsQueue.findIndex(
+                                          (q) => q.url === videoLink,
+                                        );
+                                        onPlayVideo(
+                                          videoLink,
+                                          title,
+                                          visibleRunsQueue,
+                                          qIdx >= 0 ? qIdx : 0,
+                                        );
+                                      }}
+                                    />
+                                  </div>
+                                )}
                               </div>
                             </React.Fragment>
                           );
@@ -648,67 +606,29 @@ export const RecentActivitySection = React.memo(
                                   </div>
                                 </div>
 
-                                {videoLink && (() => {
-                                  const thumbUrl = resolveVideoThumbnailUrl(videoLink, "sm");
-                                  const showThumb = Boolean(thumbUrl && !failedThumbs[thumbUrl]);
-                                  return (
-                                    <div className="relative z-20 flex items-center justify-center shrink-0">
-                                      <button
-                                        type="button"
-                                        aria-label={`Watch rules video for ${item.name}`}
-                                        className={cn(
-                                          "group/vid relative w-16 sm:w-[72px] h-11 rounded-xl overflow-hidden border flex items-center justify-center transition-all active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
-                                          showThumb
-                                            ? "border-black/15 dark:border-white/15 bg-zinc-950"
-                                            : "border-emerald-500/25 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20",
-                                        )}
-                                        onClick={() => {
-                                          const title = `${item.name} · Course Rules`;
-                                          const qIdx = visibleSetsQueue.findIndex(
-                                            (q) => q.url === videoLink,
-                                          );
-                                          onPlayVideo(
-                                            videoLink,
-                                            title,
-                                            visibleSetsQueue,
-                                            qIdx >= 0 ? qIdx : 0,
-                                          );
-                                        }}
-                                      >
-                                        {showThumb && thumbUrl ? (
-                                          <>
-                                            <img
-                                              src={thumbUrl}
-                                              alt={`${item.name} course video preview`}
-                                              loading="lazy"
-                                              referrerPolicy="no-referrer"
-                                              onError={() =>
-                                                setFailedThumbs((prev) => ({
-                                                  ...prev,
-                                                  [thumbUrl]: true,
-                                                }))
-                                              }
-                                              className="w-full h-full object-cover transition-transform duration-200 group-hover/vid:scale-105"
-                                            />
-                                            <span
-                                              aria-hidden="true"
-                                              className="absolute inset-0 bg-black/35 group-hover/vid:bg-black/20 transition-colors flex items-center justify-center"
-                                            >
-                                              <span className="w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center">
-                                                <Play className="w-3 h-3 fill-current ml-0.5" />
-                                              </span>
-                                            </span>
-                                          </>
-                                        ) : (
-                                          <Play
-                                            className="w-4 h-4 fill-current"
-                                            strokeWidth={2.5}
-                                          />
-                                        )}
-                                      </button>
-                                    </div>
-                                  );
-                                })()}
+                                {videoLink && (
+                                  <div className="relative z-20 flex items-center justify-center shrink-0">
+                                    <ASRVideoThumb
+                                      videoUrl={videoLink}
+                                      size="md"
+                                      accent="emerald"
+                                      ariaLabel={`Watch rules video for ${item.name}`}
+                                      title={`${item.name} · Course Rules`}
+                                      onPlay={() => {
+                                        const title = `${item.name} · Course Rules`;
+                                        const qIdx = visibleSetsQueue.findIndex(
+                                          (q) => q.url === videoLink,
+                                        );
+                                        onPlayVideo(
+                                          videoLink,
+                                          title,
+                                          visibleSetsQueue,
+                                          qIdx >= 0 ? qIdx : 0,
+                                        );
+                                      }}
+                                    />
+                                  </div>
+                                )}
                               </div>
                             </React.Fragment>
                           );

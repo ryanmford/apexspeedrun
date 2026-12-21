@@ -49,6 +49,8 @@ export const ASRSearchInput = React.memo(
       if (!enableFocusShortcut) return;
       const handleKeyDown = (e: KeyboardEvent) => {
         if (hasBlockingModalForSearch()) return;
+        const inputEl = inputRef.current;
+        if (!inputEl || inputEl.offsetParent === null) return;
 
         if (
           enableFocusShortcut === "cmd-k" &&
@@ -56,7 +58,7 @@ export const ASRSearchInput = React.memo(
           e.key.toLowerCase() === "k"
         ) {
           e.preventDefault();
-          inputRef.current?.focus();
+          inputEl.focus();
         } else if (
           enableFocusShortcut === "slash" &&
           e.key === "/" &&
@@ -75,8 +77,8 @@ export const ASRSearchInput = React.memo(
             return;
           }
           e.preventDefault();
-          inputRef.current?.focus();
-          setTimeout(() => inputRef.current?.select(), 0);
+          inputEl.focus();
+          setTimeout(() => inputEl.select(), 0);
         }
       };
       window.addEventListener("keydown", handleKeyDown);

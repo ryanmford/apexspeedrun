@@ -244,6 +244,9 @@ function readExplicitStoredTheme(): "light" | "dark" | null {
 }
 
 function persistExplicitTheme(next: "light" | "dark"): void {
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.dataset.asrTheme = next;
+  }
   try {
     if (typeof localStorage === "undefined") return;
     const p = localStorage.getItem(CONFIG.PREFS_KEY);
@@ -259,6 +262,8 @@ function getInitialTheme(): "light" | "dark" {
   const stored = readExplicitStoredTheme();
   if (stored) return stored;
   if (typeof document !== "undefined" && document.documentElement) {
+    const handoff = document.documentElement.dataset.asrTheme;
+    if (handoff === "light" || handoff === "dark") return handoff;
     if (document.documentElement.classList.contains("dark")) return "dark";
     if (document.documentElement.style.backgroundColor) return "light";
   }

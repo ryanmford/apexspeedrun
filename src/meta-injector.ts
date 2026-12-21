@@ -15,6 +15,7 @@ import {
   matchesRegionTarget,
   normalizeDivisionParam,
   createTimeoutSignal,
+  safeDecodeSegment,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import {
@@ -33,6 +34,7 @@ import {
   buildPersonJsonLd,
   buildCourseJsonLd,
   buildSitemapXml,
+  deriveDatasetLastmod,
   normalizeOrigin,
   buildEntityBackdropLookup,
   computeTieAwareTeamRanks,
@@ -102,6 +104,10 @@ const KNOWN_ENTITY_SECTIONS = new Set([
   "regions",
 ]);
 
+const MAX_DYNAMIC_ROUTE_SLUG_LENGTH = 160;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+
 export function isKnownAppRoute(urlPath: string): boolean {
   const cleanedPath = String(urlPath || "").replace(/^\/+|\/+$/g, "");
   if (!cleanedPath) return true;
@@ -112,7 +118,7 @@ export function isKnownAppRoute(urlPath: string): boolean {
   if (parts.length === 2) {
     if (!KNOWN_ENTITY_SECTIONS.has(section)) return false;
     const rawSlug = parts[1]?.trim() || "";
-    if (!rawSlug) return false;
+    if (!rawSlug || rawSlug.length > MAX_DYNAMIC_ROUTE_SLUG_LENGTH) return false;
     let decodedSlug: string;
     try {
       decodedSlug = decodeURIComponent(rawSlug).trim();
@@ -121,6 +127,8 @@ export function isKnownAppRoute(urlPath: string): boolean {
     }
     if (
       !decodedSlug ||
+      decodedSlug.length > MAX_DYNAMIC_ROUTE_SLUG_LENGTH ||
+      CONTROL_CHAR_RE.test(decodedSlug) ||
       decodedSlug === "." ||
       decodedSlug === ".." ||
       decodedSlug.includes("..") ||
@@ -141,14 +149,6 @@ let inflightFetch: Promise<ComputedASRState> | null = null;
 let degradedFallbacks = 0;
 let lastDegradedReason: string | null = null;
 const sitemapCache = new Map<string, { xml: string; etag: string }>();
-
-function safeDecodeSegment(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return null;
-  }
-}
 
 async function buildSnapshotBundle(state: ComputedASRState): Promise<SnapshotBundle> {
   const json = JSON.stringify(dehydrateSnapshot(state));
@@ -384,7 +384,7 @@ export async function getDynamicSitemap(
     urls.push(`${base}/regions/${slug}`);
   }
 
-  const lastmod = new Date(bundle.lastUpdated).toISOString().split("T")[0];
+  const lastmod = deriveDatasetLastmod(bundle.state);
   const xml = buildSitemapXml(urls, lastmod);
   const hash = crypto.createHash("sha1").update(xml).digest("hex").slice(0, 16);
   const entry = { xml, etag: `"asr-sm-${hash}"` };

@@ -350,7 +350,11 @@ describe("[SPEED-090] Server hardening, crash-screen contrast, hero preload dedu
       false,
     );
 
-    const serverSrc = readRepoFile("server.ts");
+    const serverSrc = [
+      readRepoFile("server.ts"),
+      readRepoFile("server/upstream-relay.ts"),
+      readRepoFile("server/routes/og-routes.ts"),
+    ].join("\n");
     expect(serverSrc).toContain('app.set("trust proxy", 1)');
     expect(serverSrc).not.toContain('app.set("trust proxy", true)');
     expect(serverSrc).toContain("resolveTrustedRequestOrigin(");

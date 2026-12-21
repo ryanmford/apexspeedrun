@@ -2282,6 +2282,7 @@ export const CourseDetails = React.memo(
                   entityType="player"
                   showDateSubtitle={true}
                   rowVariant="hairline"
+                  strictRunVideo={true}
                 />
               ) : isCourseHydrating ? (
                 <div

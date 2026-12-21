@@ -510,7 +510,7 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
       expect(submitModalSrc).toContain("completedReceiptImpact");
       expect(submitModalSrc).toContain("Enter the player's name.");
 
-      const serverSrc = readSrc("server.ts");
+      const serverSrc = readSrc("server/routes/submit-routes.ts");
       const uploadHookSrc = readSrc("src/lib/use-direct-video-upload.ts");
       expect(serverSrc).toContain("preferDirectFirst: false");
       expect(serverSrc).toContain('redirect: "manual"');
@@ -602,7 +602,7 @@ describe("Speed Run In-App Video Submission Pipeline", () => {
       const readSrc = (rel: string) =>
         fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
 
-      const serverSrc = readSrc("server.ts");
+      const serverSrc = readSrc("server/routes/submit-routes.ts");
       const appsScriptSrc = readSrc("scripts/google-apps-script/Code.gs");
       const uploadHookSrc = readSrc("src/lib/use-direct-video-upload.ts");
       const quickTimerSrc = readSrc(

@@ -13,6 +13,7 @@ export function RouteScrollRestoration() {
   }
   const activeLocPathname = rootLoc.pathname;
   const activeLocKey = rootLoc.key;
+  const activeLocHash = rootLoc.hash;
 
   useLayoutEffect(() => {
     // Query-only or modal-overlay POP/REPLACE transitions on the exact same root pathname
@@ -23,6 +24,57 @@ export function RouteScrollRestoration() {
 
     let rafId: number | null = null;
     let timerId: number | null = null;
+    let hashObserver: MutationObserver | null = null;
+    let hashStopTimer: number | null = null;
+    let cancelledByUser = false;
+
+    const cancelPendingScroll = () => {
+      cancelledByUser = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+      if (hashObserver) {
+        hashObserver.disconnect();
+        hashObserver = null;
+      }
+      if (hashStopTimer !== null) {
+        window.clearTimeout(hashStopTimer);
+        hashStopTimer = null;
+      }
+    };
+
+    const userCancelEvents: (keyof WindowEventMap)[] = [
+      "wheel",
+      "touchstart",
+      "keydown",
+    ];
+    userCancelEvents.forEach((evt) =>
+      window.addEventListener(evt, cancelPendingScroll, {
+        once: true,
+        passive: true,
+      }),
+    );
+
+    const resolveHashTarget = (): HTMLElement | null => {
+      if (!activeLocHash || activeLocHash.length < 2) return null;
+      const rawId = activeLocHash.slice(1);
+      let decodedId = rawId;
+      try {
+        decodedId = decodeURIComponent(rawId);
+      } catch {
+        // Use raw hash id if malformed encoding
+      }
+      return (
+        document.getElementById(decodedId) ||
+        document.getElementById(rawId) ||
+        null
+      );
+    };
 
     if (navType === "POP") {
       let savedScroll: string | null;
@@ -37,6 +89,7 @@ export function RouteScrollRestoration() {
         const targetY = parseInt(savedScroll, 10);
         if (Number.isFinite(targetY)) {
           const attemptScroll = () => {
+            if (cancelledByUser) return;
             scrollInstantTo(window, targetY);
           };
 
@@ -44,25 +97,62 @@ export function RouteScrollRestoration() {
           // Retry slightly later to accommodate Suspense/images loading
           rafId = requestAnimationFrame(() => {
             attemptScroll();
-            timerId = window.setTimeout(attemptScroll, 100);
+            if (!cancelledByUser) {
+              timerId = window.setTimeout(attemptScroll, 100);
+            }
           });
+        }
+      }
+    } else if (activeLocHash && activeLocHash.length > 1) {
+      // Lazy-route #hash anchor scroll recovery (up to 3s while Suspense chunks mount)
+      const tryScrollToHash = (): boolean => {
+        if (cancelledByUser) return true;
+        const target = resolveHashTarget();
+        if (!target) return false;
+        target.scrollIntoView({ behavior: "auto", block: "start" });
+        return true;
+      };
+
+      if (!tryScrollToHash() && typeof MutationObserver !== "undefined") {
+        const rootEl = document.getElementById("root") || document.body;
+        if (rootEl) {
+          hashObserver = new MutationObserver(() => {
+            if (tryScrollToHash() && hashObserver) {
+              hashObserver.disconnect();
+              hashObserver = null;
+              if (hashStopTimer !== null) {
+                window.clearTimeout(hashStopTimer);
+                hashStopTimer = null;
+              }
+            }
+          });
+          hashObserver.observe(rootEl, { childList: true, subtree: true });
+          hashStopTimer = window.setTimeout(() => {
+            if (hashObserver) {
+              hashObserver.disconnect();
+              hashObserver = null;
+            }
+            hashStopTimer = null;
+          }, 3000);
         }
       }
     } else if (prevActiveLocStr.current !== null) {
       // New page pathname, scroll to top
       scrollInstantTo(window, 0);
       rafId = requestAnimationFrame(() => {
-        scrollInstantTo(window, 0);
+        if (!cancelledByUser) scrollInstantTo(window, 0);
       });
     }
 
     prevActiveLocStr.current = activeLocPathname;
 
     return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      if (timerId !== null) window.clearTimeout(timerId);
+      cancelPendingScroll();
+      userCancelEvents.forEach((evt) =>
+        window.removeEventListener(evt, cancelPendingScroll),
+      );
     };
-  }, [activeLocKey, activeLocPathname, navType]);
+  }, [activeLocKey, activeLocPathname, activeLocHash, navType]);
 
   useEffect(() => {
     let isThrottled = false;

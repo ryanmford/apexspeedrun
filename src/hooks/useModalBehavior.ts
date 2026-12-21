@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, type RefObject } from "react";
 
 /**
- * Global LIFO modal stack so only the top-most open modal responds to Escape
- * and document.body scroll lock is cleanly reference-counted.
+ * Global LIFO modal stack so only the top-most open modal responds to Escape,
+ * background `#root` is isolated via `aria-hidden` + `inert`, and document.body
+ * scroll lock is cleanly reference-counted.
  */
 interface ModalEntry {
   id: string;
@@ -19,6 +20,9 @@ let savedBodyRight: string | null = null;
 let savedBodyWidth: string | null = null;
 let savedScrollY = 0;
 let usedFixedScrollLock = false;
+let savedRootAriaHidden: string | null = null;
+let savedRootInert = false;
+let appliedRootInert = false;
 
 function isIOSWebKit(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -33,13 +37,59 @@ function isElementVisible(el: HTMLElement): boolean {
   return el.offsetParent !== null || el.getClientRects().length > 0;
 }
 
-function pushModal(id: string, allowGlobalSearch: boolean) {
+function setBackgroundRootInert(
+  isInert: boolean,
+  container?: HTMLElement | null,
+) {
+  if (typeof document === "undefined") return;
+  const rootEl = document.getElementById("root") as
+    | (HTMLElement & { inert?: boolean })
+    | null;
+  if (!rootEl) return;
+
+  if (isInert) {
+    if (appliedRootInert) return;
+    // Never mark `#root` inert if the dialog itself is mounted inside `#root`
+    if (container && rootEl.contains(container)) return;
+    savedRootAriaHidden = rootEl.getAttribute("aria-hidden");
+    savedRootInert = Boolean(rootEl.inert);
+    rootEl.setAttribute("aria-hidden", "true");
+    try {
+      rootEl.inert = true;
+    } catch {
+      // ignore environments without inert setter support
+    }
+    appliedRootInert = true;
+  } else {
+    if (!appliedRootInert) return;
+    if (savedRootAriaHidden === null) {
+      rootEl.removeAttribute("aria-hidden");
+    } else {
+      rootEl.setAttribute("aria-hidden", savedRootAriaHidden);
+    }
+    try {
+      rootEl.inert = savedRootInert;
+    } catch {
+      // ignore environments without inert setter support
+    }
+    savedRootAriaHidden = null;
+    savedRootInert = false;
+    appliedRootInert = false;
+  }
+}
+
+function pushModal(
+  id: string,
+  allowGlobalSearch: boolean,
+  container?: HTMLElement | null,
+) {
   const existingIdx = modalStack.findIndex((m) => m.id === id);
   if (existingIdx !== -1) modalStack.splice(existingIdx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
     savedBodyOverflow = document.body.style.overflow;
     savedBodyPaddingRight = document.body.style.paddingRight;
     document.documentElement.setAttribute("data-modal-lock", "true");
+    setBackgroundRootInert(true, container);
 
     if (isIOSWebKit() && typeof window !== "undefined") {
       usedFixedScrollLock = true;
@@ -80,6 +130,7 @@ function popModal(id: string) {
   const idx = modalStack.findIndex((m) => m.id === id);
   if (idx !== -1) modalStack.splice(idx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
+    setBackgroundRootInert(false);
     document.documentElement.removeAttribute("data-modal-lock");
     document.body.style.overflow = savedBodyOverflow ?? "";
     document.body.style.paddingRight = savedBodyPaddingRight ?? "";
@@ -127,6 +178,16 @@ const HISTORY_SLOT_STATE_KEYS: Record<ModalHistorySlotKind, string> = {
 let modalTokenSeq = 0;
 const activeHistoryTokens = new Map<string, ModalHistorySlotKind>();
 const consumedHistoryTokens = new Set<string>();
+const pendingReleasedTokenByKind: Record<ModalHistorySlotKind, string | null> = {
+  shell: null,
+  video: null,
+};
+
+function readHistoryToken(stateKey: string): string | null {
+  if (typeof window === "undefined") return null;
+  const val = (window.history.state as Record<string, unknown> | null)?.[stateKey];
+  return typeof val === "string" && val.length > 0 ? val : null;
+}
 
 /**
  * Marks an active synthetic modal history slot as consumed when handing off
@@ -153,6 +214,9 @@ export function consumeModalHistorySlotForNavigation(
     ) {
       consumedHistoryTokens.add(token);
       activeHistoryTokens.delete(token);
+      if (pendingReleasedTokenByKind[k] === token) {
+        pendingReleasedTokenByKind[k] = null;
+      }
       consumed = true;
     }
   }
@@ -191,7 +255,7 @@ export function useModalBehavior(
         ? (document.activeElement as HTMLElement | null)
         : null;
 
-    pushModal(id, allowGlobalSearch);
+    pushModal(id, allowGlobalSearch, containerRef?.current);
 
     const tokenStateKey = HISTORY_SLOT_STATE_KEYS[historySlotKind];
     let stateToken: string | null = null;
@@ -201,29 +265,36 @@ export function useModalBehavior(
       typeof window !== "undefined" &&
       typeof window.history?.pushState === "function"
     ) {
-      stateToken = `asr-${historySlotKind}-${++modalTokenSeq}`;
-      try {
-        const currentState =
-          window.history.state && typeof window.history.state === "object"
-            ? (window.history.state as Record<string, unknown>)
-            : {};
-        const { key: _omitRouterKey, ...restState } = currentState;
-        void _omitRouterKey;
-        window.history.pushState(
-          { ...restState, [tokenStateKey]: stateToken },
-          "",
-        );
+      // Symmetric StrictMode/remount slot reclamation: if a previous unmount queued a microtask
+      // history.back() for the exact same slot kind on the active entry, reclaim it without pushing twice.
+      const pendingToken = pendingReleasedTokenByKind[historySlotKind];
+      if (pendingToken && readHistoryToken(tokenStateKey) === pendingToken) {
+        pendingReleasedTokenByKind[historySlotKind] = null;
+        stateToken = pendingToken;
         activeHistoryTokens.set(stateToken, historySlotKind);
-      } catch {
-        stateToken = null;
+      } else {
+        stateToken = `asr-${historySlotKind}-${++modalTokenSeq}`;
+        try {
+          const currentState =
+            window.history.state && typeof window.history.state === "object"
+              ? (window.history.state as Record<string, unknown>)
+              : {};
+          const { key: _omitRouterKey, ...restState } = currentState;
+          void _omitRouterKey;
+          window.history.pushState(
+            { ...restState, [tokenStateKey]: stateToken },
+            "",
+          );
+          activeHistoryTokens.set(stateToken, historySlotKind);
+        } catch {
+          stateToken = null;
+        }
       }
     }
 
     const handlePopState = () => {
       if (!stateToken) return;
-      const activeToken = (
-        window.history.state as Record<string, unknown> | null
-      )?.[tokenStateKey];
+      const activeToken = readHistoryToken(tokenStateKey);
       if (activeToken !== stateToken && isTopModal(id)) {
         if (preventDismissRef.current) {
           try {
@@ -319,11 +390,38 @@ export function useModalBehavior(
       }
     };
 
+    // Focus containment: keep programmatic/assistive focus inside the top-most modal,
+    // while allowing portaled popouts (`data-asr-stat-popout`) and nested portaled dialogs (`role="dialog"`).
+    const handleFocusIn = (e: FocusEvent) => {
+      if (!isTopModal(id)) return;
+      const container = containerRef?.current;
+      const target = e.target as HTMLElement | null;
+      if (!container || !target) return;
+      if (container.contains(target)) return;
+      if (
+        target.closest(
+          '[data-asr-stat-popout="true"], [role="dialog"], [role="alertdialog"]',
+        )
+      ) {
+        return;
+      }
+      const firstFocusable = Array.from<HTMLElement>(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).find(isElementVisible);
+      if (firstFocusable) {
+        firstFocusable.focus({ preventScroll: true });
+      } else {
+        container.focus({ preventScroll: true });
+      }
+    };
+
     window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
 
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
       if (stateToken) {
         window.removeEventListener("popstate", handlePopState);
         activeHistoryTokens.delete(stateToken);
@@ -331,18 +429,24 @@ export function useModalBehavior(
       popModal(id);
       if (stateToken && !closedViaPopState && typeof window !== "undefined") {
         const tokenToClean = stateToken;
-        queueMicrotask(() => {
-          if (consumedHistoryTokens.has(tokenToClean)) {
-            consumedHistoryTokens.delete(tokenToClean);
-            return;
-          }
-          const activeToken = (
-            window.history.state as Record<string, unknown> | null
-          )?.[tokenStateKey];
-          if (activeToken === tokenToClean) {
-            window.history.back();
-          }
-        });
+        if (readHistoryToken(tokenStateKey) === tokenToClean) {
+          pendingReleasedTokenByKind[historySlotKind] = tokenToClean;
+          queueMicrotask(() => {
+            if (pendingReleasedTokenByKind[historySlotKind] !== tokenToClean) {
+              return;
+            }
+            pendingReleasedTokenByKind[historySlotKind] = null;
+            if (consumedHistoryTokens.has(tokenToClean)) {
+              consumedHistoryTokens.delete(tokenToClean);
+              return;
+            }
+            if (readHistoryToken(tokenStateKey) === tokenToClean) {
+              window.history.back();
+            }
+          });
+        } else {
+          consumedHistoryTokens.delete(tokenToClean);
+        }
       } else if (stateToken) {
         consumedHistoryTokens.delete(stateToken);
       }
