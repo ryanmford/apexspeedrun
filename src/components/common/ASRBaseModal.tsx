@@ -14,6 +14,7 @@ import {
 import {
   cn,
   copyTextWithFallback,
+  getCombinedFlags,
   isCoarsePointerDevice,
 } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
@@ -22,11 +23,18 @@ import { Z_LAYERS, scrollInstantTo } from "../../lib/z-layers";
 import { OverlayBackdrop } from "./OverlayBackdrop";
 
 interface ModalHistoryItem {
+  type?: string;
   data?: {
     name?: string;
     courseName?: string;
     level?: string;
     athleteName?: string;
+    flag?: string | null;
+    region?: string | null;
+    country?: string | null;
+    countryName?: string | null;
+    townFlag?: string | null;
+    gymFlag?: string | null;
   };
 }
 
@@ -40,6 +48,7 @@ interface ASRBaseModalProps {
   footer?: React.ReactNode;
   headerActions?: React.ReactNode;
   title?: string;
+  titlePrefix?: React.ReactNode;
   theme: "light" | "dark";
   onBack?: () => void;
   onForward?: () => void;
@@ -74,6 +83,7 @@ export const ASRBaseModal = React.memo(
     footer,
     headerActions,
     title,
+    titlePrefix,
     theme,
     onBack,
     onForward,
@@ -381,6 +391,10 @@ export const ASRBaseModal = React.memo(
                           item.data?.level ||
                           item.data?.athleteName ||
                           "DETAIL";
+                        const itemFlags =
+                          item.type === "player" || item.type === "setter"
+                            ? getCombinedFlags(item.data).trim()
+                            : "";
 
                         return (
                           <React.Fragment key={idx}>
@@ -397,7 +411,7 @@ export const ASRBaseModal = React.memo(
                               onClick={() => onJump?.(idx)}
                               disabled={isLast}
                               className={cn(
-                                "text-[11px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-wider transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
+                                "text-[11px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center gap-1.5 font-black uppercase tracking-wider transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
                                 isLast
                                   ? isDark
                                     ? "text-white"
@@ -410,7 +424,15 @@ export const ASRBaseModal = React.memo(
                                     ),
                               )}
                             >
-                              {label}
+                              {itemFlags && (
+                                <span
+                                  aria-hidden="true"
+                                  className="shrink-0 leading-none text-xs tracking-normal"
+                                >
+                                  {itemFlags}
+                                </span>
+                              )}
+                              <span>{label}</span>
                             </button>
                           </React.Fragment>
                         );
@@ -428,14 +450,22 @@ export const ASRBaseModal = React.memo(
                     <span
                       id={titleId}
                       className={cn(
-                        "text-[11px] font-black uppercase tracking-widest truncate px-1.5 transition-opacity duration-200",
+                        "flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest min-w-0 px-1.5 transition-opacity duration-200",
                         isScrolled
                           ? "opacity-100"
                           : "opacity-0 pointer-events-none",
                         isDark ? "text-white" : "text-zinc-900",
                       )}
                     >
-                      {title}
+                      {titlePrefix && (
+                        <span
+                          aria-hidden="true"
+                          className="shrink-0 leading-none text-xs tracking-normal"
+                        >
+                          {titlePrefix}
+                        </span>
+                      )}
+                      <span className="truncate">{title}</span>
                     </span>
                   ) : null}
                 </div>

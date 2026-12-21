@@ -8,6 +8,11 @@ Keep entries concise (4–6 lines). Do **not** log Speed-Run-only timing, LQ, or
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SPEED-129] 2026-12-21 — Keep Player/Setter Flag(s) in Sticky Modal Header (`ASRBaseModal`)
+* **Files:** `src/components/common/ASRBaseModal.tsx`, `src/App.tsx`
+* **Change:** Added an optional `titlePrefix` prop on `ASRBaseModal` and extended `ModalHistoryItem` with `type` + flag fields so player/setter flag(s) (via `getCombinedFlags`) stay rendered in front of the name in both the scrolled root header and stacked breadcrumb buttons, with `aria-hidden="true"` and `tracking-normal` so share/ARIA labels stay clean and multi-flag spacing stays tight.
+* **Applies To:** `apexskillrun`, `apexparkourworld`
+
 ### [SPEED-128] 2026-12-21 — Fix Render `node server.ts` Boot Crash (`ERR_MODULE_NOT_FOUND` on Extensionless Imports in `asr-utils.ts`)
 * **Files:** `src/lib/asr-utils.ts`, `src/lib/__tests__/cross-app-upgrades.test.ts`
 * **Change:** Added explicit `.ts` extensions to `asr-utils.ts`'s imports/re-exports of `./video-embed.ts`, `./course-tiers.ts`, and `./ecosystem-links.ts`. GitHub Pages (`vite build` + `tsx scripts/prerender.ts`) auto-resolves extensionless relative imports, while Render (`npm start` → `node server.ts` via Node 22 native TypeScript stripping) crashes immediately with `ERR_MODULE_NOT_FOUND` unless every server-imported relative module uses explicit `.ts` extensions. Added a Vitest guard verifying all relative imports in the server module graph carry explicit `.ts` extensions.

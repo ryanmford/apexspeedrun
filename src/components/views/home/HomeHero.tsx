@@ -21,8 +21,8 @@ const HERO_VIDEO_ENTRIES: HeroVideoEntry[] = [
   "olof-c4c",
   "taylor-navfac",
 ].map((slug) => ({
-  localSrc: `/${slug}.mp4`,
-  fallbackSrc: `${RAW_HERO_BASE}/${slug}.mp4`,
+  localSrc: `/${slug}.mp4?v=2`,
+  fallbackSrc: `${RAW_HERO_BASE}/${slug}.mp4?v=2`,
   posterSrc: `/posters/${slug}.webp?v=2`,
 }));
 
@@ -115,7 +115,7 @@ export const HomeHero = React.memo(
       return reduced || Boolean(conn?.saveData) || isSlowCellular;
     });
 
-    // Defer downloading 1.1–1.6MB hero MP4s until after initial LCP poster & snapshot-directory paint
+    // Defer downloading 2.9–4.5MB hero MP4s until after initial LCP poster & snapshot-directory paint
     React.useEffect(() => {
       if (shouldSuppressVideo) return;
       let cancelled = false;

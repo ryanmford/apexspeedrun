@@ -89,6 +89,7 @@ import {
   CONFIG,
   cn,
   createSlug,
+  getCombinedFlags,
   isSlowConnection,
   normalizeName,
   scrollToTopSmooth,
@@ -848,6 +849,11 @@ function MainAppContent({
           inspectorData?.data?.courseName ||
           inspectorData?.data?.athleteName ||
           "Detail"
+        }
+        titlePrefix={
+          inspectorData?.type === "player" || inspectorData?.type === "setter"
+            ? getCombinedFlags(inspectorData.data).trim() || undefined
+            : undefined
         }
       >
         <RouteErrorBoundary
