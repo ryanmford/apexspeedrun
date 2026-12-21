@@ -198,8 +198,12 @@ export function isLikelyVideoFile(file: File): boolean {
   return false;
 }
 
-export async function sniffVideoContainer(file: File): Promise<boolean> {
-  if (file.size < 12) return false;
+export type VideoContainerSniffResult = "valid" | "unreadable" | "invalid";
+
+export async function sniffVideoContainerDetailed(
+  file: Blob,
+): Promise<VideoContainerSniffResult> {
+  if (!file || file.size < 12) return "invalid";
   try {
     const buf = await file.slice(0, 16).arrayBuffer();
     const b = new Uint8Array(buf);
@@ -212,15 +216,19 @@ export async function sniffVideoContainer(file: File): Promise<boolean> {
       fourcc === "free" ||
       fourcc === "skip"
     ) {
-      return true;
+      return "valid";
     }
     if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) {
-      return true;
+      return "valid";
     }
-    return false;
+    return "invalid";
   } catch {
-    return true;
+    return "unreadable";
   }
+}
+
+export async function sniffVideoContainer(file: Blob): Promise<boolean> {
+  return (await sniffVideoContainerDetailed(file)) === "valid";
 }
 
 export function toUploadProgressSnapshot(state: SlotUploadState): UploadProgressSnapshot {
@@ -1056,14 +1064,16 @@ export function useModalVideoUploads({
         );
         return;
       }
-      const validContainer = await sniffVideoContainer(file);
+      const sniffResult = await sniffVideoContainerDetailed(file);
       // Monotonic sequence guard: if another selection/cancel happened during async container sniff, bail cleanly
       if (slotStartSeqRef.current[slot] !== startSeq) {
         return;
       }
-      if (!validContainer) {
+      if (sniffResult !== "valid") {
         setValidationErr(
-          "File does not look like a playable video clip. Pick an MP4, MOV, or WebM from your camera roll.",
+          sniffResult === "unreadable"
+            ? "Could not read this video from your picker. If it is cloud-only in Google Photos or iCloud, download it to your device first and re-select it."
+            : "File does not look like a playable video clip. Pick an MP4, MOV, or WebM from your camera roll.",
         );
         return;
       }

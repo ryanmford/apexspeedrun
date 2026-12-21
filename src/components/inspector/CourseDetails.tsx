@@ -19,6 +19,7 @@ import {
   XCircle,
   Globe,
   Eye,
+  SlidersHorizontal,
   Swords,
   X,
 } from "lucide-react";
@@ -37,6 +38,7 @@ import {
   getCourseTierConfig,
   isSafeHttpUrl,
   parseCalendarDate,
+  prefersReducedMotion,
   resolveVideoThumbnailUrl,
   sanitizeExternalUrl,
   scrollToTopSmooth,
@@ -278,8 +280,34 @@ export const CourseDetails = React.memo(
     const isDark = theme === "dark";
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const stickyTabBarRef = useRef<HTMLDivElement>(null);
+    const leaderboardToolbarRef = useRef<HTMLDivElement>(null);
+    const [showTimeSimulator, setShowTimeSimulator] = useState(false);
     const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
     const setModalStoryAction = React.useContext(ModalStoryActionContext);
+
+    useEffect(() => {
+      setShowTimeSimulator(false);
+    }, [cName]);
+
+    const scrollToolbarIntoView = useCallback(
+      (toolbarEl: HTMLDivElement | null) => {
+        const scroller = scrollRef?.current;
+        if (!scroller || !toolbarEl) return;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const toolbarRect = toolbarEl.getBoundingClientRect();
+        const stickyHeight =
+          stickyTabBarRef.current?.getBoundingClientRect().height || 0;
+        const delta = toolbarRect.top - scrollerRect.top - (stickyHeight + 12);
+        if (Math.abs(delta) > 8) {
+          scroller.scrollTo({
+            top: Math.max(0, scroller.scrollTop + delta),
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+        }
+      },
+      [scrollRef],
+    );
 
     const scrollToTop = useCallback(() => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
@@ -2188,6 +2216,7 @@ export const CourseDetails = React.memo(
 
         {/* Single Full-Width Sticky Primary Tab Bar */}
         <div
+          ref={stickyTabBarRef}
           className={cn(
             "flex items-center justify-center border-b sticky -top-px z-30 transition-colors py-2 px-4",
             isDark
@@ -2242,8 +2271,11 @@ export const CourseDetails = React.memo(
                 </div>
               )}
 
-              {/* Single-Row Season, Division & Sort Sub-Toolbar (matches RankingsView) */}
-              <div className="flex items-center justify-between gap-1.5 w-full">
+              {/* Single-Row Season, Division, Time Simulator & Sort Sub-Toolbar */}
+              <div
+                ref={leaderboardToolbarRef}
+                className="flex items-center justify-between gap-1.5 w-full"
+              >
                 <div className="flex items-center gap-1.5 shrink-0">
                   <SeasonSegmentedControl
                     ariaLabel="Season"
@@ -2260,30 +2292,86 @@ export const CourseDetails = React.memo(
                   />
                 </div>
 
-                <InspectorSortMenu
-                  ariaLabel="Sort course runs"
-                  theme={theme}
-                  value={sortCategory}
-                  direction={sortDirection}
-                  options={[
-                    { value: "points", label: "LQ", desc: "Locomotive Quotient" },
-                    { value: "date", label: "Date", desc: "Most recent verified" },
-                    { value: "time", label: "Time", desc: "Fastest clock time" },
-                    { value: "player", label: "Player", desc: "Alphabetical" },
-                  ]}
-                  onSelect={(next) => {
-                    const nextDir =
-                      next === "time" || next === "player" ? "asc" : "desc";
-                    setSortState(next, nextDir);
-                  }}
-                  onToggleDirection={() =>
-                    setSortState(
-                      sortCategory,
-                      sortDirection === "desc" ? "asc" : "desc",
-                    )
-                  }
-                />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {(crTimeM > 0 || crTimeF > 0) && (
+                    <button
+                      type="button"
+                      aria-expanded={showTimeSimulator}
+                      aria-label={
+                        showTimeSimulator
+                          ? "Close Stat Simulator"
+                          : "Test a time in Stat Simulator"
+                      }
+                      title="Test a Time · Stat Simulator"
+                      onClick={() => {
+                        setShowTimeSimulator((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            requestAnimationFrame(() =>
+                              scrollToolbarIntoView(leaderboardToolbarRef.current),
+                            );
+                          }
+                          return next;
+                        });
+                      }}
+                      className={cn(
+                        "h-[44px] sm:h-[36px] min-w-[44px] sm:min-w-[36px] px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                        showTimeSimulator
+                          ? "bg-orange-600 border-orange-500 text-white"
+                          : isDark
+                            ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                            : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
+                      )}
+                    >
+                      <SlidersHorizontal
+                        size={13}
+                        strokeWidth={2.5}
+                        className="shrink-0"
+                      />
+                    </button>
+                  )}
+
+                  <InspectorSortMenu
+                    ariaLabel="Sort course runs"
+                    theme={theme}
+                    value={sortCategory}
+                    direction={sortDirection}
+                    options={[
+                      { value: "points", label: "LQ", desc: "Locomotive Quotient" },
+                      { value: "date", label: "Date", desc: "Most recent verified" },
+                      { value: "time", label: "Time", desc: "Fastest clock time" },
+                      { value: "player", label: "Player", desc: "Alphabetical" },
+                    ]}
+                    onSelect={(next) => {
+                      const nextDir =
+                        next === "time" || next === "player" ? "asc" : "desc";
+                      setSortState(next, nextDir);
+                    }}
+                    onToggleDirection={() =>
+                      setSortState(
+                        sortCategory,
+                        sortDirection === "desc" ? "asc" : "desc",
+                      )
+                    }
+                  />
+                </div>
               </div>
+
+              {showTimeSimulator && (crTimeM > 0 || crTimeF > 0) && (
+                <ASRTimeSimulator
+                  theme={theme}
+                  courseRecordM={crTimeM}
+                  courseRecordF={crTimeF}
+                  recordsM={nonInterimRecordsM}
+                  recordsF={nonInterimRecordsF}
+                  dataContext={dataContext}
+                  cName={cName}
+                  activeDivision={division}
+                  contentMode={contentMode}
+                  defaultOpen
+                  onClose={() => setShowTimeSimulator(false)}
+                />
+              )}
 
               {sortedRecords.length > 0 ? (
                 <ASRRankList
@@ -2364,20 +2452,6 @@ export const CourseDetails = React.memo(
                       </span>
                     </button>
                   }
-                />
-              )}
-
-              {(crTimeM > 0 || crTimeF > 0) && (
-                <ASRTimeSimulator
-                  theme={theme}
-                  courseRecordM={crTimeM}
-                  courseRecordF={crTimeF}
-                  recordsM={nonInterimRecordsM}
-                  recordsF={nonInterimRecordsF}
-                  dataContext={dataContext}
-                  cName={cName}
-                  activeDivision={division}
-                  contentMode={contentMode}
                 />
               )}
             </InspectorTabContainer>

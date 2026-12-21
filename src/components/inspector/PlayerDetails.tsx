@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback, useEffect } from "react";
+import React, { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
@@ -30,6 +30,7 @@ import {
   formatYYYYMMDD,
   isSafeHttpUrl,
   parseCalendarDate,
+  prefersReducedMotion,
   normalizeCountryKey,
   normalizeSocialUrl,
   resolveCountryEntities,
@@ -41,6 +42,7 @@ import { BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
   ProfileHeader,
+  InspectorVideoStage,
   CompactKpiStrip,
   CompactPromoFooter,
   SectionTitle,
@@ -55,7 +57,6 @@ import {
 import { STAT_DEFINITIONS } from "../../lib/stat-definitions";
 import { ASRCompareDrawer } from "./ASRRivalryDrawer";
 import { ASRRankList } from "../list/ASRRankList";
-import { ASRVideoThumb } from "../common/ASRVideoThumb";
 import { ASREmptyState } from "../common/ASREmptyState";
 import {
   ModalHeaderActionsContext,
@@ -265,6 +266,9 @@ export const PlayerDetails = React.memo(
     );
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const stickyTabBarRef = useRef<HTMLDivElement>(null);
+    const runsToolbarRef = useRef<HTMLDivElement>(null);
+    const setsToolbarRef = useRef<HTMLDivElement>(null);
     const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
     const setModalStoryAction = React.useContext(ModalStoryActionContext);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
@@ -277,6 +281,25 @@ export const PlayerDetails = React.memo(
         scrollToTopSmooth(scrollRef.current);
       }
     };
+
+    const scrollToolbarIntoView = useCallback(
+      (toolbarEl: HTMLDivElement | null) => {
+        const scroller = scrollRef?.current;
+        if (!scroller || !toolbarEl) return;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const toolbarRect = toolbarEl.getBoundingClientRect();
+        const stickyHeight =
+          stickyTabBarRef.current?.getBoundingClientRect().height || 0;
+        const delta = toolbarRect.top - scrollerRect.top - (stickyHeight + 12);
+        if (Math.abs(delta) > 8) {
+          scroller.scrollTo({
+            top: Math.max(0, scroller.scrollTop + delta),
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+        }
+      },
+      [scrollRef],
+    );
 
     const {
       meta,
@@ -765,14 +788,17 @@ export const PlayerDetails = React.memo(
       return hasShoe ? rawShoe : "Unknown";
     }, [vitals.shoe]);
 
+    const isBioActive =
+      effectiveContentTab === "bio" || effectiveUiTab === "bio";
+
     // Lazy-subscribe to courseRunsHistory only when BIO tab is active (avoids re-renders on RUNS/SETS)
     const bioCourseRunsHistory = useDataStore((s) =>
-      effectiveContentTab === "bio" ? s.courseRunsHistory : null,
+      isBioActive ? s.courseRunsHistory : null,
     );
 
     // Lazy-compute Joined date only when BIO tab is active (avoids full courseRunsHistory scan on mount)
     const memberSince = useMemo(() => {
-      if (effectiveContentTab !== "bio") return "";
+      if (!isBioActive) return "";
       const dates: Date[] = [];
       allRuns.forEach((r: Record<string, unknown>) => {
         const d = parseCalendarDate(r.date as string | number | Date | null | undefined);
@@ -800,7 +826,41 @@ export const PlayerDetails = React.memo(
       if (dates.length === 0) return "";
       dates.sort((a, b) => a.getTime() - b.getTime());
       return formatYYYYMMDD(dates[0]);
-    }, [effectiveContentTab, allRuns, rankListSets, bioCourseRunsHistory, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
+    }, [isBioActive, allRuns, rankListSets, bioCourseRunsHistory, dataContext.courseRunsHistory, meta?.pKey, player.pKey]);
+
+    const bioFootprint = useMemo(() => {
+      const baseCities = Math.round(Number(meta.cities || 0));
+      const baseCountries = Math.round(Number(meta.countries || 0));
+      if (!isBioActive) {
+        return { cities: baseCities, countries: baseCountries };
+      }
+      const cMet = dataContext?.cMet || {};
+      const citySet = new Set<string>();
+      const countrySet = new Set<string>();
+      for (const entry of [...allRuns, ...rankListSets]) {
+        const rec = entry as Record<string, unknown>;
+        const lookupKey = String(
+          rec.course || rec.label || rec.name || "",
+        ).toUpperCase();
+        const courseMeta = (lookupKey && cMet[lookupKey]) || undefined;
+        const rawCountry = String(
+          courseMeta?.country || rec.country || "",
+        ).trim();
+        const rawFlag = String(courseMeta?.flag || rec.flag || "").trim();
+        const country = resolveCountryEntities(rawCountry, rawFlag)[0]?.key || "";
+        const rawCity = String(courseMeta?.city || rec.city || "").trim();
+        const city =
+          rawCity && rawCity.toUpperCase() !== "UNKNOWN"
+            ? rawCity.toUpperCase()
+            : "";
+        if (country) countrySet.add(country);
+        if (city) citySet.add(`${city}||${country}`);
+      }
+      return {
+        cities: Math.max(baseCities, citySet.size),
+        countries: Math.max(baseCountries, countrySet.size),
+      };
+    }, [isBioActive, meta.cities, meta.countries, allRuns, rankListSets, dataContext?.cMet]);
 
     const wrPct =
       (stats.courses || stats.runs) > 0
@@ -895,7 +955,7 @@ export const PlayerDetails = React.memo(
       [allRuns, mappedSetsChartData],
     );
 
-    const featuredVideoRun = useMemo(() => {
+    const { featuredVideoRun, bioFeaturedVideoRun, runsVideoQueue } = useMemo(() => {
       const pool = rankListRuns.length > 0 ? rankListRuns : allRuns;
       const candidates = pool.filter((item) => {
         const rec = item as Record<string, unknown>;
@@ -904,7 +964,15 @@ export const PlayerDetails = React.memo(
           Number(rec._sortTime ?? rec.time ?? 0) > 0
         );
       });
-      if (candidates.length === 0) return null;
+      if (candidates.length === 0) {
+        return {
+          featuredVideoRun: null,
+          bioFeaturedVideoRun: null,
+          runsVideoQueue: undefined as
+            | Array<{ url: string; title?: string | null }>
+            | undefined,
+        };
+      }
 
       const sorted = [...candidates].sort((a, b) => {
         const aRec = a as Record<string, unknown>;
@@ -921,24 +989,127 @@ export const PlayerDetails = React.memo(
         );
       });
 
-      const best = sorted[0] as Record<string, unknown>;
-      const courseName = String(
-        best.course || best.label || best.name || "Course",
-      ).trim();
-      const timeSec = Number(best._sortTime ?? best.time ?? 0);
-      const lq = Number(best._sortPts ?? best.pts ?? best.value ?? 0);
-      const rank = Number(best.rank || 0);
-      const videoUrl = String(best.videoUrl || "").trim();
+      const toHighlight = (rec: Record<string, unknown>) => {
+        const courseName = String(
+          rec.course || rec.label || rec.name || "Course",
+        ).trim();
+        const timeSec = Number(rec._sortTime ?? rec.time ?? 0);
+        const lq = Number(rec._sortPts ?? rec.pts ?? rec.value ?? 0);
+        const rank = Number(rec.rank || 0);
+        const videoUrl = String(rec.videoUrl || "").trim();
+        const parsedDate = parseCalendarDate(
+          rec.date as string | number | Date | null | undefined,
+        );
+        return {
+          courseName,
+          timeSec,
+          lq,
+          rank,
+          isCR: rank === 1,
+          videoUrl,
+          dateStr: parsedDate ? formatYYYYMMDD(parsedDate) : "",
+        };
+      };
+
+      const primary = toHighlight(sorted[0] as Record<string, unknown>);
+      const secondaryRaw = sorted.find(
+        (c) => String((c as Record<string, unknown>).videoUrl || "").trim() !== primary.videoUrl,
+      ) as Record<string, unknown> | undefined;
+      const bioHighlight = secondaryRaw ? toHighlight(secondaryRaw) : primary;
+
+      const queueSource = sortedRankListRuns.length > 0 ? sortedRankListRuns : sorted;
+      const displayName = String(meta?.name || player.name || "Run").trim();
+      const queue: Array<{ url: string; title?: string | null }> = [];
+      for (const item of queueSource) {
+        const rec = item as Record<string, unknown>;
+        const url = String(rec.videoUrl || "").trim();
+        if (!isSafeHttpUrl(url)) continue;
+        const label = String(rec.course || rec.label || rec.name || "Course").trim();
+        const t = Number(rec._sortTime ?? rec.time ?? 0);
+        queue.push({
+          url,
+          title:
+            Number.isFinite(t) && t > 0
+              ? `${displayName} · ${label} (${t.toFixed(2)})`
+              : `${displayName} · ${label}`,
+        });
+      }
 
       return {
-        courseName,
-        timeSec,
-        lq,
-        rank,
-        isCR: rank === 1,
-        videoUrl,
+        featuredVideoRun: primary,
+        bioFeaturedVideoRun: bioHighlight,
+        runsVideoQueue: queue.length > 1 ? queue : undefined,
       };
-    }, [rankListRuns, allRuns]);
+    }, [rankListRuns, allRuns, sortedRankListRuns, meta?.name, player.name]);
+
+    const { featuredSetVideo, setsVideoQueue } = useMemo(() => {
+      if (rankListSets.length === 0) {
+        return {
+          featuredSetVideo: null,
+          setsVideoQueue: undefined as
+            | Array<{ url: string; title?: string | null }>
+            | undefined,
+        };
+      }
+      const resolveSetVideoUrl = (rec: Record<string, unknown>): string => {
+        const candidates = [
+          rec.videoUrl,
+          rec.demoVideo,
+          (rec.allTimeAthletesM as [string, number, string?][] | undefined)?.[0]?.[2],
+          (rec.allTimeAthletesF as [string, number, string?][] | undefined)?.[0]?.[2],
+        ];
+        for (const c of candidates) {
+          if (typeof c === "string" && isSafeHttpUrl(c.trim())) {
+            return c.trim();
+          }
+        }
+        return "";
+      };
+
+      const withVideo: Array<{
+        courseName: string;
+        videoUrl: string;
+        runs: number;
+        role: string;
+        dateStr: string;
+      }> = [];
+      for (const item of rankListSets) {
+        const rec = item as Record<string, unknown>;
+        const videoUrl = resolveSetVideoUrl(rec);
+        if (!videoUrl) continue;
+        const courseName = String(rec.name || rec.label || rec.pKey || "Course").trim();
+        const runsCount = Math.round(Number(rec.runs ?? rec.impact ?? 0));
+        const role = String(rec.role || "SET").toUpperCase();
+        const parsedDate = parseCalendarDate(
+          (rec.dateSet || rec.date) as string | number | Date | null | undefined,
+        );
+        withVideo.push({
+          courseName,
+          videoUrl,
+          runs: runsCount,
+          role,
+          dateStr: parsedDate ? formatYYYYMMDD(parsedDate) : "",
+        });
+      }
+
+      if (withVideo.length === 0) {
+        return { featuredSetVideo: null, setsVideoQueue: undefined };
+      }
+
+      const setterDisplay = String(meta?.name || player.name || "Setter").trim();
+      const queue =
+        withVideo.length > 1
+          ? withVideo.map((v) => ({
+              url: v.videoUrl,
+              title: `${v.courseName} · Set by ${setterDisplay}`,
+            }))
+          : undefined;
+
+      return {
+        featuredSetVideo: withVideo[0],
+        setsVideoQueue: queue,
+      };
+    }, [rankListSets, meta?.name, player.name]);
 
     const headerUtilityActions = (
       <div className="flex items-center gap-0.5 shrink-0">
@@ -1005,6 +1176,78 @@ export const PlayerDetails = React.memo(
     const showHeaderKpis = !compareParam;
     const isSetterKpiActive =
       effectiveUiTab === "sets" && coursesSet.length > 0;
+    const isBioKpiActive = effectiveUiTab === "bio";
+    const displayName = String(meta?.name || player.name || "Player");
+
+    const renderRunHeroStage = (
+      clip: NonNullable<typeof featuredVideoRun> | null,
+      isPrimaryBest: boolean,
+    ) => {
+      if (!clip) return null;
+      const prefix = clip.isCR
+        ? "🥇 Record"
+        : isPrimaryBest
+          ? "Best Run"
+          : "Verified Run";
+      return (
+        <div className="flex flex-col gap-1.5">
+          <InspectorVideoStage
+            videoUrl={clip.videoUrl}
+            ariaLabel={`Watch ${displayName} run on ${clip.courseName}`}
+            theme={theme}
+            onPlay={() =>
+              setPlayingVideoUrl(
+                clip.videoUrl,
+                `${displayName} · ${clip.courseName} (${clip.timeSec.toFixed(2)})`,
+                runsVideoQueue,
+              )
+            }
+          />
+          <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-mono font-bold uppercase tracking-wider min-w-0 tabular-nums">
+            <span className="opacity-70 truncate">
+              {[prefix, clip.courseName, clip.dateStr].filter(Boolean).join(" · ")}
+            </span>
+            <span className="font-black text-orange-500 shrink-0">
+              {clip.lq > 0
+                ? `${clip.timeSec.toFixed(2)} · ${clip.lq.toFixed(2)} LQ`
+                : clip.timeSec.toFixed(2)}
+            </span>
+          </div>
+        </div>
+      );
+    };
+
+    const renderSetterHeroStage = () => {
+      if (!featuredSetVideo) {
+        return renderRunHeroStage(featuredVideoRun, true);
+      }
+      return (
+        <div className="flex flex-col gap-1.5">
+          <InspectorVideoStage
+            videoUrl={featuredSetVideo.videoUrl}
+            ariaLabel={`Watch course set by ${displayName}: ${featuredSetVideo.courseName}`}
+            theme={theme}
+            onPlay={() =>
+              setPlayingVideoUrl(
+                featuredSetVideo.videoUrl,
+                `${featuredSetVideo.courseName} · Set by ${displayName}`,
+                setsVideoQueue,
+              )
+            }
+          />
+          <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-mono font-bold uppercase tracking-wider min-w-0 tabular-nums">
+            <span className="opacity-70 truncate">
+              {["TOP SET", featuredSetVideo.courseName, featuredSetVideo.dateStr]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <span className="font-black text-emerald-500 shrink-0">
+              {featuredSetVideo.runs} {featuredSetVideo.runs === 1 ? "RUN" : "RUNS"}
+            </span>
+          </div>
+        </div>
+      );
+    };
 
     return (
       <div
@@ -1079,83 +1322,123 @@ export const PlayerDetails = React.memo(
                 )}
 
                 {showHeaderKpis && (
-                  <CompactKpiStrip
-                    theme={theme}
-                    statContext={isSetterKpiActive ? "setter" : "player"}
-                    items={
-                      isSetterKpiActive
-                        ? [
-                            {
-                              label: "Level",
-                              value: computedSetterLevel ? (
-                                <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-md px-1.5 py-0.5 text-xs leading-none">
-                                  {computedSetterLevel}
-                                </span>
-                              ) : (
-                                "—"
-                              ),
-                              hintTitle: STAT_DEFINITIONS.setterLevel.title,
-                              hint: STAT_DEFINITIONS.setterLevel.description,
-                            },
-                            {
-                              label: "Impact",
-                              value: setterInfo?.impact || 0,
-                              hintTitle: STAT_DEFINITIONS.setterImpact.title,
-                              hint: STAT_DEFINITIONS.setterImpact.description,
-                            },
-                            {
-                              label: "Sets",
-                              value: coursesSet.length,
-                              hintTitle: STAT_DEFINITIONS.sets.title,
-                              hint: `${leadCount} lead sets · ${assistCount} assist sets. ${STAT_DEFINITIONS.sets.description}`,
-                            },
-                            {
-                              label: "🪙",
-                              value: (meta.contributionScore || 0).toFixed(2),
-                              hintTitle: STAT_DEFINITIONS.coins.title,
-                              hint: STAT_DEFINITIONS.coins.description,
-                            },
-                          ]
-                        : [
-                            {
-                              label: "Rank",
-                              value: displayRank,
-                              hintTitle:
-                                rawRankStr === "UR"
-                                  ? STAT_DEFINITIONS.rankUnqualified.title
-                                  : contentMode === "2026"
-                                    ? `${ACTIVE_SEASON_LABEL} Division Rank`
-                                    : STAT_DEFINITIONS.rank.title,
-                              hint:
-                                rawRankStr === "UR"
-                                  ? STAT_DEFINITIONS.rankUnqualified.description
-                                  : STAT_DEFINITIONS.rank.description,
-                            },
-                            {
-                              label: "LQ",
-                              value: stats.rating.toFixed(2),
-                              hintTitle: STAT_DEFINITIONS.lq.title,
-                              hint: STAT_DEFINITIONS.lq.description,
-                              accentClass: "text-orange-500",
-                            },
-                            {
-                              label: "CR",
-                              value: stats.wins,
-                              hintTitle: STAT_DEFINITIONS.cr.title,
-                              hint:
-                                contentMode === "2026"
-                                  ? `${ACTIVE_SEASON_LABEL} course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`
-                                  : `All-Time course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`,
-                            },
-                            {
-                              label: "Courses",
-                              value: stats.courses,
-                              hintTitle: STAT_DEFINITIONS.courses.title,
-                              hint: STAT_DEFINITIONS.courses.description,
-                            },
-                          ]
-                    }
-                  />
+                  <>
+                    {isSetterKpiActive
+                      ? renderSetterHeroStage()
+                      : isBioKpiActive
+                        ? renderRunHeroStage(
+                            bioFeaturedVideoRun,
+                            bioFeaturedVideoRun?.videoUrl === featuredVideoRun?.videoUrl,
+                          )
+                        : renderRunHeroStage(featuredVideoRun, true)}
+
+                    <CompactKpiStrip
+                      theme={theme}
+                      statContext={isSetterKpiActive ? "setter" : "player"}
+                      items={
+                        isSetterKpiActive
+                          ? [
+                              {
+                                label: "Level",
+                                value: computedSetterLevel ? (
+                                  <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-md px-1.5 py-0.5 text-xs leading-none">
+                                    {computedSetterLevel}
+                                  </span>
+                                ) : (
+                                  "—"
+                                ),
+                                hintTitle: STAT_DEFINITIONS.setterLevel.title,
+                                hint: STAT_DEFINITIONS.setterLevel.description,
+                              },
+                              {
+                                label: "Impact",
+                                value: setterInfo?.impact || 0,
+                                hintTitle: STAT_DEFINITIONS.setterImpact.title,
+                                hint: STAT_DEFINITIONS.setterImpact.description,
+                              },
+                              {
+                                label: "Sets",
+                                value: coursesSet.length,
+                                hintTitle: STAT_DEFINITIONS.sets.title,
+                                hint: `${leadCount} lead sets · ${assistCount} assist sets. ${STAT_DEFINITIONS.sets.description}`,
+                              },
+                              {
+                                label: "🪙",
+                                value: (meta.contributionScore || 0).toFixed(2),
+                                hintTitle: STAT_DEFINITIONS.coins.title,
+                                hint: STAT_DEFINITIONS.coins.description,
+                              },
+                            ]
+                          : isBioKpiActive
+                            ? [
+                                {
+                                  label: "Joined",
+                                  value: memberSince ? memberSince.slice(0, 4) : "—",
+                                  hintTitle: STAT_DEFINITIONS.joined.title,
+                                  hint: memberSince
+                                    ? `Earliest verified run or set: ${memberSince}. ${STAT_DEFINITIONS.joined.description}`
+                                    : STAT_DEFINITIONS.joined.description,
+                                },
+                                {
+                                  label: "Cities",
+                                  value: bioFootprint.cities,
+                                  hintTitle: "Cities Active",
+                                  hint: "Unique cities with verified runs or course sets all-time.",
+                                },
+                                {
+                                  label: "Nations",
+                                  value: bioFootprint.countries,
+                                  hintTitle: "Nations Active",
+                                  hint: "Unique countries with verified runs or course sets all-time.",
+                                },
+                                {
+                                  label: "Films",
+                                  value: Math.round(Number(meta.films || 0)),
+                                  hintTitle: STAT_DEFINITIONS.films.title,
+                                  hint: STAT_DEFINITIONS.films.description,
+                                },
+                              ]
+                            : [
+                                {
+                                  label: "Rank",
+                                  value: displayRank,
+                                  hintTitle:
+                                    rawRankStr === "UR"
+                                      ? STAT_DEFINITIONS.rankUnqualified.title
+                                      : contentMode === "2026"
+                                        ? `${ACTIVE_SEASON_LABEL} Division Rank`
+                                        : STAT_DEFINITIONS.rank.title,
+                                  hint:
+                                    rawRankStr === "UR"
+                                      ? STAT_DEFINITIONS.rankUnqualified.description
+                                      : STAT_DEFINITIONS.rank.description,
+                                },
+                                {
+                                  label: "LQ",
+                                  value: stats.rating.toFixed(2),
+                                  hintTitle: STAT_DEFINITIONS.lq.title,
+                                  hint: STAT_DEFINITIONS.lq.description,
+                                  accentClass: "text-orange-500",
+                                },
+                                {
+                                  label: "CR",
+                                  value: stats.wins,
+                                  hintTitle: STAT_DEFINITIONS.cr.title,
+                                  hint:
+                                    contentMode === "2026"
+                                      ? `${ACTIVE_SEASON_LABEL} course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`
+                                      : `All-Time course records held (${wrPct} CR rate). ${STAT_DEFINITIONS.cr.description}`,
+                                },
+                                {
+                                  label: "Courses",
+                                  value: stats.courses,
+                                  hintTitle: STAT_DEFINITIONS.courses.title,
+                                  hint: STAT_DEFINITIONS.courses.description,
+                                },
+                              ]
+                      }
+                    />
+                  </>
                 )}
               </div>
             ) : undefined
@@ -1176,6 +1459,7 @@ export const PlayerDetails = React.memo(
           <>
             {/* Single Sticky Tab Bar */}
             <div
+              ref={stickyTabBarRef}
               className={cn(
                 "flex items-center justify-center border-b sticky -top-px z-30 transition-colors py-2 px-4",
                 isDark
@@ -1209,58 +1493,11 @@ export const PlayerDetails = React.memo(
             >
               {effectiveContentTab === "runs" && (
                 <InspectorTabContainer tight>
-                  {featuredVideoRun && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPlayingVideoUrl(
-                          featuredVideoRun.videoUrl,
-                          `${meta?.name || player.name} · ${featuredVideoRun.courseName} (${featuredVideoRun.timeSec.toFixed(2)})`,
-                        )
-                      }
-                      aria-label={`Watch ${meta?.name || player.name} run on ${featuredVideoRun.courseName}`}
-                      className={cn(
-                        "w-full min-h-[48px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 group",
-                        isDark
-                          ? "bg-zinc-950/90 border-white/[0.09] hover:border-orange-500/40 hover:bg-zinc-900/90"
-                          : "bg-zinc-50 border-black/[0.09] hover:border-orange-500/40 hover:bg-zinc-100/90",
-                      )}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ASRVideoThumb
-                          videoUrl={featuredVideoRun.videoUrl}
-                          size="xs"
-                          accent="orange"
-                          interactive={false}
-                        />
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-none">
-                            {featuredVideoRun.isCR
-                              ? "🥇 Record"
-                              : "Best Verified Run"}
-                          </span>
-                          <span className="text-xs font-black uppercase tracking-tight truncate mt-1 leading-none">
-                            {featuredVideoRun.courseName}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex flex-col items-end shrink-0 font-mono tabular-nums">
-                        <span className="text-xs font-black">
-                          {featuredVideoRun.timeSec.toFixed(2)}
-                        </span>
-                        {!featuredVideoRun.isCR && (
-                          <span className="text-[10px] font-bold text-orange-500 mt-0.5">
-                            {featuredVideoRun.lq > 0
-                              ? `${featuredVideoRun.lq.toFixed(2)} LQ`
-                              : "Watch"}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  )}
-
                   {/* Inline Season + Location Filter + Sort Bar */}
-                  <div className="flex items-center justify-between gap-2 w-full">
+                  <div
+                    ref={runsToolbarRef}
+                    className="flex items-center justify-between gap-2 w-full"
+                  >
                     <SeasonSegmentedControl
                       ariaLabel="Season"
                       theme={theme}
@@ -1282,7 +1519,17 @@ export const PlayerDetails = React.memo(
                           aria-expanded={showRunLocFilter}
                           aria-label="Filter runs by country or city"
                           title="Filter by location"
-                          onClick={() => setShowRunLocFilter((v) => !v)}
+                          onClick={() => {
+                            setShowRunLocFilter((prev) => {
+                              const next = !prev;
+                              if (next) {
+                                requestAnimationFrame(() =>
+                                  scrollToolbarIntoView(runsToolbarRef.current),
+                                );
+                              }
+                              return next;
+                            });
+                          }}
                           className={cn(
                             "h-[44px] sm:h-[36px] min-w-[44px] sm:min-w-[36px] px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
                             showRunLocFilter ||
@@ -1458,6 +1705,7 @@ export const PlayerDetails = React.memo(
                 <InspectorTabContainer tight>
                   {(rankListSets.length > 1 || coursesSet.length > 0) && (
                     <div
+                      ref={setsToolbarRef}
                       className={cn(
                         "flex items-center gap-2 w-full",
                         coursesSet.length > 0 ? "justify-between" : "justify-end",
@@ -1492,7 +1740,17 @@ export const PlayerDetails = React.memo(
                             aria-expanded={showSetLocFilter}
                             aria-label="Filter sets by country or city"
                             title="Filter by location"
-                            onClick={() => setShowSetLocFilter((v) => !v)}
+                            onClick={() => {
+                              setShowSetLocFilter((prev) => {
+                                const next = !prev;
+                                if (next) {
+                                  requestAnimationFrame(() =>
+                                    scrollToolbarIntoView(setsToolbarRef.current),
+                                  );
+                                }
+                                return next;
+                              });
+                            }}
                             className={cn(
                               "h-[44px] sm:h-[36px] min-w-[44px] sm:min-w-[36px] px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
                               showSetLocFilter ||

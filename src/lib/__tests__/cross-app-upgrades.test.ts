@@ -4,8 +4,18 @@ import path from "node:path";
 import {
   parseCommittedOffsetFromRange,
   parseDriveChunkResponse,
+  sniffVideoContainerDetailed,
 } from "../use-direct-video-upload";
-import { escapeHtml, deriveDatasetLastmod, buildSitemapXml } from "../asr-seo";
+import {
+  escapeHtml,
+  deriveDatasetLastmod,
+  buildSitemapXml,
+  injectMetaTags,
+  syncClientJsonLdTag,
+} from "../asr-seo";
+import { buildProductionCsp } from "../server-utils";
+import { parseMp4MoovMetadata } from "../video-metadata";
+import { resolveEntityFallbackCloseUrl } from "../../hooks/useDerivedData";
 import { safeDecodeSegment } from "../asr-utils";
 import { isKnownAppRoute } from "../../meta-injector";
 
@@ -282,5 +292,211 @@ describe("[SPEED-127] Cross-App Upgrades Wave", () => {
 
       expect(missingExt).toEqual([]);
     });
+  });
+});
+
+function makeBox(typeOrIndex: string | number, payload: Uint8Array): Uint8Array {
+  const total = 8 + payload.length;
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, total, false);
+  if (typeof typeOrIndex === "number") {
+    view.setUint32(4, typeOrIndex, false);
+  } else {
+    for (let i = 0; i < 4; i++) {
+      out[4 + i] = typeOrIndex.charCodeAt(i);
+    }
+  }
+  out.set(payload, 8);
+  return out;
+}
+
+function concatBytes(...chunks: Uint8Array[]): Uint8Array {
+  const len = chunks.reduce((sum, c) => sum + c.length, 0);
+  const out = new Uint8Array(len);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+}
+
+describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", () => {
+  it("allows accounts.google.com and docs.google.com in frame-src CSP and sets credentialless on Google Drive embeds", () => {
+    const csp = buildProductionCsp([]);
+    expect(csp).toContain("https://accounts.google.com");
+    expect(csp).toContain("https://docs.google.com");
+
+    const videoModal = readRepoFile("src/components/common/ASRVideoModal.tsx");
+    expect(videoModal).toContain('[color-scheme:dark]');
+    expect(videoModal).toContain('credentialless: ""');
+    expect(videoModal).not.toContain("web-share");
+  });
+
+  it("extracts GPS coordinates from QuickTime ilst indexed item boxes and Android trailing-slash ISO-6709 atoms", () => {
+    const encoder = new TextEncoder();
+    // QuickTime mdta -> ilst -> [index=1] -> data box containing ISO-6709 coords
+    const dataPayload = concatBytes(
+      new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0]),
+      encoder.encode("+39.7392-104.9903+1609.0/"),
+    );
+    const dataBox = makeBox("data", dataPayload);
+    const indexedItemBox = makeBox(1, dataBox);
+    const ilstBox = makeBox("ilst", indexedItemBox);
+    const metaPayload = concatBytes(new Uint8Array([0, 0, 0, 0]), ilstBox);
+    const metaBox = makeBox("meta", metaPayload);
+    const moovBox = makeBox("moov", metaBox);
+
+    const parsedQt = parseMp4MoovMetadata(moovBox.buffer);
+    expect(parsedQt.coords).toEqual({ lat: 39.7392, lng: -104.9903 });
+
+    // Android unindexed ISO-6709 string inside moov
+    const androidRaw = concatBytes(
+      new Uint8Array(48),
+      encoder.encode("+51.5074-000.1278/"),
+      new Uint8Array(16),
+    );
+    const androidMoov = makeBox("moov", makeBox("udta", androidRaw));
+    const parsedAndroid = parseMp4MoovMetadata(androidMoov.buffer);
+    expect(parsedAndroid.coords).toEqual({ lat: 51.5074, lng: -0.1278 });
+  });
+
+  it("distinguishes unreadable cloud-only files from invalid containers in sniffVideoContainerDetailed", async () => {
+    const validHeader = new Uint8Array([
+      0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0, 0, 0, 0,
+    ]);
+    expect(await sniffVideoContainerDetailed(new Blob([validHeader]))).toBe(
+      "valid",
+    );
+    expect(
+      await sniffVideoContainerDetailed(new Blob([new Uint8Array(16)])),
+    ).toBe("invalid");
+
+    const cloudEvictedBlob = {
+      size: 4_000_000,
+      slice: () => ({
+        arrayBuffer: () =>
+          Promise.reject(
+            Object.assign(new Error("Cloud file not downloaded"), {
+              name: "NotReadableError",
+            }),
+          ),
+      }),
+    } as unknown as Blob;
+    expect(await sniffVideoContainerDetailed(cloudEvictedBlob)).toBe(
+      "unreadable",
+    );
+  });
+
+  it("maps cold entity deep-link URLs to their canonical parent list/map view in resolveEntityFallbackCloseUrl", () => {
+    expect(resolveEntityFallbackCloseUrl("/players/taylor-greene")).toBe(
+      "/rankings",
+    );
+    expect(
+      resolveEntityFallbackCloseUrl("/players/taylor-greene", "?eventType=2026"),
+    ).toBe("/rankings?eventType=2026");
+    expect(
+      resolveEntityFallbackCloseUrl("/courses/tivoli-quad", "?eventType=2026"),
+    ).toBe("/courses?eventType=2026");
+    expect(resolveEntityFallbackCloseUrl("/setters/ryan-ford")).toBe(
+      "/rankings?mode=setters",
+    );
+    expect(resolveEntityFallbackCloseUrl("/teams/apex-movement")).toBe(
+      "/rankings?mode=teams&teamType=teams",
+    );
+    expect(resolveEntityFallbackCloseUrl("/gyms/apex-denver")).toBe(
+      "/rankings?mode=teams&teamType=gyms",
+    );
+    expect(resolveEntityFallbackCloseUrl("/regions/united-states")).toBe(
+      "/rankings",
+    );
+    expect(resolveEntityFallbackCloseUrl("/rankings")).toBeNull();
+    expect(resolveEntityFallbackCloseUrl("/")).toBeNull();
+  });
+
+  it("syncs and clears client-side Schema.org JSON-LD tags and injects extraHeadTags cleanly", () => {
+    const nodes: Array<{
+      attrs: Record<string, string>;
+      textContent: string | null;
+      remove: () => void;
+    }> = [];
+    const fakeDoc = {
+      head: {
+        appendChild: (node: (typeof nodes)[number]) => {
+          nodes.push(node);
+          return node;
+        },
+      },
+      querySelector: () => nodes[0] ?? null,
+      querySelectorAll: () => [...nodes],
+      createElement: () => {
+        const node = {
+          attrs: {} as Record<string, string>,
+          textContent: null as string | null,
+          setAttribute(k: string, v: string) {
+            this.attrs[k] = v;
+          },
+          remove() {
+            const idx = nodes.indexOf(this);
+            if (idx >= 0) nodes.splice(idx, 1);
+          },
+        };
+        return node;
+      },
+    } as unknown as Document;
+
+    syncClientJsonLdTag(fakeDoc, { "@type": "Person", name: "Taylor" });
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].attrs["data-asr-jsonld"]).toBe("true");
+    expect(JSON.parse(nodes[0].textContent || "{}")).toEqual({
+      "@type": "Person",
+      name: "Taylor",
+    });
+
+    syncClientJsonLdTag(fakeDoc, { "@type": "WebApplication", name: "ASR" });
+    expect(nodes).toHaveLength(1);
+    expect(JSON.parse(nodes[0].textContent || "{}")).toEqual({
+      "@type": "WebApplication",
+      name: "ASR",
+    });
+
+    syncClientJsonLdTag(fakeDoc, null);
+    expect(nodes).toHaveLength(0);
+
+    const htmlWithPreload = injectMetaTags(
+      "<html><head><title>x</title></head><body></body></html>",
+      {
+        title: "APEX SPEED RUN",
+        description: "desc",
+        ogImageUrl: "https://apexspeedrun.com/og/home.png",
+        extraHeadTags: [
+          '<link rel="modulepreload" href="/assets/HomeView-abc.js" crossorigin>',
+        ],
+      },
+    );
+    expect(htmlWithPreload).toContain(
+      '<link rel="modulepreload" href="/assets/HomeView-abc.js" crossorigin>',
+    );
+  });
+
+  it("verifies all 5 Home Hero WebP posters and MP4 videos exceed byte floors (preventing Git LFS pointer or 0-byte regressions)", () => {
+    const slugs = [
+      "ben-tivoli",
+      "joey-harbourfront1",
+      "leon-iron-works",
+      "olof-c4c",
+      "taylor-navfac",
+    ];
+    for (const slug of slugs) {
+      const posterPath = path.join(ROOT, "public", "posters", `${slug}.webp`);
+      expect(fs.existsSync(posterPath)).toBe(true);
+      expect(fs.statSync(posterPath).size).toBeGreaterThan(40_000);
+
+      const mp4Path = path.join(ROOT, "public", `${slug}.mp4`);
+      if (fs.existsSync(mp4Path)) {
+        expect(fs.statSync(mp4Path).size).toBeGreaterThan(1_000_000);
+      }
+    }
   });
 });

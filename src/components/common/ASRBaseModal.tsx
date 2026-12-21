@@ -53,6 +53,7 @@ interface ASRBaseModalProps {
   onBack?: () => void;
   onForward?: () => void;
   canForward?: boolean;
+  coldEntryBaseUrl?: string | null;
 }
 
 export interface ModalStoryAction {
@@ -88,6 +89,7 @@ export const ASRBaseModal = React.memo(
     onBack,
     onForward,
     canForward,
+    coldEntryBaseUrl,
   }: ASRBaseModalProps) => {
     const location = useLocation();
     const titleId = useId();
@@ -110,7 +112,12 @@ export const ASRBaseModal = React.memo(
     );
     const [isShareMenuOpen, setIsShareMenuOpen] = useState(false);
 
-    useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
+    useModalBehavior(isOpen, onClose, modalRef, {
+      allowGlobalSearch: true,
+      enableBackClose: Boolean(coldEntryBaseUrl),
+      historySlotKind: "inspector",
+      coldEntryBaseUrl,
+    });
 
     const swipeHandlers = useSwipeSheet({
       panelRef: modalRef,

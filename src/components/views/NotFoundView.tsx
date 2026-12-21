@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Map as MapIcon, Trophy } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
+import { syncClientJsonLdTag } from "../../lib/asr-seo";
 
 interface NotFoundViewProps {
   requestedPath: string;
@@ -17,6 +18,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
   useEffect(() => {
     const prevTitle = document.title;
     document.title = "Page Not Found | APEX SPEED RUN";
+    syncClientJsonLdTag(document, null);
 
     let robotsMeta = document.querySelector<HTMLMetaElement>(
       'meta[name="robots"]',

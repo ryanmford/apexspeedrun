@@ -8,7 +8,7 @@ interface UseSwipeSheetOptions {
   enabled: boolean;
   /** Restrict swipe initiation strictly to elements inside `[data-swipe-handle]`. */
   handleOnly?: boolean;
-  /** Disable gesture at or above this viewport width (px). Default: 768 (mobile/tablet sheets). */
+  /** Disable gesture at or above this viewport width (px). Default: 640 (Tailwind `sm:` centered modal breakpoint). */
   maxWidthPx?: number;
   /** Minimum downward distance (px) to dismiss without velocity. Default: 100. */
   dismissDistancePx?: number;
@@ -77,7 +77,7 @@ export function useSwipeSheet({
   backdropRef,
   enabled,
   handleOnly = false,
-  maxWidthPx = 768,
+  maxWidthPx = 640,
   dismissDistancePx = 100,
   dismissVelocityPxPerMs = 0.55,
   onDismiss,
@@ -128,7 +128,27 @@ export function useSwipeSheet({
       clearSnapTimer();
       clearInlineStyles();
     }
+    if (!enabled || typeof window === "undefined") {
+      return () => {
+        if (dismissTimerRef.current !== null) {
+          window.clearTimeout(dismissTimerRef.current);
+          dismissTimerRef.current = null;
+        }
+        clearSnapTimer();
+        dragRef.current = null;
+        clearInlineStyles();
+      };
+    }
+    const onResize = () => {
+      if (window.innerWidth >= maxWidthPx && dragRef.current) {
+        dragRef.current = null;
+        clearSnapTimer();
+        clearInlineStyles();
+      }
+    };
+    window.addEventListener("resize", onResize, { passive: true });
     return () => {
+      window.removeEventListener("resize", onResize);
       if (dismissTimerRef.current !== null) {
         window.clearTimeout(dismissTimerRef.current);
         dismissTimerRef.current = null;
@@ -137,7 +157,7 @@ export function useSwipeSheet({
       dragRef.current = null;
       clearInlineStyles();
     };
-  }, [clearInlineStyles, clearSnapTimer, enabled]);
+  }, [clearInlineStyles, clearSnapTimer, enabled, maxWidthPx]);
 
   const onPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLElement>) => {
@@ -147,10 +167,10 @@ export function useSwipeSheet({
       if (e.pointerType === "mouse" || !e.isPrimary) return;
 
       const target = e.target as HTMLElement | null;
+      // Never hijack presses on interactive controls or media elements (even inside a header swipe bar)
+      if (target?.closest(INTERACTIVE_SELECTOR)) return;
       const startedOnHandle = Boolean(target?.closest("[data-swipe-handle]"));
       if (handleOnly && !startedOnHandle) return;
-      // Never hijack presses on interactive controls or media elements (even inside a header bar)
-      if (target?.closest(INTERACTIVE_SELECTOR)) return;
 
       // If starting inside the scrollable body, only allow pull-to-dismiss from scrollTop <= 2
       const scrollEl = scrollRef?.current;

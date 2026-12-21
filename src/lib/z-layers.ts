@@ -53,7 +53,7 @@ export function isInAppWebView(userAgent?: string): boolean {
         ? navigator.userAgent || ""
         : "";
   if (!ua) return false;
-  return /Instagram|FBAN|FBAV|FBIOS|Musical_ly|BytedanceWebview|TikTok|Snapchat|Line\/|Twitter|LinkedInApp|Skool/i.test(
+  return /;\s*wv\)|Instagram|FBAN|FBAV|FBIOS|FB_IAB|Musical_ly|BytedanceWebview|TikTok|Snapchat|Line\/|Twitter|LinkedInApp|MicroMessenger|Skool/i.test(
     ua,
   );
 }

@@ -50,6 +50,7 @@ export const ASRModalShell = ({
   scrollResetKey,
   children,
 }: ASRModalShellProps) => {
+  const overlayRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -62,6 +63,62 @@ export const ASRModalShell = ({
     preventDismiss,
     onPreventedDismiss: onBlockedDismiss,
   });
+
+  useEffect(() => {
+    if (!isVisible || typeof window === "undefined") return;
+    const vv = window.visualViewport;
+    const targetEl = containerRef.current;
+    const initialOverlayEl = overlayRef.current;
+    if (!vv || !targetEl) return;
+
+    const clearOverlayVars = (overlay: HTMLElement | null) => {
+      if (!overlay) return;
+      overlay.style.removeProperty("--asr-vv-bottom");
+      overlay.style.removeProperty("--asr-vv-top");
+      overlay.removeAttribute("data-kb-open");
+    };
+
+    const syncViewport = () => {
+      const el = containerRef.current;
+      if (!el) return;
+      const isDesktopDialog = window.innerWidth >= 640;
+      const verticalMargin = isDesktopDialog ? 24 : 12;
+      const available = Math.max(260, Math.floor(vv.height - verticalMargin));
+      el.style.setProperty("--asr-modal-max-h", `${available}px`);
+
+      const overlay = overlayRef.current;
+      if (!overlay) return;
+      if ((vv.scale ?? 1) > 1.05) {
+        clearOverlayVars(overlay);
+        return;
+      }
+      const layoutHeight = overlay.clientHeight || window.innerHeight;
+      const occludedBottom = Math.max(
+        0,
+        Math.round(layoutHeight - (vv.height + vv.offsetTop)),
+      );
+      const offsetTop = Math.max(0, Math.round(vv.offsetTop));
+      overlay.style.setProperty("--asr-vv-bottom", `${occludedBottom}px`);
+      overlay.style.setProperty("--asr-vv-top", `${offsetTop}px`);
+      if (occludedBottom > 48) {
+        overlay.setAttribute("data-kb-open", "true");
+      } else {
+        overlay.removeAttribute("data-kb-open");
+      }
+    };
+
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+    window.addEventListener("resize", syncViewport, { passive: true });
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+      vv.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("resize", syncViewport);
+      targetEl.style.removeProperty("--asr-modal-max-h");
+      clearOverlayVars(initialOverlayEl);
+    };
+  }, [isVisible]);
 
   useEffect(() => {
     if (!isVisible || scrollResetKey === undefined) return;
@@ -85,10 +142,11 @@ export const ASRModalShell = ({
 
   const modalNode = (
     <div
+      ref={overlayRef}
       className={cn(
         isMinimized
           ? "hidden"
-          : "fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-hidden pointer-events-auto",
+          : "group/modal fixed inset-0 flex items-end sm:items-center justify-center px-0 pt-[var(--asr-vv-top,0px)] pb-[var(--asr-vv-bottom,0px)] sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))] overflow-hidden pointer-events-auto",
         zLayer,
       )}
       role={isMinimized ? undefined : "dialog"}
@@ -195,7 +253,7 @@ export const ASRModalShell = ({
         {footer && (
           <div
             className={cn(
-              "shrink-0 border-t px-3.5 sm:px-5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:py-3",
+              "shrink-0 border-t px-3.5 sm:px-5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] group-data-[kb-open=true]/modal:pb-2.5 sm:py-3",
               theme === "dark"
                 ? "border-white/[0.08] bg-zinc-950"
                 : "border-black/[0.08] bg-white",

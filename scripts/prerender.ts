@@ -38,6 +38,7 @@ import {
   buildRobotsTxt,
   buildSitemapXml,
   deriveDatasetLastmod,
+  escapeHtml,
 } from "../src/lib/asr-seo.ts";
 import {
   getOgFontData,
@@ -145,15 +146,70 @@ async function writeWithSidecars(filePath: string, content: string): Promise<voi
   ]);
 }
 
+let resolvedRouteChunks: {
+  home?: string;
+  rankings?: string;
+  courses?: string;
+  lab?: string;
+  inspector?: string;
+} = {};
+
+function injectRouteModulePreloads(
+  html: string,
+  routeSegments: string[],
+): string {
+  const root = routeSegments[0] || "";
+  const isEntity = routeSegments.length >= 2 && root !== "admin";
+  const hrefs: string[] = [];
+
+  if (!root || root === "home" || root === "submit") {
+    if (resolvedRouteChunks.home) hrefs.push(resolvedRouteChunks.home);
+  } else if (root === "courses" || root === "map") {
+    if (resolvedRouteChunks.courses) hrefs.push(resolvedRouteChunks.courses);
+    if (isEntity && resolvedRouteChunks.inspector) {
+      hrefs.push(resolvedRouteChunks.inspector);
+    }
+  } else if (root === "lab" || root === "studio" || root === "admin") {
+    if (resolvedRouteChunks.lab) hrefs.push(resolvedRouteChunks.lab);
+  } else if (
+    [
+      "rankings",
+      "setters",
+      "players",
+      "teams",
+      "gyms",
+      "regions",
+      "stats",
+      "hof",
+      "wof",
+    ].includes(root)
+  ) {
+    if (resolvedRouteChunks.rankings) hrefs.push(resolvedRouteChunks.rankings);
+    if (isEntity && resolvedRouteChunks.inspector) {
+      hrefs.push(resolvedRouteChunks.inspector);
+    }
+  }
+
+  const tags = hrefs
+    .filter((href) => !html.includes(href))
+    .map(
+      (href) =>
+        `<link rel="modulepreload" href="${escapeHtml(href)}" crossorigin>`,
+    );
+  if (tags.length === 0) return html;
+  return html.replace(/<\/head>/i, () => `    ${tags.join("\n    ")}\n  </head>`);
+}
+
 async function writeStaticPage(
   routeSegments: string[],
   html: string,
 ): Promise<void> {
   const targetDir = path.join(DIST_DIR, ...routeSegments);
   await fs.mkdir(targetDir, { recursive: true });
+  const preloadedHtml = injectRouteModulePreloads(html, routeSegments);
   await fs.writeFile(
     path.join(targetDir, "index.html"),
-    injectStaticCspMeta(html, STATIC_CSP_OPTIONS),
+    injectStaticCspMeta(preloadedHtml, STATIC_CSP_OPTIONS),
     "utf8",
   );
 }
@@ -164,6 +220,25 @@ async function run() {
 
   const baseHtmlPath = path.join(DIST_DIR, "index.html");
   const baseHtml = await fs.readFile(baseHtmlPath, "utf8");
+
+  try {
+    const assetFiles = await fs.readdir(path.join(DIST_DIR, "assets"));
+    const findChunkHref = (prefix: string): string | undefined => {
+      const hit = assetFiles.find(
+        (f) => f.startsWith(prefix) && f.endsWith(".js"),
+      );
+      return hit ? `/assets/${hit}` : undefined;
+    };
+    resolvedRouteChunks = {
+      home: findChunkHref("HomeView-"),
+      rankings: findChunkHref("RankingsView-"),
+      courses: findChunkHref("MapCoursesView-"),
+      lab: findChunkHref("ASRVideoLabView-"),
+      inspector: findChunkHref("InspectorBody-"),
+    };
+  } catch {
+    resolvedRouteChunks = {};
+  }
 
   const cachedBaselinePath = path.join(ROOT, ".cache", "last-healthy-snapshot.json");
   const { prevSnapshot, baselineSource } = await (async (): Promise<{
@@ -390,7 +465,10 @@ async function run() {
         jsonLd: webAppJsonLd,
       });
       if (route.segments.length === 0) {
-        const homeHtml = injectHomeHeroPreload(html);
+        const homeHtml = injectRouteModulePreloads(
+          injectHomeHeroPreload(html),
+          [],
+        );
         await fs.writeFile(
           baseHtmlPath,
           injectStaticCspMeta(homeHtml, STATIC_CSP_OPTIONS),

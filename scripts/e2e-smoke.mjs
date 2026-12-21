@@ -147,8 +147,53 @@ async function assertNoHorizontalOverflow(page, label, route) {
   );
 }
 
+async function waitForRootAriaHidden(page, expected, timeoutMs, label) {
+  try {
+    await page.waitForFunction(
+      (exp) => {
+        const root = document.getElementById("root");
+        return root ? root.getAttribute("aria-hidden") === exp : false;
+      },
+      expected,
+      { timeout: timeoutMs },
+    );
+  } catch {
+    const actual = await page.locator("#root").getAttribute("aria-hidden");
+    throw new Error(
+      `Assertion failed: [${label}] expected #root aria-hidden=${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+    );
+  }
+}
+
 async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
-  const context = await browser.newContext({ viewport, hasTouch: isMobile });
+  const startedAt = Date.now();
+  const context = await browser.newContext({
+    viewport,
+    hasTouch: isMobile,
+    serviceWorkers: "block",
+  });
+  await context.route(/googletagmanager\.com|google-analytics\.com/i, (route) =>
+    route.fulfill({ status: 204, body: "" }),
+  );
+  if (!EXTERNAL_BASE_URL) {
+    await context.route(/\/api\/submit\/upload-init/i, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: JSON.stringify({ directUploadEnabled: false }),
+      }),
+    );
+    await context.route(/\/api\/resolve-map-link/i, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: JSON.stringify({ ok: false }),
+      }),
+    );
+  }
+
   const page = await context.newPage();
   const consoleErrors = [];
   const pageErrors = [];
@@ -187,25 +232,18 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
   await assertNoHorizontalOverflow(page, label, "/");
 
   // 2. Open Global Search via "/" shortcut & verify #root aria-hidden/inert isolation
+  await page.waitForFunction(
+    () => document.documentElement.dataset.asrShortcutsReady === "true",
+    null,
+    { timeout: 15_000 },
+  );
   await page.keyboard.press("/");
   const searchDialog = page.locator('[role="dialog"]').first();
   await searchDialog.waitFor({ state: "visible", timeout: 8_000 });
-  const rootAriaHiddenWhileOpen = await page
-    .locator("#root")
-    .getAttribute("aria-hidden");
-  assert(
-    rootAriaHiddenWhileOpen === "true",
-    `[${label}] #root must be aria-hidden="true" while dialog is open`,
-  );
+  await waitForRootAriaHidden(page, "true", 5_000, label);
   await page.keyboard.press("Escape");
   await searchDialog.waitFor({ state: "hidden", timeout: 5_000 });
-  const rootAriaHiddenAfterClose = await page
-    .locator("#root")
-    .getAttribute("aria-hidden");
-  assert(
-    rootAriaHiddenAfterClose === null,
-    `[${label}] #root aria-hidden must clear when dialog closes`,
-  );
+  await waitForRootAriaHidden(page, null, 5_000, label);
 
   // 3. Courses Map route + mobile bottom sheet handle keyboard test
   await page.goto(`${baseUrl}/courses`, {
@@ -259,6 +297,7 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
   const submitDialog = page.locator('[role="dialog"]').first();
   await submitDialog.waitFor({ state: "visible", timeout: 10_000 });
   await page.keyboard.press("Escape");
+  await submitDialog.waitFor({ state: "hidden", timeout: 5_000 });
 
   assert(
     consoleErrors.length === 0,
@@ -270,9 +309,36 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
   );
 
   await context.close();
+  const elapsedMs = Date.now() - startedAt;
   console.log(
-    `[e2e-smoke] PASS ${label} (${viewport.width}x${viewport.height})`,
+    `[e2e-smoke] PASS ${label} (${viewport.width}x${viewport.height}) in ${elapsedMs}ms`,
   );
+  return {
+    label,
+    viewport: `${viewport.width}x${viewport.height}`,
+    elapsedMs,
+  };
+}
+
+function appendGithubStepSummary(results) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  try {
+    const lines = [
+      "### Real-Browser E2E Smoke Suite",
+      "",
+      "| Viewport | Dimensions | Status | Duration |",
+      "| :--- | :--- | :--- | ---: |",
+      ...results.map(
+        (r) =>
+          `| \`${r.label}\` | \`${r.viewport}\` | PASS | ${(r.elapsedMs / 1000).toFixed(2)}s |`,
+      ),
+      "",
+    ];
+    fs.appendFileSync(summaryPath, `${lines.join("\n")}\n`, "utf8");
+  } catch {
+    // Best-effort CI step summary
+  }
 }
 
 async function main() {
@@ -284,23 +350,30 @@ async function main() {
   const baseUrl = EXTERNAL_BASE_URL || staticServer.url;
   const browser = await chromium.launch({
     headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu-sandbox"],
     ...(executablePath ? { executablePath } : {}),
   });
   try {
-    await runViewportSmoke(
-      browser,
-      baseUrl,
-      "mobile-iphone14",
-      { width: 390, height: 844 },
-      true,
+    const results = [];
+    results.push(
+      await runViewportSmoke(
+        browser,
+        baseUrl,
+        "mobile-iphone14",
+        { width: 390, height: 844 },
+        true,
+      ),
     );
-    await runViewportSmoke(
-      browser,
-      baseUrl,
-      "desktop-1280",
-      { width: 1280, height: 800 },
-      false,
+    results.push(
+      await runViewportSmoke(
+        browser,
+        baseUrl,
+        "desktop-1280",
+        { width: 1280, height: 800 },
+        false,
+      ),
     );
+    appendGithubStepSummary(results);
     console.log("[e2e-smoke] All viewport smoke checks passed.");
   } finally {
     await browser.close();

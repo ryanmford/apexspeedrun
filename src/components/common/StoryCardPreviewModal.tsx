@@ -3,6 +3,7 @@ import { Check, Copy, Download, Share } from "lucide-react";
 import { ASRModalShell } from "./ASRModalShell";
 import { useAppStore } from "../../store/useAppStore";
 import {
+  blobToDataUrl,
   canCopyStoryCardToClipboard,
   canNativeShareStoryCard,
   copyStoryCardBlobToClipboard,
@@ -23,6 +24,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
   const closePreview = useAppStore((s) => s.closeStoryCardPreview);
 
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
     "idle",
   );
@@ -35,15 +37,26 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
   useEffect(() => {
     if (!preview?.blob) {
       setObjectUrl(null);
+      setDataUrl(null);
       return;
     }
+    let cancelled = false;
     const url = URL.createObjectURL(preview.blob);
     setObjectUrl(url);
+    setDataUrl(null);
     setCopyState("idle");
     setDownloadDone(false);
     setShowLongPressHint(inAppBrowser);
     setIsSharing(false);
+    if (inAppBrowser) {
+      void blobToDataUrl(preview.blob).then((encoded) => {
+        if (!cancelled && encoded) {
+          setDataUrl(encoded);
+        }
+      });
+    }
     return () => {
+      cancelled = true;
       URL.revokeObjectURL(url);
     };
   }, [preview, inAppBrowser]);
@@ -83,6 +96,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
         preview.blob,
         preview.filename,
         preview.shareTitle,
+        dataUrl,
       );
       if (outcome === "shared") {
         closePreview();
@@ -102,7 +116,11 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
 
   const handleDownload = () => {
     try {
-      const outcome = downloadStoryCardBlob(preview.blob, preview.filename);
+      const outcome = downloadStoryCardBlob(
+        preview.blob,
+        preview.filename,
+        dataUrl,
+      );
       if (outcome === "downloaded") {
         setDownloadDone(true);
         if (inAppBrowser) setShowLongPressHint(true);
@@ -244,9 +262,9 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
           theme === "dark" ? "bg-black/30" : "bg-zinc-100/70",
         )}
       >
-        {objectUrl && (
+        {(dataUrl || objectUrl) && (
           <img
-            src={objectUrl}
+            src={dataUrl || objectUrl || undefined}
             alt={preview.shareTitle}
             referrerPolicy="no-referrer"
             className={cn(

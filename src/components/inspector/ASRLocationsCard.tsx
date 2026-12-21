@@ -248,9 +248,9 @@ export const ASRLocationsCard = React.memo(
               isDark ? "border-white/[0.06]" : "border-black/[0.06]",
             )}
           >
-            {/* Country Filter Row */}
+            {/* Country Filter Grid */}
             {countries.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 {countries.map((c) => {
                   const isSelected = selectedCountry === c.country && !selectedCity;
                   return (
@@ -266,7 +266,7 @@ export const ASRLocationsCard = React.memo(
                         )
                       }
                       className={cn(
-                        "relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 after:content-[''] after:absolute after:-inset-y-1 after:inset-x-0",
+                        "relative flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors active:scale-[0.98] min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 after:content-[''] after:absolute after:-inset-y-1 after:inset-x-0",
                         isSelected
                           ? "bg-orange-600 border-orange-500 text-white"
                           : isDark
@@ -274,13 +274,15 @@ export const ASRLocationsCard = React.memo(
                             : "bg-black/[0.02] border-black/[0.08] text-zinc-800 hover:border-black/20",
                       )}
                     >
-                      {c.flag && (
-                        <span className="text-xs leading-none">{c.flag}</span>
-                      )}
-                      <span>{c.country}</span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        {c.flag && (
+                          <span className="text-xs leading-none shrink-0">{c.flag}</span>
+                        )}
+                        <span className="truncate">{c.country}</span>
+                      </span>
                       <span
                         className={cn(
-                          "font-mono tabular-nums text-[10px]",
+                          "font-mono tabular-nums text-[10px] shrink-0",
                           isSelected ? "text-orange-100" : "opacity-55",
                         )}
                       >
@@ -294,7 +296,7 @@ export const ASRLocationsCard = React.memo(
 
             {/* Ranked City Grid */}
             {visibleCities.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 {visibleCities.map((c) => {
                   const isSelected =
                     selectedCity === c.city &&

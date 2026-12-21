@@ -9,6 +9,7 @@ import {
   useAppStore,
   type StoryCardPreviewPayload,
 } from "../store/useAppStore";
+import { isInAppWebView } from "./z-layers";
 import type { CourseData, PlayerProfile } from "../types";
 
 export type StoryCardOutcome =
@@ -223,6 +224,31 @@ function encodeCanvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
+export function blobToDataUrl(blob: Blob): Promise<string | null> {
+  if (typeof FileReader === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => {
+        resolve(typeof reader.result === "string" ? reader.result : null);
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function isShareAbortError(err: unknown): boolean {
+  return (
+    (typeof DOMException !== "undefined" &&
+      err instanceof DOMException &&
+      err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
 export function canNativeShareStoryCard(
   blob: Blob,
   filename: string,
@@ -236,7 +262,10 @@ export function canNativeShareStoryCard(
     return false;
   }
   try {
-    const file = new File([blob], filename, { type: "image/png" });
+    const file = new File([blob], filename, {
+      type: "image/png",
+      lastModified: Date.now(),
+    });
     return navigator.canShare({ files: [file] });
   } catch {
     return false;
@@ -268,21 +297,28 @@ export async function copyStoryCardBlobToClipboard(
 export function downloadStoryCardBlob(
   blob: Blob,
   filename: string,
+  precomputedDataUrl?: string | null,
 ): StoryCardOutcome {
-  if (typeof document === "undefined" || typeof URL === "undefined") {
+  if (typeof document === "undefined") {
     return "failed";
   }
   try {
-    const objectUrl = URL.createObjectURL(blob);
+    const useDataHref = Boolean(precomputedDataUrl) && isInAppWebView();
+    if (!useDataHref && typeof URL === "undefined") {
+      return "failed";
+    }
+    const href = useDataHref
+      ? (precomputedDataUrl as string)
+      : URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = objectUrl;
+    link.href = href;
     link.download = filename;
     link.rel = "noopener";
     document.body.appendChild(link);
     link.click();
     link.remove();
-    if (typeof window !== "undefined") {
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+    if (!useDataHref && typeof window !== "undefined") {
+      window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
     }
     return "downloaded";
   } catch {
@@ -294,25 +330,36 @@ export async function nativeShareStoryCardBlob(
   blob: Blob,
   filename: string,
   shareTitle: string,
+  precomputedDataUrl?: string | null,
 ): Promise<StoryCardOutcome> {
   if (!canNativeShareStoryCard(blob, filename)) {
-    return downloadStoryCardBlob(blob, filename);
+    return downloadStoryCardBlob(blob, filename, precomputedDataUrl);
   }
+  const file = new File([blob], filename, {
+    type: "image/png",
+    lastModified: Date.now(),
+  });
   try {
-    const file = new File([blob], filename, { type: "image/png" });
     await navigator.share({
       title: shareTitle,
       files: [file],
     });
     return "shared";
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
+    if (isShareAbortError(err)) {
       return "cancelled";
     }
-    if (err instanceof Error && err.name === "AbortError") {
-      return "cancelled";
+    // Some Android/Samsung Intent targets reject combined { title, files } payloads
+    // even when canShare({ files }) returned true — retry files-only before falling back.
+    try {
+      await navigator.share({ files: [file] });
+      return "shared";
+    } catch (retryErr) {
+      if (isShareAbortError(retryErr)) {
+        return "cancelled";
+      }
+      return downloadStoryCardBlob(blob, filename, precomputedDataUrl);
     }
-    return downloadStoryCardBlob(blob, filename);
   }
 }
 

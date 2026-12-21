@@ -223,6 +223,7 @@ export const ASRHeader = React.memo(
     return (
       <header
         ref={headerRef}
+        data-asr-fixed-chrome="true"
         className={cn(
           "relative z-[60] w-full px-2.5 min-[360px]:px-3 sm:px-5 pb-2.5 sm:pb-3 pt-[max(0.625rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] flex flex-col gap-2 pointer-events-auto border-b select-none",
           isRouteSwitch

@@ -95,6 +95,13 @@ import {
   scrollToTopSmooth,
   trackPageview,
 } from "./lib/asr-utils";
+import {
+  buildCourseJsonLd,
+  buildPersonJsonLd,
+  buildVideoLabJsonLd,
+  buildWebAppJsonLd,
+  syncClientJsonLdTag,
+} from "./lib/asr-seo";
 
 // --- CONTEXT & UTILS ---
 import { ThemeContext } from "./theme-context"; // if needed
@@ -107,6 +114,7 @@ import {
   useURLState,
   useAppNavigation,
   useInspectorData,
+  resolveEntityFallbackCloseUrl,
 } from "./hooks/useDerivedData";
 import { fetchPlayerDetail, useFetchASRData } from "./hooks/useASRData";
 
@@ -308,6 +316,7 @@ function MainAppContent({
   useFetchASRData();
 
   const isLoading = useDataStore((s) => s.isLoading);
+  const kpiStats = useDataStore((s) => s.kpiStats);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
   const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
@@ -382,7 +391,11 @@ function MainAppContent({
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.documentElement.dataset.asrShortcutsReady = "true";
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      delete document.documentElement.dataset.asrShortcutsReady;
+    };
   }, [isSearchOpen, setIsSearchOpen]);
 
   // Auto-hydrate pinned athlete's course runs when booting in lean directory mode
@@ -464,11 +477,19 @@ function MainAppContent({
     backgroundLocation = (backgroundLocation.state as { backgroundLocation: typeof activeLocation }).backgroundLocation;
   }
 
+  const hasModalBackgroundLocation = backgroundLocation !== activeLocation;
   const activeCourseId = useAppStore((s) => s.activeCourseId);
   const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
   const triggerMapReset = useAppStore((s) => s.triggerMapReset);
   const inspectorDataObj = useInspectorData() || { current: null, history: [], historyIndex: -1 };
   const inspectorData = inspectorDataObj.current;
+  const coldEntryBaseUrl =
+    !hasModalBackgroundLocation && inspectorData
+      ? resolveEntityFallbackCloseUrl(
+          activeLocation.pathname,
+          activeLocation.search,
+        )
+      : null;
 
   const isCourseInspectorOpen = inspectorData?.type === "course";
   const inspectedCourseName =
@@ -519,6 +540,184 @@ function MainAppContent({
     view === "studio" ||
     view === "annotator" ||
     view === "admin";
+
+  const initialHydrationPathRef = useRef(activeLocation.pathname);
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    if (isLoading && activeLocation.pathname === initialHydrationPathRef.current) {
+      return;
+    }
+    const origin = window.location.origin || "https://apexspeedrun.com";
+    const bgSegments = backgroundLocation.pathname.split("/").filter(Boolean);
+    const rootSeg = bgSegments[0] || "";
+    const isKnownRootView =
+      bgSegments.length === 0 ||
+      (bgSegments.length === 1 &&
+        [
+          "home",
+          "courses",
+          "map",
+          "rankings",
+          "stats",
+          "players",
+          "teams",
+          "gyms",
+          "regions",
+          "setters",
+          "hof",
+          "wof",
+          "submit",
+          "lab",
+          "studio",
+          "annotator",
+        ].includes(rootSeg)) ||
+      (bgSegments.length === 2 &&
+        bgSegments[0] === "admin" &&
+        bgSegments[1] === "annotator");
+
+    if (!inspectorData && !isKnownRootView) {
+      syncClientJsonLdTag(document, null);
+      return;
+    }
+
+    if (inspectorData) {
+      if ((inspectorData as { isNotFound?: boolean }).isNotFound) {
+        document.title = "Page Not Found | APEX SPEED RUN";
+        syncClientJsonLdTag(document, null);
+        return;
+      }
+      const rawName = String(
+        inspectorData.data?.name ||
+          inspectorData.data?.courseName ||
+          inspectorData.data?.athleteName ||
+          "",
+      ).trim();
+      const upperName = rawName.toUpperCase() || "DETAIL";
+      const slug = createSlug(rawName || "detail");
+      if (inspectorData.type === "player" || inspectorData.type === "setter") {
+        const personData = inspectorData.data as {
+          countryName?: string;
+          homeGym?: string;
+          igHandle?: string;
+        };
+        const flags = getCombinedFlags(inspectorData.data).trim();
+        const flagPrefix = flags ? `${flags} ` : "";
+        document.title =
+          inspectorData.type === "setter"
+            ? `${upperName} — COURSE SETTER — APEX SPEED RUN`
+            : `${flagPrefix}${upperName} — APEX SPEED RUN`;
+        syncClientJsonLdTag(
+          document,
+          buildPersonJsonLd(origin, {
+            name: rawName || upperName,
+            slug,
+            role: inspectorData.type,
+            countryName: personData?.countryName,
+            homeGym: personData?.homeGym,
+            igHandle: personData?.igHandle,
+          }),
+        );
+        return;
+      }
+      if (inspectorData.type === "course") {
+        const courseData = inspectorData.data as {
+          city?: string;
+          stateProv?: string;
+          country?: string;
+          length?: string;
+          elevation?: string;
+          mRecord?: number | null;
+          fRecord?: number | null;
+          parsedCoords?: [number, number] | null;
+        };
+        const flags = getCombinedFlags(inspectorData.data).trim();
+        const flagPrefix = flags ? `${flags} ` : "";
+        document.title = `${flagPrefix}${upperName} SPEED RUN — APEX SPEED RUN`;
+        syncClientJsonLdTag(
+          document,
+          buildCourseJsonLd(origin, {
+            name: rawName || upperName,
+            slug,
+            city: courseData?.city,
+            stateProv: courseData?.stateProv,
+            country: courseData?.country,
+            length: courseData?.length,
+            elevation: courseData?.elevation,
+            mRecord:
+              typeof courseData?.mRecord === "number" ? courseData.mRecord : null,
+            fRecord:
+              typeof courseData?.fRecord === "number" ? courseData.fRecord : null,
+            parsedCoords: courseData?.parsedCoords ?? null,
+          }),
+        );
+        return;
+      }
+      const kindLabel =
+        inspectorData.type === "gym"
+          ? "GYM"
+          : inspectorData.type === "team"
+            ? "TEAM"
+            : "REGION";
+      document.title = `${upperName} — ${kindLabel} — APEX SPEED RUN`;
+      syncClientJsonLdTag(document, buildWebAppJsonLd(origin, kpiStats));
+      return;
+    }
+
+    if (isVideoLabView) {
+      document.title = "ASR VIDEO LAB — APEX SPEED RUN";
+      syncClientJsonLdTag(document, buildVideoLabJsonLd(origin));
+      return;
+    }
+
+    const searchParams = new URLSearchParams(backgroundLocation.search);
+    const searchMode = (searchParams.get("mode") || "").toLowerCase();
+    const teamType = (searchParams.get("teamType") || "").toLowerCase();
+    const webAppJsonLd = buildWebAppJsonLd(origin, kpiStats);
+
+    if (view === "courses" || view === "map") {
+      document.title = "COURSES & MAP — APEX SPEED RUN";
+    } else if (
+      view === "setters" ||
+      (view === "rankings" && searchMode === "setters")
+    ) {
+      document.title = "COURSE SETTERS — APEX SPEED RUN";
+    } else if (
+      view === "hof" ||
+      view === "wof" ||
+      (view === "rankings" && (searchMode === "hof" || searchMode === "records"))
+    ) {
+      document.title = "HALL OF FAME — APEX SPEED RUN";
+    } else if (
+      view === "teams" ||
+      view === "gyms" ||
+      (view === "rankings" && (searchMode === "teams" || searchMode === "clubs"))
+    ) {
+      document.title =
+        view === "gyms" || teamType === "gyms"
+          ? "GYMS — APEX SPEED RUN"
+          : "TEAMS & GYMS — APEX SPEED RUN";
+    } else if (view === "regions") {
+      document.title = "REGIONS — APEX SPEED RUN";
+    } else if (
+      view === "rankings" ||
+      view === "stats" ||
+      view === "players"
+    ) {
+      document.title = "GLOBAL RANKINGS — APEX SPEED RUN";
+    } else {
+      document.title = "APEX SPEED RUN";
+    }
+    syncClientJsonLdTag(document, webAppJsonLd);
+  }, [
+    isLoading,
+    activeLocation.pathname,
+    backgroundLocation.pathname,
+    backgroundLocation.search,
+    inspectorData,
+    view,
+    isVideoLabView,
+    kpiStats,
+  ]);
 
   const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
   useEffect(() => {
@@ -835,6 +1034,7 @@ function MainAppContent({
         onBack={goBackOne}
         onForward={goForwardOne}
         canForward={canGoForward}
+        coldEntryBaseUrl={coldEntryBaseUrl}
         theme={theme}
         history={inspectorDataObj.history}
         historyIndex={inspectorDataObj.historyIndex}

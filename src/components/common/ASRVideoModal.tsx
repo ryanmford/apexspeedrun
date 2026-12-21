@@ -808,7 +808,7 @@ export const ASRVideoModal = () => {
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-zinc-950 text-white rounded-2xl border border-white/10 shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
+          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-zinc-950 text-white [color-scheme:dark] rounded-2xl border border-white/10 shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
           frameSizeClass,
         )}
       >
@@ -994,6 +994,11 @@ export const ASRVideoModal = () => {
                 <iframe
                   ref={iframeRef}
                   key={`${embedSpec.src}#r=${replayNonce}`}
+                  {...(isGoogleDriveProvider
+                    ? ({
+                        credentialless: "",
+                      } as React.IframeHTMLAttributes<HTMLIFrameElement>)
+                    : {})}
                   onLoad={() => {
                     setIsLoading(false);
                     setTimedOut(false);
@@ -1011,7 +1016,7 @@ export const ASRVideoModal = () => {
                   )}
                   src={embedSpec.src}
                   title={playingVideoTitle || `${providerLabel || "Video"} player`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
                   referrerPolicy="strict-origin-when-cross-origin"
                 />

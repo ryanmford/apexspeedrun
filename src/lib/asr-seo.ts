@@ -23,6 +23,7 @@ export interface SeoInjectionOptions {
   ogImageAlt?: string;
   noIndex?: boolean;
   jsonLd?: Record<string, unknown> | null;
+  extraHeadTags?: string[];
 }
 
 export function escapeJsonLd(data: unknown): string {
@@ -190,6 +191,16 @@ export function injectMetaTags(
       /\s*<script\s+type="application\/ld\+json"[^>]*data-asr-jsonld="true"[^>]*>[\s\S]*?<\/script>/gi,
       "",
     );
+  }
+
+  if (Array.isArray(opts.extraHeadTags) && opts.extraHeadTags.length > 0) {
+    const joined = opts.extraHeadTags
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .join("\n    ");
+    if (joined) {
+      out = out.replace(/<\/head>/i, () => `    ${joined}\n  </head>`);
+    }
   }
 
   return out;
@@ -772,4 +783,41 @@ export function buildCourseJsonLd(
       : {}),
     ...(additionalProperty.length > 0 ? { additionalProperty } : {}),
   };
+}
+
+export function syncClientJsonLdTag(
+  doc:
+    | Pick<
+        Document,
+        "head" | "querySelector" | "querySelectorAll" | "createElement"
+      >
+    | null
+    | undefined,
+  jsonLd: Record<string, unknown> | null,
+): void {
+  if (!doc || !doc.head) return;
+  const existing = Array.from(
+    doc.querySelectorAll('script[data-asr-jsonld="true"]'),
+  );
+  if (!jsonLd) {
+    for (const node of existing) {
+      node.remove();
+    }
+    return;
+  }
+
+  const serialized = JSON.stringify(jsonLd);
+  let target = existing[0] as HTMLScriptElement | undefined;
+  for (let i = 1; i < existing.length; i++) {
+    existing[i].remove();
+  }
+  if (!target) {
+    target = doc.createElement("script");
+    target.setAttribute("type", "application/ld+json");
+    target.setAttribute("data-asr-jsonld", "true");
+    doc.head.appendChild(target);
+  }
+  if (target.textContent !== serialized) {
+    target.textContent = serialized;
+  }
 }

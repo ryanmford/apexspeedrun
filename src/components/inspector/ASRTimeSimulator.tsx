@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Calculator, ChevronDown, ChevronUp } from "lucide-react";
+import { Calculator, ChevronDown, ChevronUp, X } from "lucide-react";
 import { cn, prefersReducedMotion } from "../../lib/asr-utils";
 import { ASRDataContext, type PlayerProfile } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
@@ -76,6 +76,8 @@ interface ASRTimeSimulatorProps {
   dataContext?: ASRDataContext;
   cName?: string;
   openSignal?: number;
+  defaultOpen?: boolean;
+  onClose?: () => void;
   activeDivision?: "M" | "F";
   contentMode?: "all-time" | "2026";
 }
@@ -91,13 +93,15 @@ export const ASRTimeSimulator = ({
   dataContext,
   cName,
   openSignal = 0,
+  defaultOpen = false,
+  onClose,
   activeDivision,
   contentMode = "all-time",
 }: ASRTimeSimulatorProps) => {
-  const [isOpen, setIsOpen] = useState(openSignal > 0);
+  const [isOpen, setIsOpen] = useState(Boolean(defaultOpen || onClose || openSignal > 0));
   useEffect(() => {
-    if (openSignal > 0) setIsOpen(true);
-  }, [openSignal]);
+    if (openSignal > 0 || defaultOpen || onClose) setIsOpen(true);
+  }, [openSignal, defaultOpen, onClose]);
   const [mode, setMode] = useState<"slider" | "goal">("slider");
   const [targetPts, setTargetPts] = useState<number>(90);
   const rawPlayerListM = useDataStore((s) => s.playerList_M_AT);
@@ -211,9 +215,15 @@ export const ASRTimeSimulator = ({
     >
       <button
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        aria-expanded={isOpen}
-        aria-label="Toggle Stat Simulator"
+        onClick={() => {
+          if (onClose) {
+            onClose();
+          } else {
+            setIsOpen(!isOpen);
+          }
+        }}
+        aria-expanded={onClose ? true : isOpen}
+        aria-label={onClose ? "Close Stat Simulator" : "Toggle Stat Simulator"}
         className="w-full px-3.5 py-3 min-h-[54px] flex items-center justify-between gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -236,14 +246,16 @@ export const ASRTimeSimulator = ({
             </span>
           </div>
         </div>
-        {isOpen ? (
+        {onClose ? (
+          <X size={16} className="opacity-55 shrink-0" />
+        ) : isOpen ? (
           <ChevronUp size={18} className="opacity-50 shrink-0" />
         ) : (
           <ChevronDown size={18} className="opacity-50 shrink-0" />
         )}
       </button>
 
-      {isOpen && (
+      {(onClose ? true : isOpen) && (
         <div
           className={cn(
             "px-3.5 pb-4 pt-3 border-t asr-fade-in",

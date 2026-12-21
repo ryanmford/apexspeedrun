@@ -98,6 +98,7 @@
   --pwa-top-clear: 0px;
   --safe-top: calc(env(safe-area-inset-top, 0px) + var(--pwa-top-clear));
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --asr-scrollbar-comp: 0px;
 }
 
 /* Shift top bars slightly (~10px) in iOS standalone PWA mode to ease out of the heaviest OS top-edge blur
@@ -149,6 +150,12 @@ nav {
 */
 html {
   scroll-padding-top: 7.5rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+}
+html.dark {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 .font-display {
@@ -181,6 +188,10 @@ html[data-modal-lock="true"] body {
   overscroll-behavior-y: none;
 }
 
+html[data-modal-lock="true"] [data-asr-fixed-chrome="true"] {
+  padding-right: var(--asr-scrollbar-comp, 0px);
+}
+
 /* Cross-browser dynamic viewport helpers (vh fallback for iOS <15.4 & embedded WebViews) */
 .asr-h-screen {
   height: 100vh;
@@ -191,8 +202,8 @@ html[data-modal-lock="true"] body {
   min-height: 100dvh;
 }
 .asr-max-h-sheet {
-  max-height: 92vh;
-  max-height: 92dvh;
+  max-height: var(--asr-modal-max-h, 92vh);
+  max-height: var(--asr-modal-max-h, 92dvh);
 }
 .asr-video-modal-h {
   height: min(94vh, 920px);
@@ -201,8 +212,8 @@ html[data-modal-lock="true"] body {
   max-height: 95dvh;
 }
 .asr-submit-modal-h {
-  height: min(640px, 92vh);
-  height: min(640px, 92dvh);
+  height: min(640px, var(--asr-modal-max-h, 92vh));
+  height: min(640px, var(--asr-modal-max-h, 92dvh));
 }
 
 /* Guarantee native iOS momentum scrolling inside ASRBottomSheet nested lists */

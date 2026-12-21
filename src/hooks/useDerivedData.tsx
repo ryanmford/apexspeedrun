@@ -62,6 +62,50 @@ export const useURLState = () => {
 
 export { safeDecodeSegment };
 
+export function resolveEntityFallbackCloseUrl(
+  pathname: string,
+  search = "",
+): string | null {
+  const segments = pathname.split("/").filter(Boolean);
+  if (
+    segments.length <= 1 ||
+    !["players", "courses", "setters", "teams", "gyms", "regions"].includes(
+      segments[0],
+    )
+  ) {
+    return null;
+  }
+
+  const entityPrefix = segments[0];
+  const incomingParams = new URLSearchParams(search);
+  const cleanParams = new URLSearchParams();
+  const incomingEventType = normalizeDivisionParam(
+    incomingParams.get("eventType") || incomingParams.get("mode"),
+  );
+  if (incomingEventType === "2026") {
+    cleanParams.set("eventType", "2026");
+  }
+
+  let rootPath = `/${entityPrefix}`;
+  if (entityPrefix === "teams") {
+    rootPath = "/rankings";
+    cleanParams.set("mode", "teams");
+    cleanParams.set("teamType", "teams");
+  } else if (entityPrefix === "gyms") {
+    rootPath = "/rankings";
+    cleanParams.set("mode", "teams");
+    cleanParams.set("teamType", "gyms");
+  } else if (entityPrefix === "setters") {
+    rootPath = "/rankings";
+    cleanParams.set("mode", "setters");
+  } else if (entityPrefix === "players" || entityPrefix === "regions") {
+    rootPath = "/rankings";
+  }
+
+  const qs = cleanParams.toString();
+  return `${rootPath}${qs ? `?${qs}` : ""}`;
+}
+
 interface ForwardStackEntry {
   pathname: string;
   search: string;
@@ -272,48 +316,26 @@ export const useAppNavigation = () => {
         current = current.state.backgroundLocation;
       }
 
-      let rootPath = current.pathname;
-      let rootSearch = current.search;
-      const segments = rootPath.split("/").filter(Boolean);
-      if (
-        segments.length > 1 &&
-        ["players", "courses", "setters", "teams", "gyms", "regions"].includes(segments[0])
-      ) {
-        const entityPrefix = segments[0];
-        const incomingParams = new URLSearchParams(current.search);
-        const cleanParams = new URLSearchParams();
-        const incomingEventType =
-          incomingParams.get("eventType") ||
-          (incomingParams.get("mode") === "2026" ? "2026" : null);
-        if (incomingEventType === "2026") {
-          cleanParams.set("eventType", "2026");
-        }
+      const fallbackUrl = resolveEntityFallbackCloseUrl(
+        current.pathname,
+        current.search,
+      );
+      const targetUrl = fallbackUrl || `${current.pathname}${current.search}`;
 
-        if (entityPrefix === "teams") {
-          rootPath = "/rankings";
-          cleanParams.set("mode", "teams");
-          cleanParams.set("teamType", "teams");
-        } else if (entityPrefix === "gyms") {
-          rootPath = "/rankings";
-          cleanParams.set("mode", "teams");
-          cleanParams.set("teamType", "gyms");
-        } else if (entityPrefix === "setters") {
-          rootPath = "/rankings";
-          cleanParams.set("mode", "setters");
-        } else if (entityPrefix === "players") {
-          rootPath = "/rankings";
-        } else if (entityPrefix === "regions") {
-          rootPath = "/rankings";
-          cleanParams.set("mode", "hof");
-        } else {
-          rootPath = `/${entityPrefix}`;
-        }
-        const qs = cleanParams.toString();
-        rootSearch = qs ? `?${qs}` : "";
+      const hasColdChild = Boolean(
+        typeof window !== "undefined" &&
+          window.history?.state &&
+          typeof window.history.state === "object" &&
+          (window.history.state as Record<string, unknown>).__asrColdChild === true,
+      );
+      if (hasColdChild) {
+        consumeModalHistorySlotForNavigation("inspector");
+        window.history.back();
+        return;
       }
 
       // Replace the modal URL entry with the underlying root view so closing a modal never leaves ghost entries in browser history
-      navigate(`${rootPath}${rootSearch}`, { replace: true, state: {} });
+      navigate(targetUrl, { replace: true, state: {} });
     } catch (e) {
       console.error(e);
     }

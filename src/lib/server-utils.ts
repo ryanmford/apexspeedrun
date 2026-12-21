@@ -335,7 +335,7 @@ export function buildProductionCsp(
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
     `connect-src ${connectOrigins}`,
-    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.tiktok.com https://drive.google.com",
+    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.tiktok.com https://drive.google.com https://accounts.google.com https://docs.google.com",
   ].join("; ");
 }
 

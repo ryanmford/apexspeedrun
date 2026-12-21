@@ -168,11 +168,12 @@ export function hasBlockingModalForSearch(): boolean {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export type ModalHistorySlotKind = "shell" | "video";
+export type ModalHistorySlotKind = "shell" | "video" | "inspector";
 
 const HISTORY_SLOT_STATE_KEYS: Record<ModalHistorySlotKind, string> = {
   shell: "__asrModalToken",
   video: "__asrVideoModalToken",
+  inspector: "__asrInspectorModalToken",
 };
 
 let modalTokenSeq = 0;
@@ -181,6 +182,7 @@ const consumedHistoryTokens = new Set<string>();
 const pendingReleasedTokenByKind: Record<ModalHistorySlotKind, string | null> = {
   shell: null,
   video: null,
+  inspector: null,
 };
 
 function readHistoryToken(stateKey: string): string | null {
@@ -201,7 +203,7 @@ export function consumeModalHistorySlotForNavigation(
   const state = window.history.state as Record<string, unknown>;
   const kindsToCheck: ModalHistorySlotKind[] = kind
     ? [kind]
-    : ["video", "shell"];
+    : ["video", "shell", "inspector"];
 
   let consumed = false;
   for (const k of kindsToCheck) {
@@ -233,6 +235,7 @@ export function useModalBehavior(
     preventDismiss?: boolean;
     onPreventedDismiss?: () => void;
     historySlotKind?: ModalHistorySlotKind;
+    coldEntryBaseUrl?: string | null;
   },
 ) {
   const id = useId();
@@ -246,6 +249,7 @@ export function useModalBehavior(
   const enableBackClose = Boolean(options?.enableBackClose);
   const historySlotKind: ModalHistorySlotKind =
     options?.historySlotKind || "shell";
+  const coldEntryBaseUrl = options?.coldEntryBaseUrl ?? null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -260,39 +264,93 @@ export function useModalBehavior(
     const tokenStateKey = HISTORY_SLOT_STATE_KEYS[historySlotKind];
     let stateToken: string | null = null;
     let closedViaPopState = false;
+    let listenColdReloadPopState = false;
     if (
       enableBackClose &&
       typeof window !== "undefined" &&
       typeof window.history?.pushState === "function"
     ) {
-      // Symmetric StrictMode/remount slot reclamation: if a previous unmount queued a microtask
-      // history.back() for the exact same slot kind on the active entry, reclaim it without pushing twice.
-      const pendingToken = pendingReleasedTokenByKind[historySlotKind];
-      if (pendingToken && readHistoryToken(tokenStateKey) === pendingToken) {
-        pendingReleasedTokenByKind[historySlotKind] = null;
-        stateToken = pendingToken;
-        activeHistoryTokens.set(stateToken, historySlotKind);
+      if (historySlotKind === "inspector" && coldEntryBaseUrl) {
+        const rawCurrent = window.history.state;
+        const currentRec =
+          rawCurrent && typeof rawCurrent === "object"
+            ? (rawCurrent as Record<string, unknown>)
+            : {};
+        if (currentRec.__asrColdChild === true) {
+          // Reloaded on an already-synthesized cold deep-link child entry:
+          // Entry 0 (coldEntryBaseUrl) is already underneath in session history, so never double-push.
+          listenColdReloadPopState = true;
+        } else if (typeof window.history?.replaceState === "function") {
+          stateToken = `asr-${historySlotKind}-${++modalTokenSeq}`;
+          try {
+            const currentFullUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+            const origIdx = typeof currentRec.idx === "number" ? currentRec.idx : 0;
+            window.history.replaceState(
+              {
+                usr: {},
+                key: `cold-base-${modalTokenSeq}`,
+                idx: origIdx,
+                __asrColdEntryBase: true,
+              },
+              "",
+              coldEntryBaseUrl,
+            );
+            const childState: Record<string, unknown> = {
+              ...currentRec,
+              idx: origIdx + 1,
+              __asrColdChild: true,
+              [tokenStateKey]: stateToken,
+            };
+            delete childState.__asrColdEntryBase;
+            pendingReleasedTokenByKind[historySlotKind] = null;
+            window.history.pushState(childState, "", currentFullUrl);
+            activeHistoryTokens.set(stateToken, historySlotKind);
+          } catch {
+            stateToken = null;
+          }
+        }
       } else {
-        stateToken = `asr-${historySlotKind}-${++modalTokenSeq}`;
-        try {
-          const currentState =
-            window.history.state && typeof window.history.state === "object"
-              ? (window.history.state as Record<string, unknown>)
-              : {};
-          const { key: _omitRouterKey, ...restState } = currentState;
-          void _omitRouterKey;
-          window.history.pushState(
-            { ...restState, [tokenStateKey]: stateToken },
-            "",
-          );
+        // Symmetric StrictMode/remount slot reclamation: if a previous unmount queued a microtask
+        // history.back() for the exact same slot kind on the active entry, reclaim it without pushing twice.
+        const pendingToken = pendingReleasedTokenByKind[historySlotKind];
+        if (pendingToken && readHistoryToken(tokenStateKey) === pendingToken) {
+          pendingReleasedTokenByKind[historySlotKind] = null;
+          stateToken = pendingToken;
           activeHistoryTokens.set(stateToken, historySlotKind);
-        } catch {
-          stateToken = null;
+        } else {
+          stateToken = `asr-${historySlotKind}-${++modalTokenSeq}`;
+          try {
+            const currentState =
+              window.history.state && typeof window.history.state === "object"
+                ? (window.history.state as Record<string, unknown>)
+                : {};
+            const { key: _omitRouterKey, ...restState } = currentState;
+            void _omitRouterKey;
+            window.history.pushState(
+              { ...restState, [tokenStateKey]: stateToken },
+              "",
+            );
+            activeHistoryTokens.set(stateToken, historySlotKind);
+          } catch {
+            stateToken = null;
+          }
         }
       }
     }
 
     const handlePopState = () => {
+      if (listenColdReloadPopState) {
+        const st = window.history?.state;
+        const isBase =
+          st &&
+          typeof st === "object" &&
+          (st as Record<string, unknown>).__asrColdEntryBase === true;
+        if (isBase && isTopModal(id)) {
+          closedViaPopState = true;
+          onCloseRef.current();
+        }
+        return;
+      }
       if (!stateToken) return;
       const activeToken = readHistoryToken(tokenStateKey);
       if (activeToken !== stateToken && isTopModal(id)) {
@@ -320,7 +378,7 @@ export function useModalBehavior(
       }
     };
 
-    if (stateToken) {
+    if (stateToken || listenColdReloadPopState) {
       window.addEventListener("popstate", handlePopState);
     }
 
@@ -422,8 +480,10 @@ export function useModalBehavior(
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("focusin", handleFocusIn);
-      if (stateToken) {
+      if (stateToken || listenColdReloadPopState) {
         window.removeEventListener("popstate", handlePopState);
+      }
+      if (stateToken) {
         activeHistoryTokens.delete(stateToken);
       }
       popModal(id);
@@ -463,5 +523,6 @@ export function useModalBehavior(
     allowGlobalSearch,
     enableBackClose,
     historySlotKind,
+    coldEntryBaseUrl,
   ]);
 }
