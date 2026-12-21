@@ -2119,6 +2119,9 @@ export const MapCoursesView = React.memo(
               pinnedBoostMap={pinnedRadar?.boostTargets}
               sessionRouteStops={sessionRouteStops}
               isSidebarOpen={isSidebarOpen}
+              hasBottomRightOverlay={Boolean(
+                isDesktop && previewCourse && stackedCourses.length === 0,
+              )}
               theme={theme}
               onCourseClick={handleItemClick}
               onPinClick={handlePinClick}

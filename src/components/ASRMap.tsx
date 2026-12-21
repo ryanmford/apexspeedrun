@@ -87,7 +87,10 @@ export interface ASRMapProps {
   theme?: string | null;
   className?: string;
   hideControls?: boolean;
+  hasBottomRightOverlay?: boolean;
 }
+
+export const STREET_SCALE_MIN_ZOOM = 14;
 
 interface HoverTooltipState {
   shortName: string;
@@ -201,6 +204,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       theme: propTheme,
       className,
       hideControls = false,
+      hasBottomRightOverlay = false,
     },
     ref,
   ) => {
@@ -241,6 +245,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const [webglContextLost, setWebglContextLost] = useState(false);
     const [mapRecoveryNonce, setMapRecoveryNonce] = useState(0);
     const autoRecoverCountRef = useRef(0);
+    const [showStreetScale, setShowStreetScale] = useState(false);
+    const showStreetScaleRef = useRef(false);
 
     const isSidebarOpenRef = useRef(isSidebarOpen);
     isSidebarOpenRef.current = isSidebarOpen;
@@ -1150,9 +1156,18 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         "bottom-left",
       );
       map.addControl(
-        new mapboxgl.ScaleControl({ maxWidth: 88, unit: "metric" }),
-        "bottom-left",
+        new mapboxgl.ScaleControl({ maxWidth: 76, unit: "metric" }),
+        "bottom-right",
       );
+
+      const syncStreetScaleVisibility = (zoom: number) => {
+        const next = Number.isFinite(zoom) && zoom >= STREET_SCALE_MIN_ZOOM;
+        if (next !== showStreetScaleRef.current) {
+          showStreetScaleRef.current = next;
+          setShowStreetScale(next);
+        }
+      };
+      syncStreetScaleVisibility(initialZoom);
 
       mapRef.current = map;
       setWebglContextLost(false);
@@ -1229,10 +1244,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         setCameraPitch(map.getPitch());
       });
 
+      map.on("zoom", () => {
+        syncStreetScaleVisibility(map.getZoom());
+      });
+
       map.on("moveend", () => {
         programmaticCameraRef.current = false;
         setCameraBearing(map.getBearing());
         setCameraPitch(map.getPitch());
+        syncStreetScaleVisibility(map.getZoom());
         emitBounds(map);
       });
 
@@ -1878,6 +1898,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           "relative w-full h-full overflow-hidden shadow-2xl transition-colors duration-500",
           isSidebarOpen && "asr-map-sidebar-open",
           mapLayerMode === "satellite" && "asr-map-satellite",
+          showStreetScale && "asr-map-street-scale",
+          hasBottomRightOverlay && "asr-map-br-occluded",
           isDark
             ? "bg-[#05070c] shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
             : "bg-zinc-100",

@@ -633,6 +633,39 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     }
     expect(checkedCount).toBeGreaterThanOrEqual(1);
   });
+
+  it("declutters Mapbox bottom-left legal chrome (wordmark -> compact ⓘ without phantom scale boxes) and zoom-gates ScaleControl (z >= 14) in bottom-right [SPEED-136]", async () => {
+    const { STREET_SCALE_MIN_ZOOM } = await import("../../components/ASRMap");
+    expect(STREET_SCALE_MIN_ZOOM).toBe(14);
+
+    const mapSrc = fs.readFileSync(
+      path.join(ROOT, "src", "components", "ASRMap.tsx"),
+      "utf8",
+    );
+    expect(mapSrc).toMatch(
+      /new mapboxgl\.AttributionControl\(\{\s*compact:\s*true\s*\}\),\s*"bottom-left"/,
+    );
+    expect(mapSrc).toMatch(
+      /new mapboxgl\.ScaleControl\(\{\s*maxWidth:\s*76,\s*unit:\s*"metric"\s*\}\),\s*"bottom-right"/,
+    );
+    expect(mapSrc).not.toMatch(/ScaleControl[\s\S]{0,80}"bottom-left"/);
+    expect(mapSrc).toContain("asr-map-street-scale");
+    expect(mapSrc).toContain("asr-map-br-occluded");
+
+    const cssSrc = fs.readFileSync(
+      path.join(ROOT, "src", "index.css"),
+      "utf8",
+    );
+    expect(cssSrc).toContain(
+      "#asr-map-container .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl-attrib {\n  order: 2;\n}",
+    );
+    expect(cssSrc).toContain("#asr-map-container a.mapboxgl-ctrl-logo");
+    expect(cssSrc).toContain("width: 70px;");
+    expect(cssSrc).not.toMatch(
+      /#asr-map-container[^{]*\.mapboxgl-ctrl-(?:logo|attrib)[^{]*\{[^}]*transform:\s*scale\(/,
+    );
+    expect(cssSrc).toContain(
+      "#asr-map-container.asr-map-street-scale:not(.asr-map-br-occluded) .mapboxgl-ctrl-scale",
+    );
+  });
 });
-
-
