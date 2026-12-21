@@ -499,4 +499,91 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
       }
     }
   });
+
+  it("prioritizes runnable Google Chrome ahead of Ubuntu Snap chromium stubs and resolves root '/' to dist/index.html in e2e-smoke.mjs", async () => {
+    const os = await import("node:os");
+    const e2e = (await import(
+      "../../../scripts/e2e-smoke.mjs"
+    )) as unknown as {
+      findSystemChrome: (opts?: {
+        candidates?: string[];
+        isRunnable?: (p: string) => boolean;
+      }) => string | undefined;
+      isRunnableBrowserBinary: (
+        p: string,
+        probeFn?: (p: string) => void,
+      ) => boolean;
+      resolveDistFile: (
+        distDir: string,
+        pathname: string,
+      ) => { filePath: string; status: number };
+    };
+
+    const smokeSrc = readRepoFile("scripts/e2e-smoke.mjs");
+    expect(smokeSrc.indexOf('"/usr/bin/google-chrome"')).toBeLessThan(
+      smokeSrc.indexOf('"/usr/bin/chromium"'),
+    );
+    expect(smokeSrc.indexOf('"/usr/bin/google-chrome"')).toBeLessThan(
+      smokeSrc.indexOf('"/usr/bin/chromium-browser"'),
+    );
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "asr-e2e-test-"));
+    try {
+      const brokenSnapStub = path.join(tmpDir, "chromium-browser");
+      const workingChrome = path.join(tmpDir, "google-chrome");
+      fs.writeFileSync(brokenSnapStub, "#!/bin/sh\nexit 1\n");
+      fs.writeFileSync(workingChrome, "#!/bin/sh\nexit 0\n");
+
+      expect(
+        e2e.isRunnableBrowserBinary(brokenSnapStub, () => {
+          throw new Error("Snap wrapper failed");
+        }),
+      ).toBe(false);
+      expect(e2e.isRunnableBrowserBinary(workingChrome, () => {})).toBe(true);
+
+      const picked = e2e.findSystemChrome({
+        candidates: [brokenSnapStub, workingChrome],
+        isRunnable: (p) => p === workingChrome,
+      });
+      expect(picked).toBe(workingChrome);
+
+      fs.writeFileSync(path.join(tmpDir, "index.html"), "<html>HOME</html>");
+      fs.writeFileSync(path.join(tmpDir, "404.html"), "<html>404</html>");
+      fs.mkdirSync(path.join(tmpDir, "courses"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, "courses", "index.html"),
+        "<html>COURSES</html>",
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, "snapshot-directory.json"),
+        '{"ok":true}',
+      );
+
+      expect(e2e.resolveDistFile(tmpDir, "/")).toEqual({
+        filePath: path.join(tmpDir, "index.html"),
+        status: 200,
+      });
+      expect(e2e.resolveDistFile(tmpDir, "/courses")).toEqual({
+        filePath: path.join(tmpDir, "courses", "index.html"),
+        status: 200,
+      });
+      expect(e2e.resolveDistFile(tmpDir, "/snapshot-directory.json")).toEqual({
+        filePath: path.join(tmpDir, "snapshot-directory.json"),
+        status: 200,
+      });
+      expect(
+        e2e.resolveDistFile(tmpDir, "/nonexistent-smoke-route-404"),
+      ).toEqual({
+        filePath: path.join(tmpDir, "404.html"),
+        status: 404,
+      });
+      expect(e2e.resolveDistFile(tmpDir, "/../../etc/passwd")).toEqual({
+        filePath: path.join(tmpDir, "404.html"),
+        status: 404,
+      });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
+
