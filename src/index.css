@@ -503,7 +503,7 @@ select {
   animation: asr-pop-ring 500ms ease-out forwards;
 }
 
-/* GPU-Composited Live Ticker Marquee (zero main-thread scrollLeft thrash) */
+/* GPU-Composited Live Ticker Marquee (WAAPI compositor scrubbing + CSS fallback) */
 @keyframes asr-marquee {
   from {
     transform: translate3d(0, 0, 0);
@@ -513,18 +513,36 @@ select {
   }
 }
 
+.asr-marquee-viewport {
+  cursor: grab;
+}
+
+.asr-marquee-region[data-dragging="true"],
+.asr-marquee-region[data-dragging="true"] * {
+  cursor: grabbing !important;
+}
+
 .asr-marquee-track {
   display: flex;
   align-items: center;
   width: max-content;
   white-space: nowrap;
   will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.asr-marquee-track--css-fallback {
   animation: asr-marquee var(--asr-marquee-duration, 45s) linear infinite;
 }
 
-.asr-marquee-region:hover .asr-marquee-track,
-.asr-marquee-region:focus-within .asr-marquee-track,
-.asr-marquee-region[data-paused="true"] .asr-marquee-track {
+@media (hover: hover) and (pointer: fine) {
+  .asr-marquee-region:hover .asr-marquee-track--css-fallback {
+    animation-play-state: paused;
+  }
+}
+
+.asr-marquee-region:has(:focus-visible) .asr-marquee-track--css-fallback,
+.asr-marquee-region[data-paused="true"] .asr-marquee-track--css-fallback {
   animation-play-state: paused;
 }
 
@@ -561,6 +579,7 @@ select {
   .asr-fade-in,
   .asr-pop-ring,
   .asr-marquee-track,
+  .asr-marquee-track--css-fallback,
   .asr-location-halo,
   .asr-location-pulse-ring,
   .asr-location-core {

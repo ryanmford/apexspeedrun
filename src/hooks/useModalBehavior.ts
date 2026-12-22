@@ -11,6 +11,13 @@ interface ModalEntry {
 }
 
 const modalStack: ModalEntry[] = [];
+const modalStackListeners = new Set<() => void>();
+
+function notifyModalStackListeners() {
+  for (const listener of modalStackListeners) {
+    listener();
+  }
+}
 let savedBodyOverflow: string | null = null;
 let savedBodyPaddingRight: string | null = null;
 let savedBodyPosition: string | null = null;
@@ -83,6 +90,7 @@ function pushModal(
   allowGlobalSearch: boolean,
   container?: HTMLElement | null,
 ) {
+  const wasActive = modalStack.length > 0;
   const existingIdx = modalStack.findIndex((m) => m.id === id);
   if (existingIdx !== -1) modalStack.splice(existingIdx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
@@ -124,9 +132,13 @@ function pushModal(
     }
   }
   modalStack.push({ id, allowGlobalSearch });
+  if (!wasActive && modalStack.length > 0) {
+    notifyModalStackListeners();
+  }
 }
 
 function popModal(id: string) {
+  const wasActive = modalStack.length > 0;
   const idx = modalStack.findIndex((m) => m.id === id);
   if (idx !== -1) modalStack.splice(idx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
@@ -155,10 +167,24 @@ function popModal(id: string) {
     savedBodyOverflow = null;
     savedBodyPaddingRight = null;
   }
+  if (wasActive && modalStack.length === 0) {
+    notifyModalStackListeners();
+  }
 }
 
 function isTopModal(id: string): boolean {
   return modalStack.length > 0 && modalStack[modalStack.length - 1].id === id;
+}
+
+export function hasActiveModal(): boolean {
+  return modalStack.length > 0;
+}
+
+export function subscribeModalStack(listener: () => void): () => void {
+  modalStackListeners.add(listener);
+  return () => {
+    modalStackListeners.delete(listener);
+  };
 }
 
 export function hasBlockingModalForSearch(): boolean {

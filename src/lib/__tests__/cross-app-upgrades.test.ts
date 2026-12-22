@@ -668,4 +668,144 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
       "#asr-map-container.asr-map-street-scale:not(.asr-map-br-occluded) .mapboxgl-ctrl-scale",
     );
   });
+
+  it("supports bidirectional modulo WAAPI ticker scrubbing, desktop+mobile flick velocity decay, and eliminates sticky focus-within/touch-hover freezes [SPEED-137]", async () => {
+    const {
+      DRAG_THRESHOLD_PX,
+      FLICK_DECAY_TAU_MS,
+      SCROLL_SPEED_PX_PER_SEC,
+      wrapMarqueeTime,
+      computeMarqueeDurationMs,
+      scrubMarqueeTimeByPixels,
+      classifyTickerDragStep,
+      computePointerFlickVelocity,
+    } = await import("../../components/common/ASRLiveTicker");
+
+    expect(SCROLL_SPEED_PX_PER_SEC).toBe(54);
+    expect(DRAG_THRESHOLD_PX).toBe(7);
+    expect(FLICK_DECAY_TAU_MS).toBe(520);
+
+    // 2700px single set @ 54px/s -> 50,000ms loop duration
+    const setWidth = 2700;
+    const durationMs = computeMarqueeDurationMs(setWidth);
+    expect(durationMs).toBe(50_000);
+    expect(computeMarqueeDurationMs(100)).toBe(12_000);
+
+    // Euclidean modulo wraps negative rewind & multi-loop currentTime cleanly into [0, durationMs)
+    expect(wrapMarqueeTime(-2_000, 50_000)).toBe(48_000);
+    expect(wrapMarqueeTime(160_000, 50_000)).toBe(10_000);
+
+    // Dragging right (+162px = +3s rewind) from 1,000ms after load wraps seamlessly to 48,000ms (Copy B #1 record)
+    expect(scrubMarqueeTimeByPixels(1_000, 162, setWidth, durationMs)).toBeCloseTo(
+      48_000,
+      5,
+    );
+    // Dragging left (-270px = +5s fast-forward) from 48,000ms wraps seamlessly past 50,000ms to 3,000ms
+    expect(
+      scrubMarqueeTimeByPixels(48_000, -270, setWidth, durationMs),
+    ).toBeCloseTo(3_000, 5);
+
+    // Slop & vertical-scroll disambiguation for touch
+    expect(classifyTickerDragStep(4, 3)).toBe("pending");
+    expect(classifyTickerDragStep(5, -12)).toBe("vertical");
+    expect(classifyTickerDragStep(-10, 4)).toBe("horizontal");
+
+    // Flick velocity applies 1.25x release boost, preserves sweep momentum across physical mouse-unclick slowdown
+    // and micro-recoil, ignores intentional stationary park-before-release, and clamps spikes to 4.5 px/ms
+    expect(
+      computePointerFlickVelocity(
+        [
+          { x: 200, t: 100 },
+          { x: 140, t: 140 },
+        ],
+        150,
+      ),
+    ).toBeCloseTo(-1.5 * 1.25, 5);
+
+    // Physical mouse sweep (+160px in 80ms = +2.0 px/ms) followed by 30ms desk slowdown (+3px) + 50ms switch unclick
+    const mouseThrowVx = computePointerFlickVelocity(
+      [
+        { x: 100, t: 100 },
+        { x: 260, t: 180 },
+        { x: 263, t: 210 },
+      ],
+      260,
+    );
+    expect(mouseThrowVx).toBeGreaterThan(2.0);
+
+    // Desktop mouse microswitch / MacBook Force-Touch unclick recoil (-3px opposite recoil + 100ms unclick dwell)
+    const recoilMouseThrowVx = computePointerFlickVelocity(
+      [
+        { x: 100, t: 100 },
+        { x: 280, t: 180 },
+        { x: 277, t: 210 },
+      ],
+      310,
+    );
+    expect(recoilMouseThrowVx).toBeGreaterThan(2.2);
+
+    // Genuine >= 8px direction reversal before release flips throw direction cleanly
+    const reversedThrowVx = computePointerFlickVelocity(
+      [
+        { x: 100, t: 100 },
+        { x: 280, t: 180 },
+        { x: 255, t: 220 },
+      ],
+      240,
+    );
+    expect(reversedThrowVx).toBeLessThan(-0.5);
+
+    // Intentional drag-and-park with slow tail creep (< 0.04 px/ms over tail >= 30ms) drops dead in place
+    expect(
+      computePointerFlickVelocity(
+        [
+          { x: 100, t: 0 },
+          { x: 260, t: 60 },
+          { x: 261, t: 180 },
+        ],
+        200,
+      ),
+    ).toBe(0);
+
+    expect(
+      computePointerFlickVelocity(
+        [
+          { x: 200, t: 100 },
+          { x: 140, t: 140 },
+        ],
+        380, // intentionally parked still for 240ms (> 220ms) before lifting
+      ),
+    ).toBe(0);
+    expect(
+      computePointerFlickVelocity(
+        [
+          { x: 0, t: 100 },
+          { x: 500, t: 110 },
+        ],
+        112,
+      ),
+    ).toBe(4.5);
+
+    const tickerSrc = fs.readFileSync(
+      path.join(ROOT, "src", "components", "common", "ASRLiveTicker.tsx"),
+      "utf8",
+    );
+    expect(tickerSrc).toContain("subscribeModalStack");
+    expect(tickerSrc).toContain("hasActiveModal");
+    expect(tickerSrc).not.toContain("triggerTouchPause");
+    expect(tickerSrc).not.toContain("useLocation");
+    expect(tickerSrc).toContain("blurOnPointerActivation");
+    expect(tickerSrc).toContain("onClickCapture={handleRegionClickCapture}");
+    expect(tickerSrc).toContain('window.addEventListener("pointermove", onWinMove)');
+    expect(tickerSrc).toContain('window.addEventListener("pointerup", onWinUp)');
+
+    const cssSrc = fs.readFileSync(
+      path.join(ROOT, "src", "index.css"),
+      "utf8",
+    );
+    expect(cssSrc).not.toContain(".asr-marquee-region:focus-within");
+    expect(cssSrc).toContain(".asr-marquee-region:has(:focus-visible)");
+    expect(cssSrc).toContain("@media (hover: hover) and (pointer: fine)");
+  });
 });
+
