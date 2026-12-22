@@ -69,7 +69,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         title: "3. Get verified",
         desc: (
           <>
-            Upload your raw video proof directly in the app. Run 3+ courses
+            Upload your video proof directly in the app. Run 3+ courses
             (Women) or 5+ (Men) in {ACTIVE_SEASON_LABEL} — or 4+ / 8+ All-Time
             — to earn your official global LQ rank. Filming standards, coaching,
             &amp; community verification live in{" "}
