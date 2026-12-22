@@ -669,11 +669,15 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     );
   });
 
-  it("supports bidirectional modulo WAAPI ticker scrubbing, desktop+mobile flick velocity decay, and eliminates sticky focus-within/touch-hover freezes [SPEED-137]", async () => {
+  it("supports 1:1 pixel modulo ticker scrubbing, iOS-safe touch vs desktop flick physics, and eliminates sticky focus-within/touch-hover freezes [SPEED-137]", async () => {
     const {
       DRAG_THRESHOLD_PX,
       FLICK_DECAY_TAU_MS,
+      TOUCH_FLICK_DECAY_TAU_MS,
+      TOUCH_FLICK_MAX_VELOCITY_PX_PER_MS,
       SCROLL_SPEED_PX_PER_SEC,
+      wrapMarqueeOffsetPx,
+      scrubMarqueeOffsetPx,
       wrapMarqueeTime,
       computeMarqueeDurationMs,
       scrubMarqueeTimeByPixels,
@@ -684,6 +688,8 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     expect(SCROLL_SPEED_PX_PER_SEC).toBe(54);
     expect(DRAG_THRESHOLD_PX).toBe(7);
     expect(FLICK_DECAY_TAU_MS).toBe(520);
+    expect(TOUCH_FLICK_DECAY_TAU_MS).toBe(400);
+    expect(TOUCH_FLICK_MAX_VELOCITY_PX_PER_MS).toBe(1.65);
 
     // 2700px single set @ 54px/s -> 50,000ms loop duration
     const setWidth = 2700;
@@ -691,16 +697,19 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     expect(durationMs).toBe(50_000);
     expect(computeMarqueeDurationMs(100)).toBe(12_000);
 
-    // Euclidean modulo wraps negative rewind & multi-loop currentTime cleanly into [0, durationMs)
+    // 1:1 direct pixel offset modulo math (eliminates WebKit WAAPI currentTime/playbackRate desync)
+    expect(wrapMarqueeOffsetPx(-108, setWidth)).toBe(2592);
+    expect(wrapMarqueeOffsetPx(2800, setWidth)).toBe(100);
+    expect(scrubMarqueeOffsetPx(54, 162, setWidth)).toBe(2592);
+    expect(scrubMarqueeOffsetPx(2592, -270, setWidth)).toBe(162);
+
+    // Euclidean modulo wraps negative rewind & multi-loop time cleanly into [0, durationMs)
     expect(wrapMarqueeTime(-2_000, 50_000)).toBe(48_000);
     expect(wrapMarqueeTime(160_000, 50_000)).toBe(10_000);
-
-    // Dragging right (+162px = +3s rewind) from 1,000ms after load wraps seamlessly to 48,000ms (Copy B #1 record)
     expect(scrubMarqueeTimeByPixels(1_000, 162, setWidth, durationMs)).toBeCloseTo(
       48_000,
       5,
     );
-    // Dragging left (-270px = +5s fast-forward) from 48,000ms wraps seamlessly past 50,000ms to 3,000ms
     expect(
       scrubMarqueeTimeByPixels(48_000, -270, setWidth, durationMs),
     ).toBeCloseTo(3_000, 5);
@@ -710,8 +719,8 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     expect(classifyTickerDragStep(5, -12)).toBe("vertical");
     expect(classifyTickerDragStep(-10, 4)).toBe("horizontal");
 
-    // Flick velocity applies 1.25x release boost, preserves sweep momentum across physical mouse-unclick slowdown
-    // and micro-recoil, ignores intentional stationary park-before-release, and clamps spikes to 4.5 px/ms
+    // Desktop mouse flick velocity applies 1.25x release boost, preserves sweep momentum across physical
+    // mouse-unclick slowdown and micro-recoil, ignores intentional park, and clamps spikes to 4.5 px/ms
     expect(
       computePointerFlickVelocity(
         [
@@ -719,10 +728,10 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
           { x: 140, t: 140 },
         ],
         150,
+        "mouse",
       ),
     ).toBeCloseTo(-1.5 * 1.25, 5);
 
-    // Physical mouse sweep (+160px in 80ms = +2.0 px/ms) followed by 30ms desk slowdown (+3px) + 50ms switch unclick
     const mouseThrowVx = computePointerFlickVelocity(
       [
         { x: 100, t: 100 },
@@ -730,6 +739,7 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
         { x: 263, t: 210 },
       ],
       260,
+      "mouse",
     );
     expect(mouseThrowVx).toBeGreaterThan(2.0);
 
@@ -741,6 +751,7 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
         { x: 277, t: 210 },
       ],
       310,
+      "mouse",
     );
     expect(recoilMouseThrowVx).toBeGreaterThan(2.2);
 
@@ -752,10 +763,11 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
         { x: 255, t: 220 },
       ],
       240,
+      "mouse",
     );
     expect(reversedThrowVx).toBeLessThan(-0.5);
 
-    // Intentional drag-and-park with slow tail creep (< 0.04 px/ms over tail >= 30ms) drops dead in place
+    // Intentional drag-and-park with slow tail creep (< 0.04 px/ms over tail >= 85ms) drops dead in place
     expect(
       computePointerFlickVelocity(
         [
@@ -764,6 +776,7 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
           { x: 261, t: 180 },
         ],
         200,
+        "mouse",
       ),
     ).toBe(0);
 
@@ -773,7 +786,8 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
           { x: 200, t: 100 },
           { x: 140, t: 140 },
         ],
-        380, // intentionally parked still for 240ms (> 220ms) before lifting
+        380,
+        "mouse",
       ),
     ).toBe(0);
     expect(
@@ -783,8 +797,60 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
           { x: 500, t: 110 },
         ],
         112,
+        "mouse",
       ),
     ).toBe(4.5);
+
+    // iPhone PWA capacitive touch physics:
+    // 1) Coalesced early 12ms touch spike (-42px in 12ms = -3.5 px/ms) followed by a controlled slow thumb drag
+    //    (-12px over final 60ms = -0.20 px/ms) MUST follow the gentle -0.20 px/ms tail (never rocket at -3.5 px/ms)
+    const controlledIphoneDragVx = computePointerFlickVelocity(
+      [
+        { x: 240, t: 100 },
+        { x: 198, t: 112 },
+        { x: 190, t: 142 },
+        { x: 186, t: 172 },
+      ],
+      180,
+      "touch",
+    );
+    expect(controlledIphoneDragVx).toBeCloseTo(-12 / 60, 2);
+    expect(Math.abs(controlledIphoneDragVx)).toBeLessThan(0.35);
+
+    // 2) Slowing thumb to a stop (< 0.08 px/ms) or holding > 90ms before lift on touch drops dead at 0
+    expect(
+      computePointerFlickVelocity(
+        [
+          { x: 240, t: 100 },
+          { x: 190, t: 120 },
+          { x: 188, t: 175 },
+        ],
+        182,
+        "touch",
+      ),
+    ).toBe(0);
+    expect(
+      computePointerFlickVelocity(
+        [
+          { x: 240, t: 100 },
+          { x: 160, t: 145 },
+        ],
+        250,
+        "touch",
+      ),
+    ).toBe(0);
+
+    // 3) Hard intentional iPhone thumb flick clamps cleanly to TOUCH_FLICK_MAX_VELOCITY_PX_PER_MS (1.65 px/ms)
+    expect(
+      computePointerFlickVelocity(
+        [
+          { x: 320, t: 100 },
+          { x: 80, t: 140 },
+        ],
+        148,
+        "touch",
+      ),
+    ).toBe(-1.65);
 
     const tickerSrc = fs.readFileSync(
       path.join(ROOT, "src", "components", "common", "ASRLiveTicker.tsx"),
@@ -794,10 +860,11 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     expect(tickerSrc).toContain("hasActiveModal");
     expect(tickerSrc).not.toContain("triggerTouchPause");
     expect(tickerSrc).not.toContain("useLocation");
+    expect(tickerSrc).not.toContain("track.animate(");
     expect(tickerSrc).toContain("blurOnPointerActivation");
     expect(tickerSrc).toContain("onClickCapture={handleRegionClickCapture}");
     expect(tickerSrc).toContain('window.addEventListener("pointermove", onWinMove)');
-    expect(tickerSrc).toContain('window.addEventListener("pointerup", onWinUp)');
+    expect(tickerSrc).toContain('el.addEventListener("touchmove", handleTouchMove, { passive: false })');
 
     const cssSrc = fs.readFileSync(
       path.join(ROOT, "src", "index.css"),

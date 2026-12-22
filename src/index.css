@@ -524,10 +524,12 @@ select {
 
 .asr-marquee-track {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   width: max-content;
   white-space: nowrap;
   will-change: transform;
+  backface-visibility: hidden;
   transform: translate3d(0, 0, 0);
 }
 
