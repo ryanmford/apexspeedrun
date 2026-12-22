@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Download,
   Keyboard,
+  Link2,
   Loader2,
   Redo2,
   SlidersHorizontal,
@@ -67,6 +68,7 @@ export interface AnnotatorTopBarProps {
   onChangeStrokeScale: (scale: number) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  onCopyDraftLink?: () => void;
 }
 
 const THICKNESS_OPTIONS = [
@@ -116,6 +118,7 @@ export function AnnotatorTopBar({
   onChangeStrokeScale,
   shortcutsOpen,
   setShortcutsOpen,
+  onCopyDraftLink,
 }: AnnotatorTopBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
@@ -660,6 +663,22 @@ export function AnnotatorTopBar({
                   </div>
 
                   <div className="pt-2 border-t border-zinc-800/80 flex flex-col gap-2">
+                    {onCopyDraftLink && (
+                      <button
+                        type="button"
+                        disabled={keyframesCount === 0}
+                        onClick={() => {
+                          onCopyDraftLink();
+                          setSettingsOpen(false);
+                        }}
+                        title="Copy editable checkpoint proposal link for a student or coach sharing this clip"
+                        className="w-full h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-100 hover:text-white inline-flex items-center justify-center gap-1.5 font-medium cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <Link2 size={12} />
+                        <span>Copy proposal link</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => setShortcutsOpen((v) => !v)}
@@ -722,6 +741,18 @@ export function AnnotatorTopBar({
                 </div>
               )}
             </div>
+
+            {onCopyDraftLink && keyframesCount > 0 && (
+              <button
+                type="button"
+                onClick={onCopyDraftLink}
+                title="Copy editable proposal link"
+                aria-label="Copy editable proposal link"
+                className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 transition-colors cursor-pointer shrink-0"
+              >
+                <Link2 size={13} />
+              </button>
+            )}
 
             <label
               title={videoSrc ? "Replace video" : "Load video"}

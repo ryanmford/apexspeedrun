@@ -557,11 +557,12 @@ export const AnnotatorSidebar = React.memo(
 
     return (
       <aside className="w-full flex-none lg:h-full lg:w-[324px] xl:w-[344px] lg:shrink-0 flex flex-col min-h-0 overflow-hidden border-t lg:border-t-0 border-zinc-800 bg-zinc-950 text-zinc-100 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] lg:pl-0">
-        {/* Compact 4×2 Rule Tool Palette (auto-hides on <lg mobile while drawing/erasing on stage) */}
+        {/* Compact 4×2 Rule Tool Palette (auto-hides on <lg mobile while drawing/erasing or inspecting a checkpoint deck) */}
         <div
           className={cn(
             "p-2 shrink-0 border-b border-zinc-800",
             (drawingState.active || eraserActive) && "hidden lg:block",
+            Boolean(mobileInspectedKf) && "hidden lg:block",
           )}
         >
           <div className="grid grid-cols-4 gap-1">
@@ -584,7 +585,7 @@ export const AnnotatorSidebar = React.memo(
                   onClick={() => startTool(toolId)}
                   title={`${preset.fullLabel} (Key ${preset.hotkey})`}
                   className={cn(
-                    "px-1.5 h-8 rounded-lg border text-[11px] font-semibold tracking-tight transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-35 cursor-pointer min-w-0",
+                    "px-1.5 h-10 lg:h-8 rounded-lg border text-[11px] font-semibold tracking-tight transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-35 cursor-pointer min-w-0",
                     isActive
                       ? "bg-zinc-800 border-white text-white"
                       : isSuggestedNext
@@ -606,7 +607,16 @@ export const AnnotatorSidebar = React.memo(
           </div>
         </div>
 
-        {/* Checkpoints Dock (<lg compact pill strip + on-demand card) & Desktop Sidebar List (lg+) */}
+        {/* Mobile (<lg) Zero-Crush In-Place Checkpoint Edit Deck (swaps into the exact 4×2 palette slot) */}
+        {mobileInspectedKf && !drawingState.active && !eraserActive && (
+          <div className="lg:hidden border-b border-zinc-800 shrink-0">
+            {renderExpandedCheckpointCard(mobileInspectedKf, () =>
+              setMobileDrawerKfId(null),
+            )}
+          </div>
+        )}
+
+        {/* Checkpoints Dock (<lg compact pill strip) & Desktop Sidebar List (lg+) */}
         <div className="flex-none lg:flex-1 flex flex-col min-h-0 overflow-hidden">
           <div
             className={cn(
@@ -662,6 +672,15 @@ export const AnnotatorSidebar = React.memo(
 
             {keyframes.length > 0 && (
               <div className="flex items-center gap-1.5 shrink-0">
+                {mobileInspectedKf && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileDrawerKfId(null)}
+                    className="lg:hidden h-6 px-2 rounded-md bg-white text-zinc-950 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer whitespace-nowrap"
+                  >
+                    Tools
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onPlayFullPreview}
@@ -699,17 +718,9 @@ export const AnnotatorSidebar = React.memo(
             )}
           </div>
 
-          {/* Mobile (<lg): Compact Horizontal Pill Strip + Collapsible Single-Card Drawer */}
+          {/* Mobile (<lg): Compact Horizontal Pill Strip (tapping swaps deck above without resizing video stage) */}
           {keyframes.length > 0 && (
             <div className="lg:hidden flex flex-col">
-              {mobileInspectedKf && (
-                <div className="max-h-[34dvh] overflow-y-auto border-b border-zinc-800">
-                  {renderExpandedCheckpointCard(mobileInspectedKf, () =>
-                    setMobileDrawerKfId(null),
-                  )}
-                </div>
-              )}
-
               <div className="px-2 pt-1.5 pb-[max(0.5rem,calc(var(--safe-bottom)+0.25rem))] flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap">
                 {keyframes.map((kf) => {
                   const accent = getKeyframeAccentColor(kf);
@@ -738,7 +749,7 @@ export const AnnotatorSidebar = React.memo(
                         );
                       }}
                       className={cn(
-                        "h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                        "h-8 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer",
                         isHighlighted
                           ? "border-white bg-zinc-800 text-white font-semibold"
                           : "border-zinc-800 bg-zinc-900/90 text-zinc-300 hover:border-zinc-600 hover:text-white",

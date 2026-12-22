@@ -5,11 +5,19 @@ import {
   QUICK_RULE_CAPTIONS,
   TOOL_ORDER,
   TOOL_PRESETS,
+  applyDraggedShapeVertex,
+  applyTranslatedShapePoints,
   buildAxisAlignedQuad,
+  buildDefaultStampedShapePoints,
+  buildSkyLaserPoints,
+  buildVerticalSkyLaserPoints,
   clientToNormalizedPoint,
   computeFreezeAnimState,
   computeLiveRunClock,
   computeOutputDuration,
+  computeTouchOffsetNormalizedPoint,
+  decodeAnnotatorDraftParam,
+  encodeAnnotatorDraftParam,
   evaluateRulesQa,
   findCrossedKeyframe,
   findNearbyKeyframe,
@@ -28,6 +36,9 @@ import {
   insertShapeVertex,
   isGateKeyframe,
   isNearFirstPoint,
+  isSkyLaserShape,
+  isVerticalSkyLaserShape,
+  isVerticalSkyLaserTool,
   matchCourseNameFromFilename,
   mergeRuleCaption,
   parseAnnotatorProject,
@@ -35,8 +46,10 @@ import {
   removeOrphanedLaserCaption,
   renderHudBannerToCanvas,
   renderLiveRunTimerToCanvas,
+  renderMagnifierLoupeToCanvas,
   renderShapeToCanvas,
   renumberCheckpointLabels,
+  resolveShapeHandleNormalizedPoint,
   resolveTrimBounds,
   snapPointToAngle,
   stepFrameTime,
@@ -963,4 +976,401 @@ describe("annotator-utils", () => {
     const hoveredHandleRadii = hoverHandlesMock.arcs.slice(2).map((a) => a.r);
     expect(hoveredHandleRadii[0]).toBeGreaterThan(restingHandleRadii[0] * 1.5);
   });
+
+  it("shifts touch vertices upward (-38px CSS) for visible Hold-Slide-Release targeting and allows bottom-edge reach", () => {
+    const rect = { left: 0, top: 100, width: 360, height: 240 };
+    // 16:9 video inside 360x240 stage -> rendered 360x202.5, vertical letterbox offsetY = 18.75px
+    const direct = clientToNormalizedPoint(180, 220, rect, 1920, 1080);
+    const touchOffset = computeTouchOffsetNormalizedPoint(
+      180,
+      220,
+      rect,
+      1920,
+      1080,
+      -38,
+      true,
+    );
+    expect(direct).not.toBeNull();
+    expect(touchOffset).not.toBeNull();
+    expect(touchOffset!.x).toBeCloseTo(0.5, 4);
+    expect(touchOffset!.y).toBeCloseTo(direct!.y - 38 / 202.5, 4);
+
+    // Thumb sliding 30px below bottom video border still reaches y = 1.0 cleanly
+    const bottomReach = computeTouchOffsetNormalizedPoint(
+      180,
+      100 + 18.75 + 202.5 + 30,
+      rect,
+      1920,
+      1080,
+      -38,
+      true,
+    );
+    expect(bottomReach).not.toBeNull();
+    expect(bottomReach!.y).toBeGreaterThan(0.95);
+
+    // Far outside frame rejects cleanly
+    expect(
+      computeTouchOffsetNormalizedPoint(180, 620, rect, 1920, 1080, -38, true),
+    ).toBeNull();
+  });
+
+  it("stamps ready-to-pull 4-corner perspective blocks and 2-point lasers/arrows clamped within [0..1]", () => {
+    const startPts = buildDefaultStampedShapePoints("start-block");
+    expect(startPts).toHaveLength(4);
+    // Perspective trapezoid: bottom edge wider than top edge
+    expect(startPts[1].x - startPts[0].x).toBeLessThan(
+      startPts[2].x - startPts[3].x,
+    );
+    expect(
+      startPts.every((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1),
+    ).toBe(true);
+
+    const laserPts = buildDefaultStampedShapePoints("laser", { x: 0.99, y: 0.02 });
+    expect(laserPts).toHaveLength(2);
+    expect(
+      laserPts.every((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1),
+    ).toBe(true);
+
+    const arrowPts = buildDefaultStampedShapePoints("arrow");
+    expect(arrowPts).toHaveLength(2);
+    expect(arrowPts[1].x).toBeGreaterThan(arrowPts[0].x);
+  });
+
+  it("corner-pins the 3x touch magnifier loupe opposite the active hand and draws the clean-plate landing reticle", () => {
+    const createLoupeCtx = () => {
+      const arcs: Array<{ x: number; y: number; r: number }> = [];
+      const drawImages: Array<{ src: unknown }> = [];
+      const ctx = {
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        shadowColor: "",
+        shadowBlur: 0,
+        save: () => {},
+        restore: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        arc: (x: number, y: number, r: number) => {
+          arcs.push({ x, y, r });
+        },
+        clip: () => {},
+        fill: () => {},
+        stroke: () => {},
+        fillRect: () => {},
+        drawImage: (src: unknown) => {
+          drawImages.push({ src });
+        },
+      };
+      return {
+        ctx: ctx as unknown as CanvasRenderingContext2D,
+        arcs,
+        drawImages,
+      };
+    };
+
+    const mainCanvas = { id: "main" } as unknown as HTMLCanvasElement;
+    const cleanCanvas = { id: "clean" } as unknown as HTMLCanvasElement;
+
+    // Cursor on left half (x = 0.22) -> loupe pins to top-right (lx > 640, ly < 200)
+    const leftHand = createLoupeCtx();
+    renderMagnifierLoupeToCanvas(
+      leftHand.ctx,
+      mainCanvas,
+      { x: 0.22, y: 0.65 },
+      1280,
+      720,
+      "#22c55e",
+      {
+        isTouch: true,
+        cleanSource: cleanCanvas,
+        drawTargetReticle: true,
+      },
+    );
+    expect(leftHand.drawImages[0]?.src).toBe(cleanCanvas);
+    // Reticle arc drawn at cursorPoint (0.22 * 1280 = 281.6, 0.65 * 720 = 468)
+    expect(
+      leftHand.arcs.some(
+        (a) => Math.abs(a.x - 281.6) < 1 && Math.abs(a.y - 468) < 1,
+      ),
+    ).toBe(true);
+    // Loupe bezel arc pinned to top-right
+    const rightPinnedLoupe = leftHand.arcs.find((a) => a.r >= 66);
+    expect(rightPinnedLoupe).toBeDefined();
+    expect(rightPinnedLoupe!.x).toBeGreaterThan(1280 * 0.75);
+    expect(rightPinnedLoupe!.y).toBeLessThan(720 * 0.3);
+
+    // Cursor on right half (x = 0.78) -> loupe flips cleanly to top-left
+    const rightHand = createLoupeCtx();
+    renderMagnifierLoupeToCanvas(
+      rightHand.ctx,
+      mainCanvas,
+      { x: 0.78, y: 0.65 },
+      1280,
+      720,
+      "#facc15",
+      {
+        isTouch: true,
+        cleanSource: cleanCanvas,
+        drawTargetReticle: false,
+      },
+    );
+    const leftPinnedLoupe = rightHand.arcs.find((a) => a.r >= 66);
+    expect(leftPinnedLoupe).toBeDefined();
+    expect(leftPinnedLoupe!.x).toBeLessThan(1280 * 0.25);
+    expect(leftPinnedLoupe!.y).toBeLessThan(720 * 0.3);
+  });
+
+  it("round-trips AnnotatorProjectV2 through compact URL-hash proposal tokens (#draft=asr2...)", () => {
+    const original = {
+      version: 2 as const,
+      courseName: "Tivoli Quad Sprint",
+      sourceFilename: "student_proposal.MOV",
+      fps: 30 as const,
+      defaultFreezeDuration: 1.25,
+      trimStart: 0.84,
+      trimEnd: 14.52,
+      showHudOverlay: true,
+      autoCaptions: false,
+      showLiveTimer: true,
+      freezeSfx: false,
+      verticalSafeHud: true,
+      updatedAt: "2026-12-22T02:00:00.000Z",
+      keyframes: [
+        ...sampleKeyframes,
+        {
+          id: "kf_masked",
+          time: 7.45,
+          freezeDuration: 1.0,
+          label: "CP 2",
+          note: "NO-GO",
+          shapes: [
+            {
+              id: "sh_ng",
+              type: "no-go" as const,
+              color: "#ef4444",
+              strokeScale: 5,
+              points: [
+                { x: 0.3, y: 0.5 },
+                { x: 0.6, y: 0.5 },
+                { x: 0.62, y: 0.72 },
+                { x: 0.28, y: 0.72 },
+              ],
+            },
+          ],
+          masks: [
+            {
+              id: "mk_brush",
+              radiusScale: 6,
+              points: [
+                { x: 0.42, y: 0.55 },
+                { x: 0.46, y: 0.58 },
+              ],
+            },
+            {
+              id: "mk_poly_restore",
+              radiusScale: 4,
+              mode: "polygon" as const,
+              restore: true,
+              points: [
+                { x: 0.31, y: 0.51 },
+                { x: 0.36, y: 0.51 },
+                { x: 0.35, y: 0.58 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const token = encodeAnnotatorDraftParam(original);
+    expect(token.startsWith("asr2.")).toBe(true);
+
+    // Accepts bare token, `#draft=...` hash, and full deep-link URL
+    const fromFullUrl = decodeAnnotatorDraftParam(
+      `https://apexspeedrun.com/lab?tool=checkpoints#draft=${encodeURIComponent(token)}`,
+    );
+    expect(fromFullUrl).not.toBeNull();
+    expect(fromFullUrl!.courseName).toBe("Tivoli Quad Sprint");
+    expect(fromFullUrl!.sourceFilename).toBe("student_proposal.MOV");
+    expect(fromFullUrl!.fps).toBe(30);
+    expect(fromFullUrl!.defaultFreezeDuration).toBeCloseTo(1.25, 4);
+    expect(fromFullUrl!.trimStart).toBeCloseTo(0.84, 4);
+    expect(fromFullUrl!.trimEnd).toBeCloseTo(14.52, 4);
+    expect(fromFullUrl!.showHudOverlay).toBe(true);
+    expect(fromFullUrl!.autoCaptions).toBe(false);
+    expect(fromFullUrl!.showLiveTimer).toBe(true);
+    expect(fromFullUrl!.freezeSfx).toBe(false);
+    expect(fromFullUrl!.verticalSafeHud).toBe(true);
+    expect(fromFullUrl!.keyframes).toHaveLength(4);
+    expect(fromFullUrl!.keyframes[2].masks).toHaveLength(2);
+    expect(fromFullUrl!.keyframes[2].masks?.[1].mode).toBe("polygon");
+    expect(fromFullUrl!.keyframes[2].masks?.[1].restore).toBe(true);
+
+    // Rejects malformed / tampered tokens safely
+    expect(decodeAnnotatorDraftParam("")).toBeNull();
+    expect(decodeAnnotatorDraftParam("#draft=asr1.invalid")).toBeNull();
+    expect(decodeAnnotatorDraftParam("asr2.%%%not_base64%%%")).toBeNull();
+  });
+
+  it("places 1-click vertical sky-laser checkpoints for Yellow & Red tools, extends beams out of the top of the frame, and keeps base drags vertical", () => {
+    expect(isVerticalSkyLaserTool("laser-yellow")).toBe(true);
+    expect(isVerticalSkyLaserTool("laser-red")).toBe(true);
+    expect(isVerticalSkyLaserTool("laser-orange")).toBe(false);
+    expect(isVerticalSkyLaserTool("laser-blue")).toBe(false);
+    expect(isVerticalSkyLaserTool("arrow")).toBe(false);
+
+    const pts = buildVerticalSkyLaserPoints({ x: 0.37, y: 0.78 });
+    expect(pts).toEqual([
+      { x: 0.37, y: 0.78 },
+      { x: 0.37, y: 0 },
+    ]);
+    expect(isVerticalSkyLaserShape({ type: "laser", points: pts })).toBe(true);
+
+    // 1-tap Stamp with laser-yellow or laser-red produces a vertical sky laser too
+    const stampedSky = buildDefaultStampedShapePoints(
+      "laser",
+      { x: 0.64, y: 0.81 },
+      "laser-yellow",
+    );
+    expect(stampedSky).toEqual([
+      { x: 0.64, y: 0.81 },
+      { x: 0.64, y: 0 },
+    ]);
+
+    // Dragging the base corner (pointIndex 0) slides the vertical beam horizontally
+    const skyShape = {
+      id: "sh_sky",
+      type: "laser" as const,
+      color: "#facc15",
+      strokeScale: 4,
+      points: pts,
+    };
+    expect(applyDraggedShapeVertex(skyShape, 0, { x: 0.52, y: 0.66 })).toEqual([
+      { x: 0.52, y: 0.66 },
+      { x: 0.52, y: 0 },
+    ]);
+
+    // Dragging the mid-beam tilt handle (pointIndex 1) projects an infinite sky ray to the frame boundary (never a chopped stub!)
+    const tiltedPts = applyDraggedShapeVertex(
+      skyShape,
+      1,
+      { x: 0.47, y: 0.39 },
+      1080,
+      1920,
+    );
+    expect(tiltedPts[0]).toEqual({ x: 0.37, y: 0.78 });
+    expect(tiltedPts[1].y).toBe(0);
+    expect(tiltedPts[1].x).toBeCloseTo(0.57, 4);
+    expect(isSkyLaserShape({ type: "laser", points: tiltedPts })).toBe(true);
+    expect(isVerticalSkyLaserShape({ type: "laser", points: tiltedPts })).toBe(
+      false,
+    );
+
+    // Moving the base anchor (pointIndex 0) on a tilted sky laser preserves its exact tilt angle
+    const tiltedShape = { ...skyShape, points: tiltedPts };
+    const shiftedTilted = applyDraggedShapeVertex(tiltedShape, 0, {
+      x: 0.42,
+      y: 0.78,
+    });
+    expect(shiftedTilted[0]).toEqual({ x: 0.42, y: 0.78 });
+    expect(shiftedTilted[1].y).toBe(0);
+    expect(shiftedTilted[1].x).toBeCloseTo(0.62, 4);
+
+    // Wide-angle perspective near right edge exits right wall (x = 1) at true angle instead of bending at y = 0
+    const rightEdgeRay = buildSkyLaserPoints(
+      { x: 0.88, y: 0.7 },
+      { x: 0.96, y: 0.5 },
+      { canvasW: 1080, canvasH: 1920 },
+    );
+    expect(rightEdgeRay[0]).toEqual({ x: 0.88, y: 0.7 });
+    expect(rightEdgeRay[1].x).toBe(1);
+    expect(rightEdgeRay[1].y).toBeCloseTo(0.4, 4);
+    expect(isSkyLaserShape({ type: "laser", points: rightEdgeRay })).toBe(true);
+
+    // Dragging DOWN a wall edge during initial placement inverts anchor to lower corner automatically
+    const downTrace = buildSkyLaserPoints(
+      { x: 0.5, y: 0.4 },
+      { x: 0.45, y: 0.8 },
+      { canvasW: 1080, canvasH: 1920, allowInvertAnchor: true },
+    );
+    expect(downTrace[0]).toEqual({ x: 0.45, y: 0.8 });
+    expect(downTrace[1].y).toBe(0);
+    expect(downTrace[1].x).toBeCloseTo(0.55, 4);
+
+    // Magnetic ±1.4° vertical snap detent snaps subtle near-vertical drags back to 0° plumb (unless Shift bypasses)
+    const snappedPlumb = buildSkyLaserPoints(
+      { x: 0.5, y: 0.8 },
+      { x: 0.503, y: 0.4 },
+      { canvasW: 1080, canvasH: 1920 },
+    );
+    expect(snappedPlumb).toEqual([
+      { x: 0.5, y: 0.8 },
+      { x: 0.5, y: 0 },
+    ]);
+    const unsnappedMicroTilt = buildSkyLaserPoints(
+      { x: 0.5, y: 0.8 },
+      { x: 0.503, y: 0.4 },
+      { canvasW: 1080, canvasH: 1920, snapVerticalDeg: 0 },
+    );
+    expect(unsnappedMicroTilt[1].x).toBeGreaterThan(0.5);
+
+    // Mid-beam tilt handle sits comfortably inside the viewport along the ray (never buried at y = 0)
+    const tiltHandleNorm = resolveShapeHandleNormalizedPoint(
+      skyShape,
+      1,
+      720,
+      1280,
+    );
+    expect(tiltHandleNorm.x).toBeCloseTo(0.37, 4);
+    expect(tiltHandleNorm.y).toBeGreaterThan(0.35);
+    expect(tiltHandleNorm.y).toBeLessThan(0.72);
+
+    // Whole-body drag allows moving the base anchor UP even though points[1].y === 0
+    expect(
+      applyTranslatedShapePoints(
+        pts,
+        { x: 0.37, y: 0.5 },
+        { x: 0.45, y: 0.35 },
+        "laser",
+      ),
+    ).toEqual([
+      { x: 0.45, y: 0.63 },
+      { x: 0.45, y: 0 },
+    ]);
+
+    // Canvas rendering bleeds top y=0 sky endpoint above y < 0 and omits the top endpoint micro-cap
+    const lineTos: Array<{ x: number; y: number }> = [];
+    const arcs: Array<{ x: number; y: number }> = [];
+    const mockCtx = {
+      globalAlpha: 1,
+      lineCap: "round",
+      lineJoin: "round",
+      strokeStyle: "",
+      fillStyle: "",
+      lineWidth: 1,
+      shadowBlur: 0,
+      shadowColor: "",
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: (x: number, y: number) => {
+        lineTos.push({ x, y });
+      },
+      stroke: () => {},
+      fill: () => {},
+      arc: (x: number, y: number) => {
+        arcs.push({ x, y });
+      },
+      setLineDash: () => {},
+    } as unknown as CanvasRenderingContext2D;
+
+    renderShapeToCanvas(mockCtx, skyShape, 1080, 1920);
+    expect(lineTos.some((pt) => pt.y < 0)).toBe(true);
+    // Only 1 base micro-cap is drawn inside frame (top off-frame cap is omitted)
+    expect(arcs).toHaveLength(1);
+    expect(arcs[0].y).toBeCloseTo(0.78 * 1920, 1);
+  });
 });
+

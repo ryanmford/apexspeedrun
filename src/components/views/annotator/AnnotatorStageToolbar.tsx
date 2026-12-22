@@ -3,8 +3,11 @@ import {
   ArrowLeftRight,
   Brush,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Eraser,
   Pentagon,
+  Plus,
   RotateCcw,
   Trash2,
   Undo2,
@@ -22,6 +25,7 @@ import {
   getShapeDisplayName,
   isBlueLaserColor,
   isOrangeLaserColor,
+  isVerticalSkyLaserTool,
 } from "../../../lib/annotator-utils";
 
 export const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
@@ -54,6 +58,8 @@ export interface AnnotatorStageToolbarProps {
   setFastTwoPointLaser: React.Dispatch<React.SetStateAction<boolean>>;
   fastFourPointQuad: boolean;
   setFastFourPointQuad: React.Dispatch<React.SetStateAction<boolean>>;
+  onStampDefaultShape?: () => void;
+  onSlipKeyframeFrames?: (kfId: string, deltaFrames: number) => void;
   undoLastPoint: () => void;
   finalizeDraftShape: () => void;
   cancelDrawing: () => void;
@@ -97,6 +103,8 @@ export const AnnotatorStageToolbar = React.memo(
     setFastTwoPointLaser,
     fastFourPointQuad,
     setFastFourPointQuad,
+    onStampDefaultShape,
+    onSlipKeyframeFrames,
     undoLastPoint,
     finalizeDraftShape,
     cancelDrawing,
@@ -121,26 +129,29 @@ export const AnnotatorStageToolbar = React.memo(
     deleteShape,
   }: AnnotatorStageToolbarProps) => {
     const ptCount = drawingState.points.length;
+    const isSkyLaser = isVerticalSkyLaserTool(drawingState.toolId);
 
     const drawingProgressText = isPolygonDrawing
       ? fastFourPointQuad
         ? ptCount === 0
-          ? "Click 4 corners or drag box"
+          ? "Tap Stamp or aim corners"
           : `Corner ${Math.min(4, ptCount + 1)}/4`
         : ptCount === 0
-          ? "Click corners, then Finish"
+          ? "Aim corners, then Finish"
           : `${ptCount} corners`
       : drawingState.shapeType === "laser"
         ? fastTwoPointLaser
-          ? ptCount === 0
-            ? "Drag line or click 2 pts"
-            : "Click end point"
+          ? isSkyLaser
+            ? "Click base · drag edge to tilt"
+            : ptCount === 0
+              ? "Tap Stamp or drag line"
+              : "Aim end point"
           : ptCount === 0
-            ? "Click pts, then Finish"
+            ? "Aim pts, then Finish"
             : `${ptCount} pts`
         : ptCount === 0
-          ? "Drag or click 2 pts"
-          : "Click end point";
+          ? "Tap Stamp or drag arrow"
+          : "Aim end point";
 
     const laserOnPause = nearbyKeyframe?.shapes.find((s) => s.type === "laser");
     const hasLaserOnPause = Boolean(laserOnPause);
@@ -157,6 +168,38 @@ export const AnnotatorStageToolbar = React.memo(
     const flipTitle = isOverUnderLaser
       ? "Swap GO OVER ↔ GO UNDER color and label (Key X)"
       : "Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)";
+
+    const renderInlineSlipControl = (kf: AnnotatorKeyframe) => {
+      if (!onSlipKeyframeFrames) return null;
+      return (
+        <div className="flex items-center rounded-md border border-zinc-800 bg-zinc-900 overflow-hidden h-7 shrink-0 font-mono tabular-nums text-xs">
+          <button
+            type="button"
+            aria-label="Slip checkpoint 1 frame earlier"
+            title="Slip checkpoint 1 frame earlier (,)"
+            onClick={() => onSlipKeyframeFrames(kf.id, -1)}
+            className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 inline-flex items-center justify-center cursor-pointer"
+          >
+            <ChevronLeft size={12} />
+          </button>
+          <span
+            title="Checkpoint timestamp"
+            className="px-1.5 text-[11px] text-zinc-200 select-none"
+          >
+            {kf.time.toFixed(2)}
+          </span>
+          <button
+            type="button"
+            aria-label="Slip checkpoint 1 frame later"
+            title="Slip checkpoint 1 frame later (.)"
+            onClick={() => onSlipKeyframeFrames(kf.id, 1)}
+            className="px-1.5 h-full text-zinc-400 hover:text-white hover:bg-zinc-800 border-l border-zinc-800 inline-flex items-center justify-center cursor-pointer"
+          >
+            <ChevronRight size={12} />
+          </button>
+        </div>
+      );
+    };
 
     return (
       <div className="rounded-xl border border-zinc-800 bg-zinc-950/95 px-2.5 sm:px-3 py-1 shadow-2xl flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap text-zinc-100 max-w-full">
@@ -175,11 +218,27 @@ export const AnnotatorStageToolbar = React.memo(
             </span>
 
             <div className="flex items-center gap-1 ml-auto shrink-0">
+              {ptCount === 0 && onStampDefaultShape && (
+                <button
+                  type="button"
+                  onClick={onStampDefaultShape}
+                  title="Drop ready-to-drag shape onto frame, then pull corners"
+                  className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <Plus size={12} />
+                  <span>Stamp</span>
+                </button>
+              )}
+
               {drawingState.shapeType === "laser" && (
                 <button
                   type="button"
                   onClick={() => setFastTwoPointLaser((v) => !v)}
-                  title="Switch between straight 2-point line and multi-segment line (Key M)"
+                  title={
+                    isSkyLaser
+                      ? "Switch between 1-click vertical sky laser and multi-point line (Key M)"
+                      : "Switch between straight 2-point line and multi-segment line (Key M)"
+                  }
                   className={cn(
                     "inline-flex items-center px-2 h-7 rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap transition-colors",
                     fastTwoPointLaser
@@ -187,7 +246,7 @@ export const AnnotatorStageToolbar = React.memo(
                       : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200",
                   )}
                 >
-                  {fastTwoPointLaser ? "2-pt" : "Multi"}
+                  {fastTwoPointLaser ? (isSkyLaser ? "Sky ↑" : "2-pt") : "Multi"}
                 </button>
               )}
 
@@ -374,6 +433,8 @@ export const AnnotatorStageToolbar = React.memo(
               <span>{getShapeDisplayName(selectedCanvasShape)}</span>
             </span>
 
+            {renderInlineSlipControl(nearbyKeyframe)}
+
             {selectedCanvasShape.type === "laser" && (
               <button
                 type="button"
@@ -454,6 +515,8 @@ export const AnnotatorStageToolbar = React.memo(
               <span>Replay</span>
             </button>
 
+            {renderInlineSlipControl(nearbyKeyframe)}
+
             {hasLaserOnPause && (
               <button
                 type="button"
@@ -482,7 +545,7 @@ export const AnnotatorStageToolbar = React.memo(
               <span className="font-semibold text-zinc-200">
                 {nearbyKeyframe.label}
               </span>{" "}
-              · Drag points
+              · Pull corners
             </span>
           </>
         ) : null}
@@ -490,3 +553,4 @@ export const AnnotatorStageToolbar = React.memo(
     );
   },
 );
+

@@ -47,28 +47,45 @@ import {
   computeCompareCellRects,
   computeCompareMasterWindow,
   computeCoverDrawPlacement,
+  clampCompareBorderPx,
+  DEFAULT_COMPARE_BORDER_PX,
   exportCompareMp4,
+  findCompareLayoutMeta,
   getCompareLayoutsForCount,
   getDefaultCompareLayout,
   isLayoutValidForCount,
   mapRelTimeToClipTime,
   renderCompareCellHud,
   resolveCompareCanvasDimensions,
+  resolveCompareCanvasGapPx,
   type VideoLabSharedClip,
 } from "../../../lib/video-lab-export";
 import {
   type VideoLabSpeedRate,
   compactCompareSlotsOnRemove,
+  computeDualGearScrubDeltaSec,
   cycleVideoLabSpeedRate,
+  loadCompareBorderPx,
   loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   planCompareFileInsertion,
+  planCompareTemplateSwitch,
   primeVideoFirstFrame,
   renderVideoLabAttributionWatermark,
+  saveCompareBorderPx,
   saveVideoLabExportPrefs,
   shouldAutoSwitchCompareToRace,
+  snapTimelineTimeToDetents,
+  triggerVideoLabTactileTick,
+  useCoalescedVideoSeek,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
+import {
+  CompareBorderControl,
+  CompareEmptyStagePicker,
+  CompareGridMatrix,
+  CompareLayoutThumb,
+} from "./CompareLayoutPicker";
 import { VideoLabExportModal } from "./VideoLabExportModal";
 import type { VideoLabHeaderConfig } from "./VideoLabHeader";
 
@@ -161,6 +178,7 @@ export function ASRCompareTool({
   const playInFlightRef = useRef<boolean[]>([false, false, false, false]);
   const playbackStartMsRef = useRef<number>(0);
   const userPickedLayoutRef = useRef<boolean>(false);
+  const userPickedGridShapeRef = useRef<boolean>(false);
 
   // Core multi-clip state (always 4 backing slots; slotCount auto-expands 2 -> 3 -> 4 and compacts on remove)
   const [slots, setSlots] = useState<CompareClipSpec[]>(() => [
@@ -179,10 +197,19 @@ export function ASRCompareTool({
   const [activeSlotIdx, setActiveSlotIdx] = useState<number>(0);
   const [isRenamingSlot, setIsRenamingSlot] = useState(false);
   const [isDraggingEmpty, setIsDraggingEmpty] = useState(false);
+  const [isEmptyGridMinimized, setIsEmptyGridMinimized] = useState(false);
 
   // Canvas layout & framing state (defaults to NO trimming; 4K + Master + native FPS export defaults)
   const [aspect, setAspect] = useState<CompareAspectPreset>("9:16");
   const [layout, setLayout] = useState<CompareLayoutId>("2-stack");
+  const [borderPx, setBorderPx] = useState<number>(() =>
+    loadCompareBorderPx(DEFAULT_COMPARE_BORDER_PX),
+  );
+  const handleChangeBorderPx = useCallback((nextPx: number) => {
+    const clean = clampCompareBorderPx(nextPx);
+    setBorderPx(clean);
+    saveCompareBorderPx(clean);
+  }, []);
   const [trimInRelSec, setTrimInRelSec] = useState<number | null>(null);
   const [trimOutRelSec, setTrimOutRelSec] = useState<number | null>(null);
   const [showTimers, setShowTimers] = useState<boolean>(true);
@@ -204,6 +231,14 @@ export function ASRCompareTool({
   const scrubDragKindRef = useRef<
     "playhead" | "start" | "stop" | "trimIn" | "trimOut" | null
   >(null);
+  const compareScrubGestureRef = useRef<{
+    lastClientX: number;
+    lastTsMs: number;
+    virtualSec: number;
+    lastSnappedDetent: number | null;
+    lastFrameIndex: number;
+  } | null>(null);
+  const coalescedSeek = useCoalescedVideoSeek();
   const [scrubPreviewInfo, setScrubPreviewInfo] = useState<{
     pct: number;
     label: string;
@@ -278,6 +313,10 @@ export function ASRCompareTool({
     () => visibleSlots.filter((s) => Boolean(s.videoUrl)).length,
     [visibleSlots],
   );
+  const totalLoadedCount = useMemo(
+    () => slots.filter((s) => Boolean(s.videoUrl)).length,
+    [slots],
+  );
   const activeSlot = slots[activeSlotIdx] ?? slots[0];
 
   const masterFps = useMemo<24 | 30 | 60>(() => {
@@ -312,6 +351,7 @@ export function ASRCompareTool({
   }, [
     aspect,
     layout,
+    borderPx,
     showTimers,
     showWatermark,
     hudScale,
@@ -350,6 +390,16 @@ export function ASRCompareTool({
     return { width: 1280, height: 720 };
   }, [aspect]);
 
+  const previewGapPx = useMemo(
+    () =>
+      resolveCompareCanvasGapPx(
+        borderPx,
+        previewCanvasDims.width,
+        previewCanvasDims.height,
+      ),
+    [borderPx, previewCanvasDims],
+  );
+
   const previewCells = useMemo(
     () =>
       computeCompareCellRects(
@@ -357,9 +407,9 @@ export function ASRCompareTool({
         previewCanvasDims.height,
         slotCount,
         layout,
-        4,
+        previewGapPx,
       ),
-    [previewCanvasDims, slotCount, layout],
+    [previewCanvasDims, slotCount, layout, previewGapPx],
   );
 
   // Live refs for zero-restart rAF playback loop
@@ -393,9 +443,78 @@ export function ASRCompareTool({
     (nextAspect: CompareAspectPreset) => {
       userPickedLayoutRef.current = true;
       setAspect(nextAspect);
-      setLayout(getDefaultCompareLayout(slotCount, nextAspect));
+      if (
+        !userPickedGridShapeRef.current ||
+        !isLayoutValidForCount(layout, slotCount, nextAspect)
+      ) {
+        setLayout(getDefaultCompareLayout(slotCount, nextAspect));
+      }
     },
-    [slotCount],
+    [layout, slotCount],
+  );
+
+  const handleSelectGridTemplate = useCallback(
+    (targetCount: 2 | 3 | 4, targetLayout: CompareLayoutId) => {
+      const occupied = slotsRef.current.map((s) => Boolean(s.videoUrl));
+      const plan = planCompareTemplateSwitch(
+        occupied,
+        targetCount,
+        activeSlotIdxRef.current,
+      );
+      if (!plan.canApply) return;
+
+      userPickedLayoutRef.current = true;
+      userPickedGridShapeRef.current = true;
+      setIsRenamingSlot(false);
+
+      if (plan.didReorder) {
+        const nextDecoded: boolean[] = [false, false, false, false];
+        const nextCache: (HTMLCanvasElement | null)[] = [
+          null,
+          null,
+          null,
+          null,
+        ];
+        const nextSeekMs: number[] = [0, 0, 0, 0];
+        const nextPlayFlight: boolean[] = [false, false, false, false];
+
+        for (let newIdx = 0; newIdx < 4; newIdx++) {
+          const origIdx = plan.slotOrder[newIdx];
+          nextDecoded[newIdx] = hasDecodedSlotRef.current[origIdx] ?? false;
+          nextCache[newIdx] = cellFrameCacheRef.current[origIdx] ?? null;
+          nextSeekMs[newIdx] = lastSeekWallMsRef.current[origIdx] ?? 0;
+          nextPlayFlight[newIdx] = playInFlightRef.current[origIdx] ?? false;
+        }
+        hasDecodedSlotRef.current = nextDecoded;
+        cellFrameCacheRef.current = nextCache;
+        lastSeekWallMsRef.current = nextSeekMs;
+        playInFlightRef.current = nextPlayFlight;
+
+        setSlotErrors((prevErrs) =>
+          plan.slotOrder.map((origIdx) => prevErrs[origIdx] ?? null),
+        );
+        setSlots((prev) =>
+          plan.slotOrder.map((origIdx, newIdx) => {
+            const existing = prev[origIdx];
+            if (!existing) return createEmptySlot(newIdx);
+            const hadDefaultLabel = existing.label === SLOT_LABELS[origIdx];
+            return {
+              ...existing,
+              label: hadDefaultLabel ? SLOT_LABELS[newIdx] : existing.label,
+            };
+          }),
+        );
+      }
+
+      slotCountRef.current = plan.nextSlotCount;
+      setSlotCount(plan.nextSlotCount);
+      setLayout(targetLayout);
+      activeSlotIdxRef.current = plan.nextActiveSlot;
+      setActiveSlotIdx(plan.nextActiveSlot);
+      setExportResult(null);
+      triggerVideoLabTactileTick("frame", false);
+    },
+    [],
   );
 
   const updateSlot = useCallback(
@@ -445,12 +564,12 @@ export function ASRCompareTool({
     (v: HTMLVideoElement, slotIdx: number, targetSec: number, dur: number) => {
       const safeMax = dur > 0 ? Math.max(0, dur - 0.01) : targetSec;
       const clamped = Math.max(0, Math.min(safeMax, targetSec));
-      if (Math.abs(v.currentTime - clamped) > 0.022) {
+      if (Math.abs(v.currentTime - clamped) > 0.012 || coalescedSeek.hasPending(v)) {
         lastSeekWallMsRef.current[slotIdx] = performance.now();
-        v.currentTime = clamped;
+        coalescedSeek.seek(v, clamped);
       }
     },
-    [],
+    [coalescedSeek],
   );
 
   const safePlayVideo = useCallback(
@@ -622,7 +741,7 @@ export function ASRCompareTool({
       if (plan.nextSlotCount !== slotCountRef.current) {
         slotCountRef.current = plan.nextSlotCount;
         setSlotCount(plan.nextSlotCount);
-        if (!isLayoutValidForCount(layout, plan.nextSlotCount)) {
+        if (!isLayoutValidForCount(layout, plan.nextSlotCount, aspect)) {
           setLayout(getDefaultCompareLayout(plan.nextSlotCount, aspect));
         }
       }
@@ -655,7 +774,7 @@ export function ASRCompareTool({
       const newIdx = nextCount - 1;
       slotCountRef.current = nextCount;
       setSlotCount(nextCount);
-      if (!isLayoutValidForCount(layout, nextCount)) {
+      if (!isLayoutValidForCount(layout, nextCount, aspect)) {
         setLayout(getDefaultCompareLayout(nextCount, aspect));
       }
       selectSlot(newIdx);
@@ -732,7 +851,7 @@ export function ASRCompareTool({
       if (plan.nextSlotCount !== slotCountRef.current) {
         slotCountRef.current = plan.nextSlotCount;
         setSlotCount(plan.nextSlotCount);
-        if (!isLayoutValidForCount(layout, plan.nextSlotCount)) {
+        if (!isLayoutValidForCount(layout, plan.nextSlotCount, aspect)) {
           setLayout(getDefaultCompareLayout(plan.nextSlotCount, aspect));
         }
       }
@@ -1494,12 +1613,13 @@ export function ASRCompareTool({
         if (!slot?.videoUrl || !v) return;
         const dur = getEffectiveDuration(slot, v);
         const next = stepFrameTime(
-          v.currentTime,
+          clipLocalSecRef.current,
           deltaFrames,
           slot.fps || 60,
           dur,
         );
         seekActiveClipLocal(next, true);
+        triggerVideoLabTactileTick("frame", !isPreviewMutedRef.current);
       } else {
         const nextRel = Math.max(
           fullMasterWindow.minRelSec,
@@ -1509,6 +1629,7 @@ export function ASRCompareTool({
           ),
         );
         seekMasterRel(nextRel, true);
+        triggerVideoLabTactileTick("frame", !isPreviewMutedRef.current);
       }
     },
     [
@@ -1974,6 +2095,7 @@ export function ASRCompareTool({
         slotCount,
         aspect,
         layout,
+        borderPx,
         trimPad: "full",
         customTrim: {
           inRelSec: trimInRelSec,
@@ -2026,6 +2148,7 @@ export function ASRCompareTool({
     slotCount,
     aspect,
     layout,
+    borderPx,
     trimInRelSec,
     trimOutRelSec,
     showTimers,
@@ -2199,10 +2322,11 @@ export function ASRCompareTool({
     }
   };
 
-  const applyTimelineDragFromClientX = (clientX: number) => {
+  const applyTimelineDragFromClientX = (clientX: number, isMove = false) => {
     const track = scrubberRef.current;
     if (!track) return;
     const rect = track.getBoundingClientRect();
+    const nowMs = performance.now();
     const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const kind = scrubDragKindRef.current || "playhead";
 
@@ -2213,7 +2337,8 @@ export function ASRCompareTool({
       );
       if (dur <= 0 || !activeSlot) return;
       const rawSec = pct * dur;
-      const frameStep = 1 / Math.max(24, activeSlot.fps || 60);
+      const slotFps = Math.max(24, activeSlot.fps || 60);
+      const frameStep = 1 / slotFps;
 
       if (kind === "start") {
         const maxStart =
@@ -2238,6 +2363,67 @@ export function ASRCompareTool({
           label: formatAnnotatorTimer(clamped),
         });
         seekActiveClipLocal(clamped, true);
+        return;
+      }
+
+      let candidateSec = rawSec;
+      let isFineGear = false;
+      const prevG = compareScrubGestureRef.current;
+      if (isMove && prevG) {
+        const dx = clientX - prevG.lastClientX;
+        const dtMs = Math.max(1, nowMs - prevG.lastTsMs);
+        const geared = computeDualGearScrubDeltaSec(
+          dx,
+          dx / dtMs,
+          slotFps,
+          rect.width,
+          dur,
+        );
+        if (geared.gear === "fine" || geared.gear === "glide") {
+          isFineGear = geared.gear === "fine";
+          candidateSec = Math.max(
+            0,
+            Math.min(dur, prevG.virtualSec + geared.deltaSec),
+          );
+        }
+      }
+
+      const clipDetents = [
+        activeSlot.startMarked || activeSlot.syncSec > 0.005
+          ? activeSlot.syncSec
+          : null,
+        activeSlot.finishSec,
+      ];
+      const snap = snapTimelineTimeToDetents(
+        candidateSec,
+        dur,
+        rect.width,
+        clipDetents,
+        isFineGear ? 5 : 8,
+      );
+      const frameIdx = Math.round(snap.timeSec * slotFps);
+      if (
+        snap.snapped &&
+        snap.snappedDetentSec !== prevG?.lastSnappedDetent
+      ) {
+        triggerVideoLabTactileTick("snap", !isPreviewMutedRef.current);
+      } else if (isFineGear && prevG && frameIdx !== prevG.lastFrameIndex) {
+        triggerVideoLabTactileTick("frame", !isPreviewMutedRef.current);
+      }
+      compareScrubGestureRef.current = {
+        lastClientX: clientX,
+        lastTsMs: nowMs,
+        virtualSec: candidateSec,
+        lastSnappedDetent: snap.snappedDetentSec,
+        lastFrameIndex: frameIdx,
+      };
+
+      if (snap.snapped || isMove) {
+        setScrubPreviewInfo({
+          pct: Math.max(2, Math.min(98, (snap.timeSec / dur) * 100)),
+          label: formatAnnotatorTimer(snap.timeSec),
+        });
+        seekActiveClipLocal(snap.timeSec, false);
         return;
       }
 
@@ -2313,6 +2499,83 @@ export function ASRCompareTool({
       return;
     }
 
+    const totalSpan = fullMasterWindow.totalDurationSec;
+    let candidateOffset = pct * totalSpan;
+    let isFineRaceGear = false;
+    const prevRaceG = compareScrubGestureRef.current;
+    if (isMove && prevRaceG) {
+      const dx = clientX - prevRaceG.lastClientX;
+      const dtMs = Math.max(1, nowMs - prevRaceG.lastTsMs);
+      const geared = computeDualGearScrubDeltaSec(
+        dx,
+        dx / dtMs,
+        masterFps,
+        rect.width,
+        totalSpan,
+      );
+      if (geared.gear === "fine" || geared.gear === "glide") {
+        isFineRaceGear = geared.gear === "fine";
+        candidateOffset = Math.max(
+          0,
+          Math.min(totalSpan, prevRaceG.virtualSec + geared.deltaSec),
+        );
+      }
+    }
+
+    const raceDetentsOffset: number[] = [-fullMasterWindow.minRelSec];
+    if (isTrimmed) {
+      raceDetentsOffset.push(
+        masterWindow.minRelSec - fullMasterWindow.minRelSec,
+        masterWindow.maxRelSec - fullMasterWindow.minRelSec,
+      );
+    }
+    for (const s of visibleSlots) {
+      if (s.videoUrl && s.finishSec !== null && s.finishSec > s.syncSec) {
+        raceDetentsOffset.push(
+          s.finishSec - s.syncSec - fullMasterWindow.minRelSec,
+        );
+      }
+    }
+
+    const raceSnap = snapTimelineTimeToDetents(
+      candidateOffset,
+      totalSpan,
+      rect.width,
+      raceDetentsOffset,
+      isFineRaceGear ? 5 : 8,
+    );
+    const resolvedRel = fullMasterWindow.minRelSec + raceSnap.timeSec;
+    const raceFrameIdx = Math.round(resolvedRel * masterFps);
+    if (
+      raceSnap.snapped &&
+      raceSnap.snappedDetentSec !== prevRaceG?.lastSnappedDetent
+    ) {
+      triggerVideoLabTactileTick("snap", !isPreviewMutedRef.current);
+    } else if (
+      isFineRaceGear &&
+      prevRaceG &&
+      raceFrameIdx !== prevRaceG.lastFrameIndex
+    ) {
+      triggerVideoLabTactileTick("frame", !isPreviewMutedRef.current);
+    }
+    compareScrubGestureRef.current = {
+      lastClientX: clientX,
+      lastTsMs: nowMs,
+      virtualSec: candidateOffset,
+      lastSnappedDetent: raceSnap.snappedDetentSec,
+      lastFrameIndex: raceFrameIdx,
+    };
+
+    if (raceSnap.snapped || isMove) {
+      const snappedPct = (raceSnap.timeSec / totalSpan) * 100;
+      setScrubPreviewInfo({
+        pct: Math.max(2, Math.min(98, snappedPct)),
+        label: `${resolvedRel < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(resolvedRel))}`,
+      });
+      seekMasterRel(resolvedRel, false);
+      return;
+    }
+
     setScrubPreviewInfo({
       pct: Math.max(2, Math.min(98, pct * 100)),
       label: `${targetRel < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(targetRel))}`,
@@ -2323,12 +2586,13 @@ export function ASRCompareTool({
   const finishCompareTimelineDrag = () => {
     isScrubbingRef.current = false;
     scrubDragKindRef.current = null;
+    compareScrubGestureRef.current = null;
     setScrubPreviewInfo(null);
   };
 
   const layoutOptions = useMemo(
-    () => getCompareLayoutsForCount(slotCount),
-    [slotCount],
+    () => getCompareLayoutsForCount(slotCount, aspect),
+    [slotCount, aspect],
   );
   const activeDuration =
     transportMode === "clip"
@@ -2461,158 +2725,150 @@ export function ASRCompareTool({
   }, [showMobileLayoutMenu]);
 
   const activeLayoutLabel = useMemo(
-    () => layoutOptions.find((o) => o.id === layout)?.label ?? "Layout",
+    () =>
+      findCompareLayoutMeta(layout)?.option.badgeLabel ??
+      layoutOptions.find((o) => o.id === layout)?.label ??
+      "Layout",
     [layoutOptions, layout],
   );
 
   const layoutSwitcherGroup = useMemo(
     () => (
-      <div className="flex items-center gap-1.5 shrink-0">
-        {/* Compact <lg mobile/tablet header pill popover */}
-        <div ref={mobileLayoutMenuRef} className="relative lg:hidden">
-          <button
-            type="button"
-            aria-label="Canvas aspect and layout"
-            aria-expanded={showMobileLayoutMenu}
-            onClick={() => setShowMobileLayoutMenu((v) => !v)}
-            className={cn(
-              "h-8 px-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer",
-              showMobileLayoutMenu
-                ? "border-white bg-zinc-800 text-white"
-                : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:text-white hover:border-zinc-600",
-            )}
-          >
-            <span className="font-mono font-semibold">{aspect}</span>
-            <span aria-hidden="true" className="text-zinc-500">
-              ·
-            </span>
-            <span>{activeLayoutLabel}</span>
-            <ChevronDown
-              size={12}
+      <div
+        ref={mobileLayoutMenuRef}
+        className="relative flex items-center gap-1.5 shrink-0"
+      >
+        {/* Fast inline aspect buttons on lg+ desktop */}
+        <div
+          role="group"
+          aria-label="Canvas aspect ratio"
+          className="hidden lg:flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
+        >
+          {ASPECT_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => handleChangeAspect(opt.id)}
               className={cn(
-                "text-zinc-400 transition-transform",
-                showMobileLayoutMenu && "rotate-180 text-white",
+                "h-7 px-2 text-xs font-mono font-medium transition-colors whitespace-nowrap cursor-pointer",
+                aspect === opt.id
+                  ? "bg-white text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-white",
               )}
-            />
-          </button>
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
 
-          {showMobileLayoutMenu && (
-            <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-50 w-52 rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 shadow-2xl flex flex-col gap-2 text-xs">
-              <div className="flex flex-col gap-1">
-                <span className="text-[11px] text-zinc-400">Aspect</span>
-                <div
-                  role="group"
-                  aria-label="Canvas aspect ratio"
-                  className="grid grid-cols-3 gap-1"
-                >
-                  {ASPECT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleChangeAspect(opt.id)}
-                      className={cn(
-                        "h-7 rounded-md border font-mono text-xs transition-colors cursor-pointer",
-                        aspect === opt.id
-                          ? "border-white bg-white text-zinc-950 font-semibold"
-                          : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+        {/* Visual grid trigger button (opens 2, 3, and 4-frame grid matrix on mobile & desktop) */}
+        <button
+          type="button"
+          aria-label="Canvas aspect and layout"
+          aria-expanded={showMobileLayoutMenu}
+          onClick={() => setShowMobileLayoutMenu((v) => !v)}
+          className={cn(
+            "h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer",
+            showMobileLayoutMenu
+              ? "border-white bg-zinc-800 text-white"
+              : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:text-white hover:border-zinc-600",
+          )}
+        >
+          <CompareLayoutThumb
+            aspect={aspect}
+            count={slotCount}
+            layoutId={layout}
+            size="xs"
+          />
+          <span className="font-mono font-semibold lg:hidden">{aspect}</span>
+          <span aria-hidden="true" className="text-zinc-500 lg:hidden">
+            ·
+          </span>
+          <span>{activeLayoutLabel}</span>
+          <ChevronDown
+            size={12}
+            className={cn(
+              "text-zinc-400 transition-transform",
+              showMobileLayoutMenu && "rotate-180 text-white",
+            )}
+          />
+        </button>
 
-              <div className="flex flex-col gap-1">
-                <span className="text-[11px] text-zinc-400">Layout</span>
-                <div
-                  role="group"
-                  aria-label="Grid layout"
-                  className="grid grid-cols-2 gap-1"
-                >
-                  {layoutOptions.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        userPickedLayoutRef.current = true;
-                        setLayout(opt.id);
-                        setShowMobileLayoutMenu(false);
-                      }}
-                      className={cn(
-                        "h-7 px-2 rounded-md border text-xs transition-colors cursor-pointer whitespace-nowrap",
-                        layout === opt.id
-                          ? "border-white bg-white text-zinc-950 font-semibold"
-                          : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+        {showMobileLayoutMenu && (
+          <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-50 w-72 rounded-2xl border border-zinc-800 bg-zinc-950 p-3 shadow-2xl flex flex-col gap-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-zinc-400">
+                Aspect
+              </span>
+              <div
+                role="group"
+                aria-label="Canvas aspect ratio"
+                className="grid grid-cols-3 gap-1 flex-1 max-w-[180px]"
+              >
+                {ASPECT_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleChangeAspect(opt.id)}
+                    className={cn(
+                      "h-7 rounded-md border font-mono text-xs transition-colors cursor-pointer",
+                      aspect === opt.id
+                        ? "border-white bg-white text-zinc-950 font-semibold"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
-        </div>
 
-        {/* Full inline controls on lg+ desktop */}
-        <div className="hidden lg:flex items-center gap-1.5">
-          <div
-            role="group"
-            aria-label="Canvas aspect ratio"
-            className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
-          >
-            {ASPECT_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleChangeAspect(opt.id)}
-                className={cn(
-                  "h-7 px-2 text-xs font-mono font-medium transition-colors whitespace-nowrap cursor-pointer",
-                  aspect === opt.id
-                    ? "bg-white text-zinc-950 font-semibold"
-                    : "text-zinc-400 hover:text-white",
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-zinc-400">
+                  Grid layout (2–4 frames)
+                </span>
+                {totalLoadedCount >= 3 && (
+                  <span className="text-[10px] font-mono tabular-nums text-zinc-500">
+                    {totalLoadedCount} loaded
+                  </span>
                 )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <div
-            role="group"
-            aria-label="Grid layout"
-            className="flex rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden shrink-0"
-          >
-            {layoutOptions.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  userPickedLayoutRef.current = true;
-                  setLayout(opt.id);
+              </div>
+              <CompareGridMatrix
+                aspect={aspect}
+                activeCount={slotCount}
+                activeLayout={layout}
+                totalLoadedCount={totalLoadedCount}
+                compact
+                onSelectTemplate={(nextCount, nextLayout) => {
+                  handleSelectGridTemplate(nextCount, nextLayout);
+                  setShowMobileLayoutMenu(false);
                 }}
-                className={cn(
-                  "h-7 px-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
-                  layout === opt.id
-                    ? "bg-white text-zinc-950 font-semibold"
-                    : "text-zinc-400 hover:text-white",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
+              />
+            </div>
+
+            <div className="pt-1.5 border-t border-zinc-800/80">
+              <CompareBorderControl
+                borderPx={borderPx}
+                onChangeBorderPx={handleChangeBorderPx}
+                compact
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
     ),
     [
       aspect,
+      slotCount,
       layout,
-      layoutOptions,
+      borderPx,
       activeLayoutLabel,
+      totalLoadedCount,
       showMobileLayoutMenu,
       handleChangeAspect,
+      handleSelectGridTemplate,
+      handleChangeBorderPx,
     ],
   );
 
@@ -2770,7 +3026,10 @@ export function ASRCompareTool({
             }}
             onLoadedData={() => renderCompositeStage()}
             onCanPlay={() => renderCompositeStage()}
-            onSeeked={() => renderCompositeStage()}
+            onSeeked={(e) => {
+              if (coalescedSeek.flush(e.currentTarget)) return;
+              renderCompositeStage();
+            }}
             onError={() => {
               if (!slot.videoUrl) return;
               setSlotErrors((prev) =>
@@ -2860,23 +3119,23 @@ export function ASRCompareTool({
         />
 
         {loadedCount === 0 && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
-            <div className="pointer-events-auto rounded-2xl border border-zinc-800 bg-zinc-950/92 px-4 py-3.5 shadow-2xl flex flex-col items-center gap-2 text-center max-w-xs">
-              <button
-                type="button"
-                onClick={handleTriggerMultiLoad}
-                className="min-h-[38px] px-3.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Upload size={14} />
-                <span>Add 2–4 run videos</span>
-              </button>
-              <span className="text-[11px] text-zinc-400">
-                Drop MP4 / MOV clips or tap any slot
-              </span>
-              {sessionClip?.file && (
-                <button
-                  type="button"
-                  onClick={() =>
+          <CompareEmptyStagePicker
+            aspect={aspect}
+            slotCount={slotCount}
+            layout={layout}
+            borderPx={borderPx}
+            minimized={isEmptyGridMinimized}
+            onToggleMinimized={setIsEmptyGridMinimized}
+            onChangeAspect={handleChangeAspect}
+            onSelectTemplate={handleSelectGridTemplate}
+            onChangeBorderPx={handleChangeBorderPx}
+            onTriggerMultiLoad={handleTriggerMultiLoad}
+            sessionClipFilename={
+              sessionClip?.file ? sessionClip.filename : null
+            }
+            onUseSessionClip={
+              sessionClip?.file
+                ? () =>
                     loadFileIntoSlot(0, sessionClip.file, {
                       label: sessionClip.label || SLOT_LABELS[0],
                       durationSec: sessionClip.durationSec,
@@ -2887,14 +3146,9 @@ export function ASRCompareTool({
                       startMarked: sessionClip.startSec !== null,
                       finishSec: sessionClip.stopSec,
                     })
-                  }
-                  className="min-h-[32px] px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 max-w-full truncate cursor-pointer"
-                >
-                  <span className="truncate">Use {sessionClip.filename}</span>
-                </button>
-              )}
-            </div>
-          </div>
+                : undefined
+            }
+          />
         )}
 
         {exportToast && (
@@ -2956,17 +3210,17 @@ export function ASRCompareTool({
                   scrubDragKindRef.current = "playhead";
                 }
                 e.currentTarget.setPointerCapture(e.pointerId);
-                applyTimelineDragFromClientX(e.clientX);
+                applyTimelineDragFromClientX(e.clientX, false);
               }}
               onPointerMove={(e) => {
                 if (isScrubbingRef.current) {
-                  applyTimelineDragFromClientX(e.clientX);
+                  applyTimelineDragFromClientX(e.clientX, true);
                 }
               }}
               onPointerUp={finishCompareTimelineDrag}
               onPointerCancel={finishCompareTimelineDrag}
               onLostPointerCapture={finishCompareTimelineDrag}
-              className="relative flex-1 h-5 flex items-center cursor-pointer touch-none"
+              className="relative flex-1 h-8 sm:h-6 flex items-center cursor-pointer touch-none"
             >
               {scrubPreviewInfo && (
                 <div
@@ -3668,6 +3922,11 @@ export function ASRCompareTool({
                         <div className="h-px bg-zinc-800" />
                       </>
                     )}
+
+                    <CompareBorderControl
+                      borderPx={borderPx}
+                      onChangeBorderPx={handleChangeBorderPx}
+                    />
 
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-zinc-300">Run timers</span>

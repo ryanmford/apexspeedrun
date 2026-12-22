@@ -19,7 +19,10 @@ import {
 } from "../../../lib/annotator-utils";
 import {
   type VideoLabSpeedRate,
+  computeDualGearScrubDeltaSec,
   cycleVideoLabSpeedRate,
+  snapTimelineTimeToDetents,
+  triggerVideoLabTactileTick,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
 
@@ -104,6 +107,46 @@ export const AnnotatorTransportBar = React.memo(
     const { startHoldPointerDown, stopHold, handleClickFallback } =
       usePressHoldRepeat(stepFrames);
 
+    const dualGearDragRef = React.useRef<{
+      pointerId: number;
+      startClientX: number;
+      lastClientX: number;
+      lastTsMs: number;
+      virtualTimeSec: number;
+      totalTravelPx: number;
+      lastSnappedDetent: number | null;
+      lastFrameBucket: number;
+    } | null>(null);
+
+    const fineJogDragRef = React.useRef<{
+      pointerId: number;
+      anchorClientX: number;
+      appliedSteps: number;
+    } | null>(null);
+
+    const detentTimes = React.useMemo(() => {
+      const list: Array<number | null | undefined> = keyframes.map(
+        (k) => k.time,
+      );
+      if (referenceStartSec !== null && referenceStartSec !== undefined) {
+        list.push(referenceStartSec);
+      }
+      if (referenceStopSec !== null && referenceStopSec !== undefined) {
+        list.push(referenceStopSec);
+      }
+      if (isTrimmed) {
+        list.push(resolvedTrim.startSec, resolvedTrim.endSec);
+      }
+      return list;
+    }, [
+      keyframes,
+      referenceStartSec,
+      referenceStopSec,
+      isTrimmed,
+      resolvedTrim.startSec,
+      resolvedTrim.endSec,
+    ]);
+
     const hasAutoPadTargets =
       Boolean(onAutoPadTrim) &&
       ((qa.hasStartBlock && qa.hasStopBlock) ||
@@ -116,7 +159,65 @@ export const AnnotatorTransportBar = React.memo(
       <div className="bg-zinc-950 border-t border-zinc-800 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-3.5 pt-1.5 pb-1.5 lg:pb-[max(0.375rem,var(--safe-bottom))] shrink-0 flex flex-col gap-1 text-zinc-100">
         {/* Single-Line Timeline Scrubber Row (matching Stopwatch & Compare) */}
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">
+          <span
+            role="slider"
+            tabIndex={0}
+            aria-label="Fine-jog 1 frame strip"
+            aria-valuemin={0}
+            aria-valuemax={duration || 0}
+            aria-valuenow={Number(currentTime.toFixed(2))}
+            title="Drag left or right to fine-jog 1 frame at a time"
+            onKeyDown={(e) => {
+              if (duration <= 0) return;
+              if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                stepFrames(-1);
+              } else if (e.key === "ArrowRight") {
+                e.preventDefault();
+                stepFrames(1);
+              }
+            }}
+            onPointerDown={(e) => {
+              if (duration <= 0) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              onScrubStateChange?.(true);
+              fineJogDragRef.current = {
+                pointerId: e.pointerId,
+                anchorClientX: e.clientX,
+                appliedSteps: 0,
+              };
+            }}
+            onPointerMove={(e) => {
+              const jog = fineJogDragRef.current;
+              if (!jog || jog.pointerId !== e.pointerId) return;
+              const dx = e.clientX - jog.anchorClientX;
+              const desiredSteps = Math.trunc(dx / 10);
+              const diff = desiredSteps - jog.appliedSteps;
+              if (diff !== 0) {
+                jog.appliedSteps = desiredSteps;
+                stepFrames(diff);
+              }
+            }}
+            onPointerUp={(e) => {
+              if (fineJogDragRef.current?.pointerId === e.pointerId) {
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                fineJogDragRef.current = null;
+                onScrubStateChange?.(false);
+              }
+            }}
+            onPointerCancel={(e) => {
+              if (fineJogDragRef.current?.pointerId === e.pointerId) {
+                fineJogDragRef.current = null;
+                onScrubStateChange?.(false);
+              }
+            }}
+            className="font-mono tabular-nums text-xs text-zinc-200 hover:text-white w-12 h-7 px-1 rounded-md border border-transparent hover:border-zinc-800 active:border-zinc-600 active:bg-zinc-900 inline-flex items-center justify-center shrink-0 cursor-ew-resize touch-none select-none transition-colors"
+          >
             {formatAnnotatorTimer(currentTime)}
           </span>
 
@@ -136,7 +237,7 @@ export const AnnotatorTransportBar = React.memo(
               setScrubberHoverTime(res);
             }}
             onPointerLeave={() => setScrubberHoverTime(null)}
-            className="relative flex-1 flex items-center h-5 select-none min-w-0"
+            className="relative flex-1 flex items-center h-8 sm:h-6 select-none min-w-0"
           >
             {scrubberHoverTime && (
               <div
@@ -266,11 +367,118 @@ export const AnnotatorTransportBar = React.memo(
               max={duration || 0}
               step={Number((1 / fps).toFixed(4))}
               value={currentTime}
-              onPointerDown={() => onScrubStateChange?.(true)}
-              onPointerUp={() => onScrubStateChange?.(false)}
-              onPointerCancel={() => onScrubStateChange?.(false)}
+              onPointerDown={(e) => {
+                onScrubStateChange?.(true);
+                if (
+                  duration > 0 &&
+                  (e.pointerType === "touch" || e.shiftKey)
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  dualGearDragRef.current = {
+                    pointerId: e.pointerId,
+                    startClientX: e.clientX,
+                    lastClientX: e.clientX,
+                    lastTsMs: performance.now(),
+                    virtualTimeSec: currentTime,
+                    totalTravelPx: 0,
+                    lastSnappedDetent: null,
+                    lastFrameBucket: Math.round(currentTime * fps),
+                  };
+                }
+              }}
+              onPointerMove={(e) => {
+                const drag = dualGearDragRef.current;
+                if (!drag || drag.pointerId !== e.pointerId || duration <= 0) {
+                  return;
+                }
+                const nowMs = performance.now();
+                const dt = Math.max(1, nowMs - drag.lastTsMs);
+                const dx = e.clientX - drag.lastClientX;
+                if (Math.abs(dx) < 0.25) return;
+                drag.lastClientX = e.clientX;
+                drag.lastTsMs = nowMs;
+                drag.totalTravelPx += Math.abs(dx);
+
+                const trackW =
+                  scrubberTrackRef.current?.getBoundingClientRect().width ||
+                  260;
+                const velocity = e.shiftKey ? 0.05 : Math.abs(dx) / dt;
+                const { deltaSec, gear } = computeDualGearScrubDeltaSec(
+                  dx,
+                  velocity,
+                  fps,
+                  trackW,
+                  duration,
+                );
+                drag.virtualTimeSec = Math.max(
+                  0,
+                  Math.min(duration, drag.virtualTimeSec + deltaSec),
+                );
+
+                const snapRadiusPx = gear === "fine" ? 5 : 8;
+                const snapped = snapTimelineTimeToDetents(
+                  drag.virtualTimeSec,
+                  duration,
+                  trackW,
+                  detentTimes,
+                  snapRadiusPx,
+                );
+
+                if (
+                  snapped.snapped &&
+                  snapped.snappedDetentSec !== drag.lastSnappedDetent
+                ) {
+                  drag.lastSnappedDetent = snapped.snappedDetentSec;
+                  triggerVideoLabTactileTick("snap", !isMuted);
+                } else if (!snapped.snapped) {
+                  drag.lastSnappedDetent = null;
+                  const bucket = Math.round(snapped.timeSec * fps);
+                  if (gear === "fine" && bucket !== drag.lastFrameBucket) {
+                    drag.lastFrameBucket = bucket;
+                    triggerVideoLabTactileTick("frame", !isMuted);
+                  }
+                }
+
+                seekToTime(snapped.timeSec, false);
+              }}
+              onPointerUp={(e) => {
+                const drag = dualGearDragRef.current;
+                if (drag && drag.pointerId === e.pointerId) {
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  if (drag.totalTravelPx < 6 && duration > 0) {
+                    const tapped = clientXToTimelineSec(e.clientX);
+                    if (tapped) {
+                      const trackW =
+                        scrubberTrackRef.current?.getBoundingClientRect()
+                          .width || 260;
+                      const snapped = snapTimelineTimeToDetents(
+                        tapped.time,
+                        duration,
+                        trackW,
+                        detentTimes,
+                        10,
+                      );
+                      if (snapped.snapped) {
+                        triggerVideoLabTactileTick("snap", !isMuted);
+                      }
+                      seekToTime(snapped.timeSec, false);
+                    }
+                  }
+                  dualGearDragRef.current = null;
+                }
+                onScrubStateChange?.(false);
+              }}
+              onPointerCancel={() => {
+                dualGearDragRef.current = null;
+                onScrubStateChange?.(false);
+              }}
               onChange={(e) => seekToTime(parseFloat(e.target.value), false)}
-              className="w-full h-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 appearance-none bg-zinc-800 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10 text-base"
+              className="w-full h-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 appearance-none bg-zinc-800 rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 sm:[&::-webkit-slider-thumb]:w-3.5 sm:[&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full relative z-10 text-base touch-none"
             />
           </div>
 
@@ -390,7 +598,7 @@ export const AnnotatorTransportBar = React.memo(
             </div>
 
             {keyframes.length > 0 && (
-              <div className="hidden sm:flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-9 text-xs font-medium shrink-0">
+              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden h-10 sm:h-9 text-xs font-medium shrink-0">
                 <button
                   type="button"
                   onClick={() => jumpRelativeKeyframe(-1)}

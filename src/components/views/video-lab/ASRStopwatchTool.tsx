@@ -49,12 +49,18 @@ import {
 } from "../../../lib/video-lab-export";
 import {
   type VideoLabSpeedRate,
+  computeDualGearScrubDeltaSec,
+  computePreviewCanvasDimensions,
   cycleVideoLabSpeedRate,
+  getRecommendedPreviewMaxEdge,
   loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
   primeVideoFirstFrame,
   renderVideoLabAttributionWatermark,
   saveVideoLabExportPrefs,
+  snapTimelineTimeToDetents,
+  triggerVideoLabTactileTick,
+  useCoalescedVideoSeek,
   usePressHoldRepeat,
 } from "../../../lib/video-lab-shared";
 import { useAppStore } from "../../../store/useAppStore";
@@ -117,6 +123,14 @@ export function ASRStopwatchTool({
   const scrubDragKindRef = useRef<
     "playhead" | "start" | "stop" | "trimIn" | "trimOut" | null
   >(null);
+  const scrubGestureRef = useRef<{
+    lastClientX: number;
+    lastTsMs: number;
+    virtualSec: number;
+    lastSnappedDetent: number | null;
+    lastFrameIndex: number;
+  } | null>(null);
+  const coalescedSeek = useCoalescedVideoSeek();
   const hudDragRef = useRef<{
     pointerId: number;
     startClientX: number;
@@ -403,12 +417,17 @@ export function ASRStopwatchTool({
         return;
       }
 
+      const previewDims = computePreviewCanvasDimensions(
+        video.videoWidth,
+        video.videoHeight,
+        getRecommendedPreviewMaxEdge(),
+      );
       if (
-        canvas.width !== video.videoWidth ||
-        canvas.height !== video.videoHeight
+        canvas.width !== previewDims.width ||
+        canvas.height !== previewDims.height
       ) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+        canvas.width = previewDims.width;
+        canvas.height = previewDims.height;
       }
 
       const ctx = canvas.getContext("2d", { alpha: false });
@@ -514,7 +533,7 @@ export function ASRStopwatchTool({
       const clamped = Math.max(0, Math.min(duration, targetSec));
       allowOutsideTrimEndRef.current =
         isTrimmed && clamped >= resolvedTrim.endSec - 0.02;
-      v.currentTime = clamped;
+      coalescedSeek.seek(v, clamped);
       setCurrentTime(clamped);
       drawCanvasFrame(clamped);
       if (
@@ -526,13 +545,20 @@ export function ASRStopwatchTool({
         void v.play().catch(() => setIsPlaying(false));
       }
     },
-    [duration, isTrimmed, resolvedTrim.endSec, drawCanvasFrame],
+    [
+      duration,
+      isTrimmed,
+      resolvedTrim.endSec,
+      drawCanvasFrame,
+      coalescedSeek,
+    ],
   );
 
   const handlePlayPause = useCallback(() => {
     const v = videoRef.current;
     if (!v || !videoUrl) return;
     if (v.paused) {
+      coalescedSeek.clear(v);
       const beginEdge = isTrimmed ? resolvedTrim.startSec : 0;
       const endEdge = isTrimmed ? resolvedTrim.endSec : duration;
       if (v.currentTime >= endEdge - 0.04 || v.currentTime < beginEdge - 0.04) {
@@ -552,7 +578,7 @@ export function ASRStopwatchTool({
       v.muted = true;
       setIsPlaying(false);
     }
-  }, [videoUrl, isTrimmed, resolvedTrim, duration, isMuted]);
+  }, [videoUrl, isTrimmed, resolvedTrim, duration, isMuted, coalescedSeek]);
 
   const stepFrames = useCallback(
     (deltaFrames: number) => {
@@ -562,12 +588,14 @@ export function ASRStopwatchTool({
         v.pause();
         setIsPlaying(false);
       }
-      const next = stepFrameTime(v.currentTime, deltaFrames, fps, duration);
-      v.currentTime = next;
+      const baseTime = currentTime;
+      const next = stepFrameTime(baseTime, deltaFrames, fps, duration);
+      coalescedSeek.seek(v, next);
       setCurrentTime(next);
       drawCanvasFrame(next);
+      triggerVideoLabTactileTick("frame", !isMuted);
     },
-    [duration, fps, drawCanvasFrame],
+    [duration, fps, currentTime, drawCanvasFrame, coalescedSeek, isMuted],
   );
 
   const handleSetTrimIn = useCallback(() => {
@@ -1064,9 +1092,12 @@ export function ASRStopwatchTool({
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   };
 
-  const applyTimelineDrag = (clientX: number) => {
+  const applyTimelineDrag = (clientX: number, isMove = false) => {
+    const track = scrubberRef.current;
     const pct = resolvePctFromClientX(clientX);
-    if (pct === null) return;
+    if (pct === null || !track) return;
+    const rect = track.getBoundingClientRect();
+    const nowMs = performance.now();
     const rawSec = pct * duration;
     const kind = scrubDragKindRef.current || "playhead";
     const frameStep = 1 / Math.max(24, fps);
@@ -1114,6 +1145,72 @@ export function ASRStopwatchTool({
       return;
     }
 
+    const detents = [
+      startSec,
+      stopSec,
+      isTrimmed ? resolvedTrim.startSec : null,
+      isTrimmed ? resolvedTrim.endSec : null,
+    ];
+
+    let candidateSec = rawSec;
+    let isFineGear = false;
+    const prevGesture = scrubGestureRef.current;
+    if (isMove && prevGesture) {
+      const dx = clientX - prevGesture.lastClientX;
+      const dtMs = Math.max(1, nowMs - prevGesture.lastTsMs);
+      const velocity = dx / dtMs;
+      const geared = computeDualGearScrubDeltaSec(
+        dx,
+        velocity,
+        fps,
+        rect.width,
+        duration,
+      );
+      if (geared.gear === "fine" || geared.gear === "glide") {
+        isFineGear = geared.gear === "fine";
+        candidateSec = Math.max(
+          0,
+          Math.min(duration, prevGesture.virtualSec + geared.deltaSec),
+        );
+      }
+    }
+
+    const snap = snapTimelineTimeToDetents(
+      candidateSec,
+      duration,
+      rect.width,
+      detents,
+      isFineGear ? 5 : 8,
+    );
+
+    const frameIdx = Math.round(snap.timeSec * Math.max(24, fps));
+    if (
+      snap.snapped &&
+      snap.snappedDetentSec !== prevGesture?.lastSnappedDetent
+    ) {
+      triggerVideoLabTactileTick("snap", !isMuted);
+    } else if (
+      isFineGear &&
+      prevGesture &&
+      frameIdx !== prevGesture.lastFrameIndex
+    ) {
+      triggerVideoLabTactileTick("frame", !isMuted);
+    }
+
+    scrubGestureRef.current = {
+      lastClientX: clientX,
+      lastTsMs: nowMs,
+      virtualSec: candidateSec,
+      lastSnappedDetent: snap.snappedDetentSec,
+      lastFrameIndex: frameIdx,
+    };
+
+    if (snap.snapped || isMove) {
+      setScrubPreviewSec(snap.timeSec);
+      seekTo(snap.timeSec, false);
+      return;
+    }
+
     setScrubPreviewSec(pct * duration);
     seekTo(pct * duration, false);
   };
@@ -1121,6 +1218,7 @@ export function ASRStopwatchTool({
   const finishTimelineDrag = () => {
     isScrubbingRef.current = false;
     scrubDragKindRef.current = null;
+    scrubGestureRef.current = null;
     setScrubPreviewSec(null);
   };
 
@@ -1342,8 +1440,10 @@ export function ASRStopwatchTool({
           onLoadedData={() => drawCanvasFrame()}
           onCanPlay={() => drawCanvasFrame()}
           onSeeked={(e) => {
-            setCurrentTime(e.currentTarget.currentTime);
-            drawCanvasFrame(e.currentTarget.currentTime);
+            const v = e.currentTarget;
+            if (coalescedSeek.flush(v)) return;
+            setCurrentTime(v.currentTime);
+            drawCanvasFrame(v.currentTime);
           }}
           onEnded={(e) => {
             allowOutsideTrimEndRef.current = false;
@@ -1390,15 +1490,15 @@ export function ASRStopwatchTool({
                   scrubDragKindRef.current = "playhead";
                 }
                 e.currentTarget.setPointerCapture(e.pointerId);
-                applyTimelineDrag(e.clientX);
+                applyTimelineDrag(e.clientX, false);
               }}
               onPointerMove={(e) => {
-                if (isScrubbingRef.current) applyTimelineDrag(e.clientX);
+                if (isScrubbingRef.current) applyTimelineDrag(e.clientX, true);
               }}
               onPointerUp={finishTimelineDrag}
               onPointerCancel={finishTimelineDrag}
               onLostPointerCapture={finishTimelineDrag}
-              className="relative flex-1 h-5 flex items-center cursor-pointer touch-none"
+              className="relative flex-1 h-8 sm:h-6 flex items-center cursor-pointer touch-none"
             >
               {scrubPreviewSec !== null && scrubPreviewPct !== null && (
                 <div

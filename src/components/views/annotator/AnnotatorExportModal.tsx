@@ -5,6 +5,7 @@ import {
   ChevronDown,
   FileJson,
   Image as ImageIcon,
+  Link2,
   Upload,
 } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
@@ -87,6 +88,7 @@ export interface AnnotatorExportModalProps {
   onExportGuideSheet: () => Promise<void>;
   onExportProjectJson: () => void;
   onTriggerLoadJson: () => void;
+  onCopyDraftLink?: () => void;
 }
 
 export const AnnotatorExportModal = React.memo(
@@ -131,6 +133,7 @@ export const AnnotatorExportModal = React.memo(
     onExportGuideSheet,
     onExportProjectJson,
     onTriggerLoadJson,
+    onCopyDraftLink,
   }: AnnotatorExportModalProps) => {
     const qaWarnings = [
       !qa.hasStartBlock ? "No TIME START" : null,
@@ -235,6 +238,18 @@ export const AnnotatorExportModal = React.memo(
         }
         footerSlot={
           <div className="pt-2 border-t border-zinc-800 flex flex-col gap-2">
+            {!mp4Progress && keyframesCount > 0 && onCopyDraftLink && (
+              <button
+                type="button"
+                onClick={onCopyDraftLink}
+                title="Copy instant URL with editable checkpoints to send to a coach or student"
+                className="w-full min-h-[40px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Link2 size={13} />
+                <span>Copy editable proposal link</span>
+              </button>
+            )}
+
             {!mp4Result && !mp4Progress && canSubmitCourse && onSubmitAsCourse && (
               <button
                 type="button"

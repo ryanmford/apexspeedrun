@@ -209,6 +209,81 @@ export function compactCompareSlotsOnRemove(
   };
 }
 
+export interface CompareTemplateSwitchPlan {
+  canApply: boolean;
+  nextSlotCount: 2 | 3 | 4;
+  slotOrder: [number, number, number, number];
+  didReorder: boolean;
+  nextActiveSlot: number;
+}
+
+/**
+ * Plans a lossless switch to a `2`-, `3`-, or `4`-frame grid template.
+ * - Rejects shrinking (`canApply: false`) when more clips are currently loaded than `targetCount`,
+ *   preventing accidental loss of loaded videos.
+ * - When shrinking with sparse occupied slots (e.g., clips in A & C while B is empty and switching to 2 frames),
+ *   compacts occupied slots into `[0..targetCount-1]` so every loaded clip stays visible.
+ */
+export function planCompareTemplateSwitch(
+  occupied: readonly boolean[],
+  targetCount: 2 | 3 | 4,
+  activeSlotIdx: number,
+): CompareTemplateSwitchPlan {
+  const occupiedIndices: number[] = [];
+  const emptyIndices: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    if (occupied[i]) {
+      occupiedIndices.push(i);
+    } else {
+      emptyIndices.push(i);
+    }
+  }
+
+  if (occupiedIndices.length > targetCount) {
+    const safeCount: 2 | 3 | 4 =
+      occupiedIndices.length >= 4 ? 4 : occupiedIndices.length === 3 ? 3 : 2;
+    return {
+      canApply: false,
+      nextSlotCount: safeCount,
+      slotOrder: [0, 1, 2, 3],
+      didReorder: false,
+      nextActiveSlot: Math.max(0, Math.min(safeCount - 1, activeSlotIdx)),
+    };
+  }
+
+  const hasClipOutsideTarget = occupiedIndices.some((idx) => idx >= targetCount);
+  if (!hasClipOutsideTarget) {
+    return {
+      canApply: true,
+      nextSlotCount: targetCount,
+      slotOrder: [0, 1, 2, 3],
+      didReorder: false,
+      nextActiveSlot: Math.max(0, Math.min(targetCount - 1, activeSlotIdx)),
+    };
+  }
+
+  const merged = [...occupiedIndices, ...emptyIndices];
+  const slotOrder: [number, number, number, number] = [
+    merged[0],
+    merged[1],
+    merged[2],
+    merged[3],
+  ];
+  const movedActiveIdx = slotOrder.indexOf(activeSlotIdx);
+  const nextActiveSlot =
+    movedActiveIdx >= 0 && movedActiveIdx < targetCount
+      ? movedActiveIdx
+      : Math.max(0, Math.min(targetCount - 1, activeSlotIdx));
+
+  return {
+    canApply: true,
+    nextSlotCount: targetCount,
+    slotOrder,
+    didReorder: true,
+    nextActiveSlot,
+  };
+}
+
 export interface CompareRaceReadinessSlot {
   hasClip: boolean;
   syncSec: number;
@@ -307,6 +382,35 @@ export function saveVideoLabExportPrefs(
     // Ignore storage quota / private mode failures
   }
   return next;
+}
+
+export const COMPARE_BORDER_PX_STORAGE_KEY = "asr_compare_border_px_v1";
+
+export function loadCompareBorderPx(fallback = 2): number {
+  try {
+    if (typeof localStorage === "undefined") return fallback;
+    const raw = localStorage.getItem(COMPARE_BORDER_PX_STORAGE_KEY);
+    if (raw === null || raw.trim() === "") return fallback;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(0, Math.min(12, Math.round(parsed)));
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveCompareBorderPx(borderPx: number): number {
+  const clean = Number.isFinite(borderPx)
+    ? Math.max(0, Math.min(12, Math.round(borderPx)))
+    : 2;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(COMPARE_BORDER_PX_STORAGE_KEY, String(clean));
+    }
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+  return clean;
 }
 
 /**
@@ -461,4 +565,294 @@ export function renderVideoLabAttributionWatermark(
   ctx.fillText(text, dotCenterX + dotRadius + dotGap, centerY + 0.5 * unit);
   ctx.restore();
 }
+
+export interface PreviewCanvasDimensions {
+  width: number;
+  height: number;
+  scale: number;
+}
+
+/**
+ * Picks a GPU-friendly live preview max edge based on viewport width so 4K (`3840x2160`)
+ * phone clips stay locked at 60fps during touch scrubbing while MP4 exports remain native 4K.
+ */
+export function getRecommendedPreviewMaxEdge(
+  viewportWidthPx?: number,
+): number {
+  const vw =
+    typeof viewportWidthPx === "number" && viewportWidthPx > 0
+      ? viewportWidthPx
+      : typeof window !== "undefined" && window.innerWidth > 0
+        ? window.innerWidth
+        : 1280;
+  if (vw < 768) return 1080;
+  if (vw < 1280) return 1440;
+  return 1920;
+}
+
+/**
+ * Computes proportional live preview `<canvas>` pixel dimensions capped to `maxPreviewEdge`.
+ * Because all Video Lab coordinates are normalized (`0..1`), downscaling the interactive preview
+ * buffer cuts mobile per-frame canvas bandwidth by up to 4x-6x without affecting 4K MP4 exports.
+ */
+export function computePreviewCanvasDimensions(
+  sourceWidth: number,
+  sourceHeight: number,
+  maxPreviewEdge = 1280,
+): PreviewCanvasDimensions {
+  if (
+    !(Number.isFinite(sourceWidth) && sourceWidth > 0) ||
+    !(Number.isFinite(sourceHeight) && sourceHeight > 0)
+  ) {
+    return { width: 1280, height: 720, scale: 1 };
+  }
+  const maxSide = Math.max(sourceWidth, sourceHeight);
+  if (!(maxPreviewEdge > 0) || maxSide <= maxPreviewEdge) {
+    return {
+      width: Math.max(2, Math.round(sourceWidth)),
+      height: Math.max(2, Math.round(sourceHeight)),
+      scale: 1,
+    };
+  }
+  const scale = maxPreviewEdge / maxSide;
+  const width = Math.max(2, Math.round((sourceWidth * scale) / 2) * 2);
+  const height = Math.max(2, Math.round((sourceHeight * scale) / 2) * 2);
+  return { width, height, scale };
+}
+
+export interface TimelineDetentSnapResult {
+  timeSec: number;
+  snapped: boolean;
+  snappedDetentSec: number | null;
+}
+
+/**
+ * Magnetically snaps a raw timeline scrub timestamp to the closest checkpoint, Start/Stop mark,
+ * trim handle, or reference anchor within `snapRadiusPx` pixels on the scrubber track.
+ */
+export function snapTimelineTimeToDetents(
+  rawTimeSec: number,
+  durationSec: number,
+  trackWidthPx: number,
+  detentsSec: readonly (number | null | undefined)[],
+  snapRadiusPx = 8,
+): TimelineDetentSnapResult {
+  if (!(Number.isFinite(durationSec) && durationSec > 0)) {
+    return { timeSec: 0, snapped: false, snappedDetentSec: null };
+  }
+  const clamped = Math.max(0, Math.min(durationSec, rawTimeSec));
+  if (!(trackWidthPx > 0) || !(snapRadiusPx > 0) || detentsSec.length === 0) {
+    return { timeSec: clamped, snapped: false, snappedDetentSec: null };
+  }
+
+  const snapWindowSec = (snapRadiusPx / trackWidthPx) * durationSec;
+  let bestDetent: number | null = null;
+  let bestDist = Infinity;
+
+  for (const candidate of detentsSec) {
+    if (
+      typeof candidate !== "number" ||
+      !Number.isFinite(candidate) ||
+      candidate < -0.0005 ||
+      candidate > durationSec + 0.0005
+    ) {
+      continue;
+    }
+    const target = Math.max(0, Math.min(durationSec, candidate));
+    const dist = Math.abs(target - clamped);
+    if (dist <= snapWindowSec && dist < bestDist) {
+      bestDist = dist;
+      bestDetent = target;
+    }
+  }
+
+  if (bestDetent !== null) {
+    return {
+      timeSec: bestDetent,
+      snapped: true,
+      snappedDetentSec: bestDetent,
+    };
+  }
+  return { timeSec: clamped, snapped: false, snappedDetentSec: null };
+}
+
+export interface DualGearScrubResult {
+  deltaSec: number;
+  gear: "fine" | "glide" | "coarse";
+}
+
+/**
+ * Velocity-sensitive scrub gearing inspired by CapCut / Instagram Edits:
+ * - Slow thumb drag (`< 0.16 px/ms`): gears down to frame-accurate `1f` (`1 / fps` per `11px`).
+ * - Medium glide (`0.16..0.55 px/ms`): smoothly blends fine frame rate toward track span.
+ * - Fast swipe (`>= 0.55 px/ms`): traverses full clip duration effortlessly.
+ */
+export function computeDualGearScrubDeltaSec(
+  deltaXPx: number,
+  velocityPxPerMs: number,
+  fps: number,
+  trackWidthPx: number,
+  durationSec: number,
+): DualGearScrubResult {
+  if (
+    !Number.isFinite(deltaXPx) ||
+    deltaXPx === 0 ||
+    !(durationSec > 0) ||
+    !(trackWidthPx > 0)
+  ) {
+    return { deltaSec: 0, gear: "fine" };
+  }
+  const safeFps = fps > 0 && Number.isFinite(fps) ? fps : 30;
+  const coarseRateSecPerPx = durationSec / trackWidthPx;
+  const fineRateSecPerPx = Math.min(coarseRateSecPerPx, 1 / safeFps / 11);
+  const speed = Math.abs(Number.isFinite(velocityPxPerMs) ? velocityPxPerMs : 0);
+
+  if (speed < 0.16) {
+    return { deltaSec: deltaXPx * fineRateSecPerPx, gear: "fine" };
+  }
+  if (speed < 0.55) {
+    const t = (speed - 0.16) / (0.55 - 0.16);
+    const blended = fineRateSecPerPx + (coarseRateSecPerPx - fineRateSecPerPx) * t;
+    return { deltaSec: deltaXPx * blended, gear: "glide" };
+  }
+  return { deltaSec: deltaXPx * coarseRateSecPerPx, gear: "coarse" };
+}
+
+let lastTactileTickAtMs = 0;
+let sharedTickAudioCtx: AudioContext | null = null;
+
+/**
+ * Emits a throttled micro-haptic pulse (`navigator.vibrate`) on frame steps and magnetic
+ * timeline detent snaps, with an optional subdued 1.8ms mechanical click when unmuted.
+ */
+export function triggerVideoLabTactileTick(
+  kind: "frame" | "snap" = "frame",
+  allowAudio = false,
+): void {
+  const now =
+    typeof performance !== "undefined" ? performance.now() : Date.now();
+  const minGapMs = kind === "snap" ? 18 : 28;
+  if (now - lastTactileTickAtMs < minGapMs) return;
+  lastTactileTickAtMs = now;
+
+  try {
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.vibrate === "function"
+    ) {
+      navigator.vibrate(kind === "snap" ? 8 : 3);
+    }
+  } catch {
+    // Ignore unsupported / blocked vibrate calls
+  }
+
+  if (!allowAudio || typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedTickAudioCtx) {
+      sharedTickAudioCtx = new AudioCtx();
+    }
+    if (sharedTickAudioCtx.state !== "running") return;
+    const osc = sharedTickAudioCtx.createOscillator();
+    const gain = sharedTickAudioCtx.createGain();
+    const t0 = sharedTickAudioCtx.currentTime;
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(kind === "snap" ? 920 : 640, t0);
+    gain.gain.setValueAtTime(kind === "snap" ? 0.025 : 0.012, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.004);
+    osc.connect(gain);
+    gain.connect(sharedTickAudioCtx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.0045);
+  } catch {
+    // Ignore AudioContext policy failures
+  }
+}
+
+export interface SeekableMediaLike {
+  currentTime: number;
+  readonly seeking: boolean;
+}
+
+export interface CoalescedSeekController {
+  seek: (media: SeekableMediaLike | null | undefined, targetSec: number) => boolean;
+  flush: (media: SeekableMediaLike | null | undefined) => boolean;
+  clear: (media: SeekableMediaLike | null | undefined) => void;
+  hasPending: (media: SeekableMediaLike | null | undefined) => boolean;
+}
+
+/**
+ * Coalesces rapid `<video>` seeks while the hardware H.264/H.265 decoder has an in-flight seek
+ * (`video.seeking === true`), storing only the latest target timestamp and flushing it immediately
+ * on `onSeeked`. Eliminates mobile Safari decoder queue freezes during fast touch scrubbing.
+ */
+export function createCoalescedSeekController(): CoalescedSeekController {
+  const pendingTargets = new WeakMap<SeekableMediaLike, number>();
+
+  const seek = (
+    media: SeekableMediaLike | null | undefined,
+    targetSec: number,
+  ): boolean => {
+    if (!media || !Number.isFinite(targetSec)) return false;
+    const clamped = Math.max(0, targetSec);
+    if (media.seeking) {
+      pendingTargets.set(media, clamped);
+      return false;
+    }
+    pendingTargets.delete(media);
+    try {
+      if (Math.abs(media.currentTime - clamped) > 0.0002) {
+        media.currentTime = clamped;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const flush = (media: SeekableMediaLike | null | undefined): boolean => {
+    if (!media) return false;
+    const next = pendingTargets.get(media);
+    if (next === undefined) return false;
+    if (media.seeking) return false;
+    pendingTargets.delete(media);
+    try {
+      if (Math.abs(media.currentTime - next) > 0.0003) {
+        media.currentTime = next;
+        return true;
+      }
+    } catch {
+      // Ignore transient media pipeline errors
+    }
+    return false;
+  };
+
+  const clear = (media: SeekableMediaLike | null | undefined): void => {
+    if (!media) return;
+    pendingTargets.delete(media);
+  };
+
+  const hasPending = (media: SeekableMediaLike | null | undefined): boolean => {
+    if (!media) return false;
+    return pendingTargets.has(media);
+  };
+
+  return { seek, flush, clear, hasPending };
+}
+
+/**
+ * React hook wrapper around `createCoalescedSeekController` for single- or multi-video components.
+ */
+export function useCoalescedVideoSeek(): CoalescedSeekController {
+  const controllerRef = useRef<CoalescedSeekController | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = createCoalescedSeekController();
+  }
+  return controllerRef.current;
+}
+
 

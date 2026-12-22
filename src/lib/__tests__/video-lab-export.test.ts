@@ -17,6 +17,14 @@ import {
   isSameSessionClip,
   resolveVideoLabToolFromParams,
 } from "../../components/views/ASRVideoLabView";
+import {
+  computeDualGearScrubDeltaSec,
+  computePreviewCanvasDimensions,
+  createCoalescedSeekController,
+  getRecommendedPreviewMaxEdge,
+  snapTimelineTimeToDetents,
+} from "../video-lab-shared";
+import { computeCompareDividerLines } from "../../components/views/video-lab/CompareLayoutPicker";
 
 describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare Engine", () => {
   it("routes /lab to clean Hub by default while preserving ?tool= and ?course= deep links", () => {
@@ -1232,5 +1240,297 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
     expect(annotatorTransportSrc).toContain("referenceStartSec");
     expect(annotatorTransportSrc).toContain("referenceStopSec");
     expect(annotatorTransportSrc).toContain("onAutoPadTrim");
+  });
+
+  it("caps live preview canvas buffers by viewport tier without upscaling smaller clips (SPEED-138)", () => {
+    expect(getRecommendedPreviewMaxEdge(390)).toBe(1080);
+    expect(getRecommendedPreviewMaxEdge(900)).toBe(1440);
+    expect(getRecommendedPreviewMaxEdge(1440)).toBe(1920);
+
+    // 4K 16:9 clip on mobile -> 1080x608 even-pixel preview buffer (~12.6x fewer pixels than 3840x2160)
+    const mobile4k = computePreviewCanvasDimensions(3840, 2160, 1080);
+    expect(mobile4k.width).toBe(1080);
+    expect(mobile4k.height).toBe(608);
+    expect(mobile4k.width % 2).toBe(0);
+    expect(mobile4k.height % 2).toBe(0);
+
+    // 4K 9:16 vertical phone clip on desktop -> 1080x1920 preview buffer
+    const portrait4k = computePreviewCanvasDimensions(2160, 3840, 1920);
+    expect(portrait4k).toEqual({ width: 1080, height: 1920, scale: 0.5 });
+
+    // Sub-cap 720p clip never upscales
+    expect(computePreviewCanvasDimensions(1280, 720, 1920)).toEqual({
+      width: 1280,
+      height: 720,
+      scale: 1,
+    });
+  });
+
+  it("snaps timeline scrubbing magnetically to nearby checkpoints/marks and gears down slow drags to 1f precision (SPEED-138)", () => {
+    // 20s clip on 400px track with 8px snap radius -> 0.40s snap window
+    const hit = snapTimelineTimeToDetents(
+      4.82,
+      20,
+      400,
+      [1.2, 5.0, 14.4],
+      8,
+    );
+    expect(hit.snapped).toBe(true);
+    expect(hit.timeSec).toBe(5.0);
+    expect(hit.snappedDetentSec).toBe(5.0);
+
+    const miss = snapTimelineTimeToDetents(
+      7.5,
+      20,
+      400,
+      [1.2, 5.0, 14.4],
+      8,
+    );
+    expect(miss.snapped).toBe(false);
+    expect(miss.timeSec).toBeCloseTo(7.5, 4);
+
+    // Dual-gear velocity scrubbing: slow drag (< 0.16 px/ms) steps 1f per 11px; fast swipe (>= 0.55 px/ms) traverses full track
+    const fine = computeDualGearScrubDeltaSec(11, 0.06, 60, 330, 30);
+    expect(fine.gear).toBe("fine");
+    expect(fine.deltaSec).toBeCloseTo(1 / 60, 5);
+
+    const glide = computeDualGearScrubDeltaSec(22, 0.35, 60, 330, 30);
+    expect(glide.gear).toBe("glide");
+    expect(glide.deltaSec).toBeGreaterThan(22 * (1 / 60 / 11));
+    expect(glide.deltaSec).toBeLessThan(22 * (30 / 330));
+
+    const coarse = computeDualGearScrubDeltaSec(165, 0.85, 60, 330, 30);
+    expect(coarse.gear).toBe("coarse");
+    expect(coarse.deltaSec).toBeCloseTo(15, 4);
+  });
+
+  it("coalesces rapid hardware video seeks while video.seeking is true and flushes the latest timestamp onSeeked (SPEED-138)", () => {
+    const controller = createCoalescedSeekController();
+    const writes: number[] = [];
+    const mockVideo = {
+      _t: 0,
+      seeking: false,
+      get currentTime() {
+        return this._t;
+      },
+      set currentTime(v: number) {
+        this._t = v;
+        writes.push(v);
+      },
+    };
+
+    // First seek applies immediately
+    expect(controller.seek(mockVideo, 2.5)).toBe(true);
+    expect(writes).toEqual([2.5]);
+
+    // Hardware decoder busy -> rapid intermediate touch scrub targets coalesce without spamming currentTime
+    mockVideo.seeking = true;
+    expect(controller.seek(mockVideo, 3.1)).toBe(false);
+    expect(controller.seek(mockVideo, 3.8)).toBe(false);
+    expect(controller.seek(mockVideo, 4.4)).toBe(false);
+    expect(controller.hasPending(mockVideo)).toBe(true);
+    expect(writes).toEqual([2.5]);
+
+    // Decoder finishes in-flight seek -> onSeeked flushes ONLY the latest target (4.4s)
+    mockVideo.seeking = false;
+    expect(controller.flush(mockVideo)).toBe(true);
+    expect(controller.hasPending(mockVideo)).toBe(false);
+    expect(writes).toEqual([2.5, 4.4]);
+  });
+
+  it("exposes visual 2, 3, and 4-frame grid templates before clip upload and switches templates losslessly (SPEED-139)", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const root = process.cwd();
+
+    const {
+      COMPARE_LAYOUT_GROUPS,
+      computeCompareCellRects,
+      findCompareLayoutMeta,
+      clampCompareBorderPx,
+      DEFAULT_COMPARE_BORDER_PX,
+      getCompareLayoutsForCount,
+      isLayoutValidForCount,
+      resolveCompareCanvasDimensions,
+      resolveCompareCanvasGapPx,
+    } = await import("../video-lab-export");
+    const {
+      loadCompareBorderPx,
+      planCompareFileInsertion,
+      planCompareTemplateSwitch,
+      saveCompareBorderPx,
+    } = await import("../video-lab-shared");
+
+    // 1. Pruned equal-frame 2-, 3-, and 4-frame template matrix (asymmetric hero splits & aspect-nonsensical 4-sliver strips removed)
+    expect(COMPARE_LAYOUT_GROUPS.map((g) => g.count)).toEqual([2, 3, 4]);
+    const allIds = COMPARE_LAYOUT_GROUPS.flatMap((g) =>
+      g.options.map((o) => o.id),
+    );
+    expect(allIds).toEqual([
+      "2-side",
+      "2-stack",
+      "3-side",
+      "3-stack",
+      "4-grid",
+      "4-side",
+      "4-stack",
+    ]);
+
+    // Aspect-specific 4-frame filtering: 9:16 cuts 4-side slivers; 16:9 cuts 4-stack slivers; 1:1 offers 2x2
+    expect(getCompareLayoutsForCount(4, "9:16").map((o) => o.id)).toEqual([
+      "4-grid",
+      "4-stack",
+    ]);
+    expect(getCompareLayoutsForCount(4, "16:9").map((o) => o.id)).toEqual([
+      "4-grid",
+      "4-side",
+    ]);
+    expect(getCompareLayoutsForCount(4, "1:1").map((o) => o.id)).toEqual([
+      "4-grid",
+    ]);
+    expect(getCompareLayoutsForCount(4, "9:16")).toBe(
+      getCompareLayoutsForCount(4, "9:16"),
+    );
+    expect(isLayoutValidForCount("4-side", 4, "9:16")).toBe(false);
+    expect(isLayoutValidForCount("4-side", 4, "16:9")).toBe(true);
+    expect(isLayoutValidForCount("4-stack", 4, "16:9")).toBe(false);
+    expect(isLayoutValidForCount("4-stack", 4, "9:16")).toBe(true);
+
+    expect(findCompareLayoutMeta("4-side")?.count).toBe(4);
+    expect(findCompareLayoutMeta("4-side")?.option.badgeLabel).toBe("4 Cols");
+    expect(findCompareLayoutMeta("3-stack")?.count).toBe(3);
+
+    // Adjustable 0..12px border line scaling across preview (720p), 1080p, and 4K (2160p short edge)
+    expect(DEFAULT_COMPARE_BORDER_PX).toBe(2);
+    expect(clampCompareBorderPx(-4)).toBe(0);
+    expect(clampCompareBorderPx(2.4)).toBe(2);
+    expect(clampCompareBorderPx(99)).toBe(12);
+    expect(resolveCompareCanvasGapPx(0, 720, 1280)).toBe(0);
+    expect(resolveCompareCanvasGapPx(0, 1080, 1920)).toBe(0);
+    expect(resolveCompareCanvasGapPx(0, 2160, 3840)).toBe(0);
+    expect(resolveCompareCanvasGapPx(2, 1080, 1920)).toBe(2);
+    expect(resolveCompareCanvasGapPx(2, 2160, 3840)).toBe(4);
+    expect(resolveCompareCanvasGapPx(1, 720, 1280)).toBe(1);
+
+    // Zero-border cell rects sit flush edge-to-edge with zero pixel gap
+    const flushRects = computeCompareCellRects(1080, 1920, 2, "2-side", 0);
+    expect(flushRects).toEqual([
+      { x: 0, y: 0, width: 540, height: 1920 },
+      { x: 540, y: 0, width: 540, height: 1920 },
+    ]);
+
+    const prevStorage = globalThis.localStorage;
+    const borderMem = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => borderMem.get(k) ?? null,
+        setItem: (k: string, v: string) => borderMem.set(k, v),
+        removeItem: (k: string) => borderMem.delete(k),
+      },
+    });
+    try {
+      expect(loadCompareBorderPx()).toBe(2);
+      expect(saveCompareBorderPx(0)).toBe(0);
+      expect(loadCompareBorderPx()).toBe(0);
+      expect(saveCompareBorderPx(6)).toBe(6);
+      expect(loadCompareBorderPx()).toBe(6);
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
+
+    // Verify non-overlapping, full-canvas cell coverage across 9:16, 16:9, and 1:1 for every template
+    for (const aspect of ["9:16", "16:9", "1:1"] as const) {
+      const dims = resolveCompareCanvasDimensions(aspect, 1920);
+      for (const group of COMPARE_LAYOUT_GROUPS) {
+        for (const opt of getCompareLayoutsForCount(group.count, aspect)) {
+          const rects = computeCompareCellRects(
+            dims.width,
+            dims.height,
+            group.count,
+            opt.id,
+            2,
+          );
+          expect(rects).toHaveLength(group.count);
+          for (let i = 0; i < rects.length; i++) {
+            const a = rects[i];
+            expect(a.x).toBeGreaterThanOrEqual(0);
+            expect(a.y).toBeGreaterThanOrEqual(0);
+            expect(a.width).toBeGreaterThan(100);
+            expect(a.height).toBeGreaterThan(100);
+            expect(a.x + a.width).toBeLessThanOrEqual(dims.width);
+            expect(a.y + a.height).toBeLessThanOrEqual(dims.height);
+            for (let j = i + 1; j < rects.length; j++) {
+              const b = rects[j];
+              const separated =
+                a.x + a.width <= b.x ||
+                b.x + b.width <= a.x ||
+                a.y + a.height <= b.y ||
+                b.y + b.height <= a.y;
+              expect(separated).toBe(true);
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Template-first upload preserves pre-selected 3- or 4-slot grid even if user adds 1 or 2 clips first
+    expect(
+      planCompareFileInsertion([false, false, false, false], 4, 2, 0),
+    ).toEqual({
+      nextSlotCount: 4,
+      targetSlots: [0, 1],
+      nextActiveSlot: 0,
+    });
+
+    // 3. Lossless template switching: freely switches when empty, compacts sparse slots on shrink, blocks destructive shrink
+    expect(
+      planCompareTemplateSwitch([false, false, false, false], 4, 0),
+    ).toEqual({
+      canApply: true,
+      nextSlotCount: 4,
+      slotOrder: [0, 1, 2, 3],
+      didReorder: false,
+      nextActiveSlot: 0,
+    });
+
+    expect(
+      planCompareTemplateSwitch([true, false, true, false], 2, 2),
+    ).toEqual({
+      canApply: true,
+      nextSlotCount: 2,
+      slotOrder: [0, 2, 1, 3],
+      didReorder: true,
+      nextActiveSlot: 1,
+    });
+
+    expect(
+      planCompareTemplateSwitch([true, true, true, false], 2, 0).canApply,
+    ).toBe(false);
+
+    // 4. Compare stage & header wire single-line perimeter + interior seam wireframes and adjustable border control
+    const compareSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/ASRCompareTool.tsx"),
+      "utf8",
+    );
+    const pickerSrc = fs.readFileSync(
+      path.join(root, "src/components/views/video-lab/CompareLayoutPicker.tsx"),
+      "utf8",
+    );
+    expect(compareSrc).toContain("CompareEmptyStagePicker");
+    expect(compareSrc).toContain("CompareGridMatrix");
+    expect(compareSrc).toContain("CompareBorderControl");
+    expect(pickerSrc).toContain("computeCompareDividerLines");
+
+    expect(computeCompareDividerLines(24, 36, 2, "2-side", 1)).toHaveLength(1);
+    expect(computeCompareDividerLines(24, 36, 2, "2-stack", 1)).toHaveLength(1);
+    expect(computeCompareDividerLines(24, 36, 3, "3-side", 1)).toHaveLength(2);
+    expect(computeCompareDividerLines(24, 36, 3, "3-stack", 1)).toHaveLength(2);
+    expect(computeCompareDividerLines(24, 36, 4, "4-grid", 1)).toHaveLength(2);
+    expect(computeCompareDividerLines(24, 36, 4, "4-side", 1)).toHaveLength(3);
+    expect(computeCompareDividerLines(24, 36, 4, "4-stack", 1)).toHaveLength(3);
   });
 });

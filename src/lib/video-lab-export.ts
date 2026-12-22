@@ -1282,8 +1282,6 @@ export type CompareLayoutId =
   | "2-side"
   | "3-stack"
   | "3-side"
-  | "3-hero-top"
-  | "3-hero-left"
   | "4-grid"
   | "4-side"
   | "4-stack";
@@ -1299,6 +1297,13 @@ export type CompareAudioMode =
 export interface CompareLayoutOption {
   id: CompareLayoutId;
   label: string;
+  badgeLabel: string;
+}
+
+export interface CompareLayoutGroup {
+  count: 2 | 3 | 4;
+  heading: string;
+  options: readonly CompareLayoutOption[];
 }
 
 export interface CompareCellRect {
@@ -1330,30 +1335,93 @@ export interface CompareClipSpec {
   zoom: number;
 }
 
+export const MIN_COMPARE_BORDER_PX = 0;
+export const MAX_COMPARE_BORDER_PX = 12;
+export const DEFAULT_COMPARE_BORDER_PX = 2;
+
+export function clampCompareBorderPx(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_COMPARE_BORDER_PX;
+  return Math.max(
+    MIN_COMPARE_BORDER_PX,
+    Math.min(MAX_COMPARE_BORDER_PX, Math.round(value)),
+  );
+}
+
+/**
+ * Resolves the exact integer pixel divider gap for a given canvas resolution
+ * from a 1080p-short-edge baseline `borderPx` (`0..12`).
+ * `0` strictly returns `0` (flush frameless border); `>= 1` scales proportionally
+ * across 720p preview, 1080p, and 4K (`2160` short edge) while staying >= 1px.
+ */
+export function resolveCompareCanvasGapPx(
+  borderPx: number,
+  canvasWidth: number,
+  canvasHeight: number,
+): number {
+  const clean = clampCompareBorderPx(borderPx);
+  if (clean <= 0) return 0;
+  const shortEdge = Math.max(1, Math.min(canvasWidth, canvasHeight));
+  return Math.max(1, Math.round((clean * shortEdge) / 1080));
+}
+
 const COMPARE_LAYOUTS_2: CompareLayoutOption[] = [
-  { id: "2-stack", label: "Stack" },
-  { id: "2-side", label: "Split" },
+  { id: "2-side", label: "Split", badgeLabel: "2 Split" },
+  { id: "2-stack", label: "Stack", badgeLabel: "2 Stack" },
 ];
 
 const COMPARE_LAYOUTS_3: CompareLayoutOption[] = [
-  { id: "3-stack", label: "Stack" },
-  { id: "3-side", label: "Split" },
-  { id: "3-hero-top", label: "1 Top" },
-  { id: "3-hero-left", label: "1 Left" },
+  { id: "3-side", label: "3 Cols", badgeLabel: "3 Cols" },
+  { id: "3-stack", label: "3 Rows", badgeLabel: "3 Rows" },
 ];
 
-const COMPARE_LAYOUTS_4: CompareLayoutOption[] = [
-  { id: "4-grid", label: "2×2" },
-  { id: "4-side", label: "Split" },
-  { id: "4-stack", label: "Stack" },
+const COMPARE_LAYOUTS_4_ALL: CompareLayoutOption[] = [
+  { id: "4-grid", label: "2×2", badgeLabel: "2×2" },
+  { id: "4-side", label: "4 Cols", badgeLabel: "4 Cols" },
+  { id: "4-stack", label: "4 Rows", badgeLabel: "4 Rows" },
+];
+
+const COMPARE_LAYOUTS_4_PORTRAIT: CompareLayoutOption[] = [
+  COMPARE_LAYOUTS_4_ALL[0],
+  COMPARE_LAYOUTS_4_ALL[2],
+];
+
+const COMPARE_LAYOUTS_4_LANDSCAPE: CompareLayoutOption[] = [
+  COMPARE_LAYOUTS_4_ALL[0],
+  COMPARE_LAYOUTS_4_ALL[1],
+];
+
+const COMPARE_LAYOUTS_4_SQUARE: CompareLayoutOption[] = [
+  COMPARE_LAYOUTS_4_ALL[0],
+];
+
+export const COMPARE_LAYOUT_GROUPS: readonly CompareLayoutGroup[] = [
+  { count: 2, heading: "2 frames", options: COMPARE_LAYOUTS_2 },
+  { count: 3, heading: "3 frames", options: COMPARE_LAYOUTS_3 },
+  { count: 4, heading: "4 frames", options: COMPARE_LAYOUTS_4_ALL },
 ];
 
 export function getCompareLayoutsForCount(
   count: 2 | 3 | 4,
+  aspect?: CompareAspectPreset,
 ): CompareLayoutOption[] {
   if (count === 2) return COMPARE_LAYOUTS_2;
   if (count === 3) return COMPARE_LAYOUTS_3;
-  return COMPARE_LAYOUTS_4;
+  if (aspect === "9:16") return COMPARE_LAYOUTS_4_PORTRAIT;
+  if (aspect === "16:9") return COMPARE_LAYOUTS_4_LANDSCAPE;
+  if (aspect === "1:1") return COMPARE_LAYOUTS_4_SQUARE;
+  return COMPARE_LAYOUTS_4_ALL;
+}
+
+export function findCompareLayoutMeta(
+  layout: CompareLayoutId,
+): { count: 2 | 3 | 4; option: CompareLayoutOption } | null {
+  for (const group of COMPARE_LAYOUT_GROUPS) {
+    const option = group.options.find((opt) => opt.id === layout);
+    if (option) {
+      return { count: group.count, option };
+    }
+  }
+  return null;
 }
 
 export function getDefaultCompareLayout(
@@ -1372,8 +1440,11 @@ export function getDefaultCompareLayout(
 export function isLayoutValidForCount(
   layout: CompareLayoutId,
   count: 2 | 3 | 4,
+  aspect?: CompareAspectPreset,
 ): boolean {
-  return getCompareLayoutsForCount(count).some((opt) => opt.id === layout);
+  return getCompareLayoutsForCount(count, aspect).some(
+    (opt) => opt.id === layout,
+  );
 }
 
 export function resolveCompareCanvasDimensions(
@@ -1426,27 +1497,9 @@ export function computeCompareCellRects(
   }
 
   if (count === 3) {
-    if (layout === "3-stack") return splitRows(3, 0, canvasW);
-    if (layout === "3-side") return splitCols(3, 0, canvasH);
-    if (layout === "3-hero-top") {
-      const topH = Math.floor((canvasH - g) / 2);
-      const botY = topH + g;
-      const botH = canvasH - botY;
-      return [
-        { x: 0, y: 0, width: canvasW, height: topH },
-        ...splitCols(2, botY, botH),
-      ];
-    }
-    if (layout === "3-hero-left") {
-      const leftW = Math.floor((canvasW - g) / 2);
-      const rightX = leftW + g;
-      const rightW = canvasW - rightX;
-      return [
-        { x: 0, y: 0, width: leftW, height: canvasH },
-        ...splitRows(2, rightX, rightW),
-      ];
-    }
-    return splitCols(3, 0, canvasH);
+    return layout === "3-stack"
+      ? splitRows(3, 0, canvasW)
+      : splitCols(3, 0, canvasH);
   }
 
   // count === 4
@@ -1781,6 +1834,8 @@ export interface CompareMp4ExportOptions {
   slotCount: 2 | 3 | 4;
   aspect: CompareAspectPreset;
   layout: CompareLayoutId;
+  /** Divider border thickness in 1080p baseline pixels (`0..12`, default `2`) */
+  borderPx?: number;
   trimPad?: VideoLabTrimPad;
   customTrim?: CompareCustomTrim;
   showTimers: boolean;
@@ -2029,7 +2084,11 @@ export async function exportCompareMp4(
     options.customTrim,
   );
   const { width, height } = resolveCompareCanvasDimensions(aspect, maxDimension);
-  const gapPx = maxDimension >= 3840 ? 8 : 4;
+  const gapPx = resolveCompareCanvasGapPx(
+    options.borderPx ?? DEFAULT_COMPARE_BORDER_PX,
+    width,
+    height,
+  );
   const cells = computeCompareCellRects(width, height, slotCount, layout, gapPx);
 
   const totalFrames = Math.max(1, Math.round(master.totalDurationSec * fps));

@@ -169,7 +169,7 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     fullLabel: "ON YOUR LEFT (Yellow Line)",
     color: "#facc15",
     hotkey: "3",
-    hint: "Yellow line — keep ON YOUR LEFT. Drag or click 2 points (add ON YOUR RIGHT on the same pause for a gate).",
+    hint: "Yellow line — keep ON YOUR LEFT. Click 1 corner or base point — extends straight up to the sky.",
   },
   "laser-red": {
     ...SHAPE_PRESETS.laser,
@@ -178,7 +178,7 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     fullLabel: "ON YOUR RIGHT (Red Line)",
     color: "#ef4444",
     hotkey: "4",
-    hint: "Red line — keep ON YOUR RIGHT. Drag or click 2 points (add ON YOUR LEFT on the same pause for a gate).",
+    hint: "Red line — keep ON YOUR RIGHT. Click 1 corner or base point — extends straight up to the sky.",
   },
   arrow: {
     ...SHAPE_PRESETS.arrow,
@@ -263,6 +263,15 @@ export function isOrangeLaserColor(color: string): boolean {
 export function isBlueLaserColor(color: string): boolean {
   const c = color.trim().toLowerCase();
   return c === "#38bdf8" || c === "#0ea5e9" || c === "#3b82f6";
+}
+
+/**
+ * Red (`ON YOUR RIGHT`) and Yellow (`ON YOUR LEFT`) checkpoint lines anchor on
+ * a single environmental feature (wall corner, vertical bar, bollard) and shoot
+ * straight vertically out of the top of the video frame.
+ */
+export function isVerticalSkyLaserTool(toolId: AnnotatorToolId): boolean {
+  return toolId === "laser-yellow" || toolId === "laser-red";
 }
 
 export function canonicalizeRuleToken(token: string): string {
@@ -971,6 +980,393 @@ export function buildAxisAlignedQuad(a: Point2D, b: Point2D): Point2D[] {
   ];
 }
 
+/**
+ * Projects a touch pointer into normalized [0..1] video coordinates with an upward
+ * vertical clearance offset (`offsetYCssPx = -38`) so the aimed vertex reticle sits
+ * clearly visible above the user's thumb rather than occluded beneath it.
+ * Allows the finger to slide slightly below the bottom video edge (`+56px` margin)
+ * while clamping cleanly to `[0..1]` so bottom-edge corners remain effortless to reach.
+ */
+export function computeTouchOffsetNormalizedPoint(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  videoWidth: number,
+  videoHeight: number,
+  offsetYCssPx = -38,
+  clampToFrame = true,
+): Point2D | null {
+  if (
+    rect.width <= 0 ||
+    rect.height <= 0 ||
+    videoWidth <= 0 ||
+    videoHeight <= 0
+  ) {
+    return null;
+  }
+
+  const videoAsp = videoWidth / videoHeight;
+  const rectAsp = rect.width / rect.height;
+
+  let renderedW = rect.width;
+  let renderedH = rect.height;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  if (videoAsp > rectAsp) {
+    renderedH = rect.width / videoAsp;
+    offsetY = (rect.height - renderedH) / 2;
+  } else {
+    renderedW = rect.height * videoAsp;
+    offsetX = (rect.width - renderedW) / 2;
+  }
+
+  const localX = clientX - rect.left;
+  const localY = clientY + offsetYCssPx - rect.top;
+
+  const rawX = (localX - offsetX) / renderedW;
+  const rawY = (localY - offsetY) / renderedH;
+
+  if (!clampToFrame) {
+    if (rawX < 0 || rawX > 1 || rawY < 0 || rawY > 1) return null;
+    return { x: rawX, y: rawY };
+  }
+
+  const fingerMarginX = 44 / Math.max(1, renderedW);
+  const fingerMarginY = (Math.abs(offsetYCssPx) + 44) / Math.max(1, renderedH);
+  if (
+    rawX < -fingerMarginX ||
+    rawX > 1 + fingerMarginX ||
+    rawY < -fingerMarginY ||
+    rawY > 1 + fingerMarginY
+  ) {
+    return null;
+  }
+  return clampPoint({ x: rawX, y: rawY });
+}
+
+export interface BuildSkyLaserOptions {
+  canvasW?: number;
+  canvasH?: number;
+  /** Magnetic snap tolerance around pure 0° vertical (default `1.4` deg; `0` disables snap) */
+  snapVerticalDeg?: number;
+  /**
+   * When true (initial click-drag trace along a wall corner), if `aimPoint` is lower
+   * on screen than `anchor`, automatically uses the lower point as the base corner
+   * so dragging either UP or DOWN a wall edge produces the exact same sky ray.
+   */
+  allowInvertAnchor?: boolean;
+}
+
+function projectSkyRayFromBase(
+  base: Point2D,
+  vxNorm: number,
+  vyNorm: number,
+): [Point2D, Point2D] {
+  const safeBase: Point2D = {
+    x: Math.max(0, Math.min(1, base.x)),
+    y: Math.max(0.03, Math.min(1, base.y)),
+  };
+  if (Math.abs(vxNorm) <= 1e-6 || vyNorm >= -1e-6) {
+    return [safeBase, { x: safeBase.x, y: 0 }];
+  }
+
+  const tTop = (0 - safeBase.y) / vyNorm;
+  const xAtTop = safeBase.x + vxNorm * tTop;
+  if (xAtTop >= 0 && xAtTop <= 1) {
+    return [safeBase, { x: xAtTop, y: 0 }];
+  }
+
+  if (xAtTop < 0) {
+    const tLeft = (0 - safeBase.x) / vxNorm;
+    const yAtLeft = Math.max(
+      0,
+      Math.min(safeBase.y - 0.018, safeBase.y + vyNorm * tLeft),
+    );
+    return [safeBase, { x: 0, y: yAtLeft }];
+  }
+
+  const tRight = (1 - safeBase.x) / vxNorm;
+  const yAtRight = Math.max(
+    0,
+    Math.min(safeBase.y - 0.018, safeBase.y + vyNorm * tRight),
+  );
+  return [safeBase, { x: 1, y: yAtRight }];
+}
+
+/**
+ * Builds a 2-point vertical sky-laser segment anchored at `anchor` (`points[0]`)
+ * and extending straight up to the top edge of the video frame (`points[1].y = 0`).
+ */
+export function buildVerticalSkyLaserPoints(
+  anchor: Point2D,
+): [Point2D, Point2D] {
+  const base = clampPoint(anchor);
+  const safeBaseY = Math.max(0.03, base.y);
+  return [
+    { x: base.x, y: safeBaseY },
+    { x: base.x, y: 0 },
+  ];
+}
+
+/**
+ * Projects a semi-infinite upward sky-laser ray from `anchor` through `aimPoint`
+ * (matching wide-angle lens distortion or tilted handheld framing) onto the outer
+ * `[0..1]` video boundary (`y = 0`, `x = 0`, or `x = 1`), with an optional magnetic
+ * `0°` vertical snap detent.
+ */
+export function buildSkyLaserPoints(
+  anchor: Point2D,
+  aimPoint?: Point2D | null,
+  options?: BuildSkyLaserOptions,
+): [Point2D, Point2D] {
+  if (!aimPoint) {
+    return buildVerticalSkyLaserPoints(anchor);
+  }
+
+  const w = options?.canvasW && options.canvasW > 0 ? options.canvasW : 1080;
+  const h = options?.canvasH && options.canvasH > 0 ? options.canvasH : 1920;
+  const clampedAnchor = clampPoint(anchor);
+  const clampedAim = clampPoint(aimPoint);
+
+  let basePt = clampedAnchor;
+  let targetPt = clampedAim;
+  if (options?.allowInvertAnchor && clampedAim.y > clampedAnchor.y + 0.015) {
+    basePt = clampedAim;
+    targetPt = clampedAnchor;
+  }
+  const safeBase: Point2D = {
+    x: basePt.x,
+    y: Math.max(0.03, basePt.y),
+  };
+
+  const dxPx = (targetPt.x - safeBase.x) * w;
+  let dyPx = (targetPt.y - safeBase.y) * h;
+  if (Math.hypot(dxPx, dyPx) < 2) {
+    return buildVerticalSkyLaserPoints(safeBase);
+  }
+
+  // Clamp maximum sky-ray lean to ±75° from vertical so sky lasers always shoot upward
+  const minUpMagPx = Math.max(
+    4,
+    Math.abs(dxPx) * Math.tan((15 * Math.PI) / 180),
+  );
+  if (-dyPx < minUpMagPx) {
+    dyPx = -minUpMagPx;
+  }
+
+  const snapDeg = options?.snapVerticalDeg ?? 1.4;
+  const angleFromVertDeg = (Math.atan2(dxPx, -dyPx) * 180) / Math.PI;
+  if (snapDeg > 0 && Math.abs(angleFromVertDeg) <= snapDeg) {
+    return [safeBase, { x: safeBase.x, y: 0 }];
+  }
+
+  return projectSkyRayFromBase(safeBase, dxPx / w, dyPx / h);
+}
+
+/**
+ * True for any 2-point upward sky-ray laser (pure 0° vertical OR perspective-tilted
+ * exiting the top, left, or right edge of the frame).
+ */
+export function isSkyLaserShape(
+  shape: Pick<AnnotatorShape, "type" | "points">,
+): boolean {
+  if (shape.type !== "laser" || shape.points.length !== 2) return false;
+  const [base, tip] = shape.points;
+  if (base.y <= 0.01 || tip.y >= base.y - 0.015) return false;
+  return tip.y <= 0.003 || tip.x <= 0.003 || tip.x >= 0.997;
+}
+
+export function isVerticalSkyLaserShape(
+  shape: Pick<AnnotatorShape, "type" | "points">,
+): boolean {
+  return (
+    isSkyLaserShape(shape) &&
+    shape.points[1].y <= 0.003 &&
+    Math.abs(shape.points[0].x - shape.points[1].x) <= 0.003
+  );
+}
+
+/**
+ * Moves a single vertex of `shape`. For sky lasers (`isSkyLaserShape`):
+ * - Dragging `pointIndex === 0` (base anchor) moves the anchor onto the corner
+ *   while preserving the beam's current tilt angle.
+ * - Dragging `pointIndex === 1` (mid-beam tilt ring) pivots the infinite sky ray
+ *   around `points[0]` through `nextPt` with a `±1.4°` magnetic vertical snap.
+ */
+export function applyDraggedShapeVertex(
+  shape: AnnotatorShape,
+  pointIndex: number,
+  nextPt: Point2D,
+  canvasW?: number,
+  canvasH?: number,
+  disableVerticalSnap = false,
+): Point2D[] {
+  if (isSkyLaserShape(shape)) {
+    const clamped = clampPoint(nextPt);
+    if (pointIndex === 0) {
+      const [origBase, origTip] = shape.points;
+      const vx = origTip.x - origBase.x;
+      const vy = origTip.y - origBase.y;
+      return projectSkyRayFromBase(
+        { x: clamped.x, y: Math.max(0.03, clamped.y) },
+        vx,
+        vy,
+      );
+    }
+    if (pointIndex === 1) {
+      return buildSkyLaserPoints(shape.points[0], clamped, {
+        canvasW,
+        canvasH,
+        snapVerticalDeg: disableVerticalSnap ? 0 : 1.4,
+      });
+    }
+  }
+  return shape.points.map((p, idx) => (idx === pointIndex ? nextPt : p));
+}
+
+/**
+ * Translates an entire shape while clamping inside `[0..1]`. Sky lasers preserve
+ * their ray tilt angle and re-project cleanly to the outer frame boundary while
+ * allowing the base anchor to move freely up, down, left, or right.
+ */
+export function applyTranslatedShapePoints(
+  origPoints: Point2D[],
+  startPt: Point2D,
+  currentPt: Point2D,
+  shapeType: AnnotatorShapeType,
+): Point2D[] {
+  if (isSkyLaserShape({ type: shapeType, points: origPoints })) {
+    const [base, tip] = origPoints;
+    const nextX = Math.max(0, Math.min(1, base.x + (currentPt.x - startPt.x)));
+    const nextBaseY = Math.max(
+      0.03,
+      Math.min(1, base.y + (currentPt.y - startPt.y)),
+    );
+    return projectSkyRayFromBase(
+      { x: nextX, y: nextBaseY },
+      tip.x - base.x,
+      tip.y - base.y,
+    );
+  }
+
+  const xs = origPoints.map((p) => p.x);
+  const ys = origPoints.map((p) => p.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+
+  const dx = Math.max(-minX, Math.min(1 - maxX, currentPt.x - startPt.x));
+  const dy = Math.max(-minY, Math.min(1 - maxY, currentPt.y - startPt.y));
+
+  return origPoints.map((p) => ({
+    x: p.x + dx,
+    y: p.y + dy,
+  }));
+}
+
+export function resolveShapeHandleCanvasPoint(
+  shape: Pick<AnnotatorShape, "type" | "points">,
+  pointIndex: number,
+  w: number,
+  h: number,
+): { x: number; y: number } {
+  const p = shape.points[pointIndex];
+  const unit = Math.max(0.65, Math.min(w, h) / 720);
+
+  if (pointIndex === 1 && isSkyLaserShape(shape)) {
+    const bx = shape.points[0].x * w;
+    const by = shape.points[0].y * h;
+    const tx = p.x * w;
+    const ty = p.y * h;
+    const dx = tx - bx;
+    const dy = ty - by;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen > 1e-3) {
+      const targetDist = Math.min(
+        segLen * 0.68,
+        Math.max(
+          Math.min(segLen * 0.82, 52 * unit),
+          Math.min(168 * unit, segLen * 0.42),
+        ),
+      );
+      const t = targetDist / segLen;
+      const padPx = Math.max(10, 12 * unit);
+      return {
+        x: Math.max(padPx, Math.min(w - padPx, bx + dx * t)),
+        y: Math.max(padPx, Math.min(h - padPx, by + dy * t)),
+      };
+    }
+  }
+
+  return { x: p.x * w, y: p.y * h };
+}
+
+export function resolveShapeHandleNormalizedPoint(
+  shape: Pick<AnnotatorShape, "type" | "points">,
+  pointIndex: number,
+  w: number,
+  h: number,
+): Point2D {
+  if (w <= 0 || h <= 0) {
+    return shape.points[pointIndex] ?? { x: 0.5, y: 0.5 };
+  }
+  const pt = resolveShapeHandleCanvasPoint(shape, pointIndex, w, h);
+  return clampPoint({ x: pt.x / w, y: pt.y / h });
+}
+
+/**
+ * Generates ready-to-pull normalized vertices for 1-tap "Stamp & Adjust" shape placement
+ * on mobile and desktop so users can drop a perspective block, checkpoint line, or arrow
+ * in 1 tap and immediately drag corners with the 3x magnifier loupe.
+ */
+export function buildDefaultStampedShapePoints(
+  shapeType: AnnotatorShapeType,
+  anchor?: Point2D | null,
+  toolId?: AnnotatorToolId,
+): Point2D[] {
+  const defaultAnchor: Point2D =
+    shapeType === "start-block" ||
+    shapeType === "stop-block" ||
+    shapeType === "no-go"
+      ? { x: 0.5, y: 0.64 }
+      : { x: 0.5, y: 0.5 };
+  const cx = Math.max(0.18, Math.min(0.82, anchor?.x ?? defaultAnchor.x));
+  const cy = Math.max(0.18, Math.min(0.84, anchor?.y ?? defaultAnchor.y));
+
+  if (toolId && isVerticalSkyLaserTool(toolId)) {
+    const skyBaseY = anchor ? Math.max(0.18, Math.min(0.92, anchor.y)) : 0.72;
+    return buildVerticalSkyLaserPoints({ x: cx, y: skyBaseY });
+  }
+
+  if (SHAPE_PRESETS[shapeType].isPolygon) {
+    // Subtle perspective ground pad trapezoid with 4 distinct, thumb-friendly corners
+    const topHalfW = 0.11;
+    const botHalfW = 0.145;
+    const halfH = 0.085;
+    return [
+      clampPoint({ x: cx - topHalfW, y: cy - halfH }),
+      clampPoint({ x: cx + topHalfW, y: cy - halfH }),
+      clampPoint({ x: cx + botHalfW, y: cy + halfH }),
+      clampPoint({ x: cx - botHalfW, y: cy + halfH }),
+    ];
+  }
+
+  if (shapeType === "arrow") {
+    return [
+      clampPoint({ x: cx - 0.13, y: cy + 0.05 }),
+      clampPoint({ x: cx + 0.13, y: cy - 0.05 }),
+    ];
+  }
+
+  // Laser checkpoint gate line
+  return [
+    clampPoint({ x: cx, y: cy - 0.18 }),
+    clampPoint({ x: cx, y: cy + 0.18 }),
+  ];
+}
+
 export interface VertexHit {
   shapeId: string;
   pointIndex: number;
@@ -991,9 +1387,14 @@ export function hitTestKeyframeVertex(
 
   for (const shape of keyframe.shapes) {
     for (let i = 0; i < shape.points.length; i++) {
-      const pt = shape.points[i];
-      const dx = pt.x * videoWidth - px;
-      const dy = pt.y * videoHeight - py;
+      const handlePt = resolveShapeHandleCanvasPoint(
+        shape,
+        i,
+        videoWidth,
+        videoHeight,
+      );
+      const dx = handlePt.x - px;
+      const dy = handlePt.y - py;
       const dist = Math.hypot(dx, dy);
       if (dist <= hitRadiusPx && (!best || dist < best.distancePx)) {
         best = { shapeId: shape.id, pointIndex: i, distancePx: dist };
@@ -1520,21 +1921,29 @@ export function renderShapeHandlesToCanvas(
   const baseR = Math.max(3.2, 3.8 * unit);
   ctx.save();
 
-  shape.points.forEach((p, idx) => {
+  const skyLaser = isSkyLaserShape(shape);
+
+  shape.points.forEach((_p, idx) => {
     const isHovered = hoveredPointIndex === idx;
     const isControlPt =
       shape.type === "arrow" && shape.points.length === 3 && idx === 1;
+    const isSkyTiltPt = skyLaser && idx === 1;
     const r = isHovered
-      ? baseR * 1.45
+      ? baseR * 1.48
       : isControlPt
         ? isSelected
           ? baseR * 0.92
           : baseR * 0.78
-        : isSelected
-          ? baseR
-          : baseR * 0.82;
-    const px = p.x * w;
-    const py = p.y * h;
+        : isSkyTiltPt
+          ? isSelected
+            ? baseR * 1.18
+            : baseR * 0.95
+          : isSelected
+            ? baseR
+            : baseR * 0.82;
+    const handlePt = resolveShapeHandleCanvasPoint(shape, idx, w, h);
+    const px = handlePt.x;
+    const py = handlePt.y;
 
     if (isControlPt) {
       // Subtle diamond control handle for curved arrow bend point
@@ -1551,6 +1960,27 @@ export function renderShapeHandlesToCanvas(
       ctx.strokeStyle = "rgba(9, 9, 11, 0.68)";
       ctx.lineWidth = 1.15 * unit;
       ctx.stroke();
+    } else if (isSkyTiltPt) {
+      // Distinct mid-beam annular pivot handle for adjusting wide-angle / camera-tilt laser angle
+      ctx.beginPath();
+      ctx.arc(px, py, r * 1.15, 0, Math.PI * 2);
+      ctx.fillStyle = isHovered ? "#ffffff" : "rgba(9, 9, 11, 0.86)";
+      ctx.fill();
+      ctx.strokeStyle = isHovered
+        ? "rgba(9, 9, 11, 0.92)"
+        : "rgba(0, 0, 0, 0.88)";
+      ctx.lineWidth = 2.6 * unit;
+      ctx.stroke();
+      ctx.strokeStyle = isHovered
+        ? shape.color
+        : hexWithAlpha(shape.color, isSelected ? 0.95 : 0.72);
+      ctx.lineWidth = 1.6 * unit;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(1.4, r * 0.36), 0, Math.PI * 2);
+      ctx.fillStyle = isHovered ? "#09090b" : "#ffffff";
+      ctx.fill();
     } else if (isHovered) {
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
@@ -1657,7 +2087,27 @@ export function renderShapeToCanvas(
   const animProgress = Math.max(0, Math.min(1, options?.animProgress ?? 1));
   const opacity = Math.max(0, Math.min(1, options?.opacity ?? 1));
 
-  const pts = shape.points.map((p) => ({ x: p.x * w, y: p.y * h }));
+  const bleedPx = Math.ceil(outerCasingW + 18 * unit);
+  const skyRay = isSkyLaserShape(shape);
+  const pts = shape.points.map((p, idx, arr) => {
+    if (skyRay && idx === 1) {
+      const bx = arr[0].x * w;
+      const by = arr[0].y * h;
+      const tx = p.x * w;
+      const ty = p.y * h;
+      const dx = tx - bx;
+      const dy = ty - by;
+      const len = Math.hypot(dx, dy);
+      if (len > 1e-3) {
+        return {
+          x: tx + (dx / len) * bleedPx,
+          y: ty + (dy / len) * bleedPx,
+        };
+      }
+      return { x: tx, y: -bleedPx };
+    }
+    return { x: p.x * w, y: p.y * h };
+  });
 
   ctx.save();
   ctx.globalAlpha = opacity;
@@ -1782,10 +2232,11 @@ export function renderShapeToCanvas(
     ctx.lineWidth = Math.max(1.4, strokeW * 0.34);
     ctx.stroke();
 
-    // Subtle flush endpoint micro-caps so laser lines terminate cleanly without bulky dots
+    // Subtle flush endpoint micro-caps (skipped for endpoints extending out of any frame boundary)
     const endCapR = Math.max(1.7 * unit, strokeW * 0.34);
     const caps = [drawPts[0], drawPts[drawPts.length - 1]];
     for (const cap of caps) {
+      if (cap.x < 0 || cap.x > w || cap.y < 0 || cap.y > h) continue;
       ctx.beginPath();
       ctx.arc(cap.x, cap.y, endCapR, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
@@ -2615,9 +3066,28 @@ export function renderDraftPolygonMaskToCanvas(
   ctx.restore();
 }
 
+export interface MagnifierLoupeRenderOptions {
+  /**
+   * When true (`pointerType === "touch"`), pins the 3x loupe cleanly to the top-left or
+   * top-right corner opposite the active cursor so the user's hand never blocks it.
+   */
+  isTouch?: boolean;
+  /**
+   * Optional clean frame source (video + committed shapes prior to HUD/reticle chrome)
+   * so the magnified view stays free of recursive UI overlays.
+   */
+  cleanSource?: CanvasImageSource;
+  /**
+   * When true, draws a crisp precision landing reticle directly on `ctx` at `cursorPoint`
+   * so touch users see the exact vertex position offset above their fingertip.
+   */
+  drawTargetReticle?: boolean;
+}
+
 /**
  * Draws a crisp 3x circular precision magnifier loupe offset cleanly from the
- * cursor so admins can place exact corners at FIT zoom without zooming/panning.
+ * cursor (or corner-pinned away from the hand on touch) so users can place exact
+ * corners at FIT zoom without zooming/panning.
  */
 export function renderMagnifierLoupeToCanvas(
   ctx: CanvasRenderingContext2D,
@@ -2626,6 +3096,7 @@ export function renderMagnifierLoupeToCanvas(
   w: number,
   h: number,
   accentColor = "#ffffff",
+  options?: MagnifierLoupeRenderOptions,
 ): void {
   if (w <= 0 || h <= 0) return;
   const unit = Math.max(0.65, Math.min(w, h) / 720);
@@ -2635,22 +3106,68 @@ export function renderMagnifierLoupeToCanvas(
 
   const px = cursorPoint.x * w;
   const py = cursorPoint.y * h;
+  const edgePad = Math.round(12 * unit);
 
-  // Offset above-left or flip cleanly if close to canvas edge, clamped inside narrow 9:16 frames
-  const offset = radius + Math.round(28 * unit);
-  const edgePad = Math.round(10 * unit);
-  const rawLx = px > w - offset - radius ? px - offset : px + offset;
-  const rawLy = py > offset + radius ? py - offset : py + offset;
-  const lx = Math.max(
-    radius + edgePad,
-    Math.min(Math.max(radius + edgePad, w - radius - edgePad), rawLx),
-  );
-  const ly = Math.max(
-    radius + edgePad,
-    Math.min(Math.max(radius + edgePad, h - radius - edgePad), rawLy),
-  );
+  let lx: number;
+  let ly: number;
+  if (options?.isTouch) {
+    // Pin deterministically to top-right when working on left half, or top-left on right half
+    const placeRight = cursorPoint.x < 0.5;
+    lx = placeRight
+      ? Math.max(radius + edgePad, w - radius - edgePad)
+      : Math.min(Math.max(radius + edgePad, w - radius - edgePad), radius + edgePad);
+    ly = Math.min(
+      Math.max(radius + edgePad, h - radius - edgePad),
+      radius + edgePad,
+    );
+  } else {
+    // Offset above-left or flip cleanly if close to canvas edge, clamped inside narrow 9:16 frames
+    const offset = radius + Math.round(28 * unit);
+    const rawLx = px > w - offset - radius ? px - offset : px + offset;
+    const rawLy = py > offset + radius ? py - offset : py + offset;
+    lx = Math.max(
+      radius + edgePad,
+      Math.min(Math.max(radius + edgePad, w - radius - edgePad), rawLx),
+    );
+    ly = Math.max(
+      radius + edgePad,
+      Math.min(Math.max(radius + edgePad, h - radius - edgePad), rawLy),
+    );
+  }
+
+  const sampleSource = options?.cleanSource ?? sourceCanvas;
 
   ctx.save();
+
+  if (options?.drawTargetReticle) {
+    const retR = Math.max(10, Math.round(13 * unit));
+    const arm = Math.max(15, Math.round(19 * unit));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, py, retR, 0, Math.PI * 2);
+    ctx.moveTo(px - arm, py);
+    ctx.lineTo(px - retR * 0.45, py);
+    ctx.moveTo(px + retR * 0.45, py);
+    ctx.lineTo(px + arm, py);
+    ctx.moveTo(px, py - arm);
+    ctx.lineTo(px, py - retR * 0.45);
+    ctx.moveTo(px, py + retR * 0.45);
+    ctx.lineTo(px, py + arm);
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+    ctx.lineWidth = Math.max(2.5, 3.2 * unit);
+    ctx.stroke();
+
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = Math.max(1.4, 1.8 * unit);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(2, 2.4 * unit), 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+  }
+
   // Drop shadow frame
   ctx.beginPath();
   ctx.arc(lx, ly, radius, 0, Math.PI * 2);
@@ -2660,7 +3177,7 @@ export function renderMagnifierLoupeToCanvas(
   ctx.fill();
   ctx.shadowBlur = 0;
 
-  // Clipped 3x zoomed sample from rendered canvas
+  // Clipped 3x zoomed sample from clean source or rendered canvas
   ctx.save();
   ctx.beginPath();
   ctx.arc(lx, ly, radius, 0, Math.PI * 2);
@@ -2674,7 +3191,7 @@ export function renderMagnifierLoupeToCanvas(
   ctx.fillStyle = "#000000";
   ctx.fillRect(lx - radius, ly - radius, radius * 2, radius * 2);
   ctx.drawImage(
-    sourceCanvas,
+    sampleSource,
     sx,
     sy,
     sw,
@@ -2797,6 +3314,101 @@ export function renderDraftShapeToCanvas(
   ctx.restore();
 }
 
+/**
+ * Live aiming preview for Yellow/Red sky lasers — renders a pure 0° vertical beam
+ * before pressing, or a live perspective-tilted infinite sky ray when dragging along
+ * a tilted wall corner (`aimPoint` provided).
+ */
+export function renderSkyLaserAimPreviewToCanvas(
+  ctx: CanvasRenderingContext2D,
+  anchorPoint: Point2D,
+  color: string,
+  strokeScale: number,
+  w: number,
+  h: number,
+  aimPoint?: Point2D | null,
+  disableVerticalSnap = false,
+): void {
+  const unit = Math.max(0.65, Math.min(w, h) / 720);
+  const strokeW = Math.max(2, strokeScale * 1.25 * unit);
+  const [baseNorm, exitNorm] = buildSkyLaserPoints(anchorPoint, aimPoint, {
+    canvasW: w,
+    canvasH: h,
+    snapVerticalDeg: disableVerticalSnap ? 0 : 1.4,
+    allowInvertAnchor: true,
+  });
+
+  const bx = baseNorm.x * w;
+  const by = baseNorm.y * h;
+  const tx = exitNorm.x * w;
+  const ty = exitNorm.y * h;
+  const dx = tx - bx;
+  const dy = ty - by;
+  const len = Math.hypot(dx, dy);
+  const bleedPx = Math.ceil(strokeW + 18 * unit);
+  const ex = len > 1e-3 ? tx + (dx / len) * bleedPx : tx;
+  const ey = len > 1e-3 ? ty + (dy / len) * bleedPx : -bleedPx;
+
+  ctx.save();
+  ctx.globalAlpha = 0.84;
+  ctx.lineCap = "round";
+
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(ex, ey);
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.72)";
+  ctx.lineWidth = strokeW + 2.6 * unit;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(ex, ey);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = strokeW;
+  ctx.shadowBlur = 10 * unit;
+  ctx.shadowColor = color;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(ex, ey);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
+  ctx.lineWidth = Math.max(1.2, strokeW * 0.32);
+  ctx.stroke();
+
+  // Base anchor ring at the environmental feature point
+  const r = Math.max(3.6, 4.2 * unit);
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.arc(bx, by, r, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(9, 9, 11, 0.85)";
+  ctx.lineWidth = 2.4 * unit;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4 * unit;
+  ctx.stroke();
+
+  // Subtle tilt reference ring at active drag cursor while tracing an angled wall edge
+  if (aimPoint) {
+    const ax = aimPoint.x * w;
+    const ay = aimPoint.y * h;
+    if (Math.hypot(ax - bx, ay - by) > 10 * unit) {
+      ctx.beginPath();
+      ctx.arc(ax, ay, r * 0.95, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(9, 9, 11, 0.82)";
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6 * unit;
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
 function roundRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -2822,4 +3434,266 @@ function hexWithAlpha(hex: string, alpha: number): string {
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+const COMPACT_SHAPE_CODE_TO_TYPE: Record<string, AnnotatorShapeType> = {
+  s: "start-block",
+  e: "stop-block",
+  l: "laser",
+  a: "arrow",
+  n: "no-go",
+};
+
+const COMPACT_SHAPE_TYPE_TO_CODE: Record<AnnotatorShapeType, string> = {
+  "start-block": "s",
+  "stop-block": "e",
+  laser: "l",
+  arrow: "a",
+  "no-go": "n",
+};
+
+function round4(n: number): number {
+  return Math.round(n * 10000) / 10000;
+}
+
+function utf8ToBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const b64 =
+    typeof btoa === "function"
+      ? btoa(binary)
+      : Buffer.from(bytes).toString("base64");
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlToUtf8(encoded: string): string | null {
+  try {
+    const clean = encoded.trim().replace(/-/g, "+").replace(/_/g, "/");
+    if (!clean || /[^A-Za-z0-9+/=]/.test(clean)) return null;
+    const padLen = (4 - (clean.length % 4)) % 4;
+    const padded = clean + "=".repeat(padLen);
+    const binary =
+      typeof atob === "function"
+        ? atob(padded)
+        : Buffer.from(padded, "base64").toString("binary");
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+interface CompactEncodedMaskTuple {
+  p: number[];
+  r: number;
+  m?: "p";
+  u?: 1;
+}
+
+interface CompactEncodedPayloadV2 {
+  c?: string;
+  s?: string;
+  f?: 24 | 30 | 60;
+  d?: number;
+  ts?: number;
+  te?: number | null;
+  o?: [number, number, number, number, number];
+  k: Array<
+    [
+      number, // time
+      number, // freezeDuration
+      string, // label
+      string, // note
+      Array<[string, string, number, number[]]>, // [typeCode, colorHexNoHash, strokeScale, flatPoints]
+      CompactEncodedMaskTuple[]?,
+    ]
+  >;
+}
+
+/**
+ * Encodes an `AnnotatorProjectV2` into a compact stateless URL-hash token (`asr2.<base64url>`)
+ * so students and coaches sharing the same raw video clip can send editable checkpoint proposals
+ * back and forth with 1 tap and zero server storage.
+ */
+export function encodeAnnotatorDraftParam(project: AnnotatorProjectV2): string {
+  const payload: CompactEncodedPayloadV2 = {
+    ...(project.courseName ? { c: project.courseName.slice(0, 80) } : {}),
+    ...(project.sourceFilename && project.sourceFilename !== "video.mp4"
+      ? { s: project.sourceFilename.slice(0, 120) }
+      : {}),
+    ...(project.fps !== 60 ? { f: project.fps } : {}),
+    ...(Math.abs(project.defaultFreezeDuration - DEFAULT_FREEZE_DURATION) > 0.001
+      ? { d: round4(project.defaultFreezeDuration) }
+      : {}),
+    ...(project.trimStart && project.trimStart > 0.0005
+      ? { ts: round4(project.trimStart) }
+      : {}),
+    ...(typeof project.trimEnd === "number" && project.trimEnd > 0
+      ? { te: round4(project.trimEnd) }
+      : {}),
+    o: [
+      project.showHudOverlay === false ? 0 : 1,
+      project.autoCaptions === false ? 0 : 1,
+      project.showLiveTimer ? 1 : 0,
+      project.freezeSfx === false ? 0 : 1,
+      project.verticalSafeHud ? 1 : 0,
+    ],
+    k: sortKeyframes(project.keyframes).map((kf) => {
+      const shapesTuple: Array<[string, string, number, number[]]> =
+        kf.shapes.map((sh) => {
+          const flatPts: number[] = [];
+          for (const pt of sh.points) {
+            flatPts.push(round4(pt.x), round4(pt.y));
+          }
+          return [
+            COMPACT_SHAPE_TYPE_TO_CODE[sh.type] || "l",
+            sh.color.replace(/^#/, "").toLowerCase(),
+            sh.strokeScale,
+            flatPts,
+          ];
+        });
+
+      const masksTuple: CompactEncodedMaskTuple[] | undefined =
+        kf.masks && kf.masks.length > 0
+          ? kf.masks.map((mk) => {
+              const flatPts: number[] = [];
+              for (const pt of mk.points) {
+                flatPts.push(round4(pt.x), round4(pt.y));
+              }
+              return {
+                p: flatPts,
+                r: mk.radiusScale,
+                ...(mk.mode === "polygon" ? { m: "p" as const } : {}),
+                ...(mk.restore ? { u: 1 as const } : {}),
+              };
+            })
+          : undefined;
+
+      const entry: CompactEncodedPayloadV2["k"][number] = [
+        round4(kf.time),
+        round4(kf.freezeDuration),
+        kf.label,
+        kf.note,
+        shapesTuple,
+      ];
+      if (masksTuple) entry.push(masksTuple);
+      return entry;
+    }),
+  };
+
+  return `asr2.${utf8ToBase64Url(JSON.stringify(payload))}`;
+}
+
+/**
+ * Decodes an `asr2.<base64url>` draft token (or full `#draft=...` / URL string) back into a
+ * sanitized `AnnotatorProjectV2`, returning `null` for malformed or untrusted inputs.
+ */
+export function decodeAnnotatorDraftParam(
+  rawInput: string | null | undefined,
+): AnnotatorProjectV2 | null {
+  if (!rawInput || typeof rawInput !== "string") return null;
+  let token = rawInput.trim();
+  if (!token) return null;
+
+  // Extract `draft=` value if passed a hash (`#draft=...`), query (`?draft=...`), or full URL
+  const draftMatch = token.match(/(?:^|[#?&])draft=([^&#\s]+)/);
+  if (draftMatch?.[1]) {
+    try {
+      token = decodeURIComponent(draftMatch[1]);
+    } catch {
+      token = draftMatch[1];
+    }
+  }
+
+  if (!token.startsWith("asr2.")) return null;
+  const jsonText = base64UrlToUtf8(token.slice(5));
+  if (!jsonText) return null;
+
+  try {
+    const parsed = JSON.parse(jsonText) as CompactEncodedPayloadV2 | null;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.k)) {
+      return null;
+    }
+
+    const flags = Array.isArray(parsed.o) ? parsed.o : [1, 1, 0, 1, 0];
+    const reconstructed = {
+      version: 2,
+      courseName: typeof parsed.c === "string" ? parsed.c : "",
+      sourceFilename: typeof parsed.s === "string" ? parsed.s : "video.mp4",
+      fps: parsed.f === 24 || parsed.f === 30 || parsed.f === 60 ? parsed.f : 60,
+      defaultFreezeDuration:
+        typeof parsed.d === "number" ? parsed.d : DEFAULT_FREEZE_DURATION,
+      trimStart: typeof parsed.ts === "number" ? parsed.ts : 0,
+      trimEnd: typeof parsed.te === "number" ? parsed.te : null,
+      showHudOverlay: flags[0] !== 0,
+      autoCaptions: flags[1] !== 0,
+      showLiveTimer: flags[2] === 1,
+      freezeSfx: flags[3] !== 0,
+      verticalSafeHud: flags[4] === 1,
+      updatedAt: new Date().toISOString(),
+      keyframes: parsed.k.map((tuple, kfIdx) => {
+        if (!Array.isArray(tuple) || tuple.length < 5) return null;
+        const [time, freezeDuration, label, note, shapesArr, masksArr] = tuple;
+        const shapes = Array.isArray(shapesArr)
+          ? shapesArr.map((st, sIdx) => {
+              if (!Array.isArray(st) || st.length < 4) return null;
+              const [code, hexColor, strokeScale, flatPts] = st;
+              const pts: Point2D[] = [];
+              if (Array.isArray(flatPts)) {
+                for (let i = 0; i + 1 < flatPts.length; i += 2) {
+                  pts.push({
+                    x: Number(flatPts[i]),
+                    y: Number(flatPts[i + 1]),
+                  });
+                }
+              }
+              return {
+                id: `sh_${kfIdx}_${sIdx}`,
+                type: COMPACT_SHAPE_CODE_TO_TYPE[String(code)] || "laser",
+                color: `#${String(hexColor || "facc15").replace(/^#/, "")}`,
+                strokeScale: Number(strokeScale) || 4,
+                points: pts,
+              };
+            })
+          : [];
+        const masks = Array.isArray(masksArr)
+          ? masksArr.map((mk, mIdx) => {
+              if (!mk || typeof mk !== "object" || !Array.isArray(mk.p)) {
+                return null;
+              }
+              const pts: Point2D[] = [];
+              for (let i = 0; i + 1 < mk.p.length; i += 2) {
+                pts.push({ x: Number(mk.p[i]), y: Number(mk.p[i + 1]) });
+              }
+              return {
+                id: `mk_${kfIdx}_${mIdx}`,
+                points: pts,
+                radiusScale: Number(mk.r) || 4,
+                ...(mk.m === "p" ? { mode: "polygon" as const } : {}),
+                ...(mk.u === 1 ? { restore: true } : {}),
+              };
+            })
+          : undefined;
+        return {
+          id: `kf_${kfIdx}`,
+          time,
+          freezeDuration,
+          label,
+          note,
+          shapes: shapes.filter(Boolean),
+          ...(masks && masks.length > 0 ? { masks: masks.filter(Boolean) } : {}),
+        };
+      }),
+    };
+
+    return parseAnnotatorProject(reconstructed);
+  } catch {
+    return null;
+  }
 }
