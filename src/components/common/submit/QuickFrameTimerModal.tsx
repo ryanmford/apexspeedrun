@@ -22,6 +22,7 @@ import {
   extractVideoFileMetadata,
   snapDetectedVideoFps,
 } from "../../../lib/video-metadata";
+import { VideoPinchZoomStage } from "../VideoPinchZoomStage";
 
 export interface QuickFrameTimerMarks {
   startSec: number;
@@ -80,6 +81,7 @@ export function QuickFrameTimerModal({
   const [stopSec, setStopSec] = useState<number | null>(null);
   const [probedFps, setProbedFps] = useState<number | null>(null);
   const [isStageScrubbing, setIsStageScrubbing] = useState(false);
+  const [isVideoZoomed, setIsVideoZoomed] = useState(false);
 
   const stageDragRef = useRef<{
     pointerId: number;
@@ -104,6 +106,7 @@ export function QuickFrameTimerModal({
       setPickedFile(null);
       setIsPlaying(false);
       setIsStageScrubbing(false);
+      setIsVideoZoomed(false);
       stageDragRef.current = null;
     }
   }, [isOpen]);
@@ -278,9 +281,11 @@ export function QuickFrameTimerModal({
     [duration, frameStepSec, seekTo, stopSec],
   );
 
-  // Horizontal drag-to-scrub directly on the video stage (mirrors /lab Stopwatch ergonomics)
+  // Horizontal drag-to-scrub directly on the video stage at 1x (yields cleanly to 2-finger pinch & zoomed pan)
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary || isVideoZoomed) return;
+    const target = e.target as Element | null;
+    if (target?.closest("[data-zoom-reset-btn='true']")) return;
     const vid = videoRef.current;
     stageDragRef.current = {
       pointerId: e.pointerId,
@@ -292,6 +297,13 @@ export function QuickFrameTimerModal({
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isVideoZoomed || !e.isPrimary) {
+      if (stageDragRef.current) {
+        stageDragRef.current = null;
+        setIsStageScrubbing(false);
+      }
+      return;
+    }
     const drag = stageDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     const dx = e.clientX - drag.startX;
@@ -328,7 +340,7 @@ export function QuickFrameTimerModal({
         // ignore
       }
     }
-    if (!cancelled && !drag.didScrub) {
+    if (!cancelled && !drag.didScrub && !isVideoZoomed) {
       togglePlay();
     }
   };
@@ -388,6 +400,7 @@ export function QuickFrameTimerModal({
 
   return createPortal(
     <div
+      data-asr-no-page-zoom="true"
       role="dialog"
       aria-modal="true"
       aria-label="Frame-by-frame clip timer"
@@ -401,7 +414,7 @@ export function QuickFrameTimerModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 py-2 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 touch-none">
           <div className="flex items-center gap-2 min-w-0">
             <Timer size={15} className="text-orange-500 shrink-0" />
             <span className="font-display text-sm font-black uppercase tracking-tight">
@@ -422,9 +435,9 @@ export function QuickFrameTimerModal({
             type="button"
             onClick={onClose}
             aria-label="Close frame timer and return to form"
-            className="min-w-[38px] min-h-[38px] -mr-1 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
           >
-            <X size={16} />
+            <X size={16} strokeWidth={2.5} />
           </button>
         </div>
 
@@ -473,7 +486,7 @@ export function QuickFrameTimerModal({
             </div>
           ) : (
             <>
-              {/* Video Viewport (tap to play/pause, drag horizontally to scrub frames) */}
+              {/* Video Viewport (tap to play/pause, 1-finger drag horizontally to scrub at 1x, 2-finger pinch to zoom contact) */}
               <div
                 ref={stageRef}
                 onPointerDown={handleStagePointerDown}
@@ -481,49 +494,71 @@ export function QuickFrameTimerModal({
                 onPointerUp={(e) => finishStagePointer(e, false)}
                 onPointerCancel={(e) => finishStagePointer(e, true)}
                 className={cn(
-                  "relative rounded-xl overflow-hidden bg-black border border-white/10 select-none touch-pan-y",
-                  isStageScrubbing ? "cursor-ew-resize" : "cursor-pointer",
+                  "relative rounded-xl overflow-hidden bg-black border border-white/10 select-none",
+                  isVideoZoomed
+                    ? "touch-none cursor-grab active:cursor-grabbing"
+                    : cn(
+                        "touch-pan-y",
+                        isStageScrubbing ? "cursor-ew-resize" : "cursor-pointer",
+                      ),
                 )}
               >
-                <video
-                  ref={videoRef}
-                  src={blobUrl}
-                  playsInline
-                  muted
-                  preload="auto"
-                  onLoadedMetadata={(e) => {
-                    const dur = e.currentTarget.duration;
-                    const seedStart =
-                      initialMarksRef.current &&
-                      !pickedFile &&
-                      Number.isFinite(dur) &&
-                      initialMarksRef.current.startSec < dur
-                        ? initialMarksRef.current.startSec
-                        : 0;
-                    if (Number.isFinite(dur) && dur > 0) {
-                      setDuration(dur);
-                      if (seedStart > 0) {
-                        e.currentTarget.currentTime = seedStart;
-                        setCurrentTime(seedStart);
-                      }
+                <VideoPinchZoomStage
+                  resetKey={blobUrl}
+                  passthroughSingleFingerAt1x
+                  onZoomChange={(zoomed) => {
+                    setIsVideoZoomed(zoomed);
+                    if (zoomed && stageDragRef.current) {
+                      stageDragRef.current = null;
+                      setIsStageScrubbing(false);
                     }
-                    primeVideoFirstFrame(e.currentTarget, seedStart, dur);
                   }}
-                  onTimeUpdate={(e) => {
-                    setCurrentTime(e.currentTarget.currentTime);
-                  }}
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  onEnded={() => setIsPlaying(false)}
-                  className="w-full max-h-[36dvh] sm:max-h-[42dvh] object-contain bg-black pointer-events-none"
-                />
+                  className="w-full flex items-center justify-center"
+                >
+                  <video
+                    ref={videoRef}
+                    src={blobUrl}
+                    playsInline
+                    muted
+                    preload="auto"
+                    onLoadedMetadata={(e) => {
+                      const dur = e.currentTarget.duration;
+                      const seedStart =
+                        initialMarksRef.current &&
+                        !pickedFile &&
+                        Number.isFinite(dur) &&
+                        initialMarksRef.current.startSec < dur
+                          ? initialMarksRef.current.startSec
+                          : 0;
+                      if (Number.isFinite(dur) && dur > 0) {
+                        setDuration(dur);
+                        if (seedStart > 0) {
+                          e.currentTarget.currentTime = seedStart;
+                          setCurrentTime(seedStart);
+                        }
+                      }
+                      primeVideoFirstFrame(e.currentTarget, seedStart, dur);
+                    }}
+                    onTimeUpdate={(e) => {
+                      setCurrentTime(e.currentTarget.currentTime);
+                    }}
+                    onPlay={() => setIsPlaying(true)}
+                    onPause={() => setIsPlaying(false)}
+                    onEnded={() => setIsPlaying(false)}
+                    className="w-full max-h-[36dvh] sm:max-h-[42dvh] object-contain bg-black pointer-events-none"
+                  />
+                </VideoPinchZoomStage>
                 <div className="absolute left-2 bottom-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 font-mono text-[11px] font-bold tabular-nums text-white pointer-events-none">
                   {formatPreciseSeconds(currentTime)}s
                   {duration > 0 ? ` / ${formatPreciseSeconds(duration)}s` : ""}
                 </div>
                 {!isPlaying && (
                   <div className="absolute right-2 bottom-2 px-2 py-0.5 rounded-md bg-black/70 border border-white/10 font-mono text-[10px] font-semibold text-zinc-300 pointer-events-none">
-                    {isStageScrubbing ? "Scrubbing" : "Drag video to scrub"}
+                    {isVideoZoomed
+                      ? "Zoomed · Drag to pan"
+                      : isStageScrubbing
+                        ? "Scrubbing"
+                        : "Drag to scrub · Pinch to zoom"}
                   </div>
                 )}
               </div>

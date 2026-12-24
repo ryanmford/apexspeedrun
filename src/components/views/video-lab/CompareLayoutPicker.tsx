@@ -461,7 +461,7 @@ export function CompareEmptyStagePicker({
             <button
               type="button"
               onClick={onUseSessionClip}
-              className="min-h-[36px] w-full px-3 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center justify-center gap-1.5 truncate cursor-pointer"
+              className="min-h-[36px] w-full px-3 rounded-xl border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center justify-center gap-1.5 min-w-0 overflow-hidden cursor-pointer"
             >
               <span className="truncate">Use {sessionClipFilename}</span>
             </button>

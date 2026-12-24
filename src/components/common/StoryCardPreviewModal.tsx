@@ -11,6 +11,7 @@ import {
   nativeShareStoryCardBlob,
 } from "../../lib/asr-story-card";
 import { cn } from "../../lib/asr-utils";
+import { useShareAction } from "../../hooks/useShareAction";
 import { Z_LAYERS, isInAppWebView } from "../../lib/z-layers";
 
 interface StoryCardPreviewModalProps {
@@ -25,13 +26,21 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
 
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [dataUrl, setDataUrl] = useState<string | null>(null);
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
-    "idle",
-  );
+  const {
+    status: copyActionStatus,
+    setFeedback: setCopyFeedback,
+    reset: resetCopyFeedback,
+  } = useShareAction(2000);
+  const copyState: "idle" | "copied" | "failed" =
+    copyActionStatus === "copied"
+      ? "copied"
+      : copyActionStatus === "failed"
+        ? "failed"
+        : "idle";
   const [downloadDone, setDownloadDone] = useState(false);
   const [showLongPressHint, setShowLongPressHint] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
-  const feedbackTimerRef = useRef<number | null>(null);
+  const downloadTimerRef = useRef<number | null>(null);
   const inAppBrowser = useMemo(() => isInAppWebView(), []);
 
   useEffect(() => {
@@ -44,7 +53,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
     const url = URL.createObjectURL(preview.blob);
     setObjectUrl(url);
     setDataUrl(null);
-    setCopyState("idle");
+    resetCopyFeedback();
     setDownloadDone(false);
     setShowLongPressHint(inAppBrowser);
     setIsSharing(false);
@@ -59,12 +68,12 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
       cancelled = true;
       URL.revokeObjectURL(url);
     };
-  }, [preview, inAppBrowser]);
+  }, [preview, inAppBrowser, resetCopyFeedback]);
 
   useEffect(() => {
     return () => {
-      if (feedbackTimerRef.current !== null) {
-        window.clearTimeout(feedbackTimerRef.current);
+      if (downloadTimerRef.current !== null) {
+        window.clearTimeout(downloadTimerRef.current);
       }
     };
   }, []);
@@ -78,12 +87,11 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
 
   if (!preview) return null;
 
-  const scheduleFeedbackReset = () => {
-    if (feedbackTimerRef.current !== null) {
-      window.clearTimeout(feedbackTimerRef.current);
+  const scheduleDownloadReset = () => {
+    if (downloadTimerRef.current !== null) {
+      window.clearTimeout(downloadTimerRef.current);
     }
-    feedbackTimerRef.current = window.setTimeout(() => {
-      setCopyState("idle");
+    downloadTimerRef.current = window.setTimeout(() => {
       setDownloadDone(false);
     }, 2000);
   };
@@ -103,7 +111,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
       } else if (outcome === "downloaded") {
         setDownloadDone(true);
         if (inAppBrowser) setShowLongPressHint(true);
-        scheduleFeedbackReset();
+        scheduleDownloadReset();
       } else {
         setShowLongPressHint(true);
       }
@@ -124,7 +132,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
       if (outcome === "downloaded") {
         setDownloadDone(true);
         if (inAppBrowser) setShowLongPressHint(true);
-        scheduleFeedbackReset();
+        scheduleDownloadReset();
       } else {
         setShowLongPressHint(true);
       }
@@ -135,9 +143,8 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
 
   const handleCopy = async () => {
     const ok = await copyStoryCardBlobToClipboard(preview.blob);
-    setCopyState(ok ? "copied" : "failed");
+    setCopyFeedback(ok ? "copied" : "failed");
     if (!ok) setShowLongPressHint(true);
-    scheduleFeedbackReset();
   };
 
   const secondaryBtnClass = cn(

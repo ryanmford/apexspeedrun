@@ -651,9 +651,10 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     expect(mapSrc).not.toMatch(/ScaleControl[\s\S]{0,80}"bottom-left"/);
     expect(mapSrc).toContain("asr-map-street-scale");
     expect(mapSrc).toContain("asr-map-br-occluded");
+    expect(mapSrc).toContain('import "./views/map/map-mapbox.css";');
 
     const cssSrc = fs.readFileSync(
-      path.join(ROOT, "src", "index.css"),
+      path.join(ROOT, "src", "components", "views", "map", "map-mapbox.css"),
       "utf8",
     );
     expect(cssSrc).toContain(

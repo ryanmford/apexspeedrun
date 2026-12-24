@@ -219,7 +219,7 @@ export const ASRPatronPill = React.memo(
           <span className="w-6 h-6 rounded-full bg-amber-500 text-zinc-950 text-[11px] font-black uppercase flex items-center justify-center shrink-0">
             {getInitials(sponsorName)}
           </span>
-          <div className="flex items-baseline gap-1.5 min-w-0 truncate">
+          <div className="flex items-baseline gap-1.5 min-w-0 overflow-hidden">
             <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 shrink-0">
               Sponsor
             </span>

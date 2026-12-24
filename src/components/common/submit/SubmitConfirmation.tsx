@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -10,20 +9,19 @@ import {
   Play,
   Plus,
   Share,
-  X,
 } from "lucide-react";
+import { useShareAction } from "../../../hooks/useShareAction";
 import {
   CONFIG,
   cn,
-  copyTextWithFallback,
   createSlug,
   formatCourseDifficulty,
   forwardStoredUtms,
   trackEvent,
 } from "../../../lib/asr-utils";
 import { buildCourseChallengeUrl } from "../../../lib/challenge-link";
-import { Z_LAYERS } from "../../../lib/z-layers";
 import type { LocalSubmissionReceipt } from "../../../lib/submission-utils";
+import { LocalVideoLightbox } from "../LocalVideoLightbox";
 
 export interface ReceiptImpactPreview {
   placementLabel?: string | null;
@@ -78,10 +76,17 @@ export function SubmitConfirmation({
   onSubmitAnother,
   onClose,
 }: SubmitConfirmationProps) {
-  const [copiedId, setCopiedId] = useState(false);
-  const [sharedStatus, setSharedStatus] = useState<"idle" | "copied" | "shared">(
-    "idle",
-  );
+  const { status: copyIdStatus, triggerCopy: triggerCopyId } =
+    useShareAction(1800);
+  const copiedId = copyIdStatus === "copied";
+  const { status: receiptShareStatus, triggerShare: triggerShareReceipt } =
+    useShareAction(2000);
+  const sharedStatus: "idle" | "copied" | "shared" =
+    receiptShareStatus === "shared"
+      ? "shared"
+      : receiptShareStatus === "copied"
+        ? "copied"
+        : "idle";
   const [localBlobUrl, setLocalBlobUrl] = useState<string | null>(null);
   const [showLocalPreview, setShowLocalPreview] = useState(false);
 
@@ -183,11 +188,7 @@ export function SubmitConfirmation({
   );
 
   const handleCopyId = async () => {
-    const ok = await copyTextWithFallback(receipt.runId);
-    if (ok) {
-      setCopiedId(true);
-      window.setTimeout(() => setCopiedId(false), 1800);
-    }
+    await triggerCopyId(receipt.runId);
   };
 
   const handleShareReceipt = async () => {
@@ -231,31 +232,13 @@ export function SubmitConfirmation({
         ? `${receipt.playerName} clocked ${receipt.runTimeSec!.toFixed(2)}s${recordTag} on ${cleanCourseName} — APEX SPEED RUN`
         : `${receipt.playerName} logged a run on ${cleanCourseName} — APEX SPEED RUN`;
 
-    if (
-      typeof navigator !== "undefined" &&
-      typeof navigator.share === "function"
-    ) {
-      try {
-        await navigator.share({
-          title: `${cleanCourseName} — APEX SPEED RUN`,
-          text: shareText,
-          url: shareUrl,
-        });
-        setSharedStatus("shared");
-        window.setTimeout(() => setSharedStatus("idle"), 2000);
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
-          return;
-        }
-      }
-    }
-
-    const ok = await copyTextWithFallback(`${shareText}\n${shareUrl}`);
-    if (ok) {
-      setSharedStatus("copied");
-      window.setTimeout(() => setSharedStatus("idle"), 2000);
-    }
+    await triggerShareReceipt({
+      title: `${cleanCourseName} — APEX SPEED RUN`,
+      text: shareText,
+      url: shareUrl,
+      copyText: `${shareText}\n${shareUrl}`,
+      coarsePointerOnly: false,
+    });
   };
 
   const handlePreviewClip = () => {
@@ -280,52 +263,14 @@ export function SubmitConfirmation({
 
   const divisionLabel = receipt.division === "F" ? "Women" : "Men";
 
-  const localPreviewModal =
-    showLocalPreview && localBlobUrl && typeof document !== "undefined"
-      ? createPortal(
-          <div
-            className={cn(
-              "fixed inset-0 flex items-center justify-center p-4 bg-black/85",
-              Z_LAYERS.CONFIRM_OVERLAY,
-            )}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Preview submitted video clip"
-            onClick={() => setShowLocalPreview(false)}
-          >
-            <div
-              className="relative w-full max-w-lg rounded-2xl overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/10">
-                <span className="font-mono text-xs font-black uppercase tracking-wider text-zinc-200 break-words">
-                  {heroAthleteName} · {cleanCourseName}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowLocalPreview(false)}
-                  aria-label="Close video preview"
-                  className="min-w-[40px] min-h-[40px] -mr-1.5 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <video
-                src={localBlobUrl}
-                controls
-                autoPlay
-                playsInline
-                className="w-full max-h-[70dvh] bg-black object-contain"
-              />
-            </div>
-          </div>,
-          document.body,
-        )
-      : null;
-
   return (
     <div className="space-y-2.5">
-      {localPreviewModal}
+      <LocalVideoLightbox
+        isOpen={Boolean(showLocalPreview && localBlobUrl)}
+        src={localBlobUrl}
+        title={`${heroAthleteName} · ${cleanCourseName}`}
+        onClose={() => setShowLocalPreview(false)}
+      />
 
       {/* CARD 1: Official Receipt & Athlete-First Performance Card */}
       <div

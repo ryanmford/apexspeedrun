@@ -379,7 +379,7 @@ export const RecentActivitySection = React.memo(
                                             )
                                           }
                                           aria-label={`Inspect course ${courseName}`}
-                                          className="relative z-20 pointer-events-auto inline-flex items-center gap-1 truncate max-w-full hover:text-orange-600 dark:hover:text-orange-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                                          className="relative z-20 pointer-events-auto inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full hover:text-orange-600 dark:hover:text-orange-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                                         >
                                           <MapPin className="w-3 h-3 shrink-0 opacity-75" />
                                           <span className="truncate">
@@ -388,7 +388,7 @@ export const RecentActivitySection = React.memo(
                                           </span>
                                         </button>
                                       ) : (
-                                        <span className="inline-flex items-center gap-1 truncate max-w-full">
+                                        <span className="inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full">
                                           <MapPin className="w-3 h-3 shrink-0 opacity-75" />
                                           <span className="truncate">
                                             {courseName}
@@ -567,7 +567,7 @@ export const RecentActivitySection = React.memo(
 
                                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 max-w-full min-w-0">
                                       {locLabel && (
-                                        <span className="inline-flex items-center gap-1 truncate max-w-full">
+                                        <span className="inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full">
                                           <MapPin className="w-3 h-3 shrink-0 opacity-75" />
                                           <span className="truncate">
                                             {locLabel}
@@ -586,7 +586,7 @@ export const RecentActivitySection = React.memo(
                                               })
                                             }
                                             aria-label={`View setter profile for ${setterNames[0]}`}
-                                            className="relative z-20 pointer-events-auto inline-flex items-center gap-1 truncate max-w-full text-zinc-600 dark:text-zinc-300 hover:text-emerald-500 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                            className="relative z-20 pointer-events-auto inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full text-zinc-600 dark:text-zinc-300 hover:text-emerald-500 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                           >
                                             <Waypoints className="w-3 h-3 shrink-0 opacity-75" />
                                             <span className="truncate">
@@ -594,7 +594,7 @@ export const RecentActivitySection = React.memo(
                                             </span>
                                           </button>
                                         ) : (
-                                          <span className="inline-flex items-center gap-1 truncate max-w-full text-zinc-600 dark:text-zinc-300">
+                                          <span className="inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full text-zinc-600 dark:text-zinc-300">
                                             <Waypoints className="w-3 h-3 shrink-0 opacity-75" />
                                             <span className="truncate">
                                               {setterLabel}

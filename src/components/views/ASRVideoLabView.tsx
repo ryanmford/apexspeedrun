@@ -336,7 +336,10 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
   const activeHeader = activeTool === "hub" ? null : headerConfig;
 
   return (
-    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]">
+    <div
+      data-asr-no-page-zoom="true"
+      className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]"
+    >
       <VideoLabHeader
         activeTool={activeTool}
         onSelectTool={handleSelectTool}

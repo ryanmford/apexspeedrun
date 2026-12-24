@@ -23,7 +23,6 @@ import {
 import {
   ACTIVE_SEASON_LABEL,
   cn,
-  copyTextWithFallback,
   createSlug,
   formatLocation,
   getCombinedFlags,
@@ -33,6 +32,7 @@ import {
   normalizeName,
   rankSearchMatch,
 } from "../../lib/asr-utils";
+import { useShareAction } from "../../hooks/useShareAction";
 import { isInsideStatPopout } from "../common/ASRPrimitives";
 import {
   InspectorSegmentedControl,
@@ -197,12 +197,13 @@ export const ASRCompareDrawer = React.memo(
 
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
-    const [copiedLink, setCopiedLink] = useState(false);
+    const { status: copyMatchupStatus, triggerCopy: copyMatchupUrl } =
+      useShareAction(2000);
+    const copiedLink = copyMatchupStatus === "copied";
     const [storyStatus, setStoryStatus] = useState<
       "idle" | "busy" | "shared" | "saved"
     >("idle");
     const isGeneratingCard = storyStatus === "busy";
-    const copiedTimerRef = useRef<number | null>(null);
     const storyTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
@@ -211,9 +212,6 @@ export const ASRCompareDrawer = React.memo(
 
     useEffect(() => {
       return () => {
-        if (copiedTimerRef.current !== null) {
-          window.clearTimeout(copiedTimerRef.current);
-        }
         if (storyTimerRef.current !== null) {
           window.clearTimeout(storyTimerRef.current);
         }
@@ -637,17 +635,7 @@ export const ASRCompareDrawer = React.memo(
     ]);
 
     const handleCopyMatchup = async () => {
-      const ok = await copyTextWithFallback(window.location.href);
-      if (ok) {
-        setCopiedLink(true);
-        if (copiedTimerRef.current !== null) {
-          window.clearTimeout(copiedTimerRef.current);
-        }
-        copiedTimerRef.current = window.setTimeout(() => {
-          setCopiedLink(false);
-          copiedTimerRef.current = null;
-        }, 2000);
-      }
+      await copyMatchupUrl(window.location.href);
     };
 
     const handleShareRivalryCard = async () => {

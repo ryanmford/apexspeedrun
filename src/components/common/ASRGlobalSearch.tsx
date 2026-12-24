@@ -38,14 +38,8 @@ import {
   prefetchCourseDetail,
   cancelPrefetchCourseDetail,
 } from "../../hooks/useASRData";
-import { computePinnedAthleteCourseRadar } from "../../lib/asr-simulation";
 import { Z_LAYERS } from "../../lib/z-layers";
 import { OverlayBackdrop } from "./OverlayBackdrop";
-import {
-  classifyCoordsToWorldRegion,
-  loadCoarseHomeAnchor,
-  resolveRegionalWorldView,
-} from "../views/map/map-utils";
 import {
   cn,
   createSlug,
@@ -57,6 +51,16 @@ import {
   rankSearchMatch,
 } from "../../lib/asr-utils";
 import { getRequiredCoursesForDivision } from "../../lib/asr-simulation";
+import {
+  buildIndexedSearchLocations,
+  createSingleCharPrefixMatcher,
+  evaluateVideoLabSearchIntent,
+  filterAndRankSearchCourses,
+  filterAndRankSearchLocations,
+  filterAndRankSearchPlayers,
+  filterAndRankSearchSetters,
+  pickSuggestedSearchCourses,
+} from "./search-engine";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { ASREmptyState } from "./ASREmptyState";
 import {
@@ -228,46 +232,10 @@ export const ASRGlobalSearch = React.memo(
       );
     }, [pinnedPlayerKey, activeSeason, playerList_M_2026, playerList_F_2026]);
 
-    const indexedLocations = useMemo<SearchLocationItem[]>(() => {
-      if (precomputedLocations && precomputedLocations.length > 0) {
-        return precomputedLocations;
-      }
-      const locationMap = new Map<string, SearchLocationItem>();
-      masterCourseList.forEach((c) => {
-        if (c.city || c.stateProv || c.country) {
-          const city = c.city || "";
-          const stateProv = c.stateProv || "";
-          const country = c.country || "";
-          const locKey = normalizeForSearch(`${city}, ${stateProv}, ${country}`);
-          const existing = locationMap.get(locKey);
-          if (!existing) {
-            const locName = [city, stateProv, country]
-              .filter(Boolean)
-              .join(", ");
-            const normName = normalizeForSearch(locName);
-            locationMap.set(locKey, {
-              name: locName,
-              city,
-              stateProv,
-              country,
-              flag: c.flag || "",
-              courseCount: 1,
-              type: "region",
-              searchKey: normName,
-              normCity: normalizeForSearch(city),
-              normState: normalizeForSearch(stateProv),
-              normCountry: normalizeForSearch(country),
-              normName,
-            });
-          } else {
-            existing.courseCount += 1;
-          }
-        }
-      });
-      return Array.from(locationMap.values()).sort(
-        (a, b) => b.courseCount - a.courseCount,
-      );
-    }, [precomputedLocations, masterCourseList]);
+    const indexedLocations = useMemo<SearchLocationItem[]>(
+      () => buildIndexedSearchLocations(masterCourseList, precomputedLocations),
+      [precomputedLocations, masterCourseList],
+    );
 
     const selectEntity = useCallback(
       (
@@ -313,7 +281,7 @@ export const ASRGlobalSearch = React.memo(
             activeSeason === "2026" ? "&eventType=2026" : "";
           out.push({
             id: `pinned-${pinnedPlayer.pKey || pinnedPlayer.name}`,
-            section: "Pinned record",
+            section: "Pinned Profile",
             label: pinnedPlayer.name,
             meta: `${activePinnedRating.toFixed(2)} LQ · ${activePinnedCourses} ${activeSeason === "2026" ? "2026 " : ""}courses`,
             icon: <Pin size={15} className="text-orange-500" />,
@@ -338,7 +306,7 @@ export const ASRGlobalSearch = React.memo(
           if (isQualifiedForBoost) {
             out.push({
               id: "pinned-boost-map",
-              section: "Pinned record",
+              section: "Pinned Profile",
               label: "My LQ boost map",
               meta: `Courses to raise ${pinnedPlayer.name}'s ${activeSeason === "2026" ? "2026 " : ""}average`,
               icon: <TrendingUp size={15} className="text-amber-500" />,
@@ -352,7 +320,7 @@ export const ASRGlobalSearch = React.memo(
             const needed = Math.max(1, requiredCourses - activePinnedCourses);
             out.push({
               id: "pinned-unrun-map",
-              section: "Pinned record",
+              section: "Pinned Profile",
               label: "Find unrun courses",
               meta: `Log ${needed} more ${activeSeason === "2026" ? "2026 " : ""}course${needed === 1 ? "" : "s"} to qualify`,
               icon: <MapIcon size={15} className="text-emerald-500" />,
@@ -365,7 +333,7 @@ export const ASRGlobalSearch = React.memo(
           }
           out.push({
             id: "pinned-compare",
-            section: "Pinned record",
+            section: "Pinned Profile",
             label: "H2H matchup",
             meta: `Head-to-head comparison for ${pinnedPlayer.name}`,
             icon: <ArrowLeftRight size={15} className="text-orange-500" />,
@@ -592,77 +560,31 @@ export const ASRGlobalSearch = React.memo(
         out.push(...jumps);
 
         // 4. Smart Course Quick Start (Pinned LQ boosts first, else local macro-region, else global)
-        const boostCourseItems: CommandItem[] = [];
-        const addedCourseNames = new Set<string>();
-        if (pinnedPlayer) {
-          const pKey = pinnedPlayer.pKey || normalizeName(pinnedPlayer.name);
-          const pPerfs = atPerfs?.[pKey] || [];
-          const pGender: "M" | "F" = pinnedPlayer.gender === "F" ? "F" : "M";
-          const radar = computePinnedAthleteCourseRadar({
-            player: pinnedPlayer,
-            performances: pPerfs,
-            courseLeaderboards: lbAT?.[pGender],
-            mode: "all-time",
-            coursesCountFallback: pinnedPlayer.courses,
+        const { boostCourses, pickedCourses, sectionTitle } =
+          pickSuggestedSearchCourses({
+            masterCourseList,
+            pinnedPlayer,
+            atPerfs,
+            lbAT,
+            cMet,
+            userLocation,
           });
-          radar.sortedBoostTargets.slice(0, 3).forEach((t) => {
-            const c = cMet[t.courseName.toUpperCase()];
-            if (!c) return;
-            addedCourseNames.add(c.name.toUpperCase());
-            boostCourseItems.push({
-              id: `boost-course-${c.name}`,
-              section: "Suggested courses",
-              label: c.name,
-              meta: `+${t.realisticLqGain.toFixed(2)} LQ upside${c.city ? ` · ${c.city}` : ""}`,
-              icon: <TrendingUp size={15} className="text-amber-500" />,
-              prefetchCourseName: c.name,
-              onSelect: () =>
-                selectEntity(
-                  "course",
-                  c as unknown as Record<string, unknown>,
-                  { type: "course", name: c.name, flag: c.flag },
-                ),
-            });
+        boostCourses.forEach(({ course: c, realisticLqGain }) => {
+          out.push({
+            id: `boost-course-${c.name}`,
+            section: "Suggested courses",
+            label: c.name,
+            meta: `+${realisticLqGain.toFixed(2)} LQ upside${c.city ? ` · ${c.city}` : ""}`,
+            icon: <TrendingUp size={15} className="text-amber-500" />,
+            prefetchCourseName: c.name,
+            onSelect: () =>
+              selectEntity(
+                "course",
+                c as unknown as Record<string, unknown>,
+                { type: "course", name: c.name, flag: c.flag },
+              ),
           });
-        }
-
-        const userRegion = resolveRegionalWorldView({
-          userLocation: userLocation ?? loadCoarseHomeAnchor(),
-        }).regionId;
-        const sortedCourses = [...masterCourseList].sort(
-          (a, b) =>
-            Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0),
-        );
-        const regionalCourses = sortedCourses.filter(
-          (c) =>
-            c?.name &&
-            !addedCourseNames.has(c.name.toUpperCase()) &&
-            classifyCoordsToWorldRegion(c.parsedCoords) === userRegion,
-        );
-        const remainingSlots = Math.max(0, 5 - boostCourseItems.length);
-        const pickedCourses: typeof sortedCourses = [];
-        for (const c of regionalCourses) {
-          if (pickedCourses.length >= remainingSlots) break;
-          addedCourseNames.add(c.name.toUpperCase());
-          pickedCourses.push(c);
-        }
-        if (pickedCourses.length < remainingSlots) {
-          for (const c of sortedCourses) {
-            if (pickedCourses.length >= remainingSlots) break;
-            if (!c?.name || addedCourseNames.has(c.name.toUpperCase())) continue;
-            addedCourseNames.add(c.name.toUpperCase());
-            pickedCourses.push(c);
-          }
-        }
-
-        const sectionTitle =
-          boostCourseItems.length > 0
-            ? "Suggested courses"
-            : regionalCourses.length > 0
-              ? "Popular in your region"
-              : "Popular courses";
-
-        out.push(...boostCourseItems);
+        });
         pickedCourses.forEach((c) => {
           out.push({
             id: `popular-course-${c.name}`,
@@ -687,28 +609,10 @@ export const ASRGlobalSearch = React.memo(
       const searchTerms = q.split(/[\s,]+/).filter(Boolean);
       if (searchTerms.length === 0) return out;
       const isSingleChar = q.length === 1;
-      const matchesSingleCharPrefix = (primary?: string, alt?: string) => {
-        const p = normalizeForSearch(primary || "");
-        const a = alt ? normalizeForSearch(alt) : "";
-        return (
-          p.startsWith(q) ||
-          p.split(/\s+/).some((w) => w.startsWith(q)) ||
-          a.startsWith(q)
-        );
-      };
+      const matchesSingleCharPrefix = createSingleCharPrefixMatcher(q);
 
-      const videoLabSearchKey = normalizeForSearch(
-        "ASR Video Lab stopwatch timer run compare checkpoints overlays annotator",
-      );
-      const videoLabDirectTerms = normalizeForSearch(
-        "asr video lab stopwatch timer compare checkpoints overlays annotator",
-      );
-      const matchesVideoLab =
-        !isSingleChar &&
-        searchTerms.every((term) => videoLabSearchKey.includes(term));
-      const videoLabIsPrimaryIntent =
-        matchesVideoLab &&
-        searchTerms.some((term) => videoLabDirectTerms.includes(term));
+      const { matchesVideoLab, videoLabIsPrimaryIntent } =
+        evaluateVideoLabSearchIntent(searchTerms, isSingleChar);
       const videoLabCommandItem: CommandItem = {
         id: "jump-video-lab",
         section: "Quick jumps",
@@ -726,18 +630,7 @@ export const ASRGlobalSearch = React.memo(
       }
 
       // Locations (ranked by match tier, then course count)
-      indexedLocations
-        .filter((l) => {
-          if (isSingleChar) return matchesSingleCharPrefix(l.city || l.name, l.name);
-          const key = l.searchKey || normalizeForSearch(l.name);
-          return searchTerms.every((term) => key.includes(term));
-        })
-        .sort((a, b) => {
-          const ra = rankSearchMatch(q, a.city || a.name, a.name);
-          const rb = rankSearchMatch(q, b.city || b.name, b.name);
-          if (rb !== ra) return rb - ra;
-          return b.courseCount - a.courseCount;
-        })
+      filterAndRankSearchLocations(indexedLocations, q, searchTerms, isSingleChar)
         .slice(0, 6)
         .forEach((l) => {
           out.push({
@@ -778,27 +671,12 @@ export const ASRGlobalSearch = React.memo(
         });
 
       // Courses (ranked by match tier, then runs)
-      const matchedCourses = masterCourseList
-        .filter((c) => {
-          if (isSingleChar) return matchesSingleCharPrefix(c.name, c.city);
-          const lvl = getCourseRating(c);
-          const tierTag = lvl > 0 ? `lvl ${lvl} ${getCourseTierConfig(lvl).tierName}` : "";
-          const baseKey =
-            c.searchKey ||
-            normalizeForSearch(
-              `${c.name} ${c.city || ""} ${c.stateProv || ""} ${c.country || ""}`,
-            );
-          const key = tierTag ? `${baseKey} ${normalizeForSearch(tierTag)}` : baseKey;
-          return searchTerms.every((term) => key.includes(term));
-        })
-        .sort((a, b) => {
-          const ra = rankSearchMatch(q, a.name, a.searchKey);
-          const rb = rankSearchMatch(q, b.name, b.searchKey);
-          if (rb !== ra) return rb - ra;
-          return (
-            Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0)
-          );
-        });
+      const matchedCourses = filterAndRankSearchCourses(
+        masterCourseList,
+        q,
+        searchTerms,
+        isSingleChar,
+      );
 
       matchedCourses.slice(0, 10).forEach((c) => {
         const lvl = getCourseRating(c);
@@ -838,22 +716,12 @@ export const ASRGlobalSearch = React.memo(
       }
 
       // Players (ranked by match tier, then LQ rating)
-      const matchedPlayers = allPlayers
-        .filter((p) => {
-          if (isSingleChar) return matchesSingleCharPrefix(p.name, p.igHandle);
-          const key =
-            p.searchKey ||
-            normalizeForSearch(
-              `${p.name} ${p.igHandle || ""} ${p.teams?.map((t) => t.name).join(" ") || ""} ${p.location || ""} ${p.homeGym || ""}`,
-            );
-          return searchTerms.every((term) => key.includes(term));
-        })
-        .sort((a, b) => {
-          const ra = rankSearchMatch(q, a.name, a.searchKey);
-          const rb = rankSearchMatch(q, b.name, b.searchKey);
-          if (rb !== ra) return rb - ra;
-          return Number(b.rating || 0) - Number(a.rating || 0);
-        });
+      const matchedPlayers = filterAndRankSearchPlayers(
+        allPlayers,
+        q,
+        searchTerms,
+        isSingleChar,
+      );
 
       matchedPlayers.slice(0, 10).forEach((p) => {
         const pNormKey = p.pKey || normalizeName(p.name);
@@ -942,18 +810,7 @@ export const ASRGlobalSearch = React.memo(
       }
 
       // Setters (ranked by match tier, then impact)
-      settersList
-        .filter((s) => {
-          if (isSingleChar) return matchesSingleCharPrefix(s.name);
-          const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
-          return searchTerms.every((term) => key.includes(term));
-        })
-        .sort((a, b) => {
-          const ra = rankSearchMatch(q, a.name, a.location);
-          const rb = rankSearchMatch(q, b.name, b.location);
-          if (rb !== ra) return rb - ra;
-          return Number(b.impact || 0) - Number(a.impact || 0);
-        })
+      filterAndRankSearchSetters(settersList, q, searchTerms, isSingleChar)
         .slice(0, 5)
         .forEach((s) => {
           out.push({
@@ -1120,6 +977,7 @@ export const ASRGlobalSearch = React.memo(
         role="dialog"
         aria-modal="true"
         aria-label="Global search"
+        data-asr-no-page-zoom="true"
         className={cn(
           "fixed inset-0 flex items-start justify-center pt-[max(4rem,10vh)] sm:pt-[12vh] px-3 sm:px-6 pb-6 pointer-events-auto",
           Z_LAYERS.GLOBAL_SEARCH,

@@ -255,7 +255,7 @@ export const AnnotatorSidebar = React.memo(
                   e.stopPropagation();
                   setEditingLabelId(kf.id);
                 }}
-                className="h-7 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-semibold uppercase tracking-wide text-zinc-100 inline-flex items-center gap-1.5 truncate max-w-[132px] shrink-0 cursor-pointer"
+                className="h-7 px-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-xs font-semibold uppercase tracking-wide text-zinc-100 inline-flex items-center gap-1.5 overflow-hidden max-w-[132px] shrink-0 cursor-pointer"
               >
                 <span
                   className="w-1.5 h-1.5 rounded-full shrink-0"

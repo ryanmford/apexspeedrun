@@ -1135,11 +1135,11 @@ export const PlayerDetails = React.memo(
           type="button"
           onClick={handleTogglePin}
           aria-pressed={isPinned}
-          aria-label={isPinned ? "Unpin player" : "Pin player"}
+          aria-label={isPinned ? "Unpin profile" : "Pin profile"}
           title={
             isPinned
-              ? "Pinned across Home & Course Map (click to unpin)"
-              : "Pin player to track across Home & Course Map"
+              ? "Pinned Profile across Home & Course Map (click to unpin)"
+              : "Pin profile to track across Home & Course Map"
           }
           className={cn(
             "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",

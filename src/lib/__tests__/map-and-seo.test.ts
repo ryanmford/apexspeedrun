@@ -342,10 +342,19 @@ describe("URL safety & 7-provider video proof resolver", () => {
     );
     expect(swipeSrc).toContain("video, iframe, audio");
 
-    const mapViewSrc = fs.readFileSync(
+    const mapViewSrc = [
       path.join(root, "src", "components", "views", "MapCoursesView.tsx"),
-      "utf-8",
-    );
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "map",
+        "MobilePinPreviewCard.tsx",
+      ),
+    ]
+      .map((p) => fs.readFileSync(p, "utf-8"))
+      .join("\n");
     expect(mapViewSrc).not.toContain("{previewVideo && previewThumbUrl && (");
   });
 });
@@ -994,9 +1003,23 @@ describe("Robots, sitemap, real 404/noindex meta & OG byte-bounded cache", () =>
   });
 
   it("defines --safe-bottom in src/index.css so Mapbox mobile bottom-left calc() never fails", () => {
-    const css = fs.readFileSync(path.resolve(process.cwd(), "src", "index.css"), "utf-8");
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "src", "index.css"),
+      "utf-8",
+    );
+    const mapboxCss = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src",
+        "components",
+        "views",
+        "map",
+        "map-mapbox.css",
+      ),
+      "utf-8",
+    );
     expect(css).toContain("--safe-bottom: env(safe-area-inset-bottom, 0px)");
-    expect(css).toContain(
+    expect(mapboxCss).toContain(
       "bottom: var(--asr-mapbox-bottom-offset, calc(5rem + var(--safe-bottom)))",
     );
   });
@@ -1873,10 +1896,19 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(searchSrc).toContain('className="sm:[@media(pointer:fine)]:hidden"');
     expect(searchSrc).toContain('className="hidden sm:[@media(pointer:fine)]:inline"');
 
-    const mapSrc = fs.readFileSync(
+    const mapSrc = [
       path.join(root, "src", "components", "views", "MapCoursesView.tsx"),
-      "utf-8",
-    );
+      path.join(
+        root,
+        "src",
+        "components",
+        "views",
+        "map",
+        "MobilePinPreviewCard.tsx",
+      ),
+    ]
+      .map((p) => fs.readFileSync(p, "utf-8"))
+      .join("\n");
     expect(mapSrc).not.toContain("Filter courses with walkthrough video");
     expect(mapSrc).toContain("placeholder={`search ${courseCount} courses...`}");
     expect(mapSrc).toContain("NO MATCHING COURSES");
@@ -2118,9 +2150,11 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       ["src", "components", "views", "home", "OfTheDaySection.tsx"],
       ["src", "components", "views", "home", "RecentActivitySection.tsx"],
       ["src", "components", "views", "MapCoursesView.tsx"],
+      ["src", "components", "views", "map", "MobilePinPreviewCard.tsx"],
       ["src", "components", "views", "map", "StackedSpotPicker.tsx"],
       ["src", "components", "views", "map", "SessionQueuePanel.tsx"],
       ["src", "components", "common", "ASRSubmitModal.tsx"],
+      ["src", "components", "common", "submit", "SubmitCloseGuards.tsx"],
       ["src", "components", "common", "ASRVideoModal.tsx"],
       ["src", "lib", "asr-story-card.ts"],
     ]) {

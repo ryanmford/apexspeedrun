@@ -429,7 +429,7 @@ export function AnnotatorTopBar({
                     onBackToVideoLabHub();
                   }
                 }}
-                className="inline-flex items-center gap-1 font-display text-xs sm:text-base font-bold tracking-tight text-white truncate max-w-[96px] sm:max-w-none cursor-pointer hover:text-zinc-200 transition-colors"
+                className="inline-flex items-center gap-1 font-display text-xs sm:text-base font-bold tracking-tight text-white min-w-0 overflow-hidden max-w-[96px] sm:max-w-none cursor-pointer hover:text-zinc-200 transition-colors"
               >
                 <span className="truncate">
                   {onSelectVideoLabTool ? "Checkpoints" : "ASR Video Lab"}

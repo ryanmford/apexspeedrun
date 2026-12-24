@@ -496,7 +496,7 @@ export function PersonAutocompleteInput({
                         : "hover:bg-black/[0.03]",
                   )}
                 >
-                  <span className="min-w-0 inline-flex items-center gap-1.5 font-semibold text-xs sm:text-sm truncate">
+                  <span className="min-w-0 inline-flex items-center gap-1.5 font-semibold text-xs sm:text-sm overflow-hidden">
                     <Plus size={14} className="text-orange-500 shrink-0" />
                     <span className="truncate">Add &ldquo;{trimmedDraft}&rdquo;</span>
                   </span>

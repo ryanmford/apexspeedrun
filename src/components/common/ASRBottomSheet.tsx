@@ -363,6 +363,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
       >
         <button
           type="button"
+          data-asr-no-page-zoom="true"
           aria-label={
             (activeSnap ?? initialSnap) >= maxSnap - 0.05
               ? "Collapse course list"

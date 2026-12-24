@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   AlertCircle,
   ArrowRight,
@@ -14,9 +13,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { CONFIG, cn } from "../../../lib/asr-utils";
-import { Z_LAYERS } from "../../../lib/z-layers";
+import { LocalVideoLightbox } from "../LocalVideoLightbox";
 import {
   createTimeoutSignal,
   extractFirstUrlFromText,
@@ -82,7 +80,6 @@ export function VideoProofField({
   bodyTextCls,
 }: VideoProofFieldProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const previewPanelRef = useRef<HTMLDivElement | null>(null);
   const [showInlinePreview, setShowInlinePreview] = useState(false);
   const [editingTimestamp, setEditingTimestamp] = useState(false);
   const [isExpandingPreview, setIsExpandingPreview] = useState(false);
@@ -108,16 +105,6 @@ export function VideoProofField({
       setShowInlinePreview(false);
     }
   }, [localPreviewUrl]);
-
-  useModalBehavior(
-    Boolean(showInlinePreview && localPreviewUrl),
-    () => setShowInlinePreview(false),
-    previewPanelRef,
-    {
-      enableBackClose: true,
-      historySlotKind: "lightbox",
-    },
-  );
 
   const parsedStartSec = useMemo(
     () => parseMediaTimestampSeconds(startAtText),
@@ -223,54 +210,16 @@ export function VideoProofField({
     validation?.ok &&
     (validation.platform === "youtube" || validation.platform === "vimeo");
 
-  const localPreviewModal =
-    showInlinePreview && localPreviewUrl && typeof document !== "undefined"
-      ? createPortal(
-          <div
-            className={cn(
-              "fixed inset-0 flex items-center justify-center p-4 bg-black/85",
-              Z_LAYERS.CONFIRM_OVERLAY,
-            )}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Preview uploaded video"
-            onClick={() => setShowInlinePreview(false)}
-          >
-            <div
-              ref={previewPanelRef}
-              tabIndex={-1}
-              className="relative w-full max-w-lg rounded-2xl overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl outline-none"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/10">
-                <span className="font-mono text-xs font-black uppercase tracking-wider text-zinc-200 truncate">
-                  {uploadedFileName || uploadedClipMeta?.fileName || "Raw Video Preview"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowInlinePreview(false)}
-                  aria-label="Close video preview"
-                  className="min-w-[40px] min-h-[40px] -mr-1.5 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <video
-                src={localPreviewUrl}
-                controls
-                autoPlay
-                playsInline
-                className="w-full max-h-[70dvh] bg-black object-contain"
-              />
-            </div>
-          </div>,
-          document.body,
-        )
-      : null;
-
   return (
     <div className="space-y-1.5">
-      {localPreviewModal}
+      <LocalVideoLightbox
+        isOpen={Boolean(showInlinePreview && localPreviewUrl)}
+        src={localPreviewUrl}
+        title={
+          uploadedFileName || uploadedClipMeta?.fileName || "Raw Video Preview"
+        }
+        onClose={() => setShowInlinePreview(false)}
+      />
 
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={id} className={labelCls}>

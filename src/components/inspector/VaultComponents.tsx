@@ -93,13 +93,13 @@ export const TokenChip = React.memo(
 
     const content = (
       <>
-        <div className="w-full flex items-center justify-between gap-2">
+        <div className="w-full min-w-0 flex items-center justify-between gap-2">
           <span
             className={cn(
               isEmojiTitle
                 ? "text-sm leading-none tracking-normal"
-                : "text-[10px] font-black uppercase tracking-[0.14em]",
-              "text-zinc-500 truncate inline-flex items-center transition-colors",
+                : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.08em] sm:tracking-[0.14em]",
+              "block min-w-0 text-zinc-500 truncate transition-colors",
               hasHint &&
                 cn(
                   "pb-0.5 border-b border-dotted",

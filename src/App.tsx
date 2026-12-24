@@ -103,6 +103,7 @@ import {
   hasBlockingModalForSearch,
   subscribeModalStack,
 } from "./hooks/useModalBehavior";
+import { useTouchZoomPolicy } from "./hooks/useTouchZoomPolicy";
 import {
   preloadRouteChunk,
   scheduleIdleCoreChunkWarmup,
@@ -338,6 +339,7 @@ function MainAppContent({
 }) {
   // Initiate global data fetching inside GlobalErrorBoundary so boot errors never leave #root empty
   useFetchASRData();
+  useTouchZoomPolicy();
 
   const isLoading = useDataStore((s) => s.isLoading);
   const kpiStats = useDataStore((s) => s.kpiStats);
@@ -786,13 +788,15 @@ function MainAppContent({
     if (typeof document === "undefined") return;
     if (view === "courses") {
       document.documentElement.setAttribute("data-route-lock", "courses");
+    } else if (isVideoLabView) {
+      document.documentElement.setAttribute("data-route-lock", "lab");
     } else {
       document.documentElement.removeAttribute("data-route-lock");
     }
     return () => {
       document.documentElement.removeAttribute("data-route-lock");
     };
-  }, [view]);
+  }, [view, isVideoLabView]);
 
   useEffect(() => {
     if (view === "courses") {

@@ -17,7 +17,6 @@ import {
 import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
-  copyTextWithFallback,
   formatMediaTimestamp,
   isSafeHttpUrl,
   isSlowConnection,
@@ -26,9 +25,11 @@ import {
   shouldBypassVideoIframe,
 } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useShareAction } from "../../hooks/useShareAction";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 import { Z_LAYERS } from "../../lib/z-layers";
 import { OverlayBackdrop } from "./OverlayBackdrop";
+import { VideoPinchZoomStage } from "./VideoPinchZoomStage";
 
 const IFRAME_LOAD_TIMEOUT_MS = 6000;
 const FRAME_STEP_SECONDS = 1 / 30;
@@ -78,7 +79,12 @@ export const ASRVideoModal = () => {
   const [timedOut, setTimedOut] = useState(false);
   const [hasMediaError, setHasMediaError] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const {
+    status: copyLinkStatus,
+    reset: resetCopyLink,
+    triggerCopy: copyVideoLink,
+  } = useShareAction(2000);
+  const copiedLink = copyLinkStatus === "copied";
   const [replayNonce, setReplayNonce] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
@@ -98,18 +104,22 @@ export const ASRVideoModal = () => {
   const [isAuditOpen, setIsAuditOpen] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 640 : true,
   );
+  const [isVideoZoomed, setIsVideoZoomed] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const copyTimerRef = useRef<number | null>(null);
   const ytHandshakeTimersRef = useRef<number[]>([]);
   const hasYtTelemetryRef = useRef<boolean>(false);
   const ytTimeRef = useRef<number>(0);
   const ytDurationRef = useRef<number>(Infinity);
   const ytStepLockUntilRef = useRef<number>(0);
-  const queueSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const queueSwipeStartRef = useRef<{
+    x: number;
+    y: number;
+    multiTouch?: boolean;
+  } | null>(null);
   const loopSegmentRef = useRef(loopSegment);
   loopSegmentRef.current = loopSegment;
 
@@ -195,7 +205,7 @@ export const ASRVideoModal = () => {
       setTimedOut(false);
       setHasMediaError(false);
       setThumbFailed(false);
-      setCopiedLink(false);
+      resetCopyLink();
       setReplayNonce(0);
       setPlaybackRate(1);
       setPlayheadSec(0);
@@ -209,14 +219,11 @@ export const ASRVideoModal = () => {
       ytDurationRef.current = Infinity;
       ytStepLockUntilRef.current = 0;
     }
-  }, [playingVideoUrl, clearYouTubeHandshakeTimers]);
+  }, [playingVideoUrl, clearYouTubeHandshakeTimers, resetCopyLink]);
 
   useEffect(() => {
     return () => {
       clearYouTubeHandshakeTimers();
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
     };
   }, [clearYouTubeHandshakeTimers]);
 
@@ -688,17 +695,7 @@ export const ASRVideoModal = () => {
 
   const handleCopyVideoLink = async () => {
     if (!safeExternalUrl) return;
-    const ok = await copyTextWithFallback(safeExternalUrl);
-    if (ok) {
-      setCopiedLink(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedLink(false);
-        copyTimerRef.current = null;
-      }, 2000);
-    }
+    await copyVideoLink(safeExternalUrl);
   };
 
   let splitElapsedSec = 0;
@@ -790,6 +787,7 @@ export const ASRVideoModal = () => {
 
   return createPortal(
     <div
+      data-asr-no-page-zoom="true"
       className={cn(
         "fixed inset-0 flex items-center justify-center pointer-events-auto p-1.5 sm:p-4 lg:p-6",
         Z_LAYERS.VIDEO_MODAL,
@@ -891,7 +889,7 @@ export const ASRVideoModal = () => {
         {/* Media Viewport — always maximized flex-1 stage inside .asr-video-modal-h */}
         {showEmbed && embedSpec ? (
           <>
-            <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
+            <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden touch-none">
               {isLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80 overflow-hidden">
                   {showThumbPreview && thumbUrl && (
@@ -942,54 +940,60 @@ export const ASRVideoModal = () => {
               )}
 
               {embedSpec.kind === "video" ? (
-                <video
-                  key={`${embedSpec.src}#r=${replayNonce}`}
-                  ref={videoRef}
-                  src={embedSpec.src}
-                  controls
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                  onLoadedMetadata={(e) => {
-                    const { videoWidth, videoHeight } = e.currentTarget;
-                    if (videoWidth > 0 && videoHeight > 0) {
-                      setDetectedVideoLayout(
-                        videoHeight > videoWidth ? "portrait" : "landscape",
-                      );
-                    }
-                  }}
-                  onLoadedData={(e) => {
-                    setIsLoading(false);
-                    e.currentTarget.playbackRate = playbackRate;
-                  }}
-                  onCanPlay={() => setIsLoading(false)}
-                  onTimeUpdate={(e) => {
-                    const current = e.currentTarget.currentTime;
-                    const activeLoop = loopSegmentRef.current;
-                    if (
-                      activeLoop &&
-                      activeLoop.endSec !== null &&
-                      activeLoop.endSec > activeLoop.startSec + 0.05 &&
-                      current >= activeLoop.endSec
-                    ) {
-                      e.currentTarget.currentTime = activeLoop.startSec;
-                      setPlayheadSec(activeLoop.startSec);
-                      if (e.currentTarget.paused) {
-                        void e.currentTarget.play().catch(() => {});
+                <VideoPinchZoomStage
+                  resetKey={`${embedSpec.src}#r=${replayNonce}`}
+                  onZoomChange={setIsVideoZoomed}
+                  className="w-full h-full flex items-center justify-center"
+                >
+                  <video
+                    key={`${embedSpec.src}#r=${replayNonce}`}
+                    ref={videoRef}
+                    src={embedSpec.src}
+                    controls
+                    autoPlay
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={(e) => {
+                      const { videoWidth, videoHeight } = e.currentTarget;
+                      if (videoWidth > 0 && videoHeight > 0) {
+                        setDetectedVideoLayout(
+                          videoHeight > videoWidth ? "portrait" : "landscape",
+                        );
                       }
-                      return;
-                    }
-                    setPlayheadSec(current);
-                  }}
-                  onError={() => {
-                    setIsLoading(false);
-                    setHasMediaError(true);
-                  }}
-                  className={cn(
-                    "w-full h-full object-contain bg-black transition-opacity duration-300",
-                    isLoading ? "opacity-0" : "opacity-100",
-                  )}
-                />
+                    }}
+                    onLoadedData={(e) => {
+                      setIsLoading(false);
+                      e.currentTarget.playbackRate = playbackRate;
+                    }}
+                    onCanPlay={() => setIsLoading(false)}
+                    onTimeUpdate={(e) => {
+                      const current = e.currentTarget.currentTime;
+                      const activeLoop = loopSegmentRef.current;
+                      if (
+                        activeLoop &&
+                        activeLoop.endSec !== null &&
+                        activeLoop.endSec > activeLoop.startSec + 0.05 &&
+                        current >= activeLoop.endSec
+                      ) {
+                        e.currentTarget.currentTime = activeLoop.startSec;
+                        setPlayheadSec(activeLoop.startSec);
+                        if (e.currentTarget.paused) {
+                          void e.currentTarget.play().catch(() => {});
+                        }
+                        return;
+                      }
+                      setPlayheadSec(current);
+                    }}
+                    onError={() => {
+                      setIsLoading(false);
+                      setHasMediaError(true);
+                    }}
+                    className={cn(
+                      "w-full h-full object-contain bg-black transition-opacity duration-300",
+                      isLoading ? "opacity-0" : "opacity-100",
+                    )}
+                  />
+                </VideoPinchZoomStage>
               ) : (
                 <iframe
                   ref={iframeRef}
@@ -1373,21 +1377,31 @@ export const ASRVideoModal = () => {
         {hasQueue && (
           <div
             onTouchStart={(e) => {
+              if (isVideoZoomed || e.touches.length !== 1) {
+                queueSwipeStartRef.current = null;
+                return;
+              }
               const t = e.touches[0];
               if (t) queueSwipeStartRef.current = { x: t.clientX, y: t.clientY };
+            }}
+            onTouchMove={(e) => {
+              if (queueSwipeStartRef.current && (isVideoZoomed || e.touches.length > 1)) {
+                queueSwipeStartRef.current.multiTouch = true;
+              }
             }}
             onTouchEnd={(e) => {
               const start = queueSwipeStartRef.current;
               queueSwipeStartRef.current = null;
+              if (isVideoZoomed || !start || start.multiTouch) return;
               const t = e.changedTouches[0];
-              if (!start || !t) return;
+              if (!t) return;
               const dx = t.clientX - start.x;
               const dy = t.clientY - start.y;
               if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
                 stepVideoQueue(dx < 0 ? 1 : -1);
               }
             }}
-            className="shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-3.5 py-1 border-t border-white/10 bg-zinc-950/95 pb-[max(0.25rem,env(safe-area-inset-bottom,0px))] sm:pb-1 touch-pan-y select-none"
+            className="shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-3.5 py-1 border-t border-white/10 bg-zinc-950/95 pb-[max(0.25rem,env(safe-area-inset-bottom,0px))] sm:pb-1 touch-none select-none"
           >
             <button
               type="button"

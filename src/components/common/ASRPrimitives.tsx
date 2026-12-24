@@ -351,8 +351,8 @@ export const CompactKpiStrip = React.memo(
                   className={cn(
                     isEmojiOnly
                       ? "text-[13px] leading-none tracking-normal"
-                      : "text-[10px] font-black uppercase tracking-[0.14em] leading-none",
-                    "inline-flex items-center truncate max-w-full transition-colors",
+                      : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.08em] sm:tracking-[0.14em] leading-none",
+                    "block truncate max-w-full transition-colors",
                     item.active
                       ? "text-orange-500"
                       : hasAction
@@ -434,7 +434,7 @@ export const CompactKpiStrip = React.memo(
                   aria-pressed={hasAction ? Boolean(item.active) : undefined}
                   aria-expanded={hasHint ? isHintOpen : undefined}
                   className={cn(
-                    "group relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
+                    "group relative min-w-0 flex flex-col items-center justify-center py-3 px-1 sm:px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 cursor-pointer",
                     isSelected
                       ? isDark
                         ? "bg-white/[0.04]"
@@ -452,7 +452,7 @@ export const CompactKpiStrip = React.memo(
             return (
               <div
                 key={item.label}
-                className="relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px]"
+                className="relative min-w-0 flex flex-col items-center justify-center py-3 px-1 sm:px-2 min-h-[58px]"
               >
                 {inner}
               </div>
@@ -917,21 +917,21 @@ export function InspectorSegmentedControl<T extends string>({
               options.length >= 5 && fullWidth
                 ? "px-1.5 sm:px-3"
                 : fullWidth
-                  ? "px-2.5 sm:px-3"
-                  : "px-2 sm:px-3",
+                  ? "px-2 sm:px-3"
+                  : "px-1.5 sm:px-3",
               isBrand
                 ? "h-[44px] sm:h-[40px] rounded-xl font-mono text-[11px] sm:text-xs font-black uppercase tracking-[0.14em]"
                 : cn(
                     size === "sm"
                       ? "h-[44px] sm:h-[30px]"
                       : "h-[44px] sm:h-[36px]",
-                    "rounded-[10px] text-[10px] font-black uppercase tracking-wider",
+                    "rounded-[10px] text-[9.5px] sm:text-[10px] font-black uppercase tracking-wide sm:tracking-wider",
                   ),
               !fullWidth &&
                 (size === "sm"
-                  ? "min-w-[38px] sm:min-w-[32px]"
+                  ? "min-w-[36px] sm:min-w-[32px]"
                   : "min-w-[44px] sm:min-w-[36px]"),
-              "flex items-center justify-center transition-[background-color,color,box-shadow] duration-150 cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
+              "flex items-center justify-center overflow-hidden transition-[background-color,color,box-shadow] duration-150 cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
               fullWidth && "flex-1 min-w-0",
               isActive
                 ? isBrand
@@ -954,7 +954,11 @@ export function InspectorSegmentedControl<T extends string>({
                     : "text-zinc-600 hover:text-zinc-950",
             )}
           >
-            {opt.label}
+            {typeof opt.label === "string" || typeof opt.label === "number" ? (
+              <span className="block truncate max-w-full">{opt.label}</span>
+            ) : (
+              opt.label
+            )}
           </button>
         );
       })}
@@ -1150,13 +1154,13 @@ export const InspectorSpecGrid = React.memo(
       const isEmojiOnly =
         item.label.trim() === "🔥" || item.label.trim() === "🪙";
       return (
-        <span className="inline-flex items-center max-w-full">
+        <span className="inline-flex items-center min-w-0 max-w-full">
           <span
             className={cn(
               isEmojiOnly
                 ? "text-[13px] leading-none tracking-normal"
-                : "text-[10px] font-black uppercase tracking-[0.14em]",
-              "text-zinc-500 truncate transition-colors",
+                : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.08em] sm:tracking-[0.14em] leading-snug",
+              "block text-zinc-500 truncate transition-colors",
               item.hint &&
                 cn(
                   "pb-0.5 border-b border-dotted",

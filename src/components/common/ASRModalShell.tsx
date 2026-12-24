@@ -184,6 +184,7 @@ export const ASRModalShell = ({
         {/* Mobile grab bar */}
         <div
           data-swipe-handle="true"
+          data-asr-no-page-zoom="true"
           className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0 touch-none"
         >
           <div
@@ -197,6 +198,7 @@ export const ASRModalShell = ({
         {!hideHeader && (
           <div
             data-swipe-handle="true"
+            data-asr-no-page-zoom="true"
             className={cn(
               "flex items-center justify-between gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 border-b shrink-0 max-sm:touch-none",
               theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",

@@ -1662,6 +1662,53 @@ export const copyTextWithFallback = async (
   return copyTextSyncExecCommand(text);
 };
 
+export type ShareOrCopyOutcome = "shared" | "copied" | "cancelled" | "failed";
+
+export const shareOrCopyUrl = async (params: {
+  url: string;
+  title?: string;
+  text?: string;
+  copyText?: string;
+  coarsePointerOnly?: boolean;
+}): Promise<ShareOrCopyOutcome> => {
+  const {
+    url,
+    title,
+    text,
+    copyText,
+    coarsePointerOnly = true,
+  } = params;
+
+  const canUseNativeShare =
+    typeof navigator !== "undefined" &&
+    typeof navigator.share === "function" &&
+    (!coarsePointerOnly || isCoarsePointerDevice());
+
+  if (canUseNativeShare) {
+    try {
+      await navigator.share({
+        ...(title ? { title } : {}),
+        ...(text ? { text } : {}),
+        url,
+      });
+      return "shared";
+    } catch (err) {
+      if (
+        (err instanceof Error && err.name === "AbortError") ||
+        (typeof DOMException !== "undefined" &&
+          err instanceof DOMException &&
+          err.name === "AbortError")
+      ) {
+        return "cancelled";
+      }
+      // Fall through to clipboard copy when Web Share fails for non-abort reasons
+    }
+  }
+
+  const ok = await copyTextWithFallback(copyText || url);
+  return ok ? "copied" : "failed";
+};
+
 interface NetworkInformationLike {
   saveData?: boolean;
   effectiveType?: string;

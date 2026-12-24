@@ -2726,7 +2726,7 @@ export const CourseDetails = React.memo(
                         : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-zinc-900/30 hover:text-zinc-950",
                     )}
                   >
-                    <span className="inline-flex items-center gap-2 truncate">
+                    <span className="inline-flex items-center gap-2 min-w-0 overflow-hidden">
                       <Globe
                         size={14}
                         className={cn(

@@ -322,7 +322,7 @@ export const ASRLocationsCard = React.memo(
                       )}
                     >
                       <div className="min-w-0 flex flex-col">
-                        <span className="text-[11px] font-black uppercase tracking-tight truncate flex items-center gap-1">
+                        <span className="text-[11px] font-black uppercase tracking-tight min-w-0 overflow-hidden flex items-center gap-1">
                           <MapPin size={10} className="shrink-0 opacity-60" />
                           <span className="truncate">{c.city}</span>
                         </span>

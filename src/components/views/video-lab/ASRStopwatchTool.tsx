@@ -1372,7 +1372,7 @@ export function ASRStopwatchTool({
                     courseName: sessionClip.courseName,
                   })
                 }
-                className="min-h-[38px] px-3.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors truncate max-w-full cursor-pointer shrink-0"
+                className="min-h-[38px] px-3.5 rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-2 transition-colors min-w-0 overflow-hidden max-w-full cursor-pointer shrink-0"
               >
                 <span className="truncate">Use {sessionClip.filename}</span>
               </button>

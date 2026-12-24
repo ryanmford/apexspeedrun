@@ -3166,7 +3166,7 @@ export function ASRCompareTool({
       {/* Readable DOM Codec Error Alert Banner */}
       {firstVisibleErrorIdx >= 0 && (
         <div className="px-2.5 py-1.5 border-t border-red-500/30 bg-red-950/50 flex items-center justify-between gap-2 text-xs text-red-200 shrink-0">
-          <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+          <span className="inline-flex items-center gap-1.5 min-w-0 overflow-hidden">
             <AlertTriangle size={14} className="text-red-400 shrink-0" />
             <span className="truncate">
               {slots[firstVisibleErrorIdx]?.label}:{" "}
@@ -3526,7 +3526,7 @@ export function ASRCompareTool({
                             finishSec: sessionClip.stopSec,
                           })
                         }
-                        className="h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1 max-w-[110px] sm:max-w-[160px] truncate cursor-pointer"
+                        className="h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1 max-w-[110px] sm:max-w-[160px] overflow-hidden cursor-pointer"
                       >
                         <span className="truncate">
                           Use {sessionClip.filename}

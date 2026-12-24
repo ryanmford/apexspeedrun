@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
+import "./views/map/map-mapbox.css";
 import {
   Plus,
   Minus,
@@ -1985,6 +1986,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     return (
       <div
         id="asr-map-container"
+        data-asr-no-page-zoom="true"
         className={cn(
           "relative w-full h-full overflow-hidden shadow-2xl transition-colors duration-500",
           isSidebarOpen && "asr-map-sidebar-open",

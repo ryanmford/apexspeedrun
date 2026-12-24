@@ -826,7 +826,10 @@ export function CoursePinPicker({
 
         {searchInputNode}
 
-        <div className="relative rounded-xl overflow-hidden border border-orange-500/35">
+        <div
+          data-asr-no-page-zoom="true"
+          className="relative rounded-xl overflow-hidden border border-orange-500/35"
+        >
           <div
             ref={mapContainerRef}
             className="asr-mapbox-map w-full h-44 sm:h-52 bg-zinc-900 touch-none"
@@ -952,7 +955,7 @@ export function CoursePinPicker({
               : "bg-emerald-50 border-emerald-300 text-zinc-900",
           )}
         >
-          <span className="min-w-0 inline-flex items-center gap-1.5 font-mono text-[11px] font-bold truncate tabular-nums">
+          <span className="min-w-0 inline-flex items-center gap-1.5 font-mono text-[11px] font-bold overflow-hidden tabular-nums">
             <MapPin size={13} className="text-emerald-500 shrink-0" />
             <span className="truncate">{parsedCoords.formatted}</span>
           </span>
@@ -990,7 +993,7 @@ export function CoursePinPicker({
         <p
           role="status"
           className={cn(
-            "text-[11px] leading-snug px-0.5 flex items-center gap-1.5 truncate",
+            "text-[11px] leading-snug px-0.5 flex items-center gap-1.5 min-w-0 overflow-hidden",
             bodyTextCls,
           )}
         >
@@ -1034,7 +1037,7 @@ export function CoursePinPicker({
             type="button"
             onClick={() => setShowRawCoordsInput(true)}
             className={cn(
-              "min-h-[42px] px-2.5 rounded-xl border font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 truncate",
+              "min-h-[42px] px-2.5 rounded-xl border font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 min-w-0 overflow-hidden",
               isDark
                 ? "bg-zinc-900/60 border-white/[0.08] text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900"
                 : "bg-zinc-100/70 border-black/[0.08] text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/70",

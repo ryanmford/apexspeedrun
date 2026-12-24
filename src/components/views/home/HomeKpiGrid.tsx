@@ -131,7 +131,7 @@ export const HomeKpiGrid = React.memo(
                   className="flex flex-col gap-2 text-left rounded-xl p-3 min-h-[56px] justify-center border border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/70 dark:bg-white/[0.02] hover:bg-zinc-100/80 dark:hover:bg-white/[0.05] hover:border-black/[0.14] dark:hover:border-white/[0.14] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
                   <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono tabular-nums w-full">
-                    <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 truncate">
+                    <span className="flex items-center gap-1 min-w-0 overflow-hidden font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
                       {m.icon}
                       <span className="truncate">{m.label}</span>
                     </span>

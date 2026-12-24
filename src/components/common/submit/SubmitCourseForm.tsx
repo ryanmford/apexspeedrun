@@ -514,7 +514,7 @@ export function SubmitCourseForm({
               : "bg-orange-50 border-orange-200 text-orange-900",
           )}
         >
-          <span className="inline-flex items-center gap-1.5 truncate">
+          <span className="inline-flex items-center gap-1.5 min-w-0 overflow-hidden">
             <Loader2 size={12} className="animate-spin text-orange-500 shrink-0" />
             <span className="truncate">
               Uploading{uploadProgressPct !== null ? ` · ${uploadProgressPct}%` : ""}
@@ -540,7 +540,7 @@ export function SubmitCourseForm({
               : "bg-amber-50 border-amber-300 text-amber-950",
           )}
         >
-          <span className="inline-flex items-center gap-1.5 truncate">
+          <span className="inline-flex items-center gap-1.5 min-w-0 overflow-hidden">
             <AlertCircle size={13} className="text-amber-500 shrink-0" />
             <span className="truncate font-medium">
               Step 1 video needed — re-attach your clip
@@ -841,7 +841,7 @@ export function SubmitCourseForm({
               <div className="flex items-center justify-between gap-2">
                 <span className={labelCls}>Start-Block Pin &amp; City</span>
                 {gpsAutoFromClip && parsedCoords && (
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-500 inline-flex items-center gap-1 truncate">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-500 inline-flex items-center gap-1 min-w-0 overflow-hidden">
                     <Check size={11} strokeWidth={2.5} className="shrink-0" />
                     <span className="truncate">Auto-pinned from clip GPS</span>
                   </span>

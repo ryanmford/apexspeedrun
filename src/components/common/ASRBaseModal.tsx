@@ -11,13 +11,9 @@ import {
   Link2,
   Loader2,
 } from "lucide-react";
-import {
-  cn,
-  copyTextWithFallback,
-  getCombinedFlags,
-  isCoarsePointerDevice,
-} from "../../lib/asr-utils";
+import { cn, getCombinedFlags } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useShareAction } from "../../hooks/useShareAction";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 import { Z_LAYERS, scrollInstantTo } from "../../lib/z-layers";
 import { OverlayBackdrop } from "./OverlayBackdrop";
@@ -101,9 +97,7 @@ export const ASRBaseModal = React.memo(
     const shareMenuContainerRef = useRef<HTMLDivElement>(null);
     const historyScrollPositions = useRef<Record<string, number>>({});
     const prevRouteKeyRef = useRef<string | null>(null);
-    const [shareFeedback, setShareFeedback] = useState<
-      "copied" | "shared" | null
-    >(null);
+    const { status: shareStatus, triggerShare } = useShareAction(2000);
     const [isScrolled, setIsScrolled] = useState(false);
     const [headerActionsNode, setHeaderActionsNode] =
       useState<HTMLDivElement | null>(null);
@@ -129,13 +123,6 @@ export const ASRBaseModal = React.memo(
       dismissVelocityPxPerMs: 0.45,
       onDismiss: onClose,
     });
-
-    useEffect(() => {
-      if (shareFeedback) {
-        const t = window.setTimeout(() => setShareFeedback(null), 2000);
-        return () => window.clearTimeout(t);
-      }
-    }, [shareFeedback]);
 
     useEffect(() => {
       if (!isOpen) {
@@ -243,29 +230,11 @@ export const ASRBaseModal = React.memo(
     }, [routeKey, isOpen]);
 
     const handleShare = async () => {
-      const url = window.location.href;
-      if (
-        typeof navigator !== "undefined" &&
-        isCoarsePointerDevice() &&
-        typeof navigator.share === "function"
-      ) {
-        try {
-          await navigator.share({
-            title: title ? `${title} | Apex Speed Run` : "Apex Speed Run",
-            url,
-          });
-          setShareFeedback("shared");
-          return;
-        } catch (err) {
-          // User explicitly dismissed native share sheet — do not falsely flash "Link Copied"
-          if (err instanceof Error && err.name === "AbortError") {
-            return;
-          }
-          // Native share unsupported/failed; fall back to clipboard
-        }
-      }
-      const ok = await copyTextWithFallback(url);
-      if (ok) setShareFeedback("copied");
+      await triggerShare({
+        url: window.location.href,
+        title: title ? `${title} | Apex Speed Run` : "Apex Speed Run",
+        coarsePointerOnly: true,
+      });
     };
 
     if (!isOpen) return null;
@@ -277,9 +246,9 @@ export const ASRBaseModal = React.memo(
         ? "Story Shared"
         : storyStatus === "saved"
           ? "Story Saved"
-          : shareFeedback === "shared"
+          : shareStatus === "shared"
             ? "Shared"
-            : shareFeedback === "copied"
+            : shareStatus === "copied"
               ? "Link Copied"
               : null;
 
@@ -311,6 +280,7 @@ export const ASRBaseModal = React.memo(
           {/* Mobile Swipe Handle + Sticky Modal Header */}
           <div
             data-swipe-handle="true"
+            data-asr-no-page-zoom="true"
             className={cn(
               "sticky top-0 z-50 px-3 sm:px-4 pb-2.5 flex flex-col border-b sm:backdrop-blur-sm pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 transition-shadow duration-200 max-sm:touch-none",
               isDark
@@ -522,7 +492,8 @@ export const ASRBaseModal = React.memo(
                         size={18}
                         className="animate-spin text-orange-500"
                       />
-                    ) : shareFeedback ||
+                    ) : shareStatus === "copied" ||
+                      shareStatus === "shared" ||
                       storyStatus === "shared" ||
                       storyStatus === "saved" ? (
                       <Check

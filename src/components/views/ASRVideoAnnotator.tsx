@@ -3123,7 +3123,10 @@ export function ASRVideoAnnotator(props: {
     duration > 0 ? Math.max(0, Math.min(100, (resolvedTrim.endSec / duration) * 100)) : 100;
 
   return (
-    <div className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]">
+    <div
+      data-asr-no-page-zoom="true"
+      className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]"
+    >
       <AnnotatorTopBar
         onBackToVideoLabHub={props.onBackToVideoLabHub} onSelectVideoLabTool={props.onSelectVideoLabTool}
         courseName={courseName} setCourseName={setCourseName} courseOptions={courseOptions}

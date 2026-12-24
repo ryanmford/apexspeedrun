@@ -131,7 +131,7 @@ export function VideoLabHeader({
                   onSelectTool("hub");
                 }
               }}
-              className="inline-flex items-center gap-1 font-display text-sm sm:text-base font-bold tracking-tight text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
+              className="inline-flex items-center gap-1 font-display text-sm sm:text-base font-bold tracking-tight text-white min-w-0 overflow-hidden cursor-pointer hover:text-zinc-200 transition-colors"
             >
               <span className="truncate">{activeToolLabel}</span>
               {canOpenToolSwitcher && (
