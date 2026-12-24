@@ -26,6 +26,7 @@ import {
   validatePrerenderSnapshot,
   type CompactSnapshotWire,
 } from "../src/lib/asr-snapshot.ts";
+import { assertSnapshotIntegrity } from "../src/lib/snapshot-integrity.ts";
 import {
   injectMetaTags,
   injectHomeHeroPreload,
@@ -298,6 +299,12 @@ async function run() {
   if (!snapshotCheck.valid) {
     throw new Error(
       `[prerender] Aborting build before modifying dist/ — ${snapshotCheck.reason}`,
+    );
+  }
+  const integrityReport = assertSnapshotIntegrity(data, "prerender");
+  if (integrityReport.warnings.length > 0) {
+    console.warn(
+      `[prerender] Snapshot integrity warnings (${integrityReport.warnings.length}): ${integrityReport.warnings.slice(0, 5).join(" | ")}${integrityReport.warnings.length > 5 ? ` (+${integrityReport.warnings.length - 5} more)` : ""}`,
     );
   }
 

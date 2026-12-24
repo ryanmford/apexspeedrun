@@ -194,12 +194,17 @@ export function hasBlockingModalForSearch(): boolean {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export type ModalHistorySlotKind = "shell" | "video" | "inspector";
+export type ModalHistorySlotKind =
+  | "shell"
+  | "video"
+  | "inspector"
+  | "lightbox";
 
 const HISTORY_SLOT_STATE_KEYS: Record<ModalHistorySlotKind, string> = {
   shell: "__asrModalToken",
   video: "__asrVideoModalToken",
   inspector: "__asrInspectorModalToken",
+  lightbox: "__asrLightboxModalToken",
 };
 
 let modalTokenSeq = 0;
@@ -209,6 +214,7 @@ const pendingReleasedTokenByKind: Record<ModalHistorySlotKind, string | null> = 
   shell: null,
   video: null,
   inspector: null,
+  lightbox: null,
 };
 
 function readHistoryToken(stateKey: string): string | null {
@@ -229,7 +235,7 @@ export function consumeModalHistorySlotForNavigation(
   const state = window.history.state as Record<string, unknown>;
   const kindsToCheck: ModalHistorySlotKind[] = kind
     ? [kind]
-    : ["video", "shell", "inspector"];
+    : ["lightbox", "video", "shell", "inspector"];
 
   let consumed = false;
   for (const k of kindsToCheck) {
@@ -372,6 +378,10 @@ export function useModalBehavior(
           typeof st === "object" &&
           (st as Record<string, unknown>).__asrColdEntryBase === true;
         if (isBase && isTopModal(id)) {
+          if (preventDismissRef.current) {
+            onPreventedDismissRef.current?.();
+            return;
+          }
           closedViaPopState = true;
           onCloseRef.current();
         }

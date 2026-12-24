@@ -700,6 +700,108 @@ export function cancelPrefetchCourseDetail(slugOrName: string): void {
   }
 }
 
+let promoteFullInFlightPromise: Promise<boolean> | null = null;
+
+/**
+ * Immediately promotes a cold-start `"directory"` snapshot to the `"full"` snapshot
+ * (without waiting for the idle background timer) when a feature requires complete
+ * cross-course leaderboards or season-scoped performances (e.g., `2026` H2H or Time Simulator).
+ */
+export function promoteToFullSnapshot(): Promise<boolean> {
+  if (useDataStore.getState().snapshotKind === "full") {
+    return Promise.resolve(true);
+  }
+  if (promoteFullInFlightPromise) {
+    return promoteFullInFlightPromise;
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return Promise.resolve(false);
+  }
+
+  const ETAG_KEY = `${CONFIG.SNAPSHOT_KEY}_etag`;
+  const task = (async () => {
+    try {
+      if (!snapshotEndpointUnavailable) {
+        try {
+          const snapRes = await fetch(
+            `/api/snapshot?v=${encodeURIComponent(CONFIG.SNAPSHOT_KEY)}`,
+            { headers: { Accept: "application/json" }, cache: "no-cache" },
+          );
+          const ct = snapRes.headers.get("content-type") || "";
+          if (snapRes.ok && ct.includes("application/json")) {
+            const payload = (await snapRes.json()) as
+              | CompactSnapshotWire
+              | ComputedASRState;
+            if (payload && Array.isArray(payload.masterCourseList)) {
+              const nextEtag = snapRes.headers.get("etag");
+              const hydrated = hydrateSnapshot(payload);
+              useDataStore.getState().setData({
+                ...hydrated,
+                snapshotKind: "full",
+                isLoading: false,
+              });
+              useDataStore
+                .getState()
+                .setFetchStatus({ isLoading: false, isSyncing: false, hasError: false });
+              idbSet(CONFIG.SNAPSHOT_KEY, payload).catch(() => {});
+              if (nextEtag) {
+                idbSet(ETAG_KEY, nextEtag).catch(() => {});
+                try {
+                  localStorage.setItem(ETAG_HINT_STORAGE_KEY, nextEtag);
+                } catch {
+                  // ignore quota errors
+                }
+              }
+              return true;
+            }
+          } else if (snapRes.status === 404 || !ct.includes("application/json")) {
+            snapshotEndpointUnavailable = true;
+          }
+        } catch {
+          // Fall through to static snapshot fallback
+        }
+      }
+
+      if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
+        try {
+          const staticRes = await fetch(
+            `${getNormalizedBaseUrl()}snapshot.json`,
+            { headers: { Accept: "application/json" }, cache: "default" },
+          );
+          const staticCt = staticRes.headers.get("content-type") || "";
+          if (staticRes.ok && staticCt.includes("application/json")) {
+            const staticPayload = (await staticRes.json()) as
+              | CompactSnapshotWire
+              | ComputedASRState;
+            if (staticPayload && Array.isArray(staticPayload.masterCourseList)) {
+              const hydrated = hydrateSnapshot(staticPayload);
+              useDataStore.getState().setData({
+                ...hydrated,
+                snapshotKind: "full",
+                isLoading: false,
+              });
+              useDataStore
+                .getState()
+                .setFetchStatus({ isLoading: false, isSyncing: false, hasError: false });
+              idbSet(CONFIG.SNAPSHOT_KEY, staticPayload).catch(() => {});
+              return true;
+            }
+          }
+        } catch {
+          // Ignore static fetch errors
+        }
+      }
+
+      return useDataStore.getState().snapshotKind === "full";
+    } finally {
+      promoteFullInFlightPromise = null;
+    }
+  })();
+
+  promoteFullInFlightPromise = task;
+  return task;
+}
+
 export const useFetchASRData = () => {
   const setData = useDataStore((s) => s.setData);
   const setFetchStatus = useDataStore((s) => s.setFetchStatus);

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { MapPin, Trophy } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import { preloadRouteChunk } from "../../../lib/route-preload";
+import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 
 interface HeroVideoEntry {
@@ -29,6 +30,30 @@ const HERO_VIDEO_ENTRIES: HeroVideoEntry[] = [
 const HERO_CROSSFADE_MS = 320;
 const HERO_CROSSFADE_LEAD_S = 0.35;
 
+function primeMutedInlineVideo(el: HTMLVideoElement | null): void {
+  if (!el) return;
+  el.defaultMuted = true;
+  el.muted = true;
+  el.playsInline = true;
+  el.setAttribute("muted", "");
+  el.setAttribute("playsinline", "");
+  el.setAttribute("webkit-playsinline", "");
+}
+
+function computeShouldSuppressHeroVideo(): boolean {
+  if (typeof window === "undefined") return false;
+  const reduced = Boolean(
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+  );
+  const nav = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  const conn = nav?.connection;
+  const isVerySlow2G =
+    conn?.effectiveType === "slow-2g" || conn?.effectiveType === "2g";
+  return reduced || Boolean(conn?.saveData) || isVerySlow2G;
+}
+
 interface HomeHeroProps {
   theme: "light" | "dark";
   onGetStarted: () => void;
@@ -38,6 +63,7 @@ export const HomeHero = React.memo(
   ({ theme, onGetStarted }: HomeHeroProps) => {
     const navigate = useNavigate();
     const kpiStats = useDataStore((s) => s.kpiStats);
+    const isVideoModalOpen = useAppStore((s) => Boolean(s.playingVideoUrl));
     const [failedSources, setFailedSources] = React.useState<string[]>([]);
 
     const initialIdx = React.useMemo(() => {
@@ -99,21 +125,9 @@ export const HomeHero = React.memo(
     ]);
     const [hasFirstFrame, setHasFirstFrame] = React.useState(false);
     const [videoHydrated, setVideoHydrated] = React.useState(false);
-    const [shouldSuppressVideo, setShouldSuppressVideo] = React.useState<boolean>(() => {
-      if (typeof window === "undefined") return false;
-      const reduced = Boolean(
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
-      );
-      const nav = navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
-      };
-      const conn = nav?.connection;
-      const isSlowCellular =
-        conn?.effectiveType === "slow-2g" ||
-        conn?.effectiveType === "2g" ||
-        conn?.effectiveType === "3g";
-      return reduced || Boolean(conn?.saveData) || isSlowCellular;
-    });
+    const [shouldSuppressVideo, setShouldSuppressVideo] = React.useState<boolean>(
+      computeShouldSuppressHeroVideo,
+    );
 
     // Defer downloading 2.9–4.5MB hero MP4s until after initial LCP poster & snapshot-directory paint
     React.useEffect(() => {
@@ -140,11 +154,23 @@ export const HomeHero = React.memo(
       };
     }, [shouldSuppressVideo]);
 
-    const slot0Ref = React.useRef<HTMLVideoElement>(null);
-    const slot1Ref = React.useRef<HTMLVideoElement>(null);
+    const slot0Ref = React.useRef<HTMLVideoElement | null>(null);
+    const slot1Ref = React.useRef<HTMLVideoElement | null>(null);
+    const setSlot0Node = React.useCallback((el: HTMLVideoElement | null) => {
+      slot0Ref.current = el;
+      primeMutedInlineVideo(el);
+    }, []);
+    const setSlot1Node = React.useCallback((el: HTMLVideoElement | null) => {
+      slot1Ref.current = el;
+      primeMutedInlineVideo(el);
+    }, []);
+
     const heroContainerRef = React.useRef<HTMLDivElement>(null);
     const isHeroVisibleRef = React.useRef(true);
     const reducedMotionRef = React.useRef(shouldSuppressVideo);
+    reducedMotionRef.current = shouldSuppressVideo;
+    const isVideoModalOpenRef = React.useRef(isVideoModalOpen);
+    isVideoModalOpenRef.current = isVideoModalOpen;
     const isTransitioningRef = React.useRef(false);
     const pendingTimersRef = React.useRef<Set<number>>(new Set());
     const activeSlotRef = React.useRef<0 | 1>(0);
@@ -253,9 +279,13 @@ export const HomeHero = React.memo(
           pendingTimersRef.current.add(swapTimer);
         };
 
-        if (nextVideo && !reducedMotionRef.current && isHeroVisibleRef.current) {
-          nextVideo.defaultMuted = true;
-          nextVideo.muted = true;
+        if (
+          nextVideo &&
+          !reducedMotionRef.current &&
+          !isVideoModalOpenRef.current &&
+          isHeroVisibleRef.current
+        ) {
+          primeMutedInlineVideo(nextVideo);
           try {
             if (nextVideo.currentTime > 0.1) nextVideo.currentTime = 0;
           } catch {
@@ -302,26 +332,31 @@ export const HomeHero = React.memo(
 
     const activeSrc = activeSlot === 0 ? slot0Media?.src : slot1Media?.src;
 
-    // Kick off initial active video when source resolves
+    // Kick off active video whenever videoHydrated flips true, activeSlot changes, or ASRVideoModal closes
     React.useEffect(() => {
-      const mq =
-        typeof window !== "undefined" && window.matchMedia
-          ? window.matchMedia("(prefers-reduced-motion: reduce)")
-          : null;
-      reducedMotionRef.current = Boolean(mq?.matches);
-
+      if (!videoHydrated || shouldSuppressVideo) return;
       const video = getSlotRef(activeSlot);
       if (!video || !activeSrc) return;
-      video.defaultMuted = true;
-      video.muted = true;
-      if (reducedMotionRef.current) {
-        video.pause();
+      primeMutedInlineVideo(video);
+      if (isVideoModalOpen) {
+        if (!video.paused) video.pause();
         return;
       }
-      if (isHeroVisibleRef.current && document.visibilityState === "visible") {
+      if (
+        isHeroVisibleRef.current &&
+        (typeof document === "undefined" ||
+          document.visibilityState === "visible")
+      ) {
         if (video.paused) video.play()?.catch(() => {});
       }
-    }, [activeSlot, activeSrc, getSlotRef]);
+    }, [
+      videoHydrated,
+      shouldSuppressVideo,
+      isVideoModalOpen,
+      activeSlot,
+      activeSrc,
+      getSlotRef,
+    ]);
 
     React.useEffect(() => {
       const container = heroContainerRef.current;
@@ -329,30 +364,38 @@ export const HomeHero = React.memo(
         typeof window !== "undefined" && window.matchMedia
           ? window.matchMedia("(prefers-reduced-motion: reduce)")
           : null;
-      reducedMotionRef.current = Boolean(mq?.matches);
+      const nav =
+        typeof navigator !== "undefined"
+          ? (navigator as Navigator & {
+              connection?: {
+                saveData?: boolean;
+                effectiveType?: string;
+                addEventListener?: (type: string, cb: () => void) => void;
+                removeEventListener?: (type: string, cb: () => void) => void;
+              };
+            })
+          : null;
+      const conn = nav?.connection;
 
       const syncPlayback = () => {
         const video = getSlotRef(activeSlotRef.current);
         if (!video) return;
         const shouldPlay =
           !reducedMotionRef.current &&
+          !isVideoModalOpenRef.current &&
           isHeroVisibleRef.current &&
           (typeof document === "undefined" ||
             document.visibilityState === "visible");
         if (shouldPlay) {
-          video.defaultMuted = true;
-          video.muted = true;
+          primeMutedInlineVideo(video);
           if (video.paused) video.play()?.catch(() => {});
         } else if (!video.paused) {
           video.pause();
         }
       };
 
-      const onMotionChange = (e: MediaQueryListEvent) => {
-        const nav = navigator as Navigator & {
-          connection?: { saveData?: boolean };
-        };
-        const suppressed = e.matches || Boolean(nav?.connection?.saveData);
+      const refreshSuppression = () => {
+        const suppressed = computeShouldSuppressHeroVideo();
         reducedMotionRef.current = suppressed;
         setShouldSuppressVideo(suppressed);
         if (suppressed) {
@@ -360,7 +403,9 @@ export const HomeHero = React.memo(
         }
         syncPlayback();
       };
-      mq?.addEventListener?.("change", onMotionChange);
+
+      mq?.addEventListener?.("change", refreshSuppression);
+      conn?.addEventListener?.("change", refreshSuppression);
 
       let observer: IntersectionObserver | null = null;
       if (container && typeof IntersectionObserver !== "undefined") {
@@ -374,13 +419,62 @@ export const HomeHero = React.memo(
         observer.observe(container);
       }
 
-      document.addEventListener("visibilitychange", syncPlayback);
-      return () => {
-        observer?.disconnect();
-        mq?.removeEventListener?.("change", onMotionChange);
-        document.removeEventListener("visibilitychange", syncPlayback);
+      let resumeTimer: number | null = null;
+      const onVisibilityOrResume = () => {
+        syncPlayback();
+        if (
+          typeof document !== "undefined" &&
+          document.visibilityState === "visible"
+        ) {
+          if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+          resumeTimer = window.setTimeout(() => {
+            resumeTimer = null;
+            syncPlayback();
+          }, 160);
+        }
       };
-    }, [getSlotRef]);
+
+      // Unlock Low Power Mode / strict in-app WebView autoplay on first user gesture
+      let gestureUnlocked = false;
+      const detachGestureListeners = () => {
+        window.removeEventListener("pointerdown", onFirstGesture);
+        window.removeEventListener("touchstart", onFirstGesture);
+        window.removeEventListener("keydown", onFirstGesture);
+      };
+      function onFirstGesture() {
+        if (gestureUnlocked) return;
+        const video = getSlotRef(activeSlotRef.current);
+        if (!video) return;
+        if (!video.paused) {
+          gestureUnlocked = true;
+          detachGestureListeners();
+          return;
+        }
+        syncPlayback();
+        if (!video.paused) {
+          gestureUnlocked = true;
+          detachGestureListeners();
+        }
+      }
+
+      document.addEventListener("visibilitychange", onVisibilityOrResume);
+      window.addEventListener("pageshow", onVisibilityOrResume);
+      window.addEventListener("focus", onVisibilityOrResume);
+      window.addEventListener("pointerdown", onFirstGesture, { passive: true });
+      window.addEventListener("touchstart", onFirstGesture, { passive: true });
+      window.addEventListener("keydown", onFirstGesture, { passive: true });
+
+      return () => {
+        if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+        observer?.disconnect();
+        mq?.removeEventListener?.("change", refreshSuppression);
+        conn?.removeEventListener?.("change", refreshSuppression);
+        document.removeEventListener("visibilitychange", onVisibilityOrResume);
+        window.removeEventListener("pageshow", onVisibilityOrResume);
+        window.removeEventListener("focus", onVisibilityOrResume);
+        detachGestureListeners();
+      };
+    }, [getSlotRef, videoHydrated]);
 
     const handleSlotError = React.useCallback((failedSrc: string | null) => {
       if (!failedSrc) return;
@@ -431,36 +525,35 @@ export const HomeHero = React.memo(
         )}
       >
         <div className="absolute inset-0 z-0 bg-black">
-          {/* Dedicated LCP poster underneath both video slots; fades once first frame paints */}
-          <img
-            src={posterSrc}
-            alt=""
-            aria-hidden="true"
-            fetchPriority="high"
-            className={cn(
-              "absolute inset-0 w-full h-full object-cover transition-opacity duration-500 pointer-events-none",
-              !shouldSuppressVideo && hasFirstFrame && activeMedia?.src
-                ? "opacity-0"
-                : "opacity-80",
-            )}
-          />
           {!shouldSuppressVideo &&
             videoHydrated &&
             ([0, 1] as const).map((slot) => {
               const media = slot === 0 ? slot0Media : slot1Media;
-              const refObj = slot === 0 ? slot0Ref : slot1Ref;
+              const setNode = slot === 0 ? setSlot0Node : setSlot1Node;
               const isActive = activeSlot === slot;
               if (!media?.src) return null;
               return (
                 <video
                   key={`hero-slot-${slot}`}
-                  ref={refObj}
+                  ref={setNode}
                   src={media.src}
                   preload={isActive ? "auto" : "metadata"}
                   autoPlay={isActive}
                   playsInline
                   muted
                   loop={workingEntries.length <= 1}
+                  onCanPlay={(e) => {
+                    if (
+                      isActive &&
+                      !reducedMotionRef.current &&
+                      !isVideoModalOpenRef.current &&
+                      isHeroVisibleRef.current &&
+                      e.currentTarget.paused
+                    ) {
+                      primeMutedInlineVideo(e.currentTarget);
+                      e.currentTarget.play()?.catch(() => {});
+                    }
+                  }}
                   onPlaying={() => handleSlotPlaying(slot, media.idx)}
                   onLoadedData={() => {
                     if (isActive && !reducedMotionRef.current) {
@@ -477,13 +570,27 @@ export const HomeHero = React.memo(
                   style={{ transitionDuration: `${HERO_CROSSFADE_MS}ms` }}
                   className={cn(
                     "absolute inset-0 w-full h-full object-cover transition-opacity ease-out pointer-events-none",
-                    isActive ? "opacity-80 z-[2]" : "opacity-0 z-[1]",
+                    // Never use opacity-0 on standby WebKit <video> or iOS throttles frame decode
+                    isActive ? "opacity-80 z-[2]" : "opacity-[0.01] z-[1]",
                   )}
                 />
               );
             })}
-          <div className="absolute inset-0 z-[3] bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none" />
-          <div className="absolute inset-0 z-[3] bg-gradient-to-b from-black/75 via-black/25 to-black/85 pointer-events-none" />
+          {/* Dedicated LCP poster sits ABOVE visible video slots (z-[3]) so iOS WebKit decodes frames immediately, then fades out once first frame paints */}
+          <img
+            src={posterSrc}
+            alt=""
+            aria-hidden="true"
+            fetchPriority="high"
+            className={cn(
+              "absolute inset-0 z-[3] w-full h-full object-cover transition-opacity duration-500 pointer-events-none",
+              !shouldSuppressVideo && hasFirstFrame && activeMedia?.src
+                ? "opacity-0"
+                : "opacity-80",
+            )}
+          />
+          <div className="absolute inset-0 z-[4] bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none" />
+          <div className="absolute inset-0 z-[4] bg-gradient-to-b from-black/75 via-black/25 to-black/85 pointer-events-none" />
         </div>
 
         {/* Center-Lower Headline, Live Stats & Dual Action CTAs */}

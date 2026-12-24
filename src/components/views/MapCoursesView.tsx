@@ -22,13 +22,20 @@ import {
   getCombinedFlags,
   getCourseRating,
   getCourseTierConfig,
+  isSafeHttpUrl,
   normalizeForSearch,
+  normalizeName,
   parseCourseRatingRangesList,
   pruneOrphanedDividers,
   resolveVideoThumbnailUrl,
   scrollToTopSmooth,
   toggleCourseTierParam,
 } from "../../lib/asr-utils";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
+import {
+  matchesCourseReceipt,
+  resolveReceiptStatus,
+} from "../../lib/submission-utils";
 import { computeDistanceKm } from "../../lib/geo-utils";
 import { ensureMapboxPreconnect } from "../../lib/route-preload";
 import { filterCoursesByLocationAndSetter } from "../../lib/asr-snapshot";
@@ -43,9 +50,11 @@ import {
   ArrowUp,
   Banknote,
   Bookmark,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
   Navigation,
   Compass,
   Eye,
@@ -57,6 +66,7 @@ import {
   SlidersHorizontal,
   Waypoints,
   X,
+  XCircle,
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -143,6 +153,9 @@ export const MapCoursesView = React.memo(
     const lbAT = useDataStore((s) => s.lbAT);
     const lbSeason26 = useDataStore((s) => s.lbSeason26);
     const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
+    const submissionStatuses = useDataStore((s) => s.submissionStatuses);
+    const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
+    const { receipts: localReceipts } = useLocalReceiptsSummary();
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
     const toggleQueueCourse = useSessionQueueStore((s) => s.toggleCourse);
     const setQueueCourses = useSessionQueueStore((s) => s.setQueueCourses);
@@ -2222,7 +2235,14 @@ export const MapCoursesView = React.memo(
           const previewUpper = (previewCourse.name || "").toUpperCase();
           const isPreviewQueued = Boolean(previewUpper && queuedCourses.includes(previewUpper));
           const previewMeta = cMet?.[previewUpper] || previewCourse;
-          const previewVideo = previewMeta.demoVideo || previewCourse.demoVideo || previewCourse.videoUrl;
+          const rawPreviewVideo =
+            previewMeta.demoVideo ||
+            previewCourse.demoVideo ||
+            previewCourse.videoUrl ||
+            "";
+          const previewVideo = isSafeHttpUrl(rawPreviewVideo)
+            ? rawPreviewVideo.trim()
+            : "";
           const previewRuns = Number(
             (previewCourse as Record<string, unknown>)[runKey] ??
               previewCourse.totalAllTimeRuns ??
@@ -2251,6 +2271,33 @@ export const MapCoursesView = React.memo(
           const previewStreetViewUrl = buildStreetViewPanoUrl(
             previewMeta.parsedCoords || previewCourse.parsedCoords,
           );
+          const previewMatchingReceipt =
+            previewUpper && localReceipts.length > 0
+              ? localReceipts.find((r) =>
+                  matchesCourseReceipt(r, previewUpper, submissionStatuses),
+                )
+              : undefined;
+          const previewReceiptStatus = previewMatchingReceipt
+            ? (() => {
+                const pKey = normalizeName(previewMatchingReceipt.playerName);
+                const history = courseRunsHistory?.[previewUpper] || [];
+                const lbM = lbAT?.M?.[previewUpper];
+                const lbF = lbAT?.F?.[previewUpper];
+                const verifiedByRecords =
+                  (previewMatchingReceipt.kind === "course" &&
+                    previewMatchingReceipt.courseRunMode === "demo" &&
+                    Boolean(cMet?.[previewUpper])) ||
+                  history.some((h) => h.pKey === pKey) ||
+                  Boolean(lbM && lbM[pKey] !== undefined) ||
+                  Boolean(lbF && lbF[pKey] !== undefined);
+                const resolved = resolveReceiptStatus(
+                  previewMatchingReceipt,
+                  submissionStatuses,
+                  verifiedByRecords,
+                );
+                return { receipt: previewMatchingReceipt, ...resolved };
+              })()
+            : null;
 
           return (
             <div
@@ -2380,6 +2427,62 @@ export const MapCoursesView = React.memo(
                 </button>
               </div>
 
+              {previewReceiptStatus && (
+                <button
+                  type="button"
+                  onClick={() => openSubmitModal({ showReceipts: true })}
+                  className={cn(
+                    "w-full min-h-[36px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left text-[10px] font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                    previewReceiptStatus.state === "rejected"
+                      ? theme === "dark"
+                        ? "bg-rose-500/12 border-rose-500/35 text-rose-200 hover:bg-rose-500/20"
+                        : "bg-rose-50 border-rose-200 text-rose-900 hover:bg-rose-100/80"
+                      : previewReceiptStatus.state === "approved"
+                        ? theme === "dark"
+                          ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-200 hover:bg-emerald-500/18"
+                          : "bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100/80"
+                        : theme === "dark"
+                          ? "bg-amber-500/12 border-amber-500/30 text-amber-200 hover:bg-amber-500/18"
+                          : "bg-amber-50 border-amber-200 text-amber-950 hover:bg-amber-100/80",
+                  )}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                    {previewReceiptStatus.state === "rejected" ? (
+                      <XCircle size={12} className="text-rose-500 shrink-0" />
+                    ) : previewReceiptStatus.state === "approved" ? (
+                      <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
+                    ) : (
+                      <Clock size={12} className="text-amber-500 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {previewReceiptStatus.state === "rejected"
+                        ? `Needs Fix · ${previewReceiptStatus.receipt.runId}`
+                        : previewReceiptStatus.state === "approved"
+                          ? `Verified Live · ${previewReceiptStatus.receipt.runId}`
+                          : `Pending Audit · ${previewReceiptStatus.receipt.runId}`}
+                    </span>
+                  </span>
+                  <span className="font-mono tabular-nums shrink-0 inline-flex items-center gap-1">
+                    <span>
+                      {typeof (
+                        previewReceiptStatus.timeSec ??
+                        previewReceiptStatus.receipt.runTimeSec
+                      ) === "number" &&
+                      Number(
+                        previewReceiptStatus.timeSec ??
+                          previewReceiptStatus.receipt.runTimeSec,
+                      ) > 0
+                        ? Number(
+                            previewReceiptStatus.timeSec ??
+                              previewReceiptStatus.receipt.runTimeSec,
+                          ).toFixed(2)
+                        : "Inspect"}
+                    </span>
+                    <ArrowRight size={11} strokeWidth={2.5} />
+                  </span>
+                </button>
+              )}
+
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -2421,14 +2524,14 @@ export const MapCoursesView = React.memo(
                     aria-label={`Open 360 degree Street View for ${previewCourse.name}`}
                     title="Curb-level 360° Street View"
                     className={cn(
-                      "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
+                      "min-w-[40px] min-[390px]:min-w-[44px] min-h-[44px] px-2 min-[390px]:px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
                       theme === "dark"
                         ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",
                     )}
                   >
-                    <Eye size={12} strokeWidth={2.5} className="text-orange-500" />
-                    <span>360°</span>
+                    <Eye size={12} strokeWidth={2.5} className="text-orange-500 shrink-0" />
+                    <span className="hidden min-[380px]:inline">360°</span>
                   </a>
                 )}
 

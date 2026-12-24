@@ -97,6 +97,74 @@ function getFileFingerprint(file: File): string {
   return `${file.name}|${file.size}|${file.lastModified}|${file.type || ""}`;
 }
 
+function isBackgroundedOrOffline(): boolean {
+  const hidden =
+    typeof document !== "undefined" && document.visibilityState === "hidden";
+  const offline =
+    typeof navigator !== "undefined" && navigator.onLine === false;
+  return hidden || offline;
+}
+
+/**
+ * Waits while the mobile tab is backgrounded (e.g., iOS lock-screen socket suspension)
+ * or offline, giving cellular/Wi-Fi radios 1.1s to wake upon returning to foreground
+ * so in-flight uploads never burn retry budgets while suspended.
+ */
+async function waitForForegroundAndOnline(
+  task: { aborted: boolean },
+  onPauseNote?: (note: string) => void,
+  maxWaitMs = 5 * 60_000,
+): Promise<boolean> {
+  if (!isBackgroundedOrOffline() || typeof window === "undefined") {
+    return false;
+  }
+  const hidden =
+    typeof document !== "undefined" && document.visibilityState === "hidden";
+  onPauseNote?.(
+    hidden
+      ? "Paused in background — resumes when open..."
+      : "Waiting for signal...",
+  );
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    let pollTimer: number | null = null;
+    let maxTimer: number | null = null;
+
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (maxTimer !== null) window.clearTimeout(maxTimer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", checkReady);
+      }
+      window.removeEventListener("online", checkReady);
+      window.removeEventListener("focus", checkReady);
+      resolve();
+    };
+
+    const checkReady = () => {
+      if (task.aborted || !isBackgroundedOrOffline()) {
+        cleanup();
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", checkReady);
+    }
+    window.addEventListener("online", checkReady);
+    window.addEventListener("focus", checkReady);
+    pollTimer = window.setInterval(checkReady, 1000);
+    maxTimer = window.setTimeout(cleanup, maxWaitMs);
+  });
+
+  if (task.aborted) return true;
+  // Allow 1.1s for iOS cellular/Wi-Fi radio wake after returning to foreground
+  await new Promise((r) => window.setTimeout(r, 1100));
+  return true;
+}
+
 export function parseCommittedOffsetFromRange(
   rangeHeader: string | null | undefined,
 ): number | null {
@@ -680,6 +748,57 @@ export function useModalVideoUploads({
               );
             }
 
+            // If iOS suspended sockets while locked/backgrounded or signal dropped offline,
+            // wait cleanly for foreground + online instead of burning retries or downgrading direct 8 MiB chunks to 2 MiB relay!
+            const pausedWhileSuspended = await waitForForegroundAndOnline(
+              task,
+              (note) => patchTaskSlot(task, { statusNote: note }),
+            );
+            if (task.aborted) throw new Error("ABORTED", { cause: err });
+            if (pausedWhileSuspended) {
+              patchTaskSlot(task, { statusNote: "Resuming upload..." });
+              const wokeProbe = await queryGoogleDriveResumeOffset(
+                task,
+                activeUrl,
+                total,
+                activeRelayToken,
+              );
+              if (wokeProbe?.expired) {
+                resumableSessionsRef.current[task.slot] = null;
+                throw new Error(
+                  "Upload session expired. Tap Retry to start a fresh upload.",
+                  { cause: err },
+                );
+              }
+              if (wokeProbe?.completedText !== undefined || wokeProbe?.fileId) {
+                patchTaskSlot(task, {
+                  uploadedBytes: total,
+                  uploadProgress: 97,
+                  statusNote: null,
+                });
+                return {
+                  fileId: wokeProbe.fileId || "",
+                  responseText: wokeProbe.completedText || "",
+                };
+              }
+              if (
+                typeof wokeProbe?.offset === "number" &&
+                wokeProbe.offset > offset
+              ) {
+                offset = wokeProbe.offset;
+                patchTaskSlot(task, {
+                  uploadedBytes: offset,
+                  uploadProgress: Math.max(
+                    1,
+                    Math.min(96, Math.round((offset / total) * 100)),
+                  ),
+                  statusNote: null,
+                });
+                chunkDone = true;
+              }
+              continue;
+            }
+
             // Instant failover from direct Google Drive PUT to server chunk relay at ANY offset
             // (protects against chunk-0 shields/CORS as well as final-chunk 200 OK CORS mismatches)
             if (
@@ -922,7 +1041,12 @@ export function useModalVideoUploads({
           // retry transient network errors
         }
         if (attempt < 3) {
-          await new Promise((r) => window.setTimeout(r, 1400 * attempt));
+          const waited = await waitForForegroundAndOnline(task, (note) =>
+            patchTaskSlot(task, { statusNote: note }),
+          );
+          if (!waited) {
+            await new Promise((r) => window.setTimeout(r, 1400 * attempt));
+          }
         }
       }
 
@@ -1439,6 +1563,14 @@ export function useModalVideoUploads({
               );
             } catch (err) {
               if (err instanceof Error && err.message === "ABORTED") throw err;
+              const pausedR2 = await waitForForegroundAndOnline(task, (note) =>
+                patchTaskSlot(task, { statusNote: note }),
+              );
+              if (task.aborted) throw new Error("ABORTED", { cause: err });
+              if (pausedR2) {
+                attempt = Math.max(-1, attempt - 1);
+                continue;
+              }
               const isRetryable =
                 err instanceof Error &&
                 (err.message === "NETWORK_ERROR" ||

@@ -156,5 +156,46 @@ export function preloadRouteChunk(
     if (preloadedChunks.has("video")) return;
     preloadedChunks.add("video");
     void import("../components/common/ASRVideoModal");
+  } else if (itemId === "storycard") {
+    if (preloadedChunks.has("storycard")) return;
+    preloadedChunks.add("storycard");
+    void import("../components/common/StoryCardPreviewModal");
   }
 }
+
+/**
+ * Gently warms lightweight core interactive modal chunks during post-LCP idle time on fast
+ * online connections so going offline on an outdoor plaza never bricks `+ Submit` or clip playback.
+ */
+export function scheduleIdleCoreChunkWarmup(): () => void {
+  if (typeof window === "undefined") return () => {};
+  const timers = new Set<number>();
+  let cancelled = false;
+
+  const startTimer = window.setTimeout(() => {
+    timers.delete(startTimer);
+    if (cancelled || isSlowConnection()) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+    const queue = ["submit", "video", "search", "inspector", "storycard"];
+    queue.forEach((key, idx) => {
+      const id = window.setTimeout(() => {
+        timers.delete(id);
+        if (cancelled || isSlowConnection()) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          return;
+        }
+        preloadRouteChunk(key);
+      }, idx * 450);
+      timers.add(id);
+    });
+  }, 2500);
+  timers.add(startTimer);
+
+  return () => {
+    cancelled = true;
+    timers.forEach((id) => window.clearTimeout(id));
+    timers.clear();
+  };
+}
+

@@ -4,6 +4,7 @@ import {
   normalizeCountryName,
   normalizeName,
   resolvePlayerCountries,
+  splitNameList,
 } from "./asr-utils.ts";
 import { escapeHtml } from "./server-utils.ts";
 import type { ComputedASRState, CourseData, TeamProfile } from "../types.ts";
@@ -278,9 +279,8 @@ function extractSetterTokens(course: CourseData): string[] {
       return;
     }
     if (typeof val === "string") {
-      for (const part of val.split(/[,&/]+/)) {
-        const trimmed = part.trim();
-        if (trimmed) tokens.push(trimmed);
+      for (const part of splitNameList(val)) {
+        tokens.push(part);
       }
     }
   };
@@ -794,6 +794,7 @@ export function syncClientJsonLdTag(
     | null
     | undefined,
   jsonLd: Record<string, unknown> | null,
+  options?: { preservePrerendered?: boolean },
 ): void {
   if (!doc || !doc.head) return;
   const existing = Array.from(
@@ -806,18 +807,32 @@ export function syncClientJsonLdTag(
     return;
   }
 
-  const serialized = JSON.stringify(jsonLd);
   let target = existing[0] as HTMLScriptElement | undefined;
   for (let i = 1; i < existing.length; i++) {
     existing[i].remove();
   }
+
+  // On initial mount of a prerendered/SSR route while Phase-1 directory snapshot is still active,
+  // keep the richer server-injected JSON-LD schema untouched until client navigation or full hydration.
+  if (
+    options?.preservePrerendered &&
+    target &&
+    target.getAttribute("data-asr-jsonld-client") !== "true" &&
+    Boolean(target.textContent && target.textContent.trim().length > 0)
+  ) {
+    return;
+  }
+
+  const serialized = JSON.stringify(jsonLd);
   if (!target) {
     target = doc.createElement("script");
     target.setAttribute("type", "application/ld+json");
     target.setAttribute("data-asr-jsonld", "true");
     doc.head.appendChild(target);
   }
+  target.setAttribute("data-asr-jsonld-client", "true");
   if (target.textContent !== serialized) {
     target.textContent = serialized;
   }
 }
+

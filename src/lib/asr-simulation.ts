@@ -281,6 +281,26 @@ export function computeSimulatedGlobalImpactFromContext(
       selectedAthlete.gender || "M",
     );
 
+  const existingMyTime = existingTimesList[selectedAthlete.pKey];
+  const hasExistingMyTime =
+    typeof existingMyTime === "number" && existingMyTime > 0;
+  const isSimulatedFutureRun =
+    targetTime > 0 &&
+    (!hasExistingMyTime || Math.abs(targetTime - existingMyTime) >= 0.000001);
+  const getSimulatedRunsCount = (a: PlayerProfile): number => {
+    const baseRuns = a.runs || 0;
+    if (a.pKey === selectedAthlete.pKey && isSimulatedFutureRun) {
+      return baseRuns + 1;
+    }
+    return baseRuns;
+  };
+  const getSimulatedTimestamp = (a: PlayerProfile): number => {
+    if (a.pKey === selectedAthlete.pKey && isSimulatedFutureRun) {
+      return Number.POSITIVE_INFINITY;
+    }
+    return toTimestamp(a.latestRunDate);
+  };
+
   const newRanks: Record<string, number> = {};
   const sortedNew = [...athletePool]
     .filter(
@@ -292,9 +312,9 @@ export function computeSimulatedGlobalImpactFromContext(
       const rA = simulatedRatings[a.pKey] || 0;
       const rB = simulatedRatings[b.pKey] || 0;
       if (Math.abs(rB - rA) > 0.000001) return rB - rA;
-      const runsDiff = (b.runs || 0) - (a.runs || 0);
+      const runsDiff = getSimulatedRunsCount(b) - getSimulatedRunsCount(a);
       if (runsDiff !== 0) return runsDiff;
-      return toTimestamp(a.latestRunDate) - toTimestamp(b.latestRunDate);
+      return getSimulatedTimestamp(a) - getSimulatedTimestamp(b);
     });
 
   let currRank = 1;
@@ -303,8 +323,8 @@ export function computeSimulatedGlobalImpactFromContext(
   let prevDate = -1;
   sortedNew.forEach((a, idx) => {
     const r = simulatedRatings[a.pKey] || 0;
-    const runs = a.runs || 0;
-    const date = toTimestamp(a.latestRunDate);
+    const runs = getSimulatedRunsCount(a);
+    const date = getSimulatedTimestamp(a);
     if (
       Math.abs(r - prevRating) > 0.000001 ||
       runs !== prevRuns ||

@@ -24,6 +24,7 @@ import {
   buildSisterAppUrl,
   buildApwEntityPath,
   buildSkillRunEntityPath,
+  expandPerfActivityItems,
   formatLocation,
   getCombinedFlags,
   getSetterLevel,
@@ -950,9 +951,26 @@ export const PlayerDetails = React.memo(
       memberSince,
     ]);
 
+    const expandedActivityRuns = useMemo(
+      () =>
+        expandPerfActivityItems(allRuns, {
+          pKey: meta?.pKey || player.pKey || player.name,
+          courseRunsHistory:
+            bioCourseRunsHistory || dataContext.courseRunsHistory,
+        }),
+      [
+        allRuns,
+        meta?.pKey,
+        player.pKey,
+        player.name,
+        bioCourseRunsHistory,
+        dataContext.courseRunsHistory,
+      ],
+    );
+
     const combinedActivity = useMemo(
-      () => [...allRuns, ...mappedSetsChartData],
-      [allRuns, mappedSetsChartData],
+      () => [...expandedActivityRuns, ...mappedSetsChartData],
+      [expandedActivityRuns, mappedSetsChartData],
     );
 
     const { featuredVideoRun, bioFeaturedVideoRun, runsVideoQueue } = useMemo(() => {

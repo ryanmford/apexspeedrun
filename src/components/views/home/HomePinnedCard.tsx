@@ -231,12 +231,14 @@ export const HomePinnedCard = React.memo(
             nextRankUpCrVideoUrl = fastestWithVid[2].trim();
           }
         }
+        const fallbackCourseVideo =
+          nextRankUpCourse?.demoVideo || nextRankUpCourse?.videoUrl || "";
         if (
           !nextRankUpCrVideoUrl &&
-          nextRankUpCourse?.demoVideo &&
-          isSafeHttpUrl(nextRankUpCourse.demoVideo)
+          fallbackCourseVideo &&
+          isSafeHttpUrl(fallbackCourseVideo)
         ) {
-          nextRankUpCrVideoUrl = nextRankUpCourse.demoVideo.trim();
+          nextRankUpCrVideoUrl = fallbackCourseVideo.trim();
         }
       }
 
@@ -562,7 +564,8 @@ export const HomePinnedCard = React.memo(
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {nextRankUpCrVideoUrl && (
+                    {nextRankUpCrVideoUrl &&
+                      isSafeHttpUrl(nextRankUpCrVideoUrl) && (
                       <button
                         type="button"
                         onClick={() =>

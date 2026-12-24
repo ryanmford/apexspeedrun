@@ -6,6 +6,8 @@ interface UseSwipeSheetOptions {
   scrollRef?: RefObject<HTMLElement | null>;
   backdropRef?: RefObject<HTMLElement | null>;
   enabled: boolean;
+  /** When true, downward swipes snap back into place instead of sliding off-screen, while still firing `onDismiss` so discard guards can prompt. */
+  preventDismiss?: boolean;
   /** Restrict swipe initiation strictly to elements inside `[data-swipe-handle]`. */
   handleOnly?: boolean;
   /** Disable gesture at or above this viewport width (px). Default: 640 (Tailwind `sm:` centered modal breakpoint). */
@@ -27,7 +29,8 @@ export interface SwipeHandlers {
 const SLOP_PX = 6;
 const INTERACTIVE_SELECTOR =
   "a, button, input, select, textarea, summary, video, iframe, audio, [role='button'], [role='link'], [contenteditable='true']";
-const NO_SWIPE_SELECTOR = "pre, code, [data-no-swipe]";
+const NO_SWIPE_SELECTOR =
+  "pre, code, canvas, .mapboxgl-map, .mapboxgl-canvas, .mapboxgl-marker, .asr-mapbox-map, [data-no-swipe]";
 
 function isBlockedByNestedScroller(
   target: HTMLElement | null,
@@ -69,13 +72,15 @@ const prefersReducedMotion = (): boolean =>
 /**
  * Unified Pointer-Events swipe-to-dismiss gesture hook for mobile modals, sheets, and pickers.
  * Writes directly to DOM `transform`/`opacity` during drags (zero React re-renders per frame),
- * respects nested scroll containers (`scrollTop <= 2`), and supports flick-velocity dismissal.
+ * respects nested scroll containers (`scrollTop <= 2`) & Mapbox/canvas surfaces, and safely
+ * snaps back into place whenever dismissal is guarded (`preventDismiss`).
  */
 export function useSwipeSheet({
   panelRef,
   scrollRef,
   backdropRef,
   enabled,
+  preventDismiss = false,
   handleOnly = false,
   maxWidthPx = 640,
   dismissDistancePx = 100,
@@ -96,6 +101,12 @@ export function useSwipeSheet({
   } | null>(null);
   const dismissTimerRef = useRef<number | null>(null);
   const snapTimerRef = useRef<number | null>(null);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  const preventDismissRef = useRef(preventDismiss);
+  preventDismissRef.current = preventDismiss;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
   const clearSnapTimer = useCallback(() => {
     if (snapTimerRef.current !== null) {
@@ -117,6 +128,37 @@ export function useSwipeSheet({
       backdrop.style.opacity = "";
     }
   }, [backdropRef, panelRef]);
+
+  const snapBackToRest = useCallback(() => {
+    const panel = panelRef.current;
+    const backdrop = backdropRef?.current;
+    const reduced = prefersReducedMotion();
+    if (panel) {
+      panel.style.transition = reduced
+        ? "none"
+        : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+      panel.style.transform = "translate3d(0, 0, 0)";
+      if (!reduced) {
+        clearSnapTimer();
+        snapTimerRef.current = window.setTimeout(() => {
+          snapTimerRef.current = null;
+          if (!dragRef.current && panelRef.current === panel) {
+            panel.style.transition = "";
+            panel.style.transform = "";
+            panel.style.willChange = "";
+          }
+        }, 230);
+      } else {
+        panel.style.transition = "";
+        panel.style.transform = "";
+        panel.style.willChange = "";
+      }
+    }
+    if (backdrop) {
+      backdrop.style.transition = reduced ? "none" : "opacity 200ms ease";
+      backdrop.style.opacity = "";
+    }
+  }, [backdropRef, clearSnapTimer, panelRef]);
 
   useEffect(() => {
     if (!enabled) {
@@ -140,8 +182,17 @@ export function useSwipeSheet({
       };
     }
     const onResize = () => {
-      if (window.innerWidth >= maxWidthPx && dragRef.current) {
+      if (
+        window.innerWidth >= maxWidthPx &&
+        (dragRef.current ||
+          snapTimerRef.current !== null ||
+          dismissTimerRef.current !== null)
+      ) {
         dragRef.current = null;
+        if (dismissTimerRef.current !== null) {
+          window.clearTimeout(dismissTimerRef.current);
+          dismissTimerRef.current = null;
+        }
         clearSnapTimer();
         clearInlineStyles();
       }
@@ -167,8 +218,9 @@ export function useSwipeSheet({
       if (e.pointerType === "mouse" || !e.isPrimary) return;
 
       const target = e.target as HTMLElement | null;
-      // Never hijack presses on interactive controls or media elements (even inside a header swipe bar)
+      // Never hijack presses on interactive controls, media elements, or Mapbox/canvas surfaces
       if (target?.closest(INTERACTIVE_SELECTOR)) return;
+      if (target?.closest(NO_SWIPE_SELECTOR)) return;
       const startedOnHandle = Boolean(target?.closest("[data-swipe-handle]"));
       if (handleOnly && !startedOnHandle) return;
 
@@ -246,7 +298,11 @@ export function useSwipeSheet({
       state.lastY = e.clientY;
       state.lastTime = now;
 
-      const offset = Math.max(0, dy);
+      const rawOffset = Math.max(0, dy);
+      // Apply rubber-band resistance when dismissal is guarded so the sheet clearly resists closing
+      const offset = preventDismissRef.current
+        ? Math.min(84, rawOffset * 0.38)
+        : rawOffset;
       const panel = panelRef.current;
       if (panel) {
         panel.style.transform = `translate3d(0, ${offset.toFixed(1)}px, 0)`;
@@ -289,9 +345,16 @@ export function useSwipeSheet({
       const reduced = prefersReducedMotion();
 
       if (shouldDismiss) {
+        // Never slide the sheet off-screen when dismissal is guarded (active upload / unsaved draft):
+        // snap back to rest while invoking `onDismiss` so the discard confirmation banner renders visibly.
+        if (preventDismissRef.current) {
+          snapBackToRest();
+          onDismissRef.current();
+          return;
+        }
         if (!panel || reduced) {
           clearInlineStyles();
-          onDismiss();
+          onDismissRef.current();
           return;
         }
         const travel = Math.max(panel.getBoundingClientRect().height || 360, 260);
@@ -303,47 +366,28 @@ export function useSwipeSheet({
         }
         dismissTimerRef.current = window.setTimeout(() => {
           dismissTimerRef.current = null;
-          clearInlineStyles();
-          onDismiss();
+          onDismissRef.current();
+          // Defensive recovery: if the caller vetoed `onDismiss()` without setting `preventDismiss`,
+          // snap the sheet back on the next macrotask so an invisible overlay never traps `#root[inert]`.
+          snapTimerRef.current = window.setTimeout(() => {
+            snapTimerRef.current = null;
+            if (enabledRef.current && panelRef.current) {
+              snapBackToRest();
+            }
+          }, 32);
         }, 175);
         return;
       }
 
-      // Snap cleanly back into place
-      if (panel) {
-        panel.style.transition = reduced
-          ? "none"
-          : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
-        panel.style.transform = "translate3d(0, 0, 0)";
-        if (!reduced) {
-          clearSnapTimer();
-          snapTimerRef.current = window.setTimeout(() => {
-            snapTimerRef.current = null;
-            if (!dragRef.current && panelRef.current === panel) {
-              panel.style.transition = "";
-              panel.style.transform = "";
-              panel.style.willChange = "";
-            }
-          }, 230);
-        } else {
-          panel.style.transition = "";
-          panel.style.transform = "";
-          panel.style.willChange = "";
-        }
-      }
-      if (backdrop) {
-        backdrop.style.transition = reduced ? "none" : "opacity 200ms ease";
-        backdrop.style.opacity = "";
-      }
+      snapBackToRest();
     },
     [
       backdropRef,
       clearInlineStyles,
-      clearSnapTimer,
       dismissDistancePx,
       dismissVelocityPxPerMs,
-      onDismiss,
       panelRef,
+      snapBackToRest,
     ],
   );
 

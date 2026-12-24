@@ -45,8 +45,16 @@ export const ASRNavDock = React.memo(
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
     const triggerMapReset = useAppStore((s) => s.triggerMapReset);
-    const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
-    const { indicatorTone } = useLocalReceiptsSummary();
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const { indicatorTone, summary } = useLocalReceiptsSummary();
+    const submitAriaLabel =
+      summary.rejected > 0
+        ? "Submit Run or Course — action needed on submission"
+        : summary.pending > 0
+          ? "Submit Run or Course — submission pending audit"
+          : summary.approved > 0
+            ? "Submit Run or Course — submission verified live"
+            : "Submit Run or Course";
 
     // Optimistic active tab so the sliding GPU pill responds on frame 0
     const [optimisticView, setOptimisticView] = useState<string | null>(null);
@@ -233,7 +241,7 @@ export const ASRNavDock = React.memo(
                     item.id === "search"
                       ? "Open Global Search"
                       : item.id === "submit"
-                        ? "Submit Run or Course"
+                        ? submitAriaLabel
                         : `View ${item.label}`
                   }
                   aria-current={!isActionTrigger && isActive ? "page" : undefined}
@@ -250,7 +258,9 @@ export const ASRNavDock = React.memo(
                   onClick={() => {
                     if (item.id === "submit") {
                       setIsSearchOpen(false);
-                      setIsSubmitModalOpen(true);
+                      openSubmitModal(
+                        summary.rejected > 0 ? { showReceipts: true } : null,
+                      );
                       return;
                     }
                     if (item.id === "search") {

@@ -23,6 +23,7 @@ function stripPlatformArtifactsPlugin(): Plugin {
   };
   return {
     name: 'asr-strip-platform-artifacts',
+    apply: 'build',
     buildStart() {
       cleanScratch();
     },
@@ -220,12 +221,14 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /^https:\/\/api\.mapbox\.com\/.*/i,
+              urlPattern: ({ url }) =>
+                url.hostname === 'api.mapbox.com' &&
+                !url.pathname.includes('/geocoding/'),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'asr-map-tiles-cache',
                 expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 7 },
-                cacheableResponse: { statuses: [0, 200] },
+                cacheableResponse: { statuses: [200] },
               },
             },
             {

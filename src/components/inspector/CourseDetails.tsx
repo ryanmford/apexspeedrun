@@ -1206,6 +1206,73 @@ export const CourseDetails = React.memo(
       atMet,
     ]);
 
+    const courseVideoQueue = useMemo(() => {
+      const seen = new Set<string>();
+      const queue: Array<{ url: string; title: string }> = [];
+      const pushClip = (rawUrl: string | null | undefined, title: string) => {
+        if (!isSafeHttpUrl(rawUrl)) return;
+        const cleanUrl = String(rawUrl).trim();
+        if (!cleanUrl || seen.has(cleanUrl)) return;
+        seen.add(cleanUrl);
+        queue.push({ url: cleanUrl, title });
+      };
+
+      for (const vid of availableVideos) {
+        pushClip(vid.url, vid.modalTitle);
+      }
+
+      const appendRecordList = (list: typeof sortedRecords) => {
+        for (const rec of list) {
+          if (!rec || rec.isInterim || !rec.videoUrl) continue;
+          const athleteName =
+            String(
+              (rec.pKey && atMet[rec.pKey]?.name) ||
+                rec.name ||
+                rec.athlete ||
+                rec.pKey ||
+                "Run",
+            ).trim() || "Run";
+          const t = Number(rec.time);
+          const title =
+            Number.isFinite(t) && t > 0
+              ? `${athleteName} · ${cName} (${t.toFixed(2)})`
+              : `${athleteName} · ${cName}`;
+          pushClip(rec.videoUrl, title);
+        }
+      };
+
+      appendRecordList(sortedRecords);
+      appendRecordList(division === "M" ? recordsF : recordsM);
+
+      const historyList = Array.isArray(courseRunsHistory[cName])
+        ? courseRunsHistory[cName]
+        : [];
+      for (const h of historyList) {
+        if (!h?.videoUrl) continue;
+        const athleteName =
+          String(
+            (h.pKey && atMet[h.pKey]?.name) || h.athlete || h.pKey || "Run",
+          ).trim() || "Run";
+        const t = Number(h.time);
+        const title =
+          Number.isFinite(t) && t > 0
+            ? `${athleteName} · ${cName} (${t.toFixed(2)})`
+            : `${athleteName} · ${cName}`;
+        pushClip(h.videoUrl, title);
+      }
+
+      return queue;
+    }, [
+      availableVideos,
+      sortedRecords,
+      division,
+      recordsF,
+      recordsM,
+      courseRunsHistory,
+      cName,
+      atMet,
+    ]);
+
     const [selectedVideoId, setSelectedVideoId] = useState<string>("rules");
     const [failedVideoThumbs, setFailedVideoThumbs] = useState<Record<string, boolean>>({});
     const activeShowcaseVideo =
@@ -1328,7 +1395,9 @@ export const CourseDetails = React.memo(
     const { receipts: localReceipts } = useLocalReceiptsSummary();
     const courseLocalReceiptStatus = useMemo(() => {
       if (!cName || localReceipts.length === 0) return null;
-      const matching = localReceipts.find((r) => matchesCourseReceipt(r, cName));
+      const matching = localReceipts.find((r) =>
+        matchesCourseReceipt(r, cName, dataContext.submissionStatuses),
+      );
       if (!matching) return null;
       const pKey = normalizeName(matching.playerName);
       const history = courseRunsHistory?.[cName] || [];
@@ -1755,17 +1824,13 @@ export const CourseDetails = React.memo(
                   <button
                     type="button"
                     onClick={() => {
-                      const queue = availableVideos.map((v) => ({
-                        url: v.url,
-                        title: v.modalTitle,
-                      }));
-                      const qIdx = availableVideos.findIndex(
-                        (v) => v.id === activeShowcaseVideo.id,
+                      const qIdx = courseVideoQueue.findIndex(
+                        (v) => v.url === activeShowcaseVideo.url,
                       );
                       setPlayingVideoUrl(
                         activeShowcaseVideo.url,
                         activeShowcaseVideo.modalTitle,
-                        queue,
+                        courseVideoQueue,
                         qIdx >= 0 ? qIdx : 0,
                       );
                     }}
@@ -1876,7 +1941,18 @@ export const CourseDetails = React.memo(
                 {showStandaloneRulesBtn && rulesUrl && (
                   <button
                     type="button"
-                    onClick={() => setPlayingVideoUrl(rulesUrl, `${cName} · Course Rules`)}
+                    onClick={() => {
+                      const cleanRules = rulesUrl.trim();
+                      const qIdx = courseVideoQueue.findIndex(
+                        (v) => v.url === cleanRules,
+                      );
+                      setPlayingVideoUrl(
+                        cleanRules,
+                        `${cName} · Course Rules`,
+                        courseVideoQueue,
+                        qIdx >= 0 ? qIdx : 0,
+                      );
+                    }}
                     className={cn(
                       "min-h-[44px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
                       isDark
@@ -2382,6 +2458,7 @@ export const CourseDetails = React.memo(
                   showDateSubtitle={true}
                   rowVariant="hairline"
                   strictRunVideo={true}
+                  videoQueueOverride={courseVideoQueue}
                 />
               ) : isCourseHydrating ? (
                 <div

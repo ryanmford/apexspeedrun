@@ -1096,8 +1096,8 @@ export function SubmitRunForm({
             placeholder={timeTargetPlaceholder}
             aria-label="Time in seconds"
             className={cn(
-              inputCls,
-              "font-mono font-bold tabular-nums",
+              inputCls.replace(/\bpx-\S+\b/g, ""),
+              "pl-3.5 font-mono font-bold tabular-nums",
               activeLocalFile && (projectedRunPreview || Boolean(runTimeText.trim()))
                 ? "pr-20"
                 : "pr-12",
@@ -1188,34 +1188,40 @@ export function SubmitRunForm({
             )}
           </label>
         </div>
-        <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
-          <input
-            id="asr-submit-run-date"
-            type="date"
-            value={runDate}
-            max={todayIso}
-            onChange={(e) => {
-              onClearDateAutoFromClip?.();
-              onRunDateChange(e.target.value);
-            }}
-            aria-label="Run date"
-            title={
-              dateAutoFromClip
-                ? "Run date auto-detected from clip metadata"
-                : "Run date"
-            }
+        <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-2 items-stretch">
+          <div
             className={cn(
-              inputCls,
-              "min-w-0 w-full max-w-full min-h-[42px] px-2.5 font-mono text-[16px]",
+              "relative z-0 flex items-center min-w-0 w-full min-h-[42px] overflow-hidden rounded-xl border transition-colors focus-within:border-orange-500",
+              isDark
+                ? "bg-zinc-900/90 border-white/[0.1] text-white"
+                : "bg-white border-black/[0.12] text-zinc-900",
               dateAutoFromClip && "border-emerald-500/45",
             )}
-          />
+          >
+            <input
+              id="asr-submit-run-date"
+              type="date"
+              value={runDate}
+              max={todayIso}
+              onChange={(e) => {
+                onClearDateAutoFromClip?.();
+                onRunDateChange(e.target.value);
+              }}
+              aria-label="Run date"
+              title={
+                dateAutoFromClip
+                  ? "Run date auto-detected from clip metadata"
+                  : "Run date"
+              }
+              className="asr-date-input w-full min-w-0 max-w-full border-0 bg-transparent px-2.5 text-[16px] font-mono font-medium text-inherit outline-none"
+            />
+          </div>
           <button
             type="button"
             onClick={() => setShowOptionalDetails(true)}
             aria-label="Optional: Camera person, Shoes, & Camera"
             className={cn(
-              "min-h-[42px] px-3 rounded-xl border font-mono text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 tabular-nums",
+              "relative z-10 min-w-0 min-h-[42px] px-2.5 sm:px-3 rounded-xl border font-mono text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 tabular-nums whitespace-nowrap",
               optionalFilledCount > 0
                 ? isDark
                   ? "bg-orange-500/15 border-orange-500/35 text-orange-300"

@@ -22,16 +22,27 @@ export interface CompressedEntityEntry {
   raw: string;
   gzip: Buffer;
   brotli: Buffer;
+  byteSize: number;
 }
 
 export const ENTITY_LRU_MAX = 200;
+export const ENTITY_LRU_MAX_BYTES = 24 * 1024 * 1024;
+let entityMaxBytesLimit = ENTITY_LRU_MAX_BYTES;
 let entityCacheSnapTag = "";
+let entityCacheBytes = 0;
 const entityCompressedCache = new Map<string, CompressedEntityEntry>();
+
+function clearEntityCache() {
+  entityCompressedCache.clear();
+  entityCacheBytes = 0;
+}
 
 export function getEntityCacheStats() {
   return {
     entries: entityCompressedCache.size,
     maxEntries: ENTITY_LRU_MAX,
+    bytes: entityCacheBytes,
+    maxBytes: entityMaxBytesLimit,
   };
 }
 
@@ -41,7 +52,7 @@ export async function getOrCompressEntity(
   buildRaw: () => string,
 ): Promise<CompressedEntityEntry> {
   if (entityCacheSnapTag !== snapTag) {
-    entityCompressedCache.clear();
+    clearEntityCache();
     entityCacheSnapTag = snapTag;
   }
   const existing = entityCompressedCache.get(key);
@@ -56,12 +67,26 @@ export async function getOrCompressEntity(
     gzipAsync(buf, { level: 6 }),
     brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }),
   ]);
-  const entry: CompressedEntityEntry = { raw, gzip, brotli };
-  if (entityCompressedCache.size >= ENTITY_LRU_MAX) {
+  const byteSize = buf.byteLength + gzip.byteLength + brotli.byteLength;
+  const entry: CompressedEntityEntry = { raw, gzip, brotli, byteSize };
+  if (byteSize > entityMaxBytesLimit) {
+    return entry;
+  }
+  while (
+    entityCompressedCache.size >= ENTITY_LRU_MAX ||
+    (entityCompressedCache.size > 0 &&
+      entityCacheBytes + byteSize > entityMaxBytesLimit)
+  ) {
     const oldestKey = entityCompressedCache.keys().next().value;
-    if (oldestKey) entityCompressedCache.delete(oldestKey);
+    if (oldestKey === undefined) break;
+    const evicted = entityCompressedCache.get(oldestKey);
+    entityCompressedCache.delete(oldestKey);
+    if (evicted) {
+      entityCacheBytes = Math.max(0, entityCacheBytes - evicted.byteSize);
+    }
   }
   entityCompressedCache.set(key, entry);
+  entityCacheBytes += byteSize;
   return entry;
 }
 
@@ -71,14 +96,36 @@ export interface CachedSsrHtmlEntry extends CompressedEntityEntry {
 }
 
 export const SSR_HTML_LRU_MAX = 256;
+export const SSR_HTML_LRU_MAX_BYTES = 32 * 1024 * 1024;
+let ssrHtmlMaxBytesLimit = SSR_HTML_LRU_MAX_BYTES;
 let ssrHtmlCacheSnapTag = "";
+let ssrHtmlCacheBytes = 0;
 const ssrHtmlCache = new Map<string, CachedSsrHtmlEntry>();
+
+function clearSsrHtmlCache() {
+  ssrHtmlCache.clear();
+  ssrHtmlCacheBytes = 0;
+}
 
 export function getSsrHtmlCacheStats() {
   return {
     entries: ssrHtmlCache.size,
     maxEntries: SSR_HTML_LRU_MAX,
+    bytes: ssrHtmlCacheBytes,
+    maxBytes: ssrHtmlMaxBytesLimit,
   };
+}
+
+export function __resetServerCompressionCachesForTests(limits?: {
+  entityMaxBytes?: number;
+  ssrHtmlMaxBytes?: number;
+}) {
+  clearEntityCache();
+  clearSsrHtmlCache();
+  entityCacheSnapTag = "";
+  ssrHtmlCacheSnapTag = "";
+  entityMaxBytesLimit = limits?.entityMaxBytes ?? ENTITY_LRU_MAX_BYTES;
+  ssrHtmlMaxBytesLimit = limits?.ssrHtmlMaxBytes ?? SSR_HTML_LRU_MAX_BYTES;
 }
 
 export async function getOrBuildSsrHtml(
@@ -87,7 +134,7 @@ export async function getOrBuildSsrHtml(
   buildHtml: () => Promise<{ html: string; statusCode: number }>,
 ): Promise<CachedSsrHtmlEntry> {
   if (ssrHtmlCacheSnapTag !== snapTag) {
-    ssrHtmlCache.clear();
+    clearSsrHtmlCache();
     ssrHtmlCacheSnapTag = snapTag;
   }
   const existing = ssrHtmlCache.get(cacheKey);
@@ -109,18 +156,32 @@ export async function getOrBuildSsrHtml(
     gzipAsync(buf, { level: 6 }),
     brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }),
   ]);
+  const byteSize = buf.byteLength + gzip.byteLength + brotli.byteLength;
   const entry: CachedSsrHtmlEntry = {
     raw: html,
     gzip,
     brotli,
+    byteSize,
     statusCode,
     etag,
   };
-  if (ssrHtmlCache.size >= SSR_HTML_LRU_MAX) {
+  if (byteSize > ssrHtmlMaxBytesLimit) {
+    return entry;
+  }
+  while (
+    ssrHtmlCache.size >= SSR_HTML_LRU_MAX ||
+    (ssrHtmlCache.size > 0 && ssrHtmlCacheBytes + byteSize > ssrHtmlMaxBytesLimit)
+  ) {
     const oldestKey = ssrHtmlCache.keys().next().value;
-    if (oldestKey) ssrHtmlCache.delete(oldestKey);
+    if (oldestKey === undefined) break;
+    const evicted = ssrHtmlCache.get(oldestKey);
+    ssrHtmlCache.delete(oldestKey);
+    if (evicted) {
+      ssrHtmlCacheBytes = Math.max(0, ssrHtmlCacheBytes - evicted.byteSize);
+    }
   }
   ssrHtmlCache.set(cacheKey, entry);
+  ssrHtmlCacheBytes += byteSize;
   return entry;
 }
 

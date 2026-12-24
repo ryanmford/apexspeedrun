@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
-import { cn, normalizeForSearch, normalizeName } from "../../../lib/asr-utils";
+import {
+  cn,
+  normalizeForSearch,
+  normalizeName,
+  splitNameList,
+} from "../../../lib/asr-utils";
 import {
   rankPersonMatch,
   type PersonSuggestion,
@@ -28,7 +33,7 @@ function parseCommittedNames(value: string, multi: boolean): string[] {
   if (!multi) return [trimmed];
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const part of trimmed.split(",")) {
+  for (const part of splitNameList(trimmed)) {
     const clean = part.trim();
     const key = normalizeName(clean);
     if (!clean || !key || seen.has(key)) continue;
@@ -55,6 +60,7 @@ export function PersonAutocompleteInput({
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [isSingleEditing, setIsSingleEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const draftRef = useRef("");
   const pointerInMenuRef = useRef(false);
@@ -66,12 +72,13 @@ export function PersonAutocompleteInput({
 
   const selectedKeys = useMemo(() => {
     const keys = new Set<string>();
+    if (!multi && isSingleEditing) return keys;
     for (const name of selectedNames) {
       const k = normalizeName(name);
       if (k) keys.add(k);
     }
     return keys;
-  }, [selectedNames]);
+  }, [selectedNames, multi, isSingleEditing]);
 
   const personByKey = useMemo(() => {
     const map = new Map<string, PersonSuggestion>();
@@ -83,11 +90,17 @@ export function PersonAutocompleteInput({
     return map;
   }, [people]);
 
-  const isLockedSingle = !multi && selectedNames.length >= 1;
+  const isLockedSingle = !multi && selectedNames.length >= 1 && !isSingleEditing;
 
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+
+  useEffect(() => {
+    if (!multi && selectedNames.length === 0 && isSingleEditing) {
+      setIsSingleEditing(false);
+    }
+  }, [multi, selectedNames.length, isSingleEditing]);
 
   useEffect(() => {
     if (isLockedSingle && draft) {
@@ -113,11 +126,15 @@ export function PersonAutocompleteInput({
     if (q.length < 2) return [];
 
     return people
-      .filter((p) => !selectedKeys.has(p.key) && p.searchKey.includes(q))
+      .filter(
+        (p) =>
+          !selectedKeys.has(p.key) &&
+          (p.searchKey || normalizeForSearch(p.name)).includes(q),
+      )
       .sort((a, b) => {
         const rel = rankPersonMatch(a.name, q) - rankPersonMatch(b.name, q);
         if (rel !== 0) return rel;
-        return b.weight - a.weight;
+        return (b.weight || 0) - (a.weight || 0);
       })
       .slice(0, 5);
   }, [trimmedDraft, selectedKeys, people]);
@@ -163,6 +180,7 @@ export function PersonAutocompleteInput({
       onSelectPerson?.(resolvedPerson);
     }
 
+    setIsSingleEditing(false);
     draftRef.current = "";
     setDraft("");
     setOpen(false);
@@ -174,6 +192,7 @@ export function PersonAutocompleteInput({
       const next = selectedNames.filter((_, idx) => idx !== indexToRemove);
       onChange(next.join(", "));
     } else {
+      setIsSingleEditing(false);
       onChange("");
       draftRef.current = "";
       setDraft("");
@@ -190,11 +209,8 @@ export function PersonAutocompleteInput({
 
   return (
     <div className={cn("relative space-y-1.5", className)}>
-      {selectedNames.length > 0 && (
-        <div
-          id={isLockedSingle ? id : undefined}
-          className="space-y-1.5"
-        >
+      {selectedNames.length > 0 && (multi || isLockedSingle) && (
+        <div className="space-y-1.5">
           {selectedNames.map((name, idx) => {
             const matched = personByKey.get(normalizeName(name));
             return (
@@ -207,17 +223,47 @@ export function PersonAutocompleteInput({
                     : "bg-orange-50 border-orange-200 text-zinc-900",
                 )}
               >
-                <div className="min-w-0 flex items-center gap-1.5">
-                  {matched?.flag && (
-                    <span
-                      className="shrink-0 text-sm leading-none"
-                      aria-hidden="true"
-                    >
-                      {matched.flag}
-                    </span>
-                  )}
-                  <span className="font-semibold text-sm truncate">{name}</span>
-                </div>
+                {isLockedSingle ? (
+                  <button
+                    id={id}
+                    type="button"
+                    onClick={() => {
+                      setIsSingleEditing(true);
+                      draftRef.current = name;
+                      setDraft(name);
+                      setOpen(true);
+                      setActiveIndex(-1);
+                      window.requestAnimationFrame(() => {
+                        inputRef.current?.focus();
+                        inputRef.current?.select();
+                      });
+                    }}
+                    aria-label={`${ariaLabel}: ${name} (tap to edit)`}
+                    className="min-w-0 flex-1 min-h-[36px] flex items-center gap-1.5 text-left rounded-lg cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    {matched?.flag && (
+                      <span
+                        className="shrink-0 text-sm leading-none"
+                        aria-hidden="true"
+                      >
+                        {matched.flag}
+                      </span>
+                    )}
+                    <span className="font-semibold text-sm truncate">{name}</span>
+                  </button>
+                ) : (
+                  <div className="min-w-0 flex items-center gap-1.5">
+                    {matched?.flag && (
+                      <span
+                        className="shrink-0 text-sm leading-none"
+                        aria-hidden="true"
+                      >
+                        {matched.flag}
+                      </span>
+                    )}
+                    <span className="font-semibold text-sm truncate">{name}</span>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => handleRemove(idx)}
@@ -264,6 +310,13 @@ export function PersonAutocompleteInput({
               const pending = draftRef.current.trim();
               if (pending.length >= 2) {
                 commitPersonOrName(pending);
+              } else if (isSingleEditing) {
+                if (pending.length === 0) {
+                  onChange("");
+                }
+                setIsSingleEditing(false);
+                draftRef.current = "";
+                setDraft("");
               }
             }}
             onChange={(e) => {
@@ -320,11 +373,16 @@ export function PersonAutocompleteInput({
                     commitPersonOrName(trimmedDraft);
                   }
                 }
-              } else if (e.key === "Escape" && showDropdown) {
+              } else if (e.key === "Escape" && (showDropdown || isSingleEditing)) {
                 e.preventDefault();
                 e.stopPropagation();
                 setOpen(false);
                 setActiveIndex(-1);
+                if (isSingleEditing) {
+                  setIsSingleEditing(false);
+                  draftRef.current = "";
+                  setDraft("");
+                }
               }
             }}
             placeholder={
@@ -332,7 +390,11 @@ export function PersonAutocompleteInput({
             }
             aria-label={ariaLabel}
             autoComplete="off"
-            className={cn(inputCls, draft.length > 0 && "pr-11")}
+            className={
+              draft.length > 0
+                ? cn(inputCls.replace(/\bpx-\S+\b/g, ""), "pl-3.5 pr-11")
+                : inputCls
+            }
           />
 
           {draft.length > 0 && (

@@ -12,6 +12,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { cn } from "../../../lib/asr-utils";
 import {
   primeVideoFirstFrame,
@@ -56,11 +57,17 @@ export function QuickFrameTimerModal({
   onOpenFullLab,
   onClose,
 }: QuickFrameTimerModalProps) {
+  const modalPanelRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const initialMarksRef = useRef(initialMarks);
   initialMarksRef.current = initialMarks;
+
+  useModalBehavior(isOpen, onClose, modalPanelRef, {
+    enableBackClose: true,
+    historySlotKind: "lightbox",
+  });
 
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const effectiveFile = file || pickedFile;
@@ -388,7 +395,9 @@ export function QuickFrameTimerModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[calc(100dvh-1.5rem)] rounded-2xl border border-white/15 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden"
+        ref={modalPanelRef}
+        tabIndex={-1}
+        className="w-full max-w-md max-h-[calc(100dvh-1.5rem)] rounded-2xl border border-white/15 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

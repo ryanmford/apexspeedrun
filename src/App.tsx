@@ -17,7 +17,16 @@ import { ASRFooter } from "./components/common/ASRFooter";
 import { OfflineIndicator } from "./components/common/OfflineIndicator";
 import { NotFoundView } from "./components/views/NotFoundView";
 
-const CHUNK_RELOAD_KEY = "asr_chunk_reload_ts";
+import {
+  ModalChunkErrorBoundary,
+  ModalChunkLoadingFallback,
+} from "./components/common/ModalChunkBoundary";
+import {
+  canAttemptChunkErrorReload,
+  flushPendingSwUpdateReload,
+  getLazyRetryEpoch,
+  registerAutoReloadBusyCheck,
+} from "./lib/pwa-reload-guard";
 
 const isChunkLoadError = (err: unknown): boolean => {
   const msg = err instanceof Error ? err.message : String(err ?? "");
@@ -30,40 +39,48 @@ const isChunkLoadError = (err: unknown): boolean => {
   );
 };
 
-function lazyWithRetry<T extends React.ComponentType<never>>(
-  importer: () => Promise<{ default: T }>,
+function lazyWithRetry<P extends object>(
+  importer: () => Promise<{ default: React.ComponentType<P> }>,
   retries = 2,
-): React.LazyExoticComponent<T> {
-  return React.lazy(async () => {
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      try {
-        return await importer();
-      } catch (err) {
-        lastError = err;
-        if (!isChunkLoadError(err)) throw err;
-        if (attempt < retries) {
-          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+): React.FC<P> {
+  const buildLazy = () =>
+    React.lazy(async () => {
+      let lastError: unknown;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          return await importer();
+        } catch (err) {
+          lastError = err;
+          if (!isChunkLoadError(err)) throw err;
+          if (attempt < retries) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, 250 * (attempt + 1)),
+            );
+          }
         }
       }
-    }
 
-    if (typeof window !== "undefined") {
-      try {
-        const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || "0");
-        const now = Date.now();
-        if (!lastReload || now - lastReload > 15000) {
-          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
-          window.location.reload();
-          return await new Promise<never>(() => {});
-        }
-      } catch {
-        // Ignore sessionStorage errors in restricted frames
+      if (canAttemptChunkErrorReload()) {
+        window.location.reload();
+        return await new Promise<never>(() => {});
       }
-    }
 
-    throw lastError;
-  });
+      throw lastError;
+    });
+
+  let activeEpoch = getLazyRetryEpoch();
+  let InnerLazy = buildLazy();
+
+  const RetryableLazy: React.FC<P> = (props) => {
+    const currentEpoch = getLazyRetryEpoch();
+    if (currentEpoch !== activeEpoch) {
+      activeEpoch = currentEpoch;
+      InnerLazy = buildLazy();
+    }
+    return React.createElement(InnerLazy as React.ComponentType<P>, props);
+  };
+
+  return RetryableLazy;
 }
 
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
@@ -81,8 +98,15 @@ import { RouteScrollRestoration } from "./components/common/RouteScrollRestorati
 import { scrollInstantTo } from "./lib/z-layers";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
-import { hasBlockingModalForSearch } from "./hooks/useModalBehavior";
-import { preloadRouteChunk } from "./lib/route-preload";
+import {
+  hasActiveModal,
+  hasBlockingModalForSearch,
+  subscribeModalStack,
+} from "./hooks/useModalBehavior";
+import {
+  preloadRouteChunk,
+  scheduleIdleCoreChunkWarmup,
+} from "./lib/route-preload";
 import { prefetchSubmitCapabilities } from "./lib/submission-utils";
 
 import {
@@ -332,9 +356,24 @@ function MainAppContent({
     }
   }, [isSearchOpen]);
 
-  // Warm ASRGlobalSearch chunk & direct-upload capabilities during browser idle time
+  // Block Service Worker / chunk auto-reloads while any modal is open, and flush once closed
+  useEffect(() => {
+    const unregisterBusy = registerAutoReloadBusyCheck(() => hasActiveModal());
+    const unsubscribeStack = subscribeModalStack(() => {
+      if (!hasActiveModal()) {
+        flushPendingSwUpdateReload();
+      }
+    });
+    return () => {
+      unregisterBusy();
+      unsubscribeStack();
+    };
+  }, []);
+
+  // Warm interactive modal chunks & direct-upload capabilities during post-LCP browser idle time
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const cancelCoreWarmup = scheduleIdleCoreChunkWarmup();
     const warm = () => {
       void prefetchSubmitCapabilities();
       if (!isSlowConnection()) {
@@ -348,10 +387,16 @@ function MainAppContent({
     };
     if (typeof win.requestIdleCallback === "function") {
       const idleId = win.requestIdleCallback(warm, { timeout: 2500 });
-      return () => win.cancelIdleCallback?.(idleId);
+      return () => {
+        cancelCoreWarmup();
+        win.cancelIdleCallback?.(idleId);
+      };
     }
     const timer = window.setTimeout(warm, 1800);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelCoreWarmup();
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
@@ -580,6 +625,13 @@ function MainAppContent({
       return;
     }
 
+    const preservePrerendered =
+      activeLocation.pathname === initialHydrationPathRef.current &&
+      snapshotKind === "directory";
+    if (activeLocation.pathname !== initialHydrationPathRef.current) {
+      initialHydrationPathRef.current = "";
+    }
+
     if (inspectorData) {
       if ((inspectorData as { isNotFound?: boolean }).isNotFound) {
         document.title = "Page Not Found | APEX SPEED RUN";
@@ -616,6 +668,7 @@ function MainAppContent({
             homeGym: personData?.homeGym,
             igHandle: personData?.igHandle,
           }),
+          { preservePrerendered },
         );
         return;
       }
@@ -649,6 +702,7 @@ function MainAppContent({
               typeof courseData?.fRecord === "number" ? courseData.fRecord : null,
             parsedCoords: courseData?.parsedCoords ?? null,
           }),
+          { preservePrerendered },
         );
         return;
       }
@@ -659,13 +713,17 @@ function MainAppContent({
             ? "TEAM"
             : "REGION";
       document.title = `${upperName} — ${kindLabel} — APEX SPEED RUN`;
-      syncClientJsonLdTag(document, buildWebAppJsonLd(origin, kpiStats));
+      syncClientJsonLdTag(document, buildWebAppJsonLd(origin, kpiStats), {
+        preservePrerendered,
+      });
       return;
     }
 
     if (isVideoLabView) {
       document.title = "ASR VIDEO LAB — APEX SPEED RUN";
-      syncClientJsonLdTag(document, buildVideoLabJsonLd(origin));
+      syncClientJsonLdTag(document, buildVideoLabJsonLd(origin), {
+        preservePrerendered,
+      });
       return;
     }
 
@@ -707,9 +765,10 @@ function MainAppContent({
     } else {
       document.title = "APEX SPEED RUN";
     }
-    syncClientJsonLdTag(document, webAppJsonLd);
+    syncClientJsonLdTag(document, webAppJsonLd, { preservePrerendered });
   }, [
     isLoading,
+    snapshotKind,
     activeLocation.pathname,
     backgroundLocation.pathname,
     backgroundLocation.search,
@@ -719,6 +778,9 @@ function MainAppContent({
     kpiStats,
   ]);
 
+  const isBlockingSubmitOpen = useAppStore(
+    (s) => s.isSubmitModalOpen && !s.isSubmitMinimized,
+  );
   const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -738,21 +800,22 @@ function MainAppContent({
       return;
     }
     if (!hasVisitedCourses) return;
-    // Immediately free Mapbox WebGL (~150-250MB) when entering ASR Video Lab
-    if (isVideoLabView) {
+    const isMobileViewport =
+      typeof window !== "undefined" && window.innerWidth < 768;
+    // Immediately free Mapbox WebGL (~150-250MB) when entering ASR Video Lab or opening Submit Modal
+    // off-route on mobile (where CoursePinPicker mounts its own Satellite WebGL2 context).
+    if (isVideoLabView || (isMobileViewport && isBlockingSubmitOpen)) {
       setHasVisitedCourses(false);
       return;
     }
     // Evict hidden Mapbox WebGL context sooner on memory-constrained mobile devices (90s)
     // vs desktop (5 min); mapViewport in useAppStore restores camera on return.
-    const isMobileViewport =
-      typeof window !== "undefined" && window.innerWidth < 768;
     const idleMs = isMobileViewport ? 90 * 1000 : 5 * 60 * 1000;
     const idleTimer = window.setTimeout(() => {
       setHasVisitedCourses(false);
     }, idleMs);
     return () => window.clearTimeout(idleTimer);
-  }, [view, isVideoLabView, hasVisitedCourses]);
+  }, [view, isVideoLabView, isBlockingSubmitOpen, hasVisitedCourses]);
 
   const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
   useEffect(() => {
@@ -836,12 +899,24 @@ function MainAppContent({
       <RouteScrollRestoration />
 
       {showOnboarding && (
-        <React.Suspense fallback={null}>
-          <ASROnboarding
-            isOpen={showOnboarding}
-            onClose={() => setShowOnboarding(false)}
-          />
-        </React.Suspense>
+        <ModalChunkErrorBoundary
+          title="How It Works"
+          onDismiss={() => setShowOnboarding(false)}
+        >
+          <React.Suspense
+            fallback={
+              <ModalChunkLoadingFallback
+                label="Loading Guide…"
+                onCancel={() => setShowOnboarding(false)}
+              />
+            }
+          >
+            <ASROnboarding
+              isOpen={showOnboarding}
+              onClose={() => setShowOnboarding(false)}
+            />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
       )}
 
       <a
@@ -1022,9 +1097,23 @@ function MainAppContent({
         <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
       )}
       {(isSearchOpen || hasOpenedSearch) && (
-        <React.Suspense fallback={null}>
-          <ASRGlobalSearch theme={theme} />
-        </React.Suspense>
+        <ModalChunkErrorBoundary
+          title="Global Search"
+          onDismiss={() => setIsSearchOpen(false)}
+        >
+          <React.Suspense
+            fallback={
+              isSearchOpen ? (
+                <ModalChunkLoadingFallback
+                  label="Loading Search…"
+                  onCancel={() => setIsSearchOpen(false)}
+                />
+              ) : null
+            }
+          >
+            <ASRGlobalSearch theme={theme} />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
       )}
 
       {/* Details Modal */}
@@ -1094,15 +1183,70 @@ function MainAppContent({
 
 function LazyGlobalModals({ theme }: { theme: "light" | "dark" }) {
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
+  const closeVideo = useAppStore((s) => s.closeVideo);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
   const isSubmitMinimized = useAppStore((s) => s.isSubmitMinimized);
+  const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+  const setIsSubmitMinimized = useAppStore((s) => s.setIsSubmitMinimized);
+  const closeSubmitModal = React.useCallback(() => {
+    setIsSubmitModalOpen(false);
+    setIsSubmitMinimized(false);
+  }, [setIsSubmitModalOpen, setIsSubmitMinimized]);
   const storyCardPreview = useAppStore((s) => s.storyCardPreview);
+  const closeStoryCardPreview = useAppStore((s) => s.closeStoryCardPreview);
 
   return (
-    <React.Suspense fallback={null}>
-      {playingVideoUrl && <ASRVideoModal />}
-      {(isSubmitModalOpen || isSubmitMinimized) && <ASRSubmitModal />}
-      {storyCardPreview && <StoryCardPreviewModal theme={theme} />}
-    </React.Suspense>
+    <>
+      {playingVideoUrl && (
+        <ModalChunkErrorBoundary title="Video Player" onDismiss={closeVideo}>
+          <React.Suspense
+            fallback={
+              <ModalChunkLoadingFallback
+                label="Loading Video…"
+                onCancel={closeVideo}
+              />
+            }
+          >
+            <ASRVideoModal />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
+      )}
+      {(isSubmitModalOpen || isSubmitMinimized) && (
+        <ModalChunkErrorBoundary
+          title="Submit Run or Course"
+          onDismiss={closeSubmitModal}
+        >
+          <React.Suspense
+            fallback={
+              isSubmitModalOpen && !isSubmitMinimized ? (
+                <ModalChunkLoadingFallback
+                  label="Loading Submit…"
+                  onCancel={closeSubmitModal}
+                />
+              ) : null
+            }
+          >
+            <ASRSubmitModal />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
+      )}
+      {storyCardPreview && (
+        <ModalChunkErrorBoundary
+          title="Share Card"
+          onDismiss={closeStoryCardPreview}
+        >
+          <React.Suspense
+            fallback={
+              <ModalChunkLoadingFallback
+                label="Loading Share Card…"
+                onCancel={closeStoryCardPreview}
+              />
+            }
+          >
+            <StoryCardPreviewModal theme={theme} />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
+      )}
+    </>
   );
 }

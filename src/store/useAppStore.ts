@@ -441,3 +441,78 @@ export const useAppStore = create<AppState>((set) => ({
   openStoryCardPreview: (storyCardPreview) => set({ storyCardPreview }),
   closeStoryCardPreview: () => set({ storyCardPreview: null }),
 }));
+
+export function applyCrossTabAppStorageEvent(
+  e: Pick<StorageEvent, "key" | "newValue">,
+): void {
+  if (!e) return;
+  if (e.key === null) {
+    useAppStore.setState({
+      gen: getInitialGen(),
+      teamCategory: getInitialTeamCategory(),
+      mapLayerMode: getInitialMapLayerMode(),
+      pinnedPlayerKey: getInitialPinnedPlayerKey(),
+      recentSearchItems: getInitialRecentSearches(),
+      mapFilterMode: "all",
+    });
+    return;
+  }
+  if (e.key === PINNED_PLAYER_STORAGE_KEY) {
+    const nextPinned =
+      typeof e.newValue === "string" && e.newValue.trim()
+        ? e.newValue.trim()
+        : null;
+    useAppStore.setState((prev) => ({
+      pinnedPlayerKey: nextPinned,
+      mapFilterMode: nextPinned ? prev.mapFilterMode : "all",
+    }));
+    return;
+  }
+  if (e.key === "gen") {
+    try {
+      const parsed = e.newValue ? JSON.parse(e.newValue) : null;
+      if (parsed === "M" || parsed === "F") {
+        useAppStore.setState({ gen: parsed });
+      }
+    } catch {
+      // ignore malformed cross-tab value
+    }
+    return;
+  }
+  if (e.key === "teamCategory") {
+    try {
+      const parsed = e.newValue ? JSON.parse(e.newValue) : null;
+      if (parsed === "gyms" || parsed === "teams") {
+        useAppStore.setState({ teamCategory: parsed });
+      }
+    } catch {
+      // ignore malformed cross-tab value
+    }
+    return;
+  }
+  if (e.key === MAP_LAYER_STORAGE_KEY) {
+    useAppStore.setState({
+      mapLayerMode: e.newValue === "satellite" ? "satellite" : "street",
+    });
+    return;
+  }
+  if (e.key === RECENT_SEARCHES_STORAGE_KEY) {
+    if (!e.newValue) {
+      useAppStore.setState({ recentSearchItems: [] });
+      return;
+    }
+    try {
+      const parsed = JSON.parse(e.newValue);
+      if (Array.isArray(parsed)) {
+        useAppStore.setState({ recentSearchItems: parsed.slice(0, 6) });
+      }
+    } catch {
+      // ignore malformed cross-tab value
+    }
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", applyCrossTabAppStorageEvent);
+}
+

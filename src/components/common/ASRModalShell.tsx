@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
-import { useModalBehavior } from "../../hooks/useModalBehavior";
+import {
+  useModalBehavior,
+  type ModalHistorySlotKind,
+} from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 import { Z_LAYERS } from "../../lib/z-layers";
 import { OverlayBackdrop } from "./OverlayBackdrop";
@@ -25,6 +28,7 @@ interface ASRModalShellProps {
   allowGlobalSearch?: boolean;
   preventDismiss?: boolean;
   onBlockedDismiss?: () => void;
+  historySlotKind?: ModalHistorySlotKind;
   scrollResetKey?: string | number;
   children: React.ReactNode;
 }
@@ -47,6 +51,7 @@ export const ASRModalShell = ({
   allowGlobalSearch = false,
   preventDismiss = false,
   onBlockedDismiss,
+  historySlotKind,
   scrollResetKey,
   children,
 }: ASRModalShellProps) => {
@@ -62,6 +67,7 @@ export const ASRModalShell = ({
     enableBackClose: true,
     preventDismiss,
     onPreventedDismiss: onBlockedDismiss,
+    historySlotKind,
   });
 
   useEffect(() => {
@@ -131,11 +137,12 @@ export const ASRModalShell = ({
     panelRef: containerRef,
     scrollRef,
     backdropRef,
-    enabled: isVisible && !preventDismiss,
+    enabled: isVisible,
+    preventDismiss,
     maxWidthPx: 640,
     dismissDistancePx: 95,
     dismissVelocityPxPerMs: 0.45,
-    onDismiss: onClose,
+    onDismiss: preventDismiss ? (onBlockedDismiss ?? onClose) : onClose,
   });
 
   if (!isOpen) return null;

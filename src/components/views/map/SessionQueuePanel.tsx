@@ -805,7 +805,7 @@ export const SessionCircuitDrawer = React.memo(
         {/* Quiet Hairline Sub-Bar Directly Above the Stop List */}
         <div
           className={cn(
-            "px-3 sm:px-4 py-1 border-y shrink-0 flex items-center justify-between gap-1.5",
+            "px-3 sm:px-4 py-1 border-y shrink-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1",
             isDark
               ? "border-white/[0.08] bg-white/[0.02]"
               : "border-black/[0.08] bg-black/[0.015]",
@@ -814,7 +814,7 @@ export const SessionCircuitDrawer = React.memo(
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider opacity-60 tabular-nums whitespace-nowrap">
             STOPS ({resolvedItems.length}/{MAX_SESSION_QUEUE_COURSES})
           </span>
-          <div className="flex items-center gap-1 shrink-0 -my-1 sm:my-0">
+          <div className="flex flex-wrap items-center gap-1 -my-0.5 sm:my-0">
             <button
               type="button"
               aria-pressed={fieldMode}
@@ -929,9 +929,10 @@ export const SessionCircuitDrawer = React.memo(
             const firstRunVideo = activeRunsTuple?.find(
               (r) => typeof r?.[2] === "string" && isSafeHttpUrl(r[2]),
             )?.[2];
+            const rawCourseVideo = course.demoVideo || course.videoUrl || "";
             const demoOrCrVideo =
-              (course.demoVideo && isSafeHttpUrl(course.demoVideo)
-                ? course.demoVideo.trim()
+              (rawCourseVideo && isSafeHttpUrl(rawCourseVideo)
+                ? rawCourseVideo.trim()
                 : null) ||
               (firstRunVideo ? firstRunVideo.trim() : null);
 

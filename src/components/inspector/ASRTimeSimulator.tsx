@@ -4,6 +4,7 @@ import { cn, prefersReducedMotion } from "../../lib/asr-utils";
 import { ASRDataContext, type PlayerProfile } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
+import { promoteToFullSnapshot } from "../../hooks/useASRData";
 import { ASRWhatIfSlider } from "./ASRWhatIfSlider";
 import { ASRGoalCalculator } from "./ASRGoalCalculator";
 import {
@@ -112,7 +113,15 @@ export const ASRTimeSimulator = ({
   const playerList_F_AT = rawPlayerListF ?? EMPTY_PLAYERS;
   const playerList_M_2026 = rawPlayerListM26 ?? EMPTY_PLAYERS;
   const playerList_F_2026 = rawPlayerListF26 ?? EMPTY_PLAYERS;
+  const snapshotKind = useDataStore((s) => s.snapshotKind);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+
+  const isSimulatorActive = Boolean(onClose ? true : isOpen);
+  useEffect(() => {
+    if (isSimulatorActive && snapshotKind === "directory") {
+      void promoteToFullSnapshot();
+    }
+  }, [isSimulatorActive, snapshotKind]);
 
   const [simGender, setSimGender] = useState<"M" | "F">(() => {
     if (pinnedPlayerKey) {

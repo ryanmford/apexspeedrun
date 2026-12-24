@@ -13,6 +13,7 @@ import {
   parseCourseRatingRangesList,
   type CourseRatingTierId,
 } from "../../../lib/asr-utils";
+import { isIsoDateArtifactOceanCoords } from "../../../lib/video-metadata";
 
 export { buildStreetViewPanoUrl };
 
@@ -726,7 +727,8 @@ export function saveCoarseHomeAnchor(
     !Array.isArray(coords) ||
     coords.length !== 2 ||
     !Number.isFinite(coords[0]) ||
-    !Number.isFinite(coords[1])
+    !Number.isFinite(coords[1]) ||
+    isIsoDateArtifactOceanCoords(coords[0], coords[1])
   ) {
     return;
   }
@@ -766,8 +768,10 @@ export function loadCoarseHomeAnchor(
       parsed.lat < -90 ||
       parsed.lat > 90 ||
       parsed.lng < -180 ||
-      parsed.lng > 180
+      parsed.lng > 180 ||
+      isIsoDateArtifactOceanCoords(parsed.lat, parsed.lng)
     ) {
+      window.localStorage.removeItem(COARSE_HOME_ANCHOR_STORAGE_KEY);
       return null;
     }
     if (

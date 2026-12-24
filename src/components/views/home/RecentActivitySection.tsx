@@ -10,8 +10,10 @@ import {
   cn,
   fixCountryEntity,
   getCombinedFlags,
+  isSafeHttpUrl,
   normalizeName,
   parseCalendarDate,
+  splitNameList,
 } from "../../../lib/asr-utils";
 import {
   prefetchPlayerDetail,
@@ -484,20 +486,17 @@ export const RecentActivitySection = React.memo(
                             item.flag || "",
                           ).flag;
 
-                          const setterNames: string[] = (
-                            Array.isArray(item.leadSetters)
-                              ? item.leadSetters
-                              : String(
-                                  item.leadSetters ||
-                                    item.setter ||
-                                    "Local Community",
-                                ).split(",")
-                          )
-                            .map((s) => s.trim())
-                            .filter(Boolean);
+                          const setterNames: string[] = splitNameList(
+                            item.leadSetters ||
+                              item.setter ||
+                              "Local Community",
+                          );
                           const setterLabel = setterNames.join(", ");
 
-                          const videoLink = item.videoUrl || item.demoVideo;
+                          const rawVideoLink = item.videoUrl || item.demoVideo;
+                          const videoLink = isSafeHttpUrl(rawVideoLink)
+                            ? rawVideoLink.trim()
+                            : "";
                           const locLabel = buildLocationLabel(
                             item.city,
                             item.stateProv,

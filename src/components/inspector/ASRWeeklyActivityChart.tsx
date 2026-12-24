@@ -1,10 +1,16 @@
 import React, { useMemo, useContext, useState, useRef } from "react";
-import { cn, computeActivityStreaks, parseCalendarDate } from "../../lib/asr-utils";
+import {
+  cn,
+  computeActivityStreaks,
+  expandPerfActivityItems,
+  parseCalendarDate,
+  type ExpandableActivityItem,
+} from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { ASREmptyState } from "../common/ASREmptyState";
 
 interface ActivityChartProps {
-  runs: { date?: string | null; count?: number }[];
+  runs: ReadonlyArray<ExpandableActivityItem>;
   type?: "run" | "set" | "course" | "activity";
   themeColor?: "orange" | "blue" | "emerald";
   isLoading?: boolean;
@@ -36,6 +42,8 @@ export const ASRWeeklyActivityChart = ({
     };
   }, [pinnedIdx]);
 
+  const expandedRuns = useMemo(() => expandPerfActivityItems(runs), [runs]);
+
   const { weeks, totalRuns, t1, t2 } = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -60,7 +68,7 @@ export const ASRWeeklyActivityChart = ({
 
     let runCount = 0;
 
-    runs.forEach((r) => {
+    expandedRuns.forEach((r) => {
       if (!r.date) return;
       const d = parseCalendarDate(r.date);
       if (!d) return;
@@ -99,9 +107,12 @@ export const ASRWeeklyActivityChart = ({
     }
 
     return { weeks: weekCounts, totalRuns: runCount, t1: t1Val, t2: t2Val };
-  }, [runs]);
+  }, [expandedRuns]);
 
-  const streaks = useMemo(() => computeActivityStreaks(runs), [runs]);
+  const streaks = useMemo(
+    () => computeActivityStreaks(expandedRuns),
+    [expandedRuns],
+  );
   const currentYearLabel = new Date().getFullYear();
 
   const unitMap = {

@@ -245,8 +245,47 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const [webglContextLost, setWebglContextLost] = useState(false);
     const [mapRecoveryNonce, setMapRecoveryNonce] = useState(0);
     const autoRecoverCountRef = useRef(0);
+    const deferredWebglRecoveryRef = useRef(false);
     const [showStreetScale, setShowStreetScale] = useState(false);
     const showStreetScaleRef = useRef(false);
+
+    const isHeavyOverlayOccludingMap = useAppStore((s) =>
+      Boolean((s.isSubmitModalOpen && !s.isSubmitMinimized) || s.playingVideoUrl),
+    );
+    const isHeavyOverlayOccludingMapRef = useRef(isHeavyOverlayOccludingMap);
+    isHeavyOverlayOccludingMapRef.current = isHeavyOverlayOccludingMap;
+    const isActiveRef = useRef(isActive);
+    isActiveRef.current = isActive;
+
+    // Flush any deferred WebGL context recovery silently once /courses is visible and unoccluded
+    useEffect(() => {
+      const tryFlushDeferredRecovery = () => {
+        if (!deferredWebglRecoveryRef.current) return;
+        const docHidden =
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden";
+        if (
+          docHidden ||
+          !isActiveRef.current ||
+          isHeavyOverlayOccludingMapRef.current
+        ) {
+          return;
+        }
+        deferredWebglRecoveryRef.current = false;
+        setWebglContextLost(false);
+        setMapRecoveryNonce((n) => n + 1);
+      };
+
+      tryFlushDeferredRecovery();
+      if (typeof document === "undefined") return;
+      document.addEventListener("visibilitychange", tryFlushDeferredRecovery);
+      return () => {
+        document.removeEventListener(
+          "visibilitychange",
+          tryFlushDeferredRecovery,
+        );
+      };
+    }, [isActive, isHeavyOverlayOccludingMap]);
 
     const isSidebarOpenRef = useRef(isSidebarOpen);
     isSidebarOpenRef.current = isSidebarOpen;
@@ -1174,21 +1213,45 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       const canvas = map.getCanvas();
       let lostRecoveryTimer: number | null = null;
+      let moveBoundsThrottleTimer: number | null = null;
+      let lastMoveBoundsEmitTs = 0;
+
       const handleWebglContextLost = (ev: Event) => {
         ev.preventDefault();
-        setWebglContextLost(true);
         if (lostRecoveryTimer !== null) window.clearTimeout(lostRecoveryTimer);
-        // If WebKit / Android doesn't restore the WebGL context within 1.2s,
-        // automatically rebuild the map instance (up to 2 attempts) so the user
-        // never gets stranded on a permanently black canvas.
+        // Defer auto-rebuild silently while tab is hidden or occluded by Submit/CoursePinPicker or Video modal
+        // so dual WebGL contexts on iOS Safari never ping-pong for GPU memory or flash error UI on close.
+        const docHidden =
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden";
+        if (
+          docHidden ||
+          !isActiveRef.current ||
+          isHeavyOverlayOccludingMapRef.current
+        ) {
+          deferredWebglRecoveryRef.current = true;
+          return;
+        }
+        setWebglContextLost(true);
         if (autoRecoverCountRef.current < 2) {
           lostRecoveryTimer = window.setTimeout(() => {
+            const stillBlocked =
+              (typeof document !== "undefined" &&
+                document.visibilityState === "hidden") ||
+              !isActiveRef.current ||
+              isHeavyOverlayOccludingMapRef.current;
+            if (stillBlocked) {
+              deferredWebglRecoveryRef.current = true;
+              return;
+            }
+            deferredWebglRecoveryRef.current = false;
             autoRecoverCountRef.current += 1;
             setMapRecoveryNonce((n) => n + 1);
           }, 1200);
         }
       };
       const handleWebglContextRestored = () => {
+        deferredWebglRecoveryRef.current = false;
         if (lostRecoveryTimer !== null) {
           window.clearTimeout(lostRecoveryTimer);
           lostRecoveryTimer = null;
@@ -1248,7 +1311,31 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         syncStreetScaleVisibility(map.getZoom());
       });
 
+      map.on("move", () => {
+        const now = Date.now();
+        const elapsed = now - lastMoveBoundsEmitTs;
+        if (elapsed >= 120) {
+          lastMoveBoundsEmitTs = now;
+          if (moveBoundsThrottleTimer !== null) {
+            window.clearTimeout(moveBoundsThrottleTimer);
+            moveBoundsThrottleTimer = null;
+          }
+          emitBounds(map);
+        } else if (moveBoundsThrottleTimer === null) {
+          moveBoundsThrottleTimer = window.setTimeout(() => {
+            moveBoundsThrottleTimer = null;
+            lastMoveBoundsEmitTs = Date.now();
+            emitBounds(map);
+          }, 120 - elapsed);
+        }
+      });
+
       map.on("moveend", () => {
+        if (moveBoundsThrottleTimer !== null) {
+          window.clearTimeout(moveBoundsThrottleTimer);
+          moveBoundsThrottleTimer = null;
+        }
+        lastMoveBoundsEmitTs = Date.now();
         programmaticCameraRef.current = false;
         setCameraBearing(map.getBearing());
         setCameraPitch(map.getPitch());
@@ -1557,6 +1644,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         if (lostRecoveryTimer !== null) {
           window.clearTimeout(lostRecoveryTimer);
           lostRecoveryTimer = null;
+        }
+        if (moveBoundsThrottleTimer !== null) {
+          window.clearTimeout(moveBoundsThrottleTimer);
+          moveBoundsThrottleTimer = null;
         }
         canvas.removeEventListener("webglcontextlost", handleWebglContextLost);
         canvas.removeEventListener(

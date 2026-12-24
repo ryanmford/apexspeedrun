@@ -15,10 +15,8 @@ function sanitizeCircuitTitle(raw: string | undefined | null): string {
     .slice(0, MAX_CIRCUIT_TITLE_LENGTH);
 }
 
-function loadInitialQueue(): string[] {
+function parseSerializedQueue(raw: string | null | undefined): string[] {
   try {
-    if (typeof localStorage === "undefined") return [];
-    const raw = localStorage.getItem(SESSION_QUEUE_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -33,6 +31,15 @@ function loadInitialQueue(): string[] {
       }
     }
     return out;
+  } catch {
+    return [];
+  }
+}
+
+function loadInitialQueue(): string[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    return parseSerializedQueue(localStorage.getItem(SESSION_QUEUE_STORAGE_KEY));
   } catch {
     return [];
   }
@@ -207,4 +214,35 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     set({ queuedCourses: [], circuitTitle: "", lastCapRejectedAt: 0 });
   },
 }));
+
+export function applyCrossTabSessionQueueStorageEvent(
+  e: Pick<StorageEvent, "key" | "newValue">,
+): void {
+  if (!e) return;
+  if (e.key === null) {
+    useSessionQueueStore.setState({
+      queuedCourses: loadInitialQueue(),
+      circuitTitle: loadInitialCircuitTitle(),
+      lastCapRejectedAt: 0,
+    });
+    return;
+  }
+  if (e.key === SESSION_QUEUE_STORAGE_KEY) {
+    useSessionQueueStore.setState({
+      queuedCourses: parseSerializedQueue(e.newValue),
+      lastCapRejectedAt: 0,
+    });
+    return;
+  }
+  if (e.key === SESSION_QUEUE_TITLE_STORAGE_KEY) {
+    useSessionQueueStore.setState({
+      circuitTitle: sanitizeCircuitTitle(e.newValue).trim(),
+    });
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", applyCrossTabSessionQueueStorageEvent);
+}
+
 

@@ -6,6 +6,11 @@ import "./index.css";
 import { registerSW } from "virtual:pwa-register";
 import { captureInboundUtms } from "./lib/asr-utils";
 import {
+  canAttemptChunkErrorReload,
+  flushPendingSwUpdateReload,
+  requestSafeSwUpdateReload,
+} from "./lib/pwa-reload-guard";
+import {
   preloadRouteChunk,
   resolveInitialEntityTarget,
   resolveInitialRouteKeys,
@@ -44,11 +49,18 @@ if (typeof window !== "undefined") {
   }
 }
 
-// Register Service Worker for PWA in production; unregister stale SWs in dev
+// Register Service Worker for PWA in production; defer reload activation while busy/uploading/in Video Lab
 if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
   try {
     if (import.meta.env.PROD) {
-      registerSW({ immediate: true });
+      const updateSW = registerSW({
+        immediate: true,
+        onNeedRefresh() {
+          requestSafeSwUpdateReload(() => {
+            void updateSW(true);
+          });
+        },
+      });
     } else {
       navigator.serviceWorker
         .getRegistrations()
@@ -66,16 +78,21 @@ if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
   }
 }
 
-// Recover automatically from Vite preload errors (stale chunks or transient network blips)
+// Flush deferred SW updates on network restore / foreground resume, and gate stale-chunk auto-reloads
 if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    flushPendingSwUpdateReload();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      flushPendingSwUpdateReload();
+    }
+  });
+
   window.addEventListener("vite:preloadError", (event) => {
     try {
-      const key = "asr_chunk_reload_ts";
-      const last = Number(sessionStorage.getItem(key) || "0");
-      const now = Date.now();
-      if (!last || now - last > 15000) {
+      if (canAttemptChunkErrorReload()) {
         event.preventDefault();
-        sessionStorage.setItem(key, String(now));
         window.location.reload();
       }
     } catch {

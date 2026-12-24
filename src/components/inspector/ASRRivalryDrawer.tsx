@@ -16,7 +16,10 @@ import {
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
-import { fetchPlayerDetail } from "../../hooks/useASRData";
+import {
+  fetchPlayerDetail,
+  promoteToFullSnapshot,
+} from "../../hooks/useASRData";
 import {
   ACTIVE_SEASON_LABEL,
   cn,
@@ -368,6 +371,9 @@ export const ASRCompareDrawer = React.memo(
     // Auto-hydrate both athletes' performances when comparing during lean directory-snapshot startup
     useEffect(() => {
       if (snapshotKind !== "directory") return;
+      if (h2hMode === "2026") {
+        void promoteToFullSnapshot();
+      }
       const keysToHydrate = [
         baseRecord?.pKey ? normalizeName(baseRecord.pKey) : "",
         opponent?.pKey ? normalizeName(opponent.pKey) : "",
@@ -375,7 +381,7 @@ export const ASRCompareDrawer = React.memo(
       keysToHydrate.forEach((k) => {
         void fetchPlayerDetail(k);
       });
-    }, [snapshotKind, baseRecord?.pKey, opponent?.pKey, hydratedPlayers]);
+    }, [snapshotKind, h2hMode, baseRecord?.pKey, opponent?.pKey, hydratedPlayers]);
 
     // Suggest 6 closest-LQ peers (favoring same gender & shared courses) when search is empty
     const candidates = useMemo(() => {
@@ -932,8 +938,8 @@ export const ASRCompareDrawer = React.memo(
               </div>
 
               {/* Matchup Quick Actions & Season Toggle */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+                <div className="flex items-center justify-between sm:justify-start gap-2">
                   <SeasonSegmentedControl
                     ariaLabel="Head-to-head season"
                     theme={theme}
@@ -942,14 +948,28 @@ export const ASRCompareDrawer = React.memo(
                   />
                   <button
                     type="button"
+                    onClick={() => onSelectOpponent("open")}
+                    className={cn(
+                      "sm:hidden min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
+                      theme === "dark"
+                        ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
+                        : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
+                    )}
+                  >
+                    <span>Change Rival</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5">
+                  <button
+                    type="button"
                     onClick={handleShareRivalryCard}
                     disabled={isGeneratingCard}
-                    className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border border-orange-500/40 bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border border-orange-500/40 bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
                   >
                     {isGeneratingCard ? (
-                      <Loader2 size={12} className="animate-spin" />
+                      <Loader2 size={12} className="animate-spin shrink-0" />
                     ) : (
-                      <Share size={12} />
+                      <Share size={12} className="shrink-0" />
                     )}
                     <span>
                       {isGeneratingCard
@@ -965,32 +985,32 @@ export const ASRCompareDrawer = React.memo(
                     type="button"
                     onClick={handleCopyMatchup}
                     className={cn(
-                      "min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      "min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
                       theme === "dark"
                         ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
                         : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
                     )}
                   >
                     {copiedLink ? (
-                      <Check size={12} className="text-emerald-500" />
+                      <Check size={12} className="text-emerald-500 shrink-0" />
                     ) : (
-                      <Link2 size={12} />
+                      <Link2 size={12} className="shrink-0" />
                     )}
                     <span>{copiedLink ? "Link Copied" : "Copy Matchup"}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectOpponent("open")}
+                    className={cn(
+                      "hidden sm:inline-flex min-h-[34px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                      theme === "dark"
+                        ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
+                        : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
+                    )}
+                  >
+                    <span>Change Rival</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onSelectOpponent("open")}
-                  className={cn(
-                    "min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                    theme === "dark"
-                      ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
-                      : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
-                  )}
-                >
-                  <span>Change Rival</span>
-                </button>
               </div>
 
               {/* Pass Target / Gap Readout */}

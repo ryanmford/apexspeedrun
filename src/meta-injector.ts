@@ -426,18 +426,6 @@ export function resolvePageMeta(
   const baseDesc = "Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified outdoor courses.";
   const defaultJsonLd = buildWebAppJsonLd(origin, state?.kpiStats ?? null);
 
-  if (!state) {
-    return {
-      title: baseTitle,
-      ogTitle: baseTitle,
-      ogHeadline: baseTitle,
-      ogSubline: "SPEED PARKOUR LEADERBOARDS & COURSE MAP",
-      ogEyebrow: "GLOBAL LEAGUE",
-      description: baseDesc,
-      jsonLd: defaultJsonLd,
-    };
-  }
-
   let title = baseTitle;
   let ogTitle: string | undefined;
   let ogHeadline: string | undefined;
@@ -451,7 +439,6 @@ export function resolvePageMeta(
   let notFound = false;
 
   try {
-    const backdropLookup = getBackdropLookup(state);
     const cleanedPath = urlPath.replace(/^\/+|\/+$/g, "");
     const parts = cleanedPath ? cleanedPath.split("/") : [""];
     const section = parts[0] || "";
@@ -496,7 +483,11 @@ export function resolvePageMeta(
       };
     }
 
-    if (!KNOWN_STATIC_ROUTES.has(section) || parts.length > 2) {
+    if (
+      !KNOWN_STATIC_ROUTES.has(section) ||
+      parts.length > 2 ||
+      (parts.length === 2 && !KNOWN_ENTITY_SECTIONS.has(section))
+    ) {
       return {
         title: "PAGE NOT FOUND — APEX SPEED RUN",
         ogTitle: "PAGE NOT FOUND",
@@ -510,9 +501,9 @@ export function resolvePageMeta(
     }
 
     if (parts.length === 1) {
-      const kpi = state.kpiStats;
-      const totalPlayers = Number(kpi?.players ?? state.data?.length ?? 0);
-      const totalCourses = Number(kpi?.courses ?? state.masterCourseList?.length ?? 0);
+      const kpi = state?.kpiStats;
+      const totalPlayers = Number(kpi?.players ?? state?.data?.length ?? 0);
+      const totalCourses = Number(kpi?.courses ?? state?.masterCourseList?.length ?? 0);
       const totalRuns = Number(kpi?.runs ?? 0);
       const totalCountries = Number(kpi?.countries ?? 0);
       const globalOgStats =
@@ -607,6 +598,20 @@ export function resolvePageMeta(
         notFound,
       };
     }
+
+    if (!state) {
+      return {
+        title: baseTitle,
+        ogTitle: baseTitle,
+        ogHeadline: baseTitle,
+        ogSubline: "SPEED PARKOUR LEADERBOARDS & COURSE MAP",
+        ogEyebrow: "GLOBAL LEAGUE",
+        description: baseDesc,
+        jsonLd: defaultJsonLd,
+      };
+    }
+
+    const backdropLookup = getBackdropLookup(state);
 
     const decodedSegment = safeDecodeSegment(parts[1]);
     if (!decodedSegment) {

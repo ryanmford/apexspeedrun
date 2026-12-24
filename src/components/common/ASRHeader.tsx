@@ -21,6 +21,7 @@ import { appendEcosystemUtm } from "../../lib/promo-policy";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
 import { preloadRouteChunk } from "../../lib/route-preload";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 
 interface ASRHeaderProps {
   theme: "light" | "dark";
@@ -63,7 +64,19 @@ export const ASRHeader = React.memo(
     activeEntityCity,
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
-    const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const { indicatorTone, summary } = useLocalReceiptsSummary();
+    const submitLabel =
+      summary.rejected > 0
+        ? "Submit run or course — action needed on submission"
+        : summary.pending > 0
+          ? "Submit run or course — submission pending audit"
+          : summary.approved > 0
+            ? "Submit run or course — submission verified live"
+            : "Submit run or course";
+    const handleHeaderSubmitClick = () => {
+      openSubmitModal(summary.rejected > 0 ? { showReceipts: true } : null);
+    };
     const [isNetworkOpen, setIsNetworkOpen] = useState(false);
     const [internalOverDarkHero, setInternalOverDarkHero] = useState(
       Boolean(isTransparent),
@@ -563,11 +576,11 @@ export const ASRHeader = React.memo(
 
             <button
               type="button"
-              onClick={() => setIsSubmitModalOpen(true)}
+              onClick={handleHeaderSubmitClick}
               aria-label="Submit run or course"
-              title="Submit run or course"
+              title={submitLabel}
               className={cn(
-                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 relative",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
@@ -576,15 +589,49 @@ export const ASRHeader = React.memo(
               )}
             >
               <Plus size={18} strokeWidth={2.5} />
+              {indicatorTone && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2",
+                    isOverDarkHero || theme === "dark"
+                      ? "ring-zinc-950"
+                      : "ring-white",
+                    indicatorTone === "rose"
+                      ? "bg-rose-500"
+                      : indicatorTone === "emerald"
+                        ? "bg-emerald-500"
+                        : "bg-amber-400",
+                  )}
+                />
+              )}
             </button>
 
             <button
               type="button"
-              onClick={() => setIsSubmitModalOpen(true)}
-              className="hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border border-orange-400/20 items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 bg-orange-600/90 hover:bg-orange-500 text-white whitespace-nowrap shrink-0"
+              onClick={handleHeaderSubmitClick}
+              aria-label={submitLabel}
+              title={submitLabel}
+              className="relative hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border border-orange-400/20 items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 bg-orange-600/90 hover:bg-orange-500 text-white whitespace-nowrap shrink-0"
             >
               <Plus size={14} strokeWidth={2.5} />
               <span>Submit</span>
+              {indicatorTone && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ring-2",
+                    isOverDarkHero || theme === "dark"
+                      ? "ring-zinc-950"
+                      : "ring-white",
+                    indicatorTone === "rose"
+                      ? "bg-rose-500"
+                      : indicatorTone === "emerald"
+                        ? "bg-emerald-500"
+                        : "bg-amber-400",
+                  )}
+                />
+              )}
             </button>
 
             <PWAInstallButton

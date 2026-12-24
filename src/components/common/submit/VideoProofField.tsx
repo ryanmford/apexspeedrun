@@ -14,6 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { CONFIG, cn } from "../../../lib/asr-utils";
 import { Z_LAYERS } from "../../../lib/z-layers";
 import {
@@ -81,6 +82,7 @@ export function VideoProofField({
   bodyTextCls,
 }: VideoProofFieldProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewPanelRef = useRef<HTMLDivElement | null>(null);
   const [showInlinePreview, setShowInlinePreview] = useState(false);
   const [editingTimestamp, setEditingTimestamp] = useState(false);
   const [isExpandingPreview, setIsExpandingPreview] = useState(false);
@@ -106,6 +108,16 @@ export function VideoProofField({
       setShowInlinePreview(false);
     }
   }, [localPreviewUrl]);
+
+  useModalBehavior(
+    Boolean(showInlinePreview && localPreviewUrl),
+    () => setShowInlinePreview(false),
+    previewPanelRef,
+    {
+      enableBackClose: true,
+      historySlotKind: "lightbox",
+    },
+  );
 
   const parsedStartSec = useMemo(
     () => parseMediaTimestampSeconds(startAtText),
@@ -225,7 +237,9 @@ export function VideoProofField({
             onClick={() => setShowInlinePreview(false)}
           >
             <div
-              className="relative w-full max-w-lg rounded-2xl overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl"
+              ref={previewPanelRef}
+              tabIndex={-1}
+              className="relative w-full max-w-lg rounded-2xl overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl outline-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/10">
@@ -374,7 +388,11 @@ export function VideoProofField({
               }}
               placeholder="and/or paste a link to your clip here..."
               aria-label={label}
-              className={cn(inputCls, "min-h-[42px] pl-8", urlValue && "pr-9")}
+              className={cn(
+                inputCls.replace(/\b(min-h-\[[^\]]+\]|px-\S+)\b/g, ""),
+                "min-h-[42px] pl-8",
+                urlValue ? "pr-9" : "pr-3.5",
+              )}
             />
             {urlValue && (
               <button
@@ -574,7 +592,10 @@ export function VideoProofField({
                   }}
                   placeholder="1:24"
                   autoFocus
-                  className={cn(inputCls, "min-h-[36px] py-1 px-2.5 w-24 font-mono")}
+                  className={cn(
+                    inputCls.replace(/\b(w-full|min-h-\[[^\]]+\]|px-\S+|py-\S+)\b/g, ""),
+                    "min-h-[36px] py-1 px-2.5 w-24 font-mono",
+                  )}
                 />
               </div>
               <div className="flex items-center gap-1 shrink-0">

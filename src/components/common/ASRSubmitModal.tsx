@@ -64,10 +64,12 @@ import {
   type SubmitCapabilities,
   type UploadedClipMeta,
 } from "../../lib/submission-utils";
+import { setSubmitSessionReloadLock } from "../../lib/pwa-reload-guard";
 import {
   useModalVideoUploads,
   type UploadSlotKey,
 } from "../../lib/use-direct-video-upload";
+import { isIsoDateArtifactOceanCoords } from "../../lib/video-metadata";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
@@ -257,9 +259,13 @@ export function ASRSubmitModal() {
   const [textures, setTextures] = useState("");
   const [interfaces, setInterfaces] = useState("");
   const [shape, setShape] = useState("");
+  const [sessionAnchorCoords, setSessionAnchorCoords] = useState<
+    [number, number] | null
+  >(null);
 
   const wasSessionOpenRef = useRef(false);
   const lastConsumedDraftRef = useRef<unknown>(null);
+  const lastConsumedContextRef = useRef<unknown>(null);
 
   // Live refs for async clip-metadata auto-fill callbacks
   const runDateRef = useRef(runDate);
@@ -432,6 +438,7 @@ export function ASRSubmitModal() {
       const hadOpenSession = wasSessionOpenRef.current;
       wasSessionOpenRef.current = false;
       lastConsumedDraftRef.current = null;
+      lastConsumedContextRef.current = null;
       if (hadOpenSession) {
         resetAllUploads();
         setConfirmDiscard(false);
@@ -445,17 +452,59 @@ export function ASRSubmitModal() {
         setCourseDateAutoFromClip(false);
         setCourseGpsAutoFromClip(false);
         setQueuedAutoSubmit(false);
+        setSessionAnchorCoords(null);
       }
       return;
     }
 
     const hasFreshDraft =
       Boolean(submitDraft) && submitDraft !== lastConsumedDraftRef.current;
+    const hasFreshContext =
+      submitContext !== lastConsumedContextRef.current;
 
     if (wasSessionOpenRef.current && !hasFreshDraft) {
+      // Non-destructively handle re-opening from minimized upload or receipt badge taps
+      // without ever calling resetAllUploads() or aborting an in-flight XHR!
+      if (hasFreshContext) {
+        lastConsumedContextRef.current = submitContext;
+        if (submitContext?.showReceipts) {
+          setReceiptsOnlyView(true);
+        } else if (submitContext) {
+          setReceiptsOnlyView(false);
+          const hasLiveUploadOrDraft =
+            runSnap.isUploading ||
+            courseSnap.isUploading ||
+            Boolean(videoUrl.trim()) ||
+            Boolean(courseVideoUrl.trim()) ||
+            Boolean(runTimeText.trim()) ||
+            Boolean(newCourseName.trim());
+          if (!hasLiveUploadOrDraft) {
+            if (submitContext.mode) setSubmitMode(submitContext.mode);
+            if (submitContext.courseName) {
+              const resolved = resolveCanonicalCourse(
+                submitContext.courseName,
+                submitContext.location,
+              );
+              setSelectedCourseName(resolved.name);
+              setSelectedCourseLocation(resolved.location);
+              setIsCourseContextLocked(
+                (submitContext.mode || "run") === "run" &&
+                  Boolean(resolved.name),
+              );
+            }
+            if (submitContext.prefillCoords) {
+              setCoordsInput(submitContext.prefillCoords);
+            }
+            if (submitContext.prefillCity) {
+              setLocationInput(submitContext.prefillCity);
+            }
+          }
+        }
+      }
       return;
     }
     wasSessionOpenRef.current = true;
+    lastConsumedContextRef.current = submitContext;
 
     const lastSub = loadLastSubmitter();
     const savedDraft = loadSubmitDraft();
@@ -771,15 +820,21 @@ export function ASRSubmitModal() {
     setShape("");
   }, [
     courseController,
+    courseSnap.isUploading,
+    courseVideoUrl,
     isOpen,
+    newCourseName,
     pinnedAthleteProfile,
     pinnedPlayerKey,
     resetAllUploads,
     resolveCanonicalCourse,
     runController,
+    runSnap.isUploading,
+    runTimeText,
     setSubmitDraft,
     submitContext,
     submitDraft,
+    videoUrl,
   ]);
 
   // Hydrate course detail records on demand so Projected LQ has full leaderboard data
@@ -1587,6 +1642,13 @@ export function ASRSubmitModal() {
 
   const handleCoursePrimaryAction = useCallback(() => {
     setSubmitError(null);
+    if (!courseSnap.isUploading && !courseVideoUrl.trim()) {
+      setCourseStep(1);
+      setSubmitError(
+        "Re-attach your Step 1 course video clip before submitting.",
+      );
+      return;
+    }
     if (courseSnap.isUploading) {
       const fieldError = validateCourseNonVideoFields();
       if (fieldError) {
@@ -1598,7 +1660,12 @@ export function ASRSubmitModal() {
       return;
     }
     void handleSubmitCourse();
-  }, [courseSnap.isUploading, handleSubmitCourse, validateCourseNonVideoFields]);
+  }, [
+    courseSnap.isUploading,
+    courseVideoUrl,
+    handleSubmitCourse,
+    validateCourseNonVideoFields,
+  ]);
 
   const handleEditRejectedReceipt = useCallback(
     (r: LocalSubmissionReceipt) => {
@@ -1678,6 +1745,13 @@ export function ASRSubmitModal() {
   );
 
   const handleSubmitAnother = () => {
+    const priorCoords = parseAndFormatCoordinates(coordsInput);
+    if (
+      priorCoords &&
+      !isIsoDateArtifactOceanCoords(priorCoords.lat, priorCoords.lng)
+    ) {
+      setSessionAnchorCoords([priorCoords.lat, priorCoords.lng]);
+    }
     resetAllUploads();
     pendingRunIdRef.current = null;
     pendingCourseIdRef.current = null;
@@ -1696,6 +1770,7 @@ export function ASRSubmitModal() {
     setCourseStartAtText("");
     setCourseRunTimeText("");
     setNewCourseName("");
+    setCoordsInput("");
     setCourseStep(1);
     setRunTimingMarks(null);
     setCourseTimingMarks(null);
@@ -1731,6 +1806,17 @@ export function ASRSubmitModal() {
     submitMode,
     videoUrl,
   ]);
+
+  // Prevent PWA Service Worker or chunk-recovery auto-reloads while an upload or draft session is active
+  useEffect(() => {
+    const lockReload = Boolean(
+      (isOpen || isMinimized) && (isAnyUploading || isSubmitting || isDirty),
+    );
+    setSubmitSessionReloadLock(lockReload);
+    return () => {
+      setSubmitSessionReloadLock(false);
+    };
+  }, [isAnyUploading, isDirty, isMinimized, isOpen, isSubmitting]);
 
   const handleBlockedDismiss = useCallback(() => {
     if (isSubmitting) return;
@@ -2537,6 +2623,7 @@ export function ASRSubmitModal() {
                   capabilitiesLoading={capabilitiesLoading}
                   masterCourseList={masterCourseList || []}
                   existingCoursePins={existingCoursePins}
+                  sessionAnchorCoords={sessionAnchorCoords}
                   personSuggestions={personSuggestions}
                   onSwitchToExistingCourse={(existingName) => {
                     const resolved = resolveCanonicalCourse(

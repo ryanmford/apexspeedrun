@@ -1,6 +1,7 @@
 import express from "express";
 import path from "path";
 import fs from "fs/promises";
+import { fileURLToPath } from "url";
 import {
   getPageMeta,
   getSnapshotHealth,
@@ -42,14 +43,19 @@ const SAFE_SLUG_PATTERN = /^[a-z0-9-]{1,200}$/i;
 const STATIC_EXT_REGEX =
   /\.(png|jpe?g|gif|webp|svg|ico|css|js|json|xml|txt|map|woff2?|ttf|eot|mp4|webm)$/i;
 
-async function startServer() {
+export interface CreateServerAppOptions {
+  isProd?: boolean;
+  indexHtmlFallbackPath?: string;
+}
+
+export function createServerApp(options?: CreateServerAppOptions) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
-  const PORT = Number(process.env.PORT) || 3000;
-  const isProd = process.env.NODE_ENV === "production";
+  const isProd = options?.isProd ?? process.env.NODE_ENV === "production";
 
   const distPath = path.join(process.cwd(), "dist");
+  const fallbackTemplatePath = options?.indexHtmlFallbackPath || null;
   let cachedIndexHtml = "";
   let productionCsp = "";
   let productionFrameLockedCsp = "";
@@ -71,6 +77,12 @@ async function startServer() {
     if (!indexHtmlPromise) {
       indexHtmlPromise = fs
         .readFile(path.join(distPath, "index.html"), "utf-8")
+        .catch(async (primaryErr) => {
+          if (fallbackTemplatePath) {
+            return fs.readFile(fallbackTemplatePath, "utf-8");
+          }
+          throw primaryErr;
+        })
         .then((html) => {
           cachedIndexHtml = html;
           const hashes = extractInlineScriptHashes(html);
@@ -336,6 +348,12 @@ async function startServer() {
     });
   }
 
+  return { app, ensureProductionIndexHtml };
+}
+
+export async function startServer() {
+  const PORT = Number(process.env.PORT) || 3000;
+  const { app, ensureProductionIndexHtml } = createServerApp();
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     void ensureProductionIndexHtml();
@@ -345,6 +363,13 @@ async function startServer() {
   // during multi-chunk resumable video uploads.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+  return server;
 }
 
-startServer();
+const isMainEntry =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainEntry && !process.env.VITEST) {
+  void startServer();
+}

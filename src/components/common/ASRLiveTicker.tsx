@@ -15,6 +15,7 @@ import {
   normalizeCalendarDateString,
   normalizeName,
   parseCalendarDate,
+  splitNameList,
 } from "../../lib/asr-utils";
 import {
   prefetchCourseDetail,
@@ -26,7 +27,7 @@ import {
   hasActiveModal,
   subscribeModalStack,
 } from "../../hooks/useModalBehavior";
-import { useAppStore } from "../../store/useAppStore";
+import { useAppStore, type VideoQueueItem } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import type {
   CourseData,
@@ -40,7 +41,11 @@ interface ASRLiveTickerProps {
     type: string,
     data: Record<string, unknown> | { name?: string; pKey?: string },
   ) => void;
-  onPlayVideo?: (url: string, title?: string) => void;
+  onPlayVideo?: (
+    url: string,
+    title?: string,
+    queue?: VideoQueueItem[],
+  ) => void;
   theme: "light" | "dark";
   className?: string;
 }
@@ -536,6 +541,25 @@ function curateFeedRunsForTicker(recentFeed: RecentFeedItem[]): RecentFeedItem[]
   return deduped.filter((_, idx) => keptIndices.has(idx));
 }
 
+function resolveDisplayPersonName(
+  rawToken: string,
+  atMet?: Record<string, PlayerProfile>,
+  setterMet?: Record<string, SetterProfile>,
+): string {
+  const trimmed = String(rawToken || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.includes(" ")) return trimmed;
+  const norm = normalizeName(trimmed);
+  if (!norm) return trimmed;
+  const candidate =
+    atMet?.[norm]?.name || setterMet?.[norm]?.name || "";
+  const cleanCandidate = String(candidate).trim();
+  if (cleanCandidate && cleanCandidate.includes(" ")) {
+    return cleanCandidate;
+  }
+  return trimmed;
+}
+
 function mapRunToTickerEntry(
   item: RecentFeedItem,
   idx: number,
@@ -544,12 +568,16 @@ function mapRunToTickerEntry(
   atMet?: Record<string, PlayerProfile>,
 ): TickerEntry {
   const rawPlayerName = String(item.name || "").trim();
-  const playerName = (rawPlayerName || "UNKNOWN PLAYER").toUpperCase();
   const normPKey = normalizeName(
     item.athlete?.pKey || item.athlete?.name || rawPlayerName,
   );
   const resolvedAthlete =
     item.athlete || (normPKey ? atMet?.[normPKey] : undefined);
+  const displayPlayerName =
+    (resolvedAthlete?.name && resolvedAthlete.name.includes(" ")
+      ? resolvedAthlete.name.trim()
+      : resolveDisplayPersonName(rawPlayerName, atMet)) || rawPlayerName;
+  const playerName = (displayPlayerName || "UNKNOWN PLAYER").toUpperCase();
   const athleteFlag = getCombinedFlags(resolvedAthlete).trim();
 
   const rawCourseName = String(
@@ -579,7 +607,7 @@ function mapRunToTickerEntry(
         : cleanedFallback || "--";
 
   const rank = item.rank || 0;
-  const isRealPlayer = !isPlaceholderPlayer(rawPlayerName);
+  const isRealPlayer = !isPlaceholderPlayer(displayPlayerName || rawPlayerName);
   const isCR = Boolean((item.isCR || rank === 1) && isRealPlayer);
 
   const fires = Math.max(0, Math.min(3, item.fireCount || 0));
@@ -629,7 +657,7 @@ function mapRunToTickerEntry(
     timeString,
     personEntityType: "player",
     personPayload: (resolvedAthlete || {
-      name: rawPlayerName,
+      name: displayPlayerName || rawPlayerName,
     }) as unknown as Record<string, unknown>,
     personPrefetchKey: normPKey,
     personFlag: athleteFlag,
@@ -654,17 +682,16 @@ function mapCourseSetToTickerEntry(
   atMet?: Record<string, PlayerProfile>,
   setterMet?: Record<string, SetterProfile>,
 ): TickerEntry {
-  const hasLeadArray =
-    Array.isArray(course.leadSetters) && course.leadSetters.length > 0;
-  const rawSetters = hasLeadArray
-    ? (course.leadSetters as string[])
-    : String(
-        (!Array.isArray(course.leadSetters) ? course.leadSetters : "") ||
-          course.setter ||
-          "",
-      ).split(",");
+  const humanLeadSource =
+    Array.isArray(course.leadSetters) && course.leadSetters.length > 0
+      ? course.leadSetters
+      : (!Array.isArray(course.leadSetters) ? course.leadSetters : "") ||
+        course.setter ||
+        course.leadSettersNormalized ||
+        "";
+  const rawSetters = splitNameList(humanLeadSource);
   const setterNames = rawSetters
-    .map((s) => String(s || "").trim())
+    .map((s) => resolveDisplayPersonName(s, atMet, setterMet))
     .filter((s) => Boolean(s) && s.toUpperCase() !== "UNKNOWN");
 
   const primarySetterRaw = setterNames[0] || "";
@@ -1055,6 +1082,18 @@ export const ASRLiveTicker = React.memo(
           .join("|"),
       [singleEntries],
     );
+
+    const tickerVideoQueue = useMemo<VideoQueueItem[]>(() => {
+      const seen = new Set<string>();
+      const queue: VideoQueueItem[] = [];
+      for (const item of singleEntries) {
+        const url = item.videoUrl?.trim();
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        queue.push({ url, title: item.videoModalTitle });
+      }
+      return queue;
+    }, [singleEntries]);
 
     const isOverlayOpen =
       isModalStackActive ||
@@ -1887,7 +1926,11 @@ export const ASRLiveTicker = React.memo(
                 onClick={(e) => {
                   e.stopPropagation();
                   blurOnPointerActivation(e);
-                  handlePlayVideo(entry.videoUrl, entry.videoModalTitle);
+                  handlePlayVideo(
+                    entry.videoUrl,
+                    entry.videoModalTitle,
+                    tickerVideoQueue,
+                  );
                 }}
                 className="group/pill h-11 pl-0.5 pr-1 inline-flex items-center shrink-0 cursor-pointer outline-none"
               >

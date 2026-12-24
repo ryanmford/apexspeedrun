@@ -1117,8 +1117,10 @@ export function resolveReceiptStatus(
   timeSec?: number;
 } {
   const entry = submissionStatuses?.[receipt.runId];
-  const resolvedCourse =
-    entry?.course && !/\(PENDING\)\s*$/i.test(entry.course) ? entry.course : undefined;
+  const cleanedEntryCourse = entry?.course
+    ? entry.course.replace(/\s*\(PENDING\)\s*$/i, "").trim()
+    : "";
+  const resolvedCourse = cleanedEntryCourse || undefined;
 
   if (entry?.status === "rejected") {
     return {
@@ -1153,9 +1155,18 @@ export function resolveReceiptStatus(
 export function matchesCourseReceipt(
   receipt: LocalSubmissionReceipt,
   courseName: string,
+  submissionStatuses?: Record<string, SubmissionStatusEntry>,
 ): boolean {
+  const target = normalizeName(courseName.replace(/\s*\(PENDING\)\s*$/i, "").trim());
+  if (!target) return false;
   const cleanReceiptName = receipt.courseName.replace(/\s*\(PENDING\)\s*$/i, "").trim();
-  return normalizeName(cleanReceiptName) === normalizeName(courseName);
+  if (normalizeName(cleanReceiptName) === target) return true;
+  const statusCourse = submissionStatuses?.[receipt.runId]?.course;
+  if (statusCourse) {
+    const cleanStatusCourse = statusCourse.replace(/\s*\(PENDING\)\s*$/i, "").trim();
+    if (normalizeName(cleanStatusCourse) === target) return true;
+  }
+  return false;
 }
 
 export interface ReceiptSummaryCounts {

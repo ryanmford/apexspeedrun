@@ -1312,16 +1312,22 @@ export const isQualifiedAthlete = (
   return courses >= (gender === "F" ? 4 : 8);
 };
 
-export const splitNameList = (val?: string | string[]): string[] => {
+export const splitNameList = (
+  val?: string | ReadonlyArray<string | null | undefined> | null,
+): string[] => {
   if (!val) return [];
   const parts = Array.isArray(val) ? val : [val];
   return parts
-    .flatMap((item) => String(item || "").split(/[,&/]| and /i))
+    .flatMap((item) => String(item || "").split(/[,&/]|\s+and\s+/i))
     .map((n) => n.trim())
     .filter(Boolean);
 };
 
-export const getNormalizedNameList = (listStr?: string | string[]) => {
+export const splitPersonList = splitNameList;
+
+export const getNormalizedNameList = (
+  listStr?: string | ReadonlyArray<string | null | undefined> | null,
+) => {
   return splitNameList(listStr)
     .map((n) => normalizeName(n))
     .filter(Boolean);
@@ -1781,6 +1787,110 @@ export const normalizeSocialUrl = (
     return sanitizeExternalUrl(`https://youtube.com/${cleaned}`);
   }
   return `https://youtube.com/@${encodeURIComponent(cleaned)}`;
+};
+
+export interface ExpandableActivityItem {
+  date?: string | null;
+  firstDate?: string | null;
+  runCount?: number | null;
+  count?: number | null;
+  label?: string | null;
+  course?: string | null;
+  name?: string | null;
+}
+
+export interface ExpandPerfActivityOptions {
+  pKey?: string | null;
+  courseRunsHistory?: Record<
+    string,
+    ReadonlyArray<{
+      pKey?: string;
+      athlete?: string;
+      date?: string | null;
+    }>
+  > | null;
+}
+
+/**
+ * Expands deduplicated per-course `PlayerPerformance` rows (1 PB row per course)
+ * into individual dated `count: 1` activity records so earlier repeat runs on the
+ * same course are preserved across `ASRWeeklyActivityChart` and `computeActivityStreaks`.
+ * Idempotent when fed already-expanded (`count: 1`, no `runCount > 1`) items.
+ */
+export const expandPerfActivityItems = (
+  items: ReadonlyArray<ExpandableActivityItem>,
+  options?: ExpandPerfActivityOptions,
+): Array<{ date?: string | null; count: number }> => {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const normPlayerKey = options?.pKey ? normalizeName(options.pKey) : "";
+  const historyMap = options?.courseRunsHistory || null;
+  const expandedCoursesFromHistory = new Set<string>();
+  const out: Array<{ date?: string | null; count: number }> = [];
+
+  for (const item of items) {
+    if (!item) continue;
+    const rawCourse = String(
+      item.label || item.course || item.name || "",
+    ).trim();
+    const courseKey = rawCourse ? rawCourse.toUpperCase() : "";
+    const runCount =
+      typeof item.runCount === "number" && item.runCount > 1
+        ? Math.floor(item.runCount)
+        : 0;
+
+    if (normPlayerKey && courseKey && historyMap?.[courseKey]?.length) {
+      if (expandedCoursesFromHistory.has(courseKey)) {
+        continue;
+      }
+      const matchingEntries = historyMap[courseKey].filter((entry) => {
+        const entryKey = entry.pKey
+          ? normalizeName(entry.pKey)
+          : entry.athlete
+            ? normalizeName(entry.athlete)
+            : "";
+        return entryKey === normPlayerKey;
+      });
+      const datedEntries = matchingEntries.filter((entry) =>
+        Boolean(String(entry.date || "").trim()),
+      );
+      if (
+        datedEntries.length >= 2 ||
+        (runCount > 1 && datedEntries.length >= 1)
+      ) {
+        expandedCoursesFromHistory.add(courseKey);
+        for (const entry of datedEntries) {
+          out.push({ date: entry.date ?? null, count: 1 });
+        }
+        const remainingUndated =
+          Math.max(runCount, matchingEntries.length) - datedEntries.length;
+        if (remainingUndated > 0 && (item.firstDate || item.date)) {
+          out.push({
+            date: item.firstDate || item.date || null,
+            count: remainingUndated,
+          });
+        }
+        continue;
+      }
+    }
+
+    if (runCount > 1) {
+      const latestDate = String(item.date || "").trim() || null;
+      const firstDate = String(item.firstDate || "").trim() || null;
+      if (firstDate && latestDate && firstDate !== latestDate) {
+        out.push({ date: firstDate, count: 1 });
+        out.push({ date: latestDate, count: runCount - 1 });
+      } else {
+        out.push({ date: latestDate || firstDate, count: runCount });
+      }
+      continue;
+    }
+
+    const explicitWeight =
+      typeof item.count === "number" && item.count > 0 ? item.count : 1;
+    out.push({ date: item.date ?? item.firstDate ?? null, count: explicitWeight });
+  }
+
+  return out;
 };
 
 /**

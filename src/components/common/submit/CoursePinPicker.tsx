@@ -8,6 +8,8 @@ import {
   Loader2,
   LocateFixed,
   MapPin,
+  Minus,
+  Plus,
   Search,
   X,
 } from "lucide-react";
@@ -33,6 +35,7 @@ import {
   getSubmitApiUrl,
   isStaticDeployWithoutApi,
 } from "../../../lib/submission-utils";
+import { isIsoDateArtifactOceanCoords } from "../../../lib/video-metadata";
 import { useAppStore } from "../../../store/useAppStore";
 import {
   getSoftProximityAnchor,
@@ -45,6 +48,7 @@ interface CoursePinPickerProps {
   locationInput: string;
   onLocationChange: (next: string) => void;
   existingCoursePins: ReadonlyArray<NearbyCoursePin>;
+  sessionAnchorCoords?: [number, number] | null;
   onInteractiveMapOpenChange?: (open: boolean) => void;
   isDark: boolean;
   inputCls: string;
@@ -57,6 +61,7 @@ export function CoursePinPicker({
   locationInput,
   onLocationChange,
   existingCoursePins,
+  sessionAnchorCoords = null,
   onInteractiveMapOpenChange,
   isDark,
   inputCls,
@@ -74,6 +79,7 @@ export function CoursePinPicker({
   );
   const [showRawCoordsInput, setShowRawCoordsInput] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [pickerContextEpoch, setPickerContextEpoch] = useState(0);
 
   const onMapOpenChangeRef = useRef(onInteractiveMapOpenChange);
   onMapOpenChangeRef.current = onInteractiveMapOpenChange;
@@ -92,8 +98,13 @@ export function CoursePinPicker({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<{
     remove: () => void;
+    resize: () => void;
     flyTo: (opts: { center: [number, number]; zoom?: number }) => void;
+    zoomIn: (opts?: { duration?: number }) => void;
+    zoomOut: (opts?: { duration?: number }) => void;
     getZoom: () => number;
+    getCenter: () => { lat: number; lng: number };
+    getCanvas: () => HTMLCanvasElement;
     setStyle: (style: string) => void;
   } | null>(null);
   const mapboxglModuleRef = useRef<typeof import("mapbox-gl").default | null>(
@@ -110,10 +121,42 @@ export function CoursePinPicker({
   const skipNextFlyToRef = useRef(false);
   const currentGlStyleRef = useRef<string>("");
 
-  const parsedCoords = useMemo(
+  const rawParsedCoords = useMemo(
     () => parseAndFormatCoordinates(coordsInput),
     [coordsInput],
   );
+  const parsedCoords = useMemo(() => {
+    if (!rawParsedCoords) return null;
+    if (isIsoDateArtifactOceanCoords(rawParsedCoords.lat, rawParsedCoords.lng)) {
+      return null;
+    }
+    return rawParsedCoords;
+  }, [rawParsedCoords]);
+
+  // Self-heal stale drafts poisoned by QuickTime ISO creationdate (-MM, -DD) ocean coordinates
+  useEffect(() => {
+    if (
+      rawParsedCoords &&
+      isIsoDateArtifactOceanCoords(rawParsedCoords.lat, rawParsedCoords.lng)
+    ) {
+      onCoordsChange("");
+    }
+  }, [rawParsedCoords, onCoordsChange]);
+
+  const validSessionAnchor = useMemo<[number, number] | null>(() => {
+    if (
+      !sessionAnchorCoords ||
+      !Number.isFinite(sessionAnchorCoords[0]) ||
+      !Number.isFinite(sessionAnchorCoords[1]) ||
+      isIsoDateArtifactOceanCoords(
+        sessionAnchorCoords[0],
+        sessionAnchorCoords[1],
+      )
+    ) {
+      return null;
+    }
+    return sessionAnchorCoords;
+  }, [sessionAnchorCoords]);
 
   useEffect(() => {
     ensureMapboxPreconnect();
@@ -157,23 +200,25 @@ export function CoursePinPicker({
     );
   }, [parsedCoords, existingCoursePins]);
 
+  const nearbyReferenceAnchor = useMemo<[number, number] | null>(() => {
+    if (parsedCoords) return [parsedCoords.lat, parsedCoords.lng];
+    return validSessionAnchor;
+  }, [parsedCoords, validSessionAnchor]);
+
   const nearbyMapPins = useMemo(() => {
-    if (!parsedCoords || existingCoursePins.length === 0) {
+    if (!nearbyReferenceAnchor || existingCoursePins.length === 0) {
       return existingCoursePins.slice(0, 25);
     }
     return [...existingCoursePins]
       .map((p) => ({
         pin: p,
-        distKm: computeDistanceKm(
-          [parsedCoords.lat, parsedCoords.lng],
-          [p.lat, p.lng],
-        ),
+        distKm: computeDistanceKm(nearbyReferenceAnchor, [p.lat, p.lng]),
       }))
       .filter((x) => x.distKm <= 5)
       .sort((a, b) => a.distKm - b.distKm)
       .slice(0, 20)
       .map((x) => x.pin);
-  }, [parsedCoords, existingCoursePins]);
+  }, [nearbyReferenceAnchor, existingCoursePins]);
 
   // Debounced forward place search with AbortController & sequence guard
   useEffect(() => {
@@ -218,7 +263,7 @@ export function CoursePinPicker({
         );
         const proximity: [number, number] | null = parsedCoords
           ? [parsedCoords.lat, parsedCoords.lng]
-          : softAnchor.coords;
+          : validSessionAnchor ?? softAnchor.coords;
         const results = await forwardGeocodeMapbox(
           q,
           proximity,
@@ -241,7 +286,7 @@ export function CoursePinPicker({
         geocodeAbortRef.current = null;
       }
     };
-  }, [searchOrLink, parsedCoords]);
+  }, [searchOrLink, parsedCoords, validSessionAnchor]);
 
   const initialMapCoordsRef = useRef<{ lat: number; lng: number; zoom: number }>(
     (() => {
@@ -249,24 +294,36 @@ export function CoursePinPicker({
         useAppStore.getState().userLocation,
       );
       return {
-        lat: anchor.coords[0],
-        lng: anchor.coords[1],
-        zoom: anchor.source === "gps" ? 13 : anchor.source === "anchor" ? 10 : 3.5,
+        lat: validSessionAnchor ? validSessionAnchor[0] : anchor.coords[0],
+        lng: validSessionAnchor ? validSessionAnchor[1] : anchor.coords[1],
+        zoom: validSessionAnchor
+          ? 17.5
+          : anchor.source === "gps"
+            ? 13
+            : anchor.source === "anchor"
+              ? 10
+              : 3.5,
       };
     })(),
   );
   if (!showInteractiveMap) {
     const anchor = getSoftProximityAnchor(useAppStore.getState().userLocation);
     initialMapCoordsRef.current = {
-      lat: parsedCoords?.lat ?? anchor.coords[0],
-      lng: parsedCoords?.lng ?? anchor.coords[1],
+      lat:
+        parsedCoords?.lat ??
+        (validSessionAnchor ? validSessionAnchor[0] : anchor.coords[0]),
+      lng:
+        parsedCoords?.lng ??
+        (validSessionAnchor ? validSessionAnchor[1] : anchor.coords[1]),
       zoom: parsedCoords
         ? 18.5
-        : anchor.source === "gps"
-          ? 13
-          : anchor.source === "anchor"
-            ? 10
-            : 3.5,
+        : validSessionAnchor
+          ? 17.5
+          : anchor.source === "gps"
+            ? 13
+            : anchor.source === "anchor"
+              ? 10
+              : 3.5,
     };
   }
   const latestCoordsRef = useRef(parsedCoords);
@@ -282,6 +339,9 @@ export function CoursePinPicker({
   useEffect(() => {
     if (!showInteractiveMap || !mapContainerRef.current) return;
     let cancelled = false;
+    let contextRecoveryTimer: number | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let detachCanvasListeners: (() => void) | null = null;
     const token = getMapboxAccessToken();
     if (!token) return;
 
@@ -302,8 +362,9 @@ export function CoursePinPicker({
         mapboxgl.accessToken = token;
         mapboxglModuleRef.current = mapboxgl;
 
+        const containerEl = mapContainerRef.current;
         const map = new mapboxgl.Map({
-          container: mapContainerRef.current,
+          container: containerEl,
           style: initialStyle,
           center: [activeLng, activeLat],
           zoom: activeZoom,
@@ -315,6 +376,53 @@ export function CoursePinPicker({
           new mapboxgl.AttributionControl({ compact: true }),
           "bottom-left",
         );
+
+        if (typeof ResizeObserver !== "undefined") {
+          resizeObserver = new ResizeObserver(() => {
+            try {
+              map.resize();
+            } catch {
+              // ignore disposed map resize
+            }
+          });
+          resizeObserver.observe(containerEl);
+        }
+
+        const canvas = map.getCanvas();
+        if (canvas) {
+          const onContextLost = (evt: Event) => {
+            evt.preventDefault();
+            if (cancelled) return;
+            if (contextRecoveryTimer !== null) {
+              window.clearTimeout(contextRecoveryTimer);
+            }
+            contextRecoveryTimer = window.setTimeout(() => {
+              if (!cancelled) {
+                setPickerContextEpoch((n) => n + 1);
+              }
+            }, 900);
+          };
+          const onContextRestored = () => {
+            if (contextRecoveryTimer !== null) {
+              window.clearTimeout(contextRecoveryTimer);
+              contextRecoveryTimer = null;
+            }
+            try {
+              map.resize();
+            } catch {
+              // ignore
+            }
+          };
+          canvas.addEventListener("webglcontextlost", onContextLost);
+          canvas.addEventListener("webglcontextrestored", onContextRestored);
+          detachCanvasListeners = () => {
+            canvas.removeEventListener("webglcontextlost", onContextLost);
+            canvas.removeEventListener(
+              "webglcontextrestored",
+              onContextRestored,
+            );
+          };
+        }
 
         const marker = new mapboxgl.Marker({
           color: "#f4792f",
@@ -345,6 +453,11 @@ export function CoursePinPicker({
 
     return () => {
       cancelled = true;
+      if (contextRecoveryTimer !== null) {
+        window.clearTimeout(contextRecoveryTimer);
+      }
+      resizeObserver?.disconnect();
+      detachCanvasListeners?.();
       setMapReady(false);
       for (const m of nearbyMarkersRef.current) m.remove();
       nearbyMarkersRef.current = [];
@@ -353,7 +466,7 @@ export function CoursePinPicker({
       markerRef.current = null;
       currentGlStyleRef.current = "";
     };
-  }, [showInteractiveMap]);
+  }, [showInteractiveMap, pickerContextEpoch]);
 
   // Swap Satellite / Street style in-place without tearing down the WebGL context
   useEffect(() => {
@@ -417,6 +530,15 @@ export function CoursePinPicker({
     });
   }, [parsedCoords]);
 
+  const handlePinMapCenter = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const center = map.getCenter();
+    markerRef.current?.setLngLat([center.lng, center.lat]);
+    skipNextFlyToRef.current = true;
+    void applyCoordsAndReverseGeocode(center.lat, center.lng, "");
+  };
+
   const handleCaptureCurrentGps = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setStatusMessage("Geolocation unavailable on this device.");
@@ -457,7 +579,7 @@ export function CoursePinPicker({
 
   const handleResolvePastedText = (rawText: string): boolean => {
     const extracted = extractCoordsFromMapsUrl(rawText);
-    if (extracted) {
+    if (extracted && !isIsoDateArtifactOceanCoords(extracted.lat, extracted.lng)) {
       setSearchOrLink("");
       setPlaceResults([]);
       setInteractiveMapOpen(true);
@@ -532,7 +654,7 @@ export function CoursePinPicker({
       if (!text) return;
       if (!handleResolvePastedText(text)) {
         const parsed = parseAndFormatCoordinates(text);
-        if (parsed) {
+        if (parsed && !isIsoDateArtifactOceanCoords(parsed.lat, parsed.lng)) {
           setInteractiveMapOpen(true);
           void applyCoordsAndReverseGeocode(parsed.lat, parsed.lng, "");
         } else {
@@ -568,7 +690,11 @@ export function CoursePinPicker({
         }}
         placeholder="search spot or paste Maps URL..."
         aria-label="Search course location or paste Google Maps URL"
-        className={cn(inputCls, "pl-9", searchOrLink ? "pr-10" : "pr-20")}
+        className={cn(
+          inputCls.replace(/\bpx-\S+\b/g, ""),
+          "pl-9",
+          searchOrLink ? "pr-10" : "pr-20",
+        )}
       />
       <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
         {isSearchingPlaces ? (
@@ -703,8 +829,19 @@ export function CoursePinPicker({
         <div className="relative rounded-xl overflow-hidden border border-orange-500/35">
           <div
             ref={mapContainerRef}
-            className="w-full h-44 sm:h-52 bg-zinc-900"
+            className="asr-mapbox-map w-full h-44 sm:h-52 bg-zinc-900 touch-none"
           />
+          <div className="absolute top-2 left-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handlePinMapCenter}
+              aria-label="Drop start-block pin at map center"
+              className="min-h-[36px] px-2.5 rounded-lg bg-orange-600/95 hover:bg-orange-500 border border-orange-300/30 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer shadow-md"
+            >
+              <MapPin size={12} />
+              <span>Pin Center</span>
+            </button>
+          </div>
           <div className="absolute top-2 right-2 flex items-center gap-1.5">
             <button
               type="button"
@@ -732,11 +869,29 @@ export function CoursePinPicker({
               <span>{mapStyleMode === "satellite" ? "Street" : "Satellite"}</span>
             </button>
           </div>
+          <div className="absolute bottom-2 right-2 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => mapInstanceRef.current?.zoomIn({ duration: 160 })}
+              aria-label="Zoom in"
+              className="w-8 h-8 rounded-lg bg-black/80 hover:bg-black/95 border border-white/15 text-white inline-flex items-center justify-center cursor-pointer"
+            >
+              <Plus size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => mapInstanceRef.current?.zoomOut({ duration: 160 })}
+              aria-label="Zoom out"
+              className="w-8 h-8 rounded-lg bg-black/80 hover:bg-black/95 border border-white/15 text-white inline-flex items-center justify-center cursor-pointer"
+            >
+              <Minus size={14} />
+            </button>
+          </div>
         </div>
 
         {proximityAlertNode || (
           <p className={cn("text-[11px] leading-snug px-0.5 truncate", bodyTextCls)}>
-            Tap or drag orange pin onto exact start block.
+            Tap map, drag orange pin, or tap Pin Center onto exact start block.
             {nearbyMapPins.length > 0 ? " Dark dots = nearby ASR courses." : ""}
           </p>
         )}
@@ -863,7 +1018,7 @@ export function CoursePinPicker({
             onChange={(e) => onCoordsChange(e.target.value)}
             onBlur={() => {
               const p = extractCoordsFromMapsUrl(coordsInput);
-              if (p) {
+              if (p && !isIsoDateArtifactOceanCoords(p.lat, p.lng)) {
                 onCoordsChange(p.formatted);
                 if (!locationInput.trim()) {
                   void applyCoordsAndReverseGeocode(p.lat, p.lng, "");

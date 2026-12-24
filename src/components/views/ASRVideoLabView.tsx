@@ -4,6 +4,7 @@ import type {
   VideoLabSharedClip,
   VideoLabToolId,
 } from "../../lib/video-lab-export";
+import { setVideoLabSessionReloadLock } from "../../lib/pwa-reload-guard";
 import { useAppStore } from "../../store/useAppStore";
 import {
   VideoLabHeader,
@@ -296,6 +297,23 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
           : "ASR Video Lab — APEX SPEED RUN";
     document.title = label;
   }, [activeTool]);
+
+  const hasActiveLabSession = Boolean(
+    activeTool !== "hub" ||
+      sessionClip ||
+      pendingTimerFile ||
+      promotedTimerClip ||
+      pendingCompareFiles ||
+      promotedCompareClip ||
+      pendingCheckpointFile,
+  );
+
+  useEffect(() => {
+    setVideoLabSessionReloadLock(hasActiveLabSession);
+    return () => {
+      setVideoLabSessionReloadLock(false);
+    };
+  }, [hasActiveLabSession]);
 
   if (activeTool === "checkpoints") {
     return (

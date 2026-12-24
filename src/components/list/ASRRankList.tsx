@@ -90,6 +90,7 @@ interface ASRRankListProps {
   strictRunVideo?: boolean;
   hideRank?: boolean;
   videoThumbAccent?: "orange" | "emerald";
+  videoQueueOverride?: { url: string; title?: string | null }[];
 }
 
 export const ASRRankList = ({
@@ -111,6 +112,7 @@ export const ASRRankList = ({
   strictRunVideo = false,
   hideRank = false,
   videoThumbAccent = "orange",
+  videoQueueOverride,
 }: ASRRankListProps) => {
   const theme = useContext(ThemeContext);
   const modalScrollRef = useContext(ModalScrollContext);
@@ -736,7 +738,11 @@ export const ASRRankList = ({
                           ? `${titleStr} · ${formattedTimeStr}`
                           : titleStr
                       }
-                      videoQueue={listVideoQueue}
+                      videoQueue={
+                        videoQueueOverride && videoQueueOverride.length > 1
+                          ? videoQueueOverride
+                          : listVideoQueue
+                      }
                       videoThumbAccent={videoThumbAccent}
                       mapUrl={
                         hideMapPin

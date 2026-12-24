@@ -159,6 +159,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
       theme={theme}
       maxWidthClass="max-w-sm"
       zLayer={Z_LAYERS.STORY_CARD}
+      historySlotKind="lightbox"
       footer={
         <div className="flex items-center gap-2">
           {canShare ? (

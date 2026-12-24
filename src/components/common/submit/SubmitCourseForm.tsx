@@ -20,6 +20,7 @@ import {
   createSlug,
   forwardStoredUtms,
   getCourseTierConfig,
+  splitNameList,
   trackEvent,
 } from "../../../lib/asr-utils";
 import type {
@@ -119,6 +120,7 @@ export interface SubmitCourseFormProps {
   capabilitiesLoading: boolean;
   masterCourseList: ReadonlyArray<CourseData>;
   existingCoursePins: ReadonlyArray<NearbyCoursePin>;
+  sessionAnchorCoords?: [number, number] | null;
   personSuggestions: ReadonlyArray<PersonSuggestion>;
   onSwitchToExistingCourse: (courseName: string) => void;
   onPreviewVideo: (url: string, title?: string) => void;
@@ -191,6 +193,7 @@ export function SubmitCourseForm({
   capabilitiesLoading,
   masterCourseList,
   existingCoursePins,
+  sessionAnchorCoords = null,
   personSuggestions,
   onSwitchToExistingCourse,
   onPreviewVideo,
@@ -527,6 +530,32 @@ export function SubmitCourseForm({
         </div>
       )}
 
+      {!isVideoUploading && !courseVideoUrl.trim() && step > 1 && (
+        <div
+          role="status"
+          className={cn(
+            "rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs",
+            isDark
+              ? "bg-amber-500/12 border-amber-500/35 text-amber-200"
+              : "bg-amber-50 border-amber-300 text-amber-950",
+          )}
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <AlertCircle size={13} className="text-amber-500 shrink-0" />
+            <span className="truncate font-medium">
+              Step 1 video needed — re-attach your clip
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onStepChange(1)}
+            className="shrink-0 min-h-[30px] px-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer"
+          >
+            Step 1
+          </button>
+        </div>
+      )}
+
       {/* STEP 1: Video Proof, Lead Setter(s), & Optional Official Timed Run (kept mounted via hidden so active XHR upload never unmounts) */}
       <div className={cn("space-y-2.5", step !== 1 && "hidden")}>
         <VideoProofField
@@ -570,7 +599,7 @@ export function SubmitCourseForm({
             onChange={(val) => {
               onLeadSettersChange(val);
               if (!firstRunnerTouchedRef.current) {
-                const primary = val.split(",")[0]?.trim() || "";
+                const primary = splitNameList(val)[0] || "";
                 onFirstRunnerChange(primary);
               }
             }}
@@ -603,7 +632,7 @@ export function SubmitCourseForm({
           onClick={() => {
             const nextOfficial = !isOfficialMode;
             if (nextOfficial && !firstRunner.trim() && leadSetters.trim()) {
-              onFirstRunnerChange(leadSetters.split(",")[0]?.trim() || "");
+              onFirstRunnerChange(splitNameList(leadSetters)[0] || "");
             }
             onCourseRunModeChange(nextOfficial ? "official" : "demo");
           }}
@@ -722,8 +751,8 @@ export function SubmitCourseForm({
                   placeholder="0.00"
                   aria-label="Time in seconds"
                   className={cn(
-                    inputCls,
-                    "font-mono font-bold tabular-nums",
+                    inputCls.replace(/\bpx-\S+\b/g, ""),
+                    "pl-3.5 font-mono font-bold tabular-nums",
                     activeLocalFile && Boolean(courseRunTimeText.trim())
                       ? "pr-20"
                       : "pr-12",
@@ -828,6 +857,7 @@ export function SubmitCourseForm({
               locationInput={locationInput}
               onLocationChange={onLocationInputChange}
               existingCoursePins={existingCoursePins}
+              sessionAnchorCoords={sessionAnchorCoords}
               onInteractiveMapOpenChange={setIsPinMapOpen}
               isDark={isDark}
               inputCls={inputCls}
@@ -995,29 +1025,35 @@ export function SubmitCourseForm({
                 )}
               </label>
             </div>
-            <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
-              <input
-                id="asr-course-date-set"
-                type="date"
-                value={dateSet}
-                max={todayIso}
-                onChange={(e) => {
-                  onClearDateAutoFromClip?.();
-                  onDateSetChange(e.target.value);
-                }}
-                aria-label="Date course was set"
+            <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-2 items-stretch">
+              <div
                 className={cn(
-                  inputCls,
-                  "min-w-0 w-full max-w-full min-h-[42px] px-2.5 font-mono text-[16px]",
+                  "relative z-0 flex items-center min-w-0 w-full min-h-[42px] overflow-hidden rounded-xl border transition-colors focus-within:border-orange-500",
+                  isDark
+                    ? "bg-zinc-900/90 border-white/[0.1] text-white"
+                    : "bg-white border-black/[0.12] text-zinc-900",
                   dateAutoFromClip && "border-emerald-500/45",
                 )}
-              />
+              >
+                <input
+                  id="asr-course-date-set"
+                  type="date"
+                  value={dateSet}
+                  max={todayIso}
+                  onChange={(e) => {
+                    onClearDateAutoFromClip?.();
+                    onDateSetChange(e.target.value);
+                  }}
+                  aria-label="Date course was set"
+                  className="asr-date-input w-full min-w-0 max-w-full border-0 bg-transparent px-2.5 text-[16px] font-mono font-medium text-inherit outline-none"
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => setShowOptionalDna(true)}
                 aria-label="Optional: Distance, Surface, & Camera person"
                 className={cn(
-                  "min-h-[42px] px-3 rounded-xl border font-mono text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 tabular-nums",
+                  "relative z-10 min-w-0 min-h-[42px] px-2.5 sm:px-3 rounded-xl border font-mono text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 tabular-nums whitespace-nowrap",
                   optionalDnaCount > 0
                     ? isDark
                       ? "bg-orange-500/15 border-orange-500/35 text-orange-300"
