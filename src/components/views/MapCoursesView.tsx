@@ -185,7 +185,7 @@ export const MapCoursesView = React.memo(
     }
 
     const {
-      search,
+      search: urlSearch,
       urlCountry,
       urlCity,
       urlSetter,
@@ -196,6 +196,18 @@ export const MapCoursesView = React.memo(
       dnaBounty,
       rawCircuitView,
     } = lastActiveParamsRef.current;
+
+    const [search, setSearchState] = React.useState(urlSearch);
+    const lastCommittedSearchRef = useRef(urlSearch);
+    const locationStateRef = useRef(location.state);
+    locationStateRef.current = location.state;
+
+    React.useEffect(() => {
+      if (urlSearch !== lastCommittedSearchRef.current) {
+        lastCommittedSearchRef.current = urlSearch;
+        setSearchState(urlSearch);
+      }
+    }, [urlSearch]);
 
     const dnaFilter = useMemo<CourseDnaFilterState>(
       () => ({
@@ -742,11 +754,16 @@ export const MapCoursesView = React.memo(
       radarMode,
     ]);
 
-    const setSearch = React.useCallback(
+    const commitSearchToUrl = React.useCallback(
       (val: string) => {
+        lastCommittedSearchRef.current = val;
         startTransition(() => {
           setSearchParams(
             (prev) => {
+              const currentVal = prev.get("q") || prev.get(searchKey) || "";
+              if (currentVal === val && (!val || !prev.has(searchKey))) {
+                return prev;
+              }
               const next = new URLSearchParams(prev);
               if (val) {
                 next.set("q", val);
@@ -757,11 +774,25 @@ export const MapCoursesView = React.memo(
               }
               return next;
             },
-            { replace: true, state: location.state },
+            {
+              replace: true,
+              preventScrollReset: true,
+              state: locationStateRef.current,
+            },
           );
         });
       },
-      [setSearchParams, searchKey, location.state],
+      [setSearchParams, searchKey],
+    );
+
+    const setSearch = React.useCallback(
+      (val: string) => {
+        setSearchState(val);
+        if (!val) {
+          commitSearchToUrl("");
+        }
+      },
+      [commitSearchToUrl],
     );
 
     const mapResetTrigger = useAppStore((s) => s.mapResetTrigger);
@@ -773,6 +804,8 @@ export const MapCoursesView = React.memo(
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
         }
+        lastCommittedSearchRef.current = "";
+        setSearchState("");
         setActiveCourseId(null);
         setIsNavCompact(false);
         setStoreMapFilterMode("all");
@@ -826,8 +859,16 @@ export const MapCoursesView = React.memo(
       location.state,
     ]);
 
-    const debouncedSearchRaw = useDebounce(search, 300);
+    const deferredSearchRaw = React.useDeferredValue(search);
+    const effectiveListSearch = search ? deferredSearchRaw : "";
+    const debouncedSearchRaw = useDebounce(search, 180);
     const debouncedSearch = search ? debouncedSearchRaw : "";
+
+    React.useEffect(() => {
+      if (!isActive) return;
+      if (debouncedSearch === lastCommittedSearchRef.current) return;
+      commitSearchToUrl(debouncedSearch);
+    }, [isActive, debouncedSearch, commitSearchToUrl]);
 
     const coursesWithDistance = useMemo<MapCourseItem[]>(() => {
       if (!userLocation) return courseList;
@@ -870,6 +911,8 @@ export const MapCoursesView = React.memo(
     }, [setSearchParams, location.state]);
 
     const clearAllFilters = React.useCallback(() => {
+      lastCommittedSearchRef.current = "";
+      setSearchState("");
       setStoreMapFilterMode("all");
       setActiveCourseId(null);
       setCircuitOnly(false);
@@ -955,7 +998,7 @@ export const MapCoursesView = React.memo(
       ) {
         return [];
       }
-      const term = normalizeForSearch(String(debouncedSearch || ""));
+      const term = normalizeForSearch(String(effectiveListSearch || ""));
       const searchTerms = term ? term.split(/[\s,]+/).filter(Boolean) : [];
       const activeClearedFilter =
         pinnedPlayerKey &&
@@ -1032,7 +1075,7 @@ export const MapCoursesView = React.memo(
       return pruned;
     }, [
       isPinnedHydrating,
-      debouncedSearch,
+      effectiveListSearch,
       urlCountry,
       urlCity,
       urlSetter,
@@ -1139,7 +1182,7 @@ export const MapCoursesView = React.memo(
 
     const handleJumpToNearest = React.useCallback(() => {
       if (!nearestOverallCourse) return;
-      if (debouncedSearch) {
+      if (search || debouncedSearch) {
         setSearch("");
       }
       setActiveCourseId(nearestOverallCourse.name || null);
@@ -1156,6 +1199,7 @@ export const MapCoursesView = React.memo(
       }
     }, [
       nearestOverallCourse,
+      search,
       debouncedSearch,
       setSearch,
       setActiveCourseId,
@@ -1356,7 +1400,7 @@ export const MapCoursesView = React.memo(
 
       const hasAnyResettableFilter =
         activeFilterCount > 0 ||
-        Boolean(debouncedSearch) ||
+        Boolean(search) ||
         Boolean(urlCountry || urlCity || urlSetter) ||
         (hasPinnedFilter && mapFilterMode !== "all");
 
@@ -1864,6 +1908,7 @@ export const MapCoursesView = React.memo(
           <div
             ref={scrollRef}
             data-sheet-scrollable="true"
+            data-asr-allow-page-zoom="true"
             onScroll={(e) => {
               const target = e.target as HTMLDivElement;
               if (scrollRef === scrollContainerRefDesktop) {

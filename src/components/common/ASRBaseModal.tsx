@@ -11,7 +11,14 @@ import {
   Link2,
   Loader2,
 } from "lucide-react";
-import { cn, getCombinedFlags } from "../../lib/asr-utils";
+import { cn, getCombinedFlags, normalizeName } from "../../lib/asr-utils";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchCourseDetail,
+  cancelPrefetchCourseDetail,
+} from "../../hooks/useASRData";
+import { useAppStore } from "../../store/useAppStore";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useShareAction } from "../../hooks/useShareAction";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
@@ -22,6 +29,7 @@ interface ModalHistoryItem {
   type?: string;
   data?: {
     name?: string;
+    pKey?: string;
     courseName?: string;
     level?: string;
     athleteName?: string;
@@ -156,6 +164,43 @@ export const ASRBaseModal = React.memo(
         window.removeEventListener("keydown", handleKeyDown, true);
       };
     }, [isShareMenuOpen]);
+
+    useEffect(() => {
+      if (!isOpen) return;
+      const handleAltHistoryKey = (e: KeyboardEvent) => {
+        if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        const appState = useAppStore.getState();
+        if (
+          isShareMenuOpen ||
+          Boolean(appState.playingVideoUrl) ||
+          appState.isSearchOpen ||
+          (appState.isSubmitModalOpen && !appState.isSubmitMinimized) ||
+          Boolean(appState.storyCardPreview)
+        ) {
+          return;
+        }
+        if (e.key === "ArrowLeft" && historyIndex > 0 && onBack) {
+          e.preventDefault();
+          onBack();
+        } else if (e.key === "ArrowRight" && canForward && onForward) {
+          e.preventDefault();
+          onForward();
+        }
+      };
+      window.addEventListener("keydown", handleAltHistoryKey);
+      return () => window.removeEventListener("keydown", handleAltHistoryKey);
+    }, [isOpen, isShareMenuOpen, historyIndex, canForward, onBack, onForward]);
 
     useLayoutEffect(() => {
       const el = breadcrumbsRef.current;
@@ -372,6 +417,22 @@ export const ASRBaseModal = React.memo(
                           item.type === "player" || item.type === "setter"
                             ? getCombinedFlags(item.data).trim()
                             : "";
+                        const prefetchPlayerKey =
+                          !isLast &&
+                          (item.type === "player" || item.type === "setter")
+                            ? normalizeName(
+                                item.data?.pKey ||
+                                  item.data?.name ||
+                                  item.data?.athleteName ||
+                                  "",
+                              )
+                            : "";
+                        const prefetchCourseName =
+                          !isLast && item.type === "course"
+                            ? String(
+                                item.data?.name || item.data?.courseName || "",
+                              ).trim()
+                            : "";
 
                         return (
                           <React.Fragment key={idx}>
@@ -386,6 +447,38 @@ export const ASRBaseModal = React.memo(
                             <button
                               type="button"
                               onClick={() => onJump?.(idx)}
+                              onMouseEnter={() => {
+                                if (prefetchPlayerKey) {
+                                  prefetchPlayerDetail(prefetchPlayerKey);
+                                }
+                                if (prefetchCourseName) {
+                                  prefetchCourseDetail(prefetchCourseName);
+                                }
+                              }}
+                              onMouseLeave={() => {
+                                if (prefetchPlayerKey) {
+                                  cancelPrefetchPlayerDetail(prefetchPlayerKey);
+                                }
+                                if (prefetchCourseName) {
+                                  cancelPrefetchCourseDetail(prefetchCourseName);
+                                }
+                              }}
+                              onFocus={() => {
+                                if (prefetchPlayerKey) {
+                                  prefetchPlayerDetail(prefetchPlayerKey);
+                                }
+                                if (prefetchCourseName) {
+                                  prefetchCourseDetail(prefetchCourseName);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (prefetchPlayerKey) {
+                                  cancelPrefetchPlayerDetail(prefetchPlayerKey);
+                                }
+                                if (prefetchCourseName) {
+                                  cancelPrefetchCourseDetail(prefetchCourseName);
+                                }
+                              }}
                               disabled={isLast}
                               className={cn(
                                 "text-[11px] min-h-[44px] sm:min-h-[36px] px-1.5 flex items-center justify-center gap-1.5 font-black uppercase tracking-wider transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
@@ -451,7 +544,11 @@ export const ASRBaseModal = React.memo(
               {/* Custom Actions + Unified Share / Story Menu + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
                 {activeShareToast && !isShareMenuOpen && (
-                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="absolute -bottom-9 right-2 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50"
+                  >
                     {activeShareToast}
                   </div>
                 )}

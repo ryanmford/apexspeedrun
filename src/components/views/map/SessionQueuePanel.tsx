@@ -31,6 +31,7 @@ import {
   cancelPrefetchCourseDetail,
 } from "../../../hooks/useASRData";
 import {
+  buildMultiStopWalkingUrl,
   computeCircuitDistanceKm,
   computeDistanceKm,
   optimizeNearestNeighborCircuit,
@@ -43,6 +44,7 @@ import {
   getCombinedFlags,
   isSafeHttpUrl,
 } from "../../../lib/asr-utils";
+import type { VideoQueueItem } from "../../../store/useAppStore";
 import type { CourseData } from "../../../types";
 
 const FIELD_DONE_STORAGE_KEY = "asr_field_session_done_v1";
@@ -165,18 +167,7 @@ function useResolvedSessionCircuit(
       }
     }
 
-    let routeUrl: string | null = null;
-    if (validCoords.length === 1) {
-      const [lat, lng] = validCoords[0];
-      routeUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lng}`)}&travelmode=walking`;
-    } else if (validCoords.length >= 2) {
-      const dest = validCoords[validCoords.length - 1];
-      const waypoints = validCoords
-        .slice(0, -1)
-        .map(([lat, lng]) => `${lat},${lng}`)
-        .join("|");
-      routeUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${dest[0]},${dest[1]}`)}&waypoints=${encodeURIComponent(waypoints)}&travelmode=walking`;
-    }
+    const routeUrl = buildMultiStopWalkingUrl(userLocation, validCoords);
 
     const circuitKm =
       validCoords.length >= 2 || (userLocation && validCoords.length >= 1)
@@ -472,6 +463,7 @@ export const SessionCircuitDrawer = React.memo(
       pinnedBestTimeByCourse,
     );
     const gen = useAppStore((s) => s.gen);
+    const userLocation = useAppStore((s) => s.userLocation);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const openVideo = useAppStore((s) => s.openVideo);
     const isDark = theme === "dark";
@@ -490,6 +482,32 @@ export const SessionCircuitDrawer = React.memo(
     const titleInputRef = useRef<HTMLInputElement>(null);
 
     const fieldDoneSet = useMemo(() => new Set(fieldDoneStops), [fieldDoneStops]);
+
+    const { stopVideoByUpper, circuitVideoQueue } = useMemo(() => {
+      const byUpper = new Map<
+        string,
+        { url: string; title: string; queueIdx: number }
+      >();
+      const queue: VideoQueueItem[] = [];
+      resolvedItems.forEach(({ upperName, course }, idx) => {
+        const activeRunsTuple =
+          gen === "F" ? course.allTimeAthletesF : course.allTimeAthletesM;
+        const firstRunVideo = activeRunsTuple?.find(
+          (r) => typeof r?.[2] === "string" && isSafeHttpUrl(r[2]),
+        )?.[2];
+        const rawCourseVideo = course.demoVideo || course.videoUrl || "";
+        const url =
+          (rawCourseVideo && isSafeHttpUrl(rawCourseVideo)
+            ? rawCourseVideo.trim()
+            : null) || (firstRunVideo ? firstRunVideo.trim() : null);
+        if (!url) return;
+        const title = `${idx + 1}. ${course.name} · Reference`;
+        const queueIdx = queue.length;
+        queue.push({ url, title });
+        byUpper.set(upperName, { url, title, queueIdx });
+      });
+      return { stopVideoByUpper: byUpper, circuitVideoQueue: queue };
+    }, [resolvedItems, gen]);
 
     useEffect(() => {
       if (resolvedItems.length === 0) {
@@ -920,25 +938,15 @@ export const SessionCircuitDrawer = React.memo(
             ).length;
             const stopDirectionsUrl =
               Array.isArray(course.parsedCoords) && course.parsedCoords.length === 2
-                ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-                    `${course.parsedCoords[0]},${course.parsedCoords[1]}`,
-                  )}&travelmode=walking`
+                ? buildMultiStopWalkingUrl(userLocation, [course.parsedCoords])
                 : null;
-            const activeRunsTuple =
-              gen === "F" ? course.allTimeAthletesF : course.allTimeAthletesM;
-            const firstRunVideo = activeRunsTuple?.find(
-              (r) => typeof r?.[2] === "string" && isSafeHttpUrl(r[2]),
-            )?.[2];
-            const rawCourseVideo = course.demoVideo || course.videoUrl || "";
-            const demoOrCrVideo =
-              (rawCourseVideo && isSafeHttpUrl(rawCourseVideo)
-                ? rawCourseVideo.trim()
-                : null) ||
-              (firstRunVideo ? firstRunVideo.trim() : null);
+            const stopVideoMeta = stopVideoByUpper.get(upperName);
+            const demoOrCrVideo = stopVideoMeta?.url ?? null;
 
             return (
               <div
                 data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+                data-asr-allow-page-zoom="true"
                 className="flex-1 overflow-y-auto overscroll-contain px-3 sm:px-4 py-3 flex flex-col gap-3"
                 style={{
                   touchAction: currentSnap >= 0.45 ? "pan-y" : "none",
@@ -1084,11 +1092,18 @@ export const SessionCircuitDrawer = React.memo(
                           <span>DIRECTIONS</span>
                         </a>
                       )}
-                      {demoOrCrVideo && (
+                      {demoOrCrVideo && stopVideoMeta && (
                         <button
                           type="button"
                           onClick={() =>
-                            openVideo(demoOrCrVideo, `${course.name} · Reference`)
+                            openVideo(
+                              demoOrCrVideo,
+                              stopVideoMeta.title,
+                              circuitVideoQueue.length > 1
+                                ? circuitVideoQueue
+                                : undefined,
+                              stopVideoMeta.queueIdx,
+                            )
                           }
                           className={cn(
                             "min-h-[44px] px-3 rounded-xl border font-display font-black text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
@@ -1141,6 +1156,7 @@ export const SessionCircuitDrawer = React.memo(
                         <button
                           key={item.upperName}
                           type="button"
+                          aria-current={isCurrent ? "step" : undefined}
                           onClick={() => setFieldStopIdx(idx)}
                           aria-label={`Jump to stop ${idx + 1}: ${item.course.name}`}
                           className={cn(
@@ -1169,6 +1185,7 @@ export const SessionCircuitDrawer = React.memo(
         ) : (
         <div
           data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+          data-asr-allow-page-zoom="true"
           className="flex-1 overflow-y-auto overscroll-contain divide-y divide-black/[0.06] dark:divide-white/[0.06]"
           style={{
             touchAction: currentSnap >= 0.45 ? "pan-y" : "none",
@@ -1256,6 +1273,39 @@ export const SessionCircuitDrawer = React.memo(
                   </button>
 
                   <div className="flex items-center gap-0.5 shrink-0">
+                    {(() => {
+                      const stopVideo = stopVideoByUpper.get(upperName);
+                      if (!stopVideo) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openVideo(
+                              stopVideo.url,
+                              stopVideo.title,
+                              circuitVideoQueue.length > 1
+                                ? circuitVideoQueue
+                                : undefined,
+                              stopVideo.queueIdx,
+                            )
+                          }
+                          aria-label={`Play ${course.name} reference video`}
+                          title="Watch reference video"
+                          className={cn(
+                            "min-w-[38px] min-h-[44px] sm:min-w-[32px] sm:min-h-[34px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                            isDark
+                              ? "text-orange-400 hover:text-orange-300 hover:bg-orange-500/15"
+                              : "text-orange-600 hover:text-orange-700 hover:bg-orange-50",
+                          )}
+                        >
+                          <Play
+                            size={13}
+                            strokeWidth={2.5}
+                            className="fill-current"
+                          />
+                        </button>
+                      );
+                    })()}
                     {resolvedItems.length > 1 && (
                       <>
                         <button

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import type express from "express";
 import {
   getSnapshotBundle,
@@ -19,10 +20,12 @@ import {
 } from "../rate-limit.ts";
 import { getRequestOrigin } from "../upstream-relay.ts";
 import {
+  brotliAsync,
   etagMatches,
   getEntityCacheStats,
   getOrCompressEntity,
   getSsrHtmlCacheStats,
+  gzipAsync,
   sendCompressedPayload,
 } from "../compression.ts";
 
@@ -221,11 +224,18 @@ export function registerDataRoutes(
     }
   });
 
-  // Proxy route for Google Sheets to avoid CORS (rate-limited + coalesced 30s TTL cache per gid)
+  // Proxy route for Google Sheets to avoid CORS (rate-limited + coalesced 30s TTL cache per gid with ETag/Brotli/Gzip)
+  interface CachedSheetPayload {
+    raw: Buffer;
+    gzip: Buffer;
+    brotli: Buffer;
+    etag: string;
+    expiresAt: number;
+  }
   const SHEET_PROXY_TTL_MS = 30_000;
   const SHEET_PROXY_MAX_KEYS = 64;
-  const sheetProxyCache = new Map<string, { csv: string; expiresAt: number }>();
-  const sheetProxyInflight = new Map<string, Promise<string>>();
+  const sheetProxyCache = new Map<string, CachedSheetPayload>();
+  const sheetProxyInflight = new Map<string, Promise<CachedSheetPayload>>();
 
   app.get("/api/proxy-sheet", sheetProxyRateLimit, async (req, res) => {
     const gid = typeof req.query.gid === "string" ? req.query.gid.trim() : "";
@@ -236,12 +246,16 @@ export function registerDataRoutes(
     const now = Date.now();
     const cached = sheetProxyCache.get(gid);
     if (cached && cached.expiresAt > now) {
-      res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader(
-        "Cache-Control",
-        "public, max-age=30, stale-while-revalidate=60",
-      );
-      return res.send(cached.csv);
+      sheetProxyCache.delete(gid);
+      sheetProxyCache.set(gid, cached);
+      return await sendCompressedPayload(req, res, {
+        raw: cached.raw,
+        gzip: cached.gzip,
+        brotli: cached.brotli,
+        contentType: "text/csv; charset=utf-8",
+        etag: cached.etag,
+        cacheControl: "public, max-age=30, stale-while-revalidate=60",
+      });
     }
 
     try {
@@ -275,28 +289,45 @@ export function registerDataRoutes(
           if (!csvCheck.valid) {
             throw new Error(csvCheck.reason || "Invalid sheet CSV response");
           }
-          sheetProxyCache.set(gid, {
-            csv,
+          const raw = Buffer.from(csv, "utf8");
+          const digest = crypto
+            .createHash("sha256")
+            .update(raw)
+            .digest("hex")
+            .slice(0, 16);
+          const etag = `"sheet-${gid}-${digest}"`;
+          const [gzip, brotli] = await Promise.all([
+            gzipAsync(raw, 6),
+            brotliAsync(raw, 4),
+          ]);
+          const entry: CachedSheetPayload = {
+            raw,
+            gzip,
+            brotli,
+            etag,
             expiresAt: Date.now() + SHEET_PROXY_TTL_MS,
-          });
+          };
+          sheetProxyCache.set(gid, entry);
           if (sheetProxyCache.size > SHEET_PROXY_MAX_KEYS) {
             const oldestKey = sheetProxyCache.keys().next().value;
             if (oldestKey) sheetProxyCache.delete(oldestKey);
           }
-          return csv;
+          return entry;
         })().finally(() => {
           sheetProxyInflight.delete(gid);
         });
         sheetProxyInflight.set(gid, pending);
       }
 
-      const data = await pending;
-      res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader(
-        "Cache-Control",
-        "public, max-age=30, stale-while-revalidate=60",
-      );
-      return res.send(data);
+      const entry = await pending;
+      return await sendCompressedPayload(req, res, {
+        raw: entry.raw,
+        gzip: entry.gzip,
+        brotli: entry.brotli,
+        contentType: "text/csv; charset=utf-8",
+        etag: entry.etag,
+        cacheControl: "public, max-age=30, stale-while-revalidate=60",
+      });
     } catch (error) {
       console.error("Proxy Fetch Error:", error);
       return res.status(500).send("Failed to fetch sheet data");

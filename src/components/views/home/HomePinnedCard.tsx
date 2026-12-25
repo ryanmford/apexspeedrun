@@ -13,7 +13,10 @@ import {
   Plus,
   Target,
 } from "lucide-react";
-import { useAppStore } from "../../../store/useAppStore";
+import {
+  useAppStore,
+  type VideoQueueItem,
+} from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
@@ -25,6 +28,7 @@ import {
 import {
   cn,
   createSlug,
+  expandPerfActivityItems,
   formatLocation,
   getCombinedFlags,
   computeActivityStreaks,
@@ -83,6 +87,7 @@ export const HomePinnedCard = React.memo(
     const masterCourseList = useDataStore((s) => s.masterCourseList);
     const cMet = useDataStore((s) => s.cMet);
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const courseRunsHistory = useDataStore((s) => s.courseRunsHistory);
     const lbAT = useDataStore((s) => s.lbAT);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
@@ -168,7 +173,11 @@ export const HomePinnedCard = React.memo(
         coursesCountFallback: player.courses,
       });
       const remainingToQualify = radar.remainingToQualify;
-      const streaks = computeActivityStreaks(perfs);
+      const expandedPerfs = expandPerfActivityItems(perfs, {
+        pKey: player.pKey,
+        courseRunsHistory,
+      });
+      const streaks = computeActivityStreaks(expandedPerfs);
 
       const clearedNames = new Set<string>();
       for (const r of perfs) {
@@ -279,6 +288,7 @@ export const HomePinnedCard = React.memo(
       playerList_M_AT,
       playerList_F_AT,
       atPerfs,
+      courseRunsHistory,
       lbAT,
       userLocation,
       masterCourseList,
@@ -437,6 +447,25 @@ export const HomePinnedCard = React.memo(
           nearestActionCourse.course.name.toUpperCase() !==
             primaryTarget.courseName.toUpperCase()),
     );
+
+    const targetVideoQueue: VideoQueueItem[] = [];
+    if (primaryTarget?.videoUrl && isSafeHttpUrl(primaryTarget.videoUrl)) {
+      targetVideoQueue.push({
+        url: primaryTarget.videoUrl,
+        title: `${primaryTarget.courseName} · Course Tape`,
+      });
+    }
+    if (
+      showNearestRow &&
+      nearestActionCourse?.videoUrl &&
+      isSafeHttpUrl(nearestActionCourse.videoUrl) &&
+      !targetVideoQueue.some((q) => q.url === nearestActionCourse.videoUrl)
+    ) {
+      targetVideoQueue.push({
+        url: nearestActionCourse.videoUrl,
+        title: `${nearestActionCourse.course.name} · Course Tape`,
+      });
+    }
 
     const isDark = theme === "dark";
     const rivalPrefetchKey = nextRankUp
@@ -695,12 +724,20 @@ export const HomePinnedCard = React.memo(
                       isSafeHttpUrl(primaryTarget.videoUrl) && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const title = `${primaryTarget.courseName} · Course Tape`;
+                            const qIdx = targetVideoQueue.findIndex(
+                              (q) => q.url === primaryTarget.videoUrl,
+                            );
                             openVideo(
                               primaryTarget.videoUrl!,
-                              `${primaryTarget.courseName} · Course Tape`,
-                            )
-                          }
+                              title,
+                              targetVideoQueue.length > 1
+                                ? targetVideoQueue
+                                : undefined,
+                              qIdx >= 0 ? qIdx : 0,
+                            );
+                          }}
                           aria-label={`Watch ${primaryTarget.courseName} tape`}
                           title="Watch Tape"
                           className={cn(
@@ -798,12 +835,20 @@ export const HomePinnedCard = React.memo(
                       isSafeHttpUrl(nearestActionCourse.videoUrl) && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const title = `${nearestActionCourse.course.name} · Course Tape`;
+                            const qIdx = targetVideoQueue.findIndex(
+                              (q) => q.url === nearestActionCourse.videoUrl,
+                            );
                             openVideo(
                               nearestActionCourse.videoUrl!,
-                              `${nearestActionCourse.course.name} · Course Tape`,
-                            )
-                          }
+                              title,
+                              targetVideoQueue.length > 1
+                                ? targetVideoQueue
+                                : undefined,
+                              qIdx >= 0 ? qIdx : 0,
+                            );
+                          }}
                           aria-label={`Watch ${nearestActionCourse.course.name} tape`}
                           title="Watch Tape"
                           className={cn(

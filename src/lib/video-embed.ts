@@ -589,3 +589,82 @@ export const shouldBypassVideoIframe = (
   }
   return false;
 };
+
+export type DriveVideoAspect = "portrait" | "landscape";
+
+const DRIVE_VIDEO_ASPECT_MAX = 512;
+const driveVideoAspectCache = new Map<string, DriveVideoAspect>();
+const driveVideoAspectInflight = new Set<string>();
+
+const resolveDriveAspectKey = (url: string | null | undefined): string | null => {
+  const fileId = extractGoogleDriveFileId(url);
+  if (fileId) return `gd:${fileId}`;
+  if (!url) return null;
+  const lh3Match = String(url).match(
+    /^https:\/\/lh3\.googleusercontent\.com\/d\/([A-Za-z0-9_-]{10,})(?:[=/?#]|$)/i,
+  );
+  return lh3Match?.[1] ? `gd:${lh3Match[1]}` : null;
+};
+
+export const getCachedDriveVideoAspect = (
+  url: string | null | undefined,
+): DriveVideoAspect | null => {
+  const key = resolveDriveAspectKey(url);
+  if (!key) return null;
+  const hit = driveVideoAspectCache.get(key) ?? null;
+  if (hit) {
+    driveVideoAspectCache.delete(key);
+    driveVideoAspectCache.set(key, hit);
+  }
+  return hit;
+};
+
+export const recordDriveVideoAspect = (
+  url: string | null | undefined,
+  naturalWidth: number,
+  naturalHeight: number,
+): DriveVideoAspect | null => {
+  const key = resolveDriveAspectKey(url);
+  if (
+    !key ||
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0
+  ) {
+    return null;
+  }
+  const aspect: DriveVideoAspect =
+    naturalHeight > naturalWidth ? "portrait" : "landscape";
+  driveVideoAspectCache.delete(key);
+  driveVideoAspectCache.set(key, aspect);
+  if (driveVideoAspectCache.size > DRIVE_VIDEO_ASPECT_MAX) {
+    const oldest = driveVideoAspectCache.keys().next().value;
+    if (oldest) driveVideoAspectCache.delete(oldest);
+  }
+  return aspect;
+};
+
+export const prefetchDriveVideoAspect = (
+  url: string | null | undefined,
+): void => {
+  if (typeof Image === "undefined") return;
+  const key = resolveDriveAspectKey(url);
+  if (!key || driveVideoAspectCache.has(key) || driveVideoAspectInflight.has(key)) {
+    return;
+  }
+  const thumbUrl = resolveVideoThumbnailUrl(url, "sm");
+  if (!thumbUrl) return;
+  driveVideoAspectInflight.add(key);
+  const img = new Image();
+  img.referrerPolicy = "no-referrer";
+  img.onload = () => {
+    driveVideoAspectInflight.delete(key);
+    recordDriveVideoAspect(url, img.naturalWidth, img.naturalHeight);
+  };
+  img.onerror = () => {
+    driveVideoAspectInflight.delete(key);
+  };
+  img.src = thumbUrl;
+};
+

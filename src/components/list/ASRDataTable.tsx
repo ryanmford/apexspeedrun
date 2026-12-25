@@ -341,6 +341,7 @@ export const ASRDataTable = React.memo(
       );
 
       const listContainerRef = React.useRef<HTMLDivElement | null>(null);
+      const headerRowRef = React.useRef<HTMLDivElement | null>(null);
       const pendingCenterRafRef = React.useRef<number | null>(null);
       const [scrollMargin, setScrollMargin] = React.useState(0);
 
@@ -428,6 +429,11 @@ export const ASRDataTable = React.memo(
               headerRect && headerRect.bottom > 0 && headerRect.top <= 4
                 ? headerRect.bottom
                 : 0;
+            const stickyHeaderHeight =
+              showRankings && !scrollElementRef
+                ? headerRowRef.current?.getBoundingClientRect().height || 0
+                : 0;
+            const topObstruction = topInset + stickyHeaderHeight;
             const mobileNavEl = document.querySelector(
               'nav[aria-label="Mobile navigation"]',
             );
@@ -436,7 +442,8 @@ export const ASRDataTable = React.memo(
               navRect && navRect.height > 0 && navRect.top < vh
                 ? vh - navRect.top
                 : 0;
-            const visibleCenterY = topInset + (vh - topInset - bottomInset) / 2;
+            const visibleCenterY =
+              topObstruction + (vh - topObstruction - bottomInset) / 2;
 
             const offsetResult = windowVirtualizer.getOffsetForIndex(index, "start");
             const relOffset = offsetResult
@@ -448,7 +455,7 @@ export const ASRDataTable = React.memo(
             if (align === "center") {
               targetTop = liveMargin + relOffset + estHeight / 2 - visibleCenterY;
             } else if (align === "start") {
-              targetTop = liveMargin + relOffset - topInset - 8;
+              targetTop = liveMargin + relOffset - topObstruction - 8;
             } else if (align === "end") {
               targetTop = liveMargin + relOffset + estHeight - (vh - bottomInset) + 8;
             }
@@ -472,7 +479,7 @@ export const ASRDataTable = React.memo(
               if (align === "center") {
                 delta = rect.top + rect.height / 2 - visibleCenterY;
               } else if (align === "start") {
-                delta = rect.top - topInset - 8;
+                delta = rect.top - topObstruction - 8;
               } else if (align === "end") {
                 delta = rect.bottom - (vh - bottomInset) + 8;
               }
@@ -482,7 +489,14 @@ export const ASRDataTable = React.memo(
             });
           },
         }),
-        [virtualizer, windowVirtualizer, scrollElementRef, scrollMargin, estimateSize],
+        [
+          virtualizer,
+          windowVirtualizer,
+          scrollElementRef,
+          scrollMargin,
+          estimateSize,
+          showRankings,
+        ],
       );
 
       const statColumns = React.useMemo(
@@ -577,13 +591,23 @@ export const ASRDataTable = React.memo(
         Boolean(headerRightControl) ||
         statColumns.some((c) => Boolean(c.headerControl));
 
+      const isWindowScrolledRankings = showRankings && !scrollElementRef;
+
       const headerRow = showRankings ? (
         <div
+          ref={headerRowRef}
           className={cn(
-            "relative z-20 rounded-t-2xl flex items-center text-[10px] font-black uppercase tracking-[0.14em] select-none text-zinc-500 border-b",
-            isDark
-              ? "bg-white/[0.02] border-white/[0.06]"
-              : "bg-zinc-50/90 border-black/[0.06]",
+            "z-20 rounded-t-2xl flex items-center text-[10px] font-black uppercase tracking-[0.14em] select-none text-zinc-500 border-b",
+            isWindowScrolledRankings
+              ? "sticky top-[var(--asr-header-h,56px)]"
+              : "relative",
+            isWindowScrolledRankings
+              ? isDark
+                ? "bg-[#0a0a0a] border-white/[0.08]"
+                : "bg-zinc-50 border-black/[0.08]"
+              : isDark
+                ? "bg-white/[0.02] border-white/[0.06]"
+                : "bg-zinc-50/90 border-black/[0.06]",
             hasHeaderControl
               ? "px-3 sm:px-4 py-1 sm:py-1.5"
               : isCompact

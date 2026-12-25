@@ -5,8 +5,18 @@ import zlib from "zlib";
 import { promisify } from "util";
 import type express from "express";
 
-const gzipAsync = promisify(zlib.gzip);
-const brotliAsync = promisify(zlib.brotliCompress);
+const gzipRawAsync = promisify(zlib.gzip);
+const brotliRawAsync = promisify(zlib.brotliCompress);
+
+export function gzipAsync(buf: Buffer, level = 6): Promise<Buffer> {
+  return gzipRawAsync(buf, { level });
+}
+
+export function brotliAsync(buf: Buffer, quality = 4): Promise<Buffer> {
+  return brotliRawAsync(buf, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality },
+  });
+}
 
 export function etagMatches(req: express.Request, etag: string): boolean {
   const raw = req.headers["if-none-match"];
@@ -64,8 +74,8 @@ export async function getOrCompressEntity(
   const raw = buildRaw();
   const buf = Buffer.from(raw, "utf8");
   const [gzip, brotli] = await Promise.all([
-    gzipAsync(buf, { level: 6 }),
-    brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }),
+    gzipAsync(buf, 6),
+    brotliAsync(buf, 4),
   ]);
   const byteSize = buf.byteLength + gzip.byteLength + brotli.byteLength;
   const entry: CompressedEntityEntry = { raw, gzip, brotli, byteSize };
@@ -153,8 +163,8 @@ export async function getOrBuildSsrHtml(
     .slice(0, 24);
   const etag = `W/"ssr-${digest}"`;
   const [gzip, brotli] = await Promise.all([
-    gzipAsync(buf, { level: 6 }),
-    brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }),
+    gzipAsync(buf, 6),
+    brotliAsync(buf, 4),
   ]);
   const byteSize = buf.byteLength + gzip.byteLength + brotli.byteLength;
   const entry: CachedSsrHtmlEntry = {
@@ -216,7 +226,7 @@ export async function sendCompressedPayload(
       opts.brotli ||
       (await brotliAsync(
         typeof opts.raw === "string" ? Buffer.from(opts.raw, "utf8") : opts.raw,
-        { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+        4,
       ));
     res.setHeader("Content-Encoding", "br");
     return res.status(status).send(compressed);
@@ -226,7 +236,7 @@ export async function sendCompressedPayload(
       opts.gzip ||
       (await gzipAsync(
         typeof opts.raw === "string" ? Buffer.from(opts.raw, "utf8") : opts.raw,
-        { level: 6 },
+        6,
       ));
     res.setHeader("Content-Encoding", "gzip");
     return res.status(status).send(compressed);

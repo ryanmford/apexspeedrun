@@ -855,6 +855,14 @@ export const useFetchASRData = () => {
         }
 
         if (!restored) {
+          // IndexedDB was cold or evicted by browser storage pressure: purge any stale localStorage ETag hint
+          // so subsequent cold boots still prime snapshot-directory.json & deep-linked entity JSON in main.tsx.
+          try {
+            localStorage.removeItem(ETAG_HINT_STORAGE_KEY);
+          } catch {
+            // ignore storage errors
+          }
+          idbRemove(ETAG_KEY).catch(() => {});
           setFetchStatus({ isLoading: true });
         } else {
           setFetchStatus({ isLoading: false, isSyncing: true });

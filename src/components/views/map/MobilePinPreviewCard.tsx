@@ -12,6 +12,7 @@ import {
 import type { CourseData } from "../../../types";
 import { useDataStore } from "../../../store/useDataStore";
 import { useLocalReceiptsSummary } from "../../../hooks/useLocalReceiptsSummary";
+import { prefetchCourseDetail } from "../../../hooks/useASRData";
 import {
   cn,
   formatLocation,
@@ -20,6 +21,7 @@ import {
   getCourseTierConfig,
   isSafeHttpUrl,
   normalizeName,
+  recordDriveVideoAspect,
   resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import {
@@ -77,6 +79,9 @@ export const MobilePinPreviewCard = React.memo(
 
     useEffect(() => {
       setPreviewCapNotice(false);
+      if (course.name) {
+        prefetchCourseDetail(course.name);
+      }
     }, [course.name]);
 
     useEffect(() => {
@@ -194,6 +199,13 @@ export const MobilePinPreviewCard = React.memo(
                   alt={`${course.name} preview`}
                   referrerPolicy="no-referrer"
                   loading="eager"
+                  onLoad={(e) => {
+                    recordDriveVideoAspect(
+                      previewVideo,
+                      e.currentTarget.naturalWidth,
+                      e.currentTarget.naturalHeight,
+                    );
+                  }}
                   onError={() =>
                     setFailedPreviewThumbs((prev) => ({
                       ...prev,

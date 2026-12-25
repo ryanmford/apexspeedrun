@@ -18,8 +18,11 @@ import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
   formatMediaTimestamp,
+  getCachedDriveVideoAspect,
   isSafeHttpUrl,
   isSlowConnection,
+  prefetchDriveVideoAspect,
+  recordDriveVideoAspect,
   resolveVideoEmbed,
   resolveVideoThumbnailUrl,
   shouldBypassVideoIframe,
@@ -41,10 +44,6 @@ const YOUTUBE_POSTMESSAGE_ORIGINS = new Set([
   "https://www.youtube-nocookie.com",
   "https://www.youtube.com",
 ]);
-
-// Session-scoped orientation cache for Google Drive lh3 probes so stepping across
-// queued Drive clips opens immediately at the true aspect ratio without snapping.
-const driveLayoutProbeCache = new Map<string, "portrait" | "landscape">();
 
 type SplitAuditState =
   | { kind: "idle" }
@@ -91,7 +90,7 @@ export const ASRVideoModal = () => {
   const [hasYtTelemetry, setHasYtTelemetry] = useState(false);
   const [detectedDriveLayout, setDetectedDriveLayout] = useState<
     "portrait" | "landscape" | null
-  >(null);
+  >(() => getCachedDriveVideoAspect(playingVideoUrl));
   const [detectedVideoLayout, setDetectedVideoLayout] = useState<
     "portrait" | "landscape" | null
   >(null);
@@ -210,7 +209,7 @@ export const ASRVideoModal = () => {
       setPlaybackRate(1);
       setPlayheadSec(0);
       setHasYtTelemetry(false);
-      setDetectedDriveLayout(null);
+      setDetectedDriveLayout(getCachedDriveVideoAspect(playingVideoUrl));
       setDetectedVideoLayout(null);
       setSplitAudit({ kind: "idle" });
       setLoopSegment(null);
@@ -230,10 +229,16 @@ export const ASRVideoModal = () => {
   // Probe Google Drive lh3 thumbnail dimensions (zero API key, preserves native aspect ratio)
   // so 9:16 portrait Drive clips switch to portrait layout instead of getting crushed into 16:9.
   useEffect(() => {
-    if (!isOpen || !isGoogleDriveFile || bypassIframe || !driveProbeThumbUrl) {
+    if (
+      !isOpen ||
+      !isGoogleDriveFile ||
+      bypassIframe ||
+      !safeExternalUrl ||
+      !driveProbeThumbUrl
+    ) {
       return;
     }
-    const cached = driveLayoutProbeCache.get(driveProbeThumbUrl);
+    const cached = getCachedDriveVideoAspect(safeExternalUrl);
     if (cached) {
       setDetectedDriveLayout(cached);
       return;
@@ -243,10 +248,12 @@ export const ASRVideoModal = () => {
     probe.referrerPolicy = "no-referrer";
     probe.onload = () => {
       if (cancelled) return;
-      if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
-        const layout =
-          probe.naturalHeight > probe.naturalWidth ? "portrait" : "landscape";
-        driveLayoutProbeCache.set(driveProbeThumbUrl, layout);
+      const layout = recordDriveVideoAspect(
+        safeExternalUrl,
+        probe.naturalWidth,
+        probe.naturalHeight,
+      );
+      if (layout) {
         setDetectedDriveLayout(layout);
       }
     };
@@ -254,7 +261,13 @@ export const ASRVideoModal = () => {
     return () => {
       cancelled = true;
     };
-  }, [isOpen, isGoogleDriveFile, bypassIframe, driveProbeThumbUrl]);
+  }, [
+    isOpen,
+    isGoogleDriveFile,
+    bypassIframe,
+    safeExternalUrl,
+    driveProbeThumbUrl,
+  ]);
 
   // Background-prefetch the next (and previous) queued clip's poster / Google Drive orientation
   // so tapping Next/Prev in a leaderboard queue opens cleanly with zero layout snap.
@@ -273,20 +286,7 @@ export const ASRVideoModal = () => {
       const spec = resolveVideoEmbed(candidate);
       if (!spec) continue;
       if (spec.provider === "gdrive-file") {
-        const probeUrl = resolveVideoThumbnailUrl(candidate, "sm");
-        if (!probeUrl || driveLayoutProbeCache.has(probeUrl)) continue;
-        const img = new Image();
-        img.referrerPolicy = "no-referrer";
-        img.onload = () => {
-          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-            driveLayoutProbeCache.set(
-              probeUrl,
-              img.naturalHeight > img.naturalWidth ? "portrait" : "landscape",
-            );
-          }
-        };
-        img.src = probeUrl;
-        imgs.push(img);
+        prefetchDriveVideoAspect(candidate);
       } else {
         const poster = resolveVideoThumbnailUrl(candidate, "lg");
         if (!poster) continue;
@@ -597,11 +597,13 @@ export const ASRVideoModal = () => {
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
@@ -612,6 +614,33 @@ export const ASRVideoModal = () => {
       } else if (supportsFrameControls && e.key === ".") {
         e.preventDefault();
         stepFrame(1);
+      } else if (
+        embedSpec?.kind === "video" &&
+        (e.key === "k" ||
+          e.key === "K" ||
+          (e.key === " " &&
+            target?.tagName !== "BUTTON" &&
+            target?.tagName !== "A" &&
+            target?.tagName !== "VIDEO"))
+      ) {
+        const v = videoRef.current;
+        if (v) {
+          e.preventDefault();
+          if (v.paused) {
+            void v.play().catch(() => {});
+          } else {
+            v.pause();
+          }
+        }
+      } else if (
+        (e.key === "r" || e.key === "R") &&
+        embedSpec &&
+        (embedSpec.startSeconds !== undefined ||
+          embedSpec.kind === "video" ||
+          isYouTubeEmbed)
+      ) {
+        e.preventDefault();
+        handleReplayFromTimestamp();
       } else if (useTimelineSplit && (e.key === "l" || e.key === "L")) {
         e.preventDefault();
         handleCycleLoop();
@@ -642,9 +671,12 @@ export const ASRVideoModal = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, [
     isOpen,
+    embedSpec,
+    isYouTubeEmbed,
     supportsFrameControls,
     useTimelineSplit,
     stepFrame,
+    handleReplayFromTimestamp,
     handleCycleLoop,
     handleMarkStart,
     handleMarkStop,

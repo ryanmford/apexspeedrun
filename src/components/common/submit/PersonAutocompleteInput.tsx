@@ -156,7 +156,36 @@ export function PersonAutocompleteInput({
   }, [totalOptions, trimmedDraft]);
 
   const commitPersonOrName = (rawName: string, matchedPerson?: PersonSuggestion) => {
-    const clean = (matchedPerson?.name || rawName).replace(/,/g, " ").replace(/\s+/g, " ").trim();
+    if (multi && !matchedPerson) {
+      const multiParts = splitNameList(rawName);
+      if (multiParts.length > 1) {
+        const seen = new Set(selectedKeys);
+        const toAdd: string[] = [];
+        for (const p of multiParts) {
+          const cleanPart = p.replace(/[,\n&/;+|]+/g, " ").replace(/\s+/g, " ").trim();
+          const partKey = normalizeName(cleanPart);
+          if (!cleanPart || !partKey || seen.has(partKey)) continue;
+          seen.add(partKey);
+          const resolved = personByKey.get(partKey);
+          toAdd.push(resolved?.name || cleanPart);
+          if (resolved) onSelectPerson?.(resolved);
+        }
+        if (toAdd.length > 0) {
+          onChange([...selectedNames, ...toAdd].join(", "));
+        }
+        setIsSingleEditing(false);
+        draftRef.current = "";
+        setDraft("");
+        setOpen(false);
+        setActiveIndex(-1);
+        return;
+      }
+    }
+
+    const clean = (matchedPerson?.name || rawName)
+      .replace(/[,\n&/;+|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
     const key = normalizeName(clean);
     if (!clean || !key) {
       setDraft("");
@@ -321,19 +350,21 @@ export function PersonAutocompleteInput({
             }}
             onChange={(e) => {
               const next = e.target.value;
-              if (multi && next.includes(",")) {
-                const parts = next.split(",");
+              if (multi && /[,\n&/;+|]/.test(next)) {
+                const parts = next.split(/[,\n&/;+|]/);
                 const last = parts.pop() || "";
                 const toAdd: string[] = [];
                 const seen = new Set(selectedKeys);
-                for (const p of parts) {
-                  const clean = p.trim();
-                  const key = normalizeName(clean);
-                  if (!clean || !key || seen.has(key)) continue;
-                  seen.add(key);
-                  const resolved = personByKey.get(key);
-                  toAdd.push(resolved?.name || clean);
-                  if (resolved) onSelectPerson?.(resolved);
+                for (const segment of parts) {
+                  for (const p of splitNameList(segment)) {
+                    const clean = p.trim();
+                    const key = normalizeName(clean);
+                    if (!clean || !key || seen.has(key)) continue;
+                    seen.add(key);
+                    const resolved = personByKey.get(key);
+                    toAdd.push(resolved?.name || clean);
+                    if (resolved) onSelectPerson?.(resolved);
+                  }
                 }
                 if (toAdd.length > 0) {
                   onChange([...selectedNames, ...toAdd].join(", "));

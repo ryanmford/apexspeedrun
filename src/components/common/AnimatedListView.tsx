@@ -1,4 +1,12 @@
-import React, { useMemo, startTransition } from "react";
+import React, {
+  useMemo,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useDeferredValue,
+  startTransition,
+} from "react";
 import { useSearchParams, useLocation } from "react-router-dom";
 import { useDebounce } from "../../hooks/useDataHooks";
 import { PageHeader } from "../common/PageHeader";
@@ -83,35 +91,81 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
 }: AnimatedListViewProps<T>) {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const locationStateRef = useRef(location.state);
+  locationStateRef.current = location.state;
   const legacySearchKey = `q_${title}`;
   const isSearchEnabled = Boolean(searchPlaceholder);
-  const search = isSearchEnabled
+  const urlSearch = isSearchEnabled
     ? searchParams.get("q") || searchParams.get(legacySearchKey) || ""
     : "";
 
-  const setSearch = (val: string) => {
-    startTransition(() => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete(legacySearchKey);
-          if (val) {
-            next.set("q", val);
-          } else {
-            next.delete("q");
-          }
-          return next;
-        },
-        { replace: true, state: location.state },
-      );
-    });
-  };
+  const [searchInput, setSearchInput] = useState(urlSearch);
+  const lastCommittedSearchRef = useRef(urlSearch);
 
-  const debouncedRaw = useDebounce(search, 250);
-  const debouncedSearch = isSearchEnabled && search ? debouncedRaw : "";
+  useEffect(() => {
+    if (!isSearchEnabled) {
+      setSearchInput((prev) => (prev === "" ? prev : ""));
+      lastCommittedSearchRef.current = "";
+      return;
+    }
+    if (urlSearch !== lastCommittedSearchRef.current) {
+      lastCommittedSearchRef.current = urlSearch;
+      setSearchInput(urlSearch);
+    }
+  }, [urlSearch, isSearchEnabled]);
+
+  const commitSearchToUrl = useCallback(
+    (val: string) => {
+      if (!isSearchEnabled) return;
+      if (val === lastCommittedSearchRef.current && !searchParams.has(legacySearchKey)) {
+        return;
+      }
+      lastCommittedSearchRef.current = val;
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete(legacySearchKey);
+            if (val) {
+              next.set("q", val);
+            } else {
+              next.delete("q");
+            }
+            return next;
+          },
+          {
+            replace: true,
+            preventScrollReset: true,
+            state: locationStateRef.current,
+          },
+        );
+      });
+    },
+    [isSearchEnabled, legacySearchKey, searchParams, setSearchParams],
+  );
+
+  const debouncedUrlCommit = useDebounce(searchInput, 180);
+  useEffect(() => {
+    if (!isSearchEnabled) return;
+    commitSearchToUrl(debouncedUrlCommit);
+  }, [debouncedUrlCommit, isSearchEnabled, commitSearchToUrl]);
+
+  const search = isSearchEnabled ? searchInput : "";
+  const setSearch = useCallback(
+    (val: string) => {
+      setSearchInput(val);
+      if (val === "") {
+        commitSearchToUrl("");
+      }
+    },
+    [commitSearchToUrl],
+  );
+
+  const deferredSearch = useDeferredValue(search);
+  const effectiveFilterQuery = search ? deferredSearch : "";
 
   const searchedData = useMemo(() => {
-    const term = normalizeForSearch(String(debouncedSearch || ""));
+    const term = normalizeForSearch(String(effectiveFilterQuery || ""));
     if (!term) return data;
     const searchTerms = term.split(/[\s,]+/).filter(Boolean);
     const filtered = data.filter((item) => {
@@ -123,7 +177,7 @@ function AnimatedListViewInner<T extends object = Record<string, unknown>>({
     return pruneOrphanedDividers(
       filtered as (T & SearchableListItem)[],
     ) as T[];
-  }, [debouncedSearch, data]);
+  }, [effectiveFilterQuery, data]);
 
   const resolvedViewType: "table" | "card" | "hairline" =
     viewType === "table"

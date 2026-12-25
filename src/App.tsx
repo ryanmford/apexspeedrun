@@ -345,6 +345,7 @@ function MainAppContent({
   const kpiStats = useDataStore((s) => s.kpiStats);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
   const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
+  const triggerRefresh = useDataStore((s) => s.triggerRefresh);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const isSearchOpen = useAppStore((s) => s.isSearchOpen);
@@ -859,13 +860,25 @@ function MainAppContent({
         return;
       }
       if (isSameRoot) {
-        scrollToTopSmooth();
+        if (typeof window !== "undefined" && window.scrollY > 40) {
+          scrollToTopSmooth();
+        } else {
+          triggerRefresh();
+        }
         return;
       }
       navigate(targetPath);
       scrollInstantTo(window, 0);
     },
-    [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData, view, triggerMapReset],
+    [
+      navigate,
+      backgroundLocation.pathname,
+      backgroundLocation.search,
+      inspectorData,
+      view,
+      triggerMapReset,
+      triggerRefresh,
+    ],
   );
 
   return (

@@ -765,6 +765,24 @@ const parseLine = (line: string = "") => {
   return result;
 };
 
+/**
+ * Detects exact integer South Atlantic Ocean coordinate pairs (`lat in -12..-1`, `lng in -31..-1`)
+ * produced when an ISO-8601 date string (`YYYY-MM-DD`, e.g. `2026-12-22` -> `-12, -22`) was
+ * mis-parsed as an ISO 6709 coordinate. Every integer degree pair in this box lies in open ocean.
+ */
+export const isIsoDateArtifactOceanCoords = (
+  lat: number,
+  lng: number,
+): boolean =>
+  Number.isFinite(lat) &&
+  Number.isFinite(lng) &&
+  Math.abs(lat - Math.round(lat)) < 1e-6 &&
+  Math.abs(lng - Math.round(lng)) < 1e-6 &&
+  Math.round(lat) >= -12 &&
+  Math.round(lat) <= -1 &&
+  Math.round(lng) >= -31 &&
+  Math.round(lng) <= -1;
+
 export const parseCoords = (raw: string | null | undefined): [number, number] | null => {
   if (!raw) return null;
   const match = String(raw).match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
@@ -772,8 +790,9 @@ export const parseCoords = (raw: string | null | undefined): [number, number] | 
   const lat = parseFloat(match[1]);
   const lng = parseFloat(match[2]);
   if (isNaN(lat) || isNaN(lng)) return null;
-  if (lat === 0 && lng === 0) return null;
+  if (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) return null;
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (isIsoDateArtifactOceanCoords(lat, lng)) return null;
   return [lat, lng];
 };
 
@@ -1318,8 +1337,10 @@ export const splitNameList = (
   if (!val) return [];
   const parts = Array.isArray(val) ? val : [val];
   return parts
-    .flatMap((item) => String(item || "").split(/[,&/]|\s+and\s+/i))
-    .map((n) => n.trim())
+    .flatMap((item) =>
+      String(item || "").split(/[,\n&/;+|]+|\s+\band\b\s+/i),
+    )
+    .map((n) => n.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 };
 
@@ -1603,6 +1624,10 @@ export {
   buildTimestampedVideoUrl,
   isCrossOriginFramed,
   shouldBypassVideoIframe,
+  getCachedDriveVideoAspect,
+  recordDriveVideoAspect,
+  prefetchDriveVideoAspect,
+  type DriveVideoAspect,
   type VideoEmbedProvider,
   type VideoEmbedSpec,
 } from "./video-embed.ts";

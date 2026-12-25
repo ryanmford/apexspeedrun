@@ -18,6 +18,7 @@ import {
 } from "../lib/asr-utils";
 import { CourseData, PlayerProfile, SetterProfile, TeamProfile } from "../types";
 import { consumeModalHistorySlotForNavigation } from "./useModalBehavior";
+import { fetchCourseDetail, fetchPlayerDetail } from "./useASRData";
 
 export const useURLState = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -199,6 +200,20 @@ export const useAppNavigation = () => {
           (typeof entityData === "string" ? entityData : "");
         if (rawEntityName && typeof rawEntityName === "string") {
           clearForwardStack();
+          prefetchEntity(entityObj || rawEntityName);
+
+          if (useDataStore.getState().snapshotKind === "directory") {
+            if (type === "course") {
+              void fetchCourseDetail(rawEntityName);
+            } else if (type === "player" || type === "setter") {
+              const pKeyCandidate = normalizeName(
+                (entityObj?.pKey as string | undefined) || rawEntityName,
+              );
+              if (pKeyCandidate) {
+                void fetchPlayerDetail(pKeyCandidate);
+              }
+            }
+          }
 
           let resolvedRegionMeta:
             | {
@@ -304,7 +319,7 @@ export const useAppNavigation = () => {
         console.error("Navigation error:", e);
       }
     },
-    [navigate, location],
+    [navigate, location, prefetchEntity],
   );
 
   const closeModals = useCallback(() => {

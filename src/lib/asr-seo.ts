@@ -724,19 +724,41 @@ export function buildCourseJsonLd(
   if (course.country) addressParts.addressCountry = course.country;
 
   const additionalProperty: Record<string, unknown>[] = [];
-  if (course.length) {
-    additionalProperty.push({
-      "@type": "PropertyValue",
-      name: "Course Length",
-      value: course.length,
-    });
+  if (course.length !== undefined && course.length !== null && String(course.length).trim() !== "") {
+    const rawLen = String(course.length).trim();
+    const parsedLen = Number(rawLen.replace(/m$/i, "").trim());
+    additionalProperty.push(
+      Number.isFinite(parsedLen) && parsedLen > 0
+        ? {
+            "@type": "PropertyValue",
+            name: "Course Length",
+            value: Math.round(parsedLen),
+            unitCode: "MTR",
+          }
+        : {
+            "@type": "PropertyValue",
+            name: "Course Length",
+            value: rawLen,
+          },
+    );
   }
-  if (course.elevation) {
-    additionalProperty.push({
-      "@type": "PropertyValue",
-      name: "Elevation Change",
-      value: course.elevation,
-    });
+  if (course.elevation !== undefined && course.elevation !== null && String(course.elevation).trim() !== "") {
+    const rawElev = String(course.elevation).trim();
+    const parsedElev = Number(rawElev.replace(/m$/i, "").trim());
+    additionalProperty.push(
+      Number.isFinite(parsedElev)
+        ? {
+            "@type": "PropertyValue",
+            name: "Elevation Change",
+            value: Math.round(parsedElev),
+            unitCode: "MTR",
+          }
+        : {
+            "@type": "PropertyValue",
+            name: "Elevation Change",
+            value: rawElev,
+          },
+    );
   }
   if (typeof course.mRecord === "number" && Number.isFinite(course.mRecord)) {
     additionalProperty.push({

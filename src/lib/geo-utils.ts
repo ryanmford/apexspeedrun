@@ -153,4 +153,47 @@ export function buildStreetViewPanoUrl(
   return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
 }
 
+function isValidLatLngPair(
+  coords: readonly [number, number] | null | undefined,
+): coords is readonly [number, number] {
+  if (!Array.isArray(coords) || coords.length < 2) return false;
+  const lat = Number(coords[0]);
+  const lng = Number(coords[1]);
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6)
+  );
+}
+
+/**
+ * Builds a Google Maps walking directions URL from `[lat, lng]` tuples, optionally anchored
+ * at the athlete's live GPS `origin`.
+ */
+export function buildMultiStopWalkingUrl(
+  origin: readonly [number, number] | null | undefined,
+  stops: ReadonlyArray<readonly [number, number]>,
+): string | null {
+  const validStops = stops.filter(isValidLatLngPair);
+  if (validStops.length === 0) return null;
+  const originParam = isValidLatLngPair(origin)
+    ? `&origin=${encodeURIComponent(`${origin[0]},${origin[1]}`)}`
+    : "";
+  const dest = validStops[validStops.length - 1];
+  const destParam = `&destination=${encodeURIComponent(`${dest[0]},${dest[1]}`)}`;
+  if (validStops.length === 1) {
+    return `https://www.google.com/maps/dir/?api=1${originParam}${destParam}&travelmode=walking`;
+  }
+  const waypoints = validStops
+    .slice(0, -1)
+    .map(([lat, lng]) => `${lat},${lng}`)
+    .join("|");
+  return `https://www.google.com/maps/dir/?api=1${originParam}${destParam}&waypoints=${encodeURIComponent(waypoints)}&travelmode=walking`;
+}
+
+
 

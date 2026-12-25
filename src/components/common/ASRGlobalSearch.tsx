@@ -44,6 +44,7 @@ import {
   cn,
   createSlug,
   formatLocation,
+  getCombinedFlags,
   getCourseRating,
   getCourseTierConfig,
   normalizeForSearch,
@@ -82,6 +83,7 @@ interface CommandItem {
   meta?: string;
   icon: React.ReactNode;
   onSelect: () => void;
+  onMapJump?: () => void;
   prefetchPlayerKey?: string;
   prefetchCourseName?: string;
   prefetchRouteKey?: string;
@@ -98,6 +100,19 @@ interface CommandItem {
   };
 }
 
+function prefixEntityFlags(label: string, entityOrFlag?: unknown): string {
+  const cleanLabel = String(label || "").trim();
+  if (!cleanLabel) return "";
+  const flags =
+    typeof entityOrFlag === "string"
+      ? entityOrFlag.trim()
+      : entityOrFlag && typeof entityOrFlag === "object"
+        ? getCombinedFlags(entityOrFlag as Record<string, unknown>).trim()
+        : "";
+  if (!flags || cleanLabel.startsWith(flags)) return cleanLabel;
+  return `${flags} ${cleanLabel}`;
+}
+
 export const ASRGlobalSearch = React.memo(
   ({ theme }: { theme: "light" | "dark" }) => {
     const isSearchOpen = useAppStore((s) => s.isSearchOpen);
@@ -109,6 +124,8 @@ export const ASRGlobalSearch = React.memo(
     const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
+    const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
     const userLocation = useAppStore((s) => s.userLocation);
     const listboxId = useId();
 
@@ -259,6 +276,30 @@ export const ASRGlobalSearch = React.memo(
       [addRecentSearchItem, handleClose, navigateToEntity],
     );
 
+    const flyToCourseOnMap = useCallback(
+      (c: CourseData) => {
+        const courseFlag = getCombinedFlags(c).trim() || c.flag;
+        addRecentSearchItem({
+          type: "course",
+          name: c.name,
+          flag: courseFlag,
+        });
+        setActiveCourseId(c.name);
+        if (c.parsedCoords) {
+          setPendingMapFocus({ coords: c.parsedCoords });
+          navigateFromSearch("/courses");
+        } else {
+          navigateFromSearch(`/courses?q=${encodeURIComponent(c.name)}`);
+        }
+      },
+      [
+        addRecentSearchItem,
+        setActiveCourseId,
+        setPendingMapFocus,
+        navigateFromSearch,
+      ],
+    );
+
     const items = useMemo<CommandItem[]>(() => {
       const trimmed = deferredQuery.trim();
       const out: CommandItem[] = [];
@@ -279,10 +320,11 @@ export const ASRGlobalSearch = React.memo(
               : Number(pinnedPlayer.rating || 0);
           const seasonSuffix =
             activeSeason === "2026" ? "&eventType=2026" : "";
+          const pinnedFlags = getCombinedFlags(pinnedPlayer).trim();
           out.push({
             id: `pinned-${pinnedPlayer.pKey || pinnedPlayer.name}`,
             section: "Pinned Profile",
-            label: pinnedPlayer.name,
+            label: prefixEntityFlags(pinnedPlayer.name, pinnedFlags),
             meta: `${activePinnedRating.toFixed(2)} LQ · ${activePinnedCourses} ${activeSeason === "2026" ? "2026 " : ""}courses`,
             icon: <Pin size={15} className="text-orange-500" />,
             prefetchPlayerKey: pinnedNormKey,
@@ -294,7 +336,7 @@ export const ASRGlobalSearch = React.memo(
                   type: "player",
                   name: pinnedPlayer.name,
                   pKey: pinnedPlayer.pKey,
-                  flag: pinnedPlayer.flag,
+                  flag: pinnedFlags || pinnedPlayer.flag,
                 },
               ),
           });
@@ -385,10 +427,28 @@ export const ASRGlobalSearch = React.memo(
               : "COURSE"
             : recent.type.toUpperCase();
 
+          const recentPlayer =
+            recent.type === "player"
+              ? allPlayers.find(
+                  (p) =>
+                    (recent.pKey && p.pKey === recent.pKey) ||
+                    p.name === recent.name,
+                )
+              : undefined;
+          const recentSetter =
+            recent.type === "setter"
+              ? settersList.find((s: SetterProfile) => s.name === recent.name)
+              : undefined;
+          const resolvedRecentFlags =
+            (foundRecentCourse && getCombinedFlags(foundRecentCourse).trim()) ||
+            (recentPlayer && getCombinedFlags(recentPlayer).trim()) ||
+            (recentSetter && getCombinedFlags(recentSetter).trim()) ||
+            (recent.flag || "").trim();
+
           out.push({
             id: `recent-${idx}-${recent.type}-${recent.name}`,
             section: "Recent",
-            label: recent.name,
+            label: prefixEntityFlags(recent.name, resolvedRecentFlags),
             meta: recentMeta,
             icon: isRecentCourse ? (
               <MapPin
@@ -403,6 +463,18 @@ export const ASRGlobalSearch = React.memo(
                 ? normalizeName(recent.pKey || recent.name)
                 : undefined,
             prefetchCourseName: isRecentCourse ? recent.name : undefined,
+            onMapJump:
+              isRecentCourse && foundRecentCourse
+                ? () => flyToCourseOnMap(foundRecentCourse)
+                : undefined,
+            secondaryAction:
+              isRecentCourse && foundRecentCourse
+                ? {
+                    label: `View ${foundRecentCourse.name} on map`,
+                    icon: <MapIcon size={14} />,
+                    onClick: () => flyToCourseOnMap(foundRecentCourse),
+                  }
+                : undefined,
             onSelect: () => {
               if (recent.type === "player") {
                 const found = allPlayers.find(
@@ -570,34 +642,48 @@ export const ASRGlobalSearch = React.memo(
             userLocation,
           });
         boostCourses.forEach(({ course: c, realisticLqGain }) => {
+          const cFlag = getCombinedFlags(c).trim() || c.flag;
           out.push({
             id: `boost-course-${c.name}`,
             section: "Suggested courses",
-            label: c.name,
+            label: prefixEntityFlags(c.name, cFlag),
             meta: `+${realisticLqGain.toFixed(2)} LQ upside${c.city ? ` · ${c.city}` : ""}`,
             icon: <TrendingUp size={15} className="text-amber-500" />,
             prefetchCourseName: c.name,
+            onMapJump: () => flyToCourseOnMap(c),
+            secondaryAction: {
+              label: `View ${c.name} on map`,
+              icon: <MapIcon size={14} />,
+              onClick: () => flyToCourseOnMap(c),
+            },
             onSelect: () =>
               selectEntity(
                 "course",
                 c as unknown as Record<string, unknown>,
-                { type: "course", name: c.name, flag: c.flag },
+                { type: "course", name: c.name, flag: cFlag },
               ),
           });
         });
         pickedCourses.forEach((c) => {
+          const cFlag = getCombinedFlags(c).trim() || c.flag;
           out.push({
             id: `popular-course-${c.name}`,
             section: sectionTitle,
-            label: c.name,
+            label: prefixEntityFlags(c.name, cFlag),
             meta: `${c.totalAllTimeRuns || 0} runs${c.city ? ` · ${c.city}` : ""}`,
             icon: <MapPin size={15} className="text-orange-500" />,
             prefetchCourseName: c.name,
+            onMapJump: () => flyToCourseOnMap(c),
+            secondaryAction: {
+              label: `View ${c.name} on map`,
+              icon: <MapIcon size={14} />,
+              onClick: () => flyToCourseOnMap(c),
+            },
             onSelect: () =>
               selectEntity(
                 "course",
                 c as unknown as Record<string, unknown>,
-                { type: "course", name: c.name, flag: c.flag },
+                { type: "course", name: c.name, flag: cFlag },
               ),
           });
         });
@@ -636,7 +722,7 @@ export const ASRGlobalSearch = React.memo(
           out.push({
             id: `loc-${l.name}`,
             section: "Locations",
-            label: l.name,
+            label: prefixEntityFlags(l.name, l.flag),
             meta: `${l.courseCount} ${l.courseCount === 1 ? "course" : "courses"} · open region hub`,
             icon: <Globe size={15} className="text-emerald-500" />,
             onSelect: () =>
@@ -651,6 +737,18 @@ export const ASRGlobalSearch = React.memo(
                 },
                 { type: "location", name: l.name, flag: l.flag },
               ),
+            onMapJump: () => {
+              addRecentSearchItem({
+                type: "location",
+                name: l.name,
+                flag: l.flag,
+              });
+              const params = new URLSearchParams();
+              if (l.city) params.set("city", l.city);
+              if (l.country) params.set("country", l.country);
+              if (!l.city && !l.country) params.set("q", l.name);
+              navigateFromSearch(`/courses?${params.toString()}`);
+            },
             secondaryAction: {
               label: `Filter course map to ${l.name}`,
               icon: <MapIcon size={14} />,
@@ -681,6 +779,7 @@ export const ASRGlobalSearch = React.memo(
       matchedCourses.slice(0, 10).forEach((c) => {
         const lvl = getCourseRating(c);
         const tier = getCourseTierConfig(lvl);
+        const cFlag = getCombinedFlags(c).trim() || c.flag;
         const metaParts = [
           lvl > 0 ? `LVL ${lvl} ${tier.tierName}` : null,
           `${c.totalAllTimeRuns || 0} runs`,
@@ -689,15 +788,21 @@ export const ASRGlobalSearch = React.memo(
         out.push({
           id: `course-${c.name}`,
           section: "Courses",
-          label: c.name,
+          label: prefixEntityFlags(c.name, cFlag),
           meta: metaParts.join(" · "),
           icon: <MapPin size={15} className="text-orange-500" />,
           prefetchCourseName: c.name,
+          onMapJump: () => flyToCourseOnMap(c),
+          secondaryAction: {
+            label: `View ${c.name} on map`,
+            icon: <MapIcon size={14} />,
+            onClick: () => flyToCourseOnMap(c),
+          },
           onSelect: () =>
             selectEntity(
               "course",
               c as unknown as Record<string, unknown>,
-              { type: "course", name: c.name, flag: c.flag },
+              { type: "course", name: c.name, flag: cFlag },
             ),
         });
       });
@@ -725,6 +830,7 @@ export const ASRGlobalSearch = React.memo(
 
       matchedPlayers.slice(0, 10).forEach((p) => {
         const pNormKey = p.pKey || normalizeName(p.name);
+        const pFlags = getCombinedFlags(p).trim() || p.flag;
         const isRowPinned = Boolean(
           pinnedPlayerKey &&
             (pinnedPlayerKey === p.pKey || pinnedPlayerKey === pNormKey),
@@ -732,7 +838,7 @@ export const ASRGlobalSearch = React.memo(
         out.push({
           id: `player-${p.pKey || p.name}`,
           section: "Players",
-          label: p.name,
+          label: prefixEntityFlags(p.name, pFlags),
           meta: `${Number(p.rating || 0).toFixed(2)} LQ · ${p.runs || 0} runs`,
           icon: <User size={15} className="text-orange-400" />,
           prefetchPlayerKey: normalizeName(p.pKey || p.name),
@@ -744,7 +850,7 @@ export const ASRGlobalSearch = React.memo(
                 type: "player",
                 name: p.name,
                 pKey: p.pKey,
-                flag: p.flag,
+                flag: pFlags,
               },
             ),
           secondaryAction: {
@@ -771,7 +877,7 @@ export const ASRGlobalSearch = React.memo(
                 type: "player",
                 name: p.name,
                 pKey: p.pKey,
-                flag: p.flag,
+                flag: pFlags,
               });
               const slug = encodeURIComponent(createSlug(p.name));
               const compareTarget =
@@ -813,10 +919,11 @@ export const ASRGlobalSearch = React.memo(
       filterAndRankSearchSetters(settersList, q, searchTerms, isSingleChar)
         .slice(0, 5)
         .forEach((s) => {
+          const sFlags = getCombinedFlags(s).trim();
           out.push({
             id: `setter-${s.pKey || s.name}`,
             section: "Setters",
-            label: s.name,
+            label: prefixEntityFlags(s.name, sFlags),
             meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
             icon: <Waypoints size={15} className="text-amber-500" />,
             prefetchPlayerKey: normalizeName(s.pKey || s.name),
@@ -824,7 +931,12 @@ export const ASRGlobalSearch = React.memo(
               selectEntity(
                 "setter",
                 s as unknown as Record<string, unknown>,
-                { type: "setter", name: s.name, pKey: s.pKey },
+                {
+                  type: "setter",
+                  name: s.name,
+                  pKey: s.pKey,
+                  flag: sFlags || undefined,
+                },
               ),
           });
         });
@@ -847,10 +959,11 @@ export const ASRGlobalSearch = React.memo(
         .slice(0, 8)
         .forEach((t) => {
           const isGym = t.category === "gyms";
+          const tFlags = getCombinedFlags(t).trim() || t.flag;
           out.push({
             id: `team-${t.category || "team"}-${t.name}`,
             section: isGym ? "Gyms" : "Teams",
-            label: t.name,
+            label: prefixEntityFlags(t.name, tFlags),
             meta: `${Number(t.pts || 0).toFixed(2)} PTS`,
             icon: isGym ? (
               <Building2 size={15} className="text-orange-400" />
@@ -861,7 +974,7 @@ export const ASRGlobalSearch = React.memo(
               selectEntity(
                 isGym ? "gym" : "team",
                 t as unknown as Record<string, unknown>,
-                { type: isGym ? "gym" : "team", name: t.name, flag: t.flag },
+                { type: isGym ? "gym" : "team", name: t.name, flag: tFlags },
               ),
           });
         });
@@ -891,6 +1004,7 @@ export const ASRGlobalSearch = React.memo(
       handleClose,
       location,
       navigateFromSearch,
+      flyToCourseOnMap,
       pinnedPlayerKey,
       setPinnedPlayerKey,
       setIsSubmitModalOpen,
@@ -966,7 +1080,12 @@ export const ASRGlobalSearch = React.memo(
       } else if (e.key === "Enter") {
         e.preventDefault();
         const chosen = items[activeIndex];
-        if (chosen) chosen.onSelect();
+        if (!chosen) return;
+        if ((e.metaKey || e.ctrlKey) && chosen.onMapJump) {
+          chosen.onMapJump();
+        } else {
+          chosen.onSelect();
+        }
       }
     };
 
@@ -1227,7 +1346,11 @@ export const ASRGlobalSearch = React.memo(
               theme === "dark" ? "border-white/10" : "border-black/5",
             )}
           >
-            <span>↑↓ Navigate · ↵ Open · Esc Close</span>
+            <span>
+              {items[activeIndex]?.onMapJump
+                ? "↑↓ Navigate · ↵ Open · ⌘↵ Map · Esc Close"
+                : "↑↓ Navigate · ↵ Open · Esc Close"}
+            </span>
             <span>Apex Speed Run</span>
           </div>
         </div>

@@ -5,8 +5,10 @@ import {
   getCombinedFlags,
   isSafeHttpUrl,
   normalizeName,
+  recordDriveVideoAspect,
   resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
+import type { VideoQueueItem } from "../../../store/useAppStore";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import {
   prefetchPlayerDetail,
@@ -44,7 +46,12 @@ interface OfTheDaySectionProps {
   topPlayer: FeaturedPlayerOfDay | null;
   topCourse: CourseData | null;
   dailyRecord: DailyRecordFeature | null;
-  onPlayVideo: (url: string, title?: string) => void;
+  onPlayVideo: (
+    url: string,
+    title?: string,
+    queue?: VideoQueueItem[],
+    startIndex?: number,
+  ) => void;
   onNavigateEntity: (type: string, data: Record<string, unknown>) => void;
 }
 
@@ -292,6 +299,17 @@ export const OfTheDaySection = React.memo(
 
     if (totalCards === 0) return null;
 
+    const spotlightQueue: VideoQueueItem[] = [];
+    for (const c of cards) {
+      const clipUrl = (c.videoUrl || c.previewVideoUrl || "").trim();
+      if (!clipUrl || !isSafeHttpUrl(clipUrl)) continue;
+      if (spotlightQueue.some((q) => q.url === clipUrl)) continue;
+      spotlightQueue.push({
+        url: clipUrl,
+        title: c.videoTitle || c.previewVideoTitle || c.displayName,
+      });
+    }
+
     const feat = cards[safeIdx];
     const hasVideo = feat.type === "video" && !!feat.videoUrl;
     const activePreviewUrl = feat.videoUrl || feat.previewVideoUrl;
@@ -301,9 +319,20 @@ export const OfTheDaySection = React.memo(
       ? resolveVideoThumbnailUrl(activePreviewUrl, "lg")
       : null;
 
+    const playSpotlightClip = (url: string, title?: string) => {
+      const clean = url.trim();
+      const qIdx = spotlightQueue.findIndex((q) => q.url === clean);
+      onPlayVideo(
+        clean,
+        title,
+        spotlightQueue.length > 1 ? spotlightQueue : undefined,
+        qIdx >= 0 ? qIdx : 0,
+      );
+    };
+
     const handleActivate = () => {
       if (hasVideo && feat.videoUrl) {
-        onPlayVideo(feat.videoUrl, feat.videoTitle);
+        playSpotlightClip(feat.videoUrl, feat.videoTitle);
       } else {
         onNavigateEntity(feat.fallbackType || feat.type, feat.entityData);
       }
@@ -406,7 +435,7 @@ export const OfTheDaySection = React.memo(
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onPlayVideo(activePreviewUrl, activePreviewTitle);
+                  playSpotlightClip(activePreviewUrl, activePreviewTitle);
                 }}
                 aria-label={`Play video: ${activePreviewTitle}`}
                 className="relative z-20 pointer-events-auto w-full h-40 sm:h-52 mb-3.5 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-zinc-950 group/media cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
@@ -417,6 +446,13 @@ export const OfTheDaySection = React.memo(
                     alt={`${feat.displayName} video preview`}
                     loading="lazy"
                     referrerPolicy="no-referrer"
+                    onLoad={(e) =>
+                      recordDriveVideoAspect(
+                        activePreviewUrl,
+                        e.currentTarget.naturalWidth,
+                        e.currentTarget.naturalHeight,
+                      )
+                    }
                     onError={() =>
                       setFailedThumbs((prev) => ({
                         ...prev,

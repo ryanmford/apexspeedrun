@@ -61,11 +61,81 @@ interface RankListItemObject {
   accentRail?: boolean;
   accentRailTitle?: string;
   mutePrimaryStat?: boolean;
+  sets?: number;
+  leads?: number;
+  rating?: number;
+  crCount?: number;
+  allTimeFireCount?: number;
+  fireCount?: number;
+  totalAllTimeRuns?: number;
+  totalRuns?: number;
   rawCourse?: Partial<CourseData> & { mapUrl?: string };
   [key: string]: unknown;
 }
 
 type RankListEntry = RankListTuple | RankListItemObject;
+
+const RANK_LIST_BATCH_SIZE = 36;
+
+export function resolveRankListObjectMetric(
+  item: RankListItemObject,
+  valueLabel: string | undefined,
+): number | string | undefined {
+  const normalizedLabel = String(valueLabel || "")
+    .trim()
+    .toUpperCase();
+  const points = item.pts ?? item.points;
+
+  if (normalizedLabel === "RUNS") {
+    return (
+      item.value ??
+      item.runs ??
+      item.totalAllTimeRuns ??
+      item.totalRuns ??
+      item.runCount ??
+      item.num
+    );
+  }
+  if (normalizedLabel === "SETS") {
+    return item.value ?? item.sets ?? item.num;
+  }
+  if (normalizedLabel === "LEADS") {
+    return item.value ?? item.leads ?? item.num;
+  }
+  if (normalizedLabel === "IMPACT") {
+    return item.value ?? item.impact ?? item.runs ?? item.num;
+  }
+  if (
+    normalizedLabel === "CR" ||
+    normalizedLabel === "CRS" ||
+    normalizedLabel === "RECORDS" ||
+    normalizedLabel === "WR"
+  ) {
+    return item.value ?? item.crCount ?? item.allTimeFireCount ?? item.num;
+  }
+  if (normalizedLabel === "🔥" || normalizedLabel === "FIRE") {
+    return item.value ?? item.allTimeFireCount ?? item.fireCount ?? item.num;
+  }
+  if (normalizedLabel === "LQ") {
+    return item.value ?? item.rating ?? points ?? item.num;
+  }
+  if (normalizedLabel === "PTS" || normalizedLabel === "POINTS") {
+    return item.value ?? points ?? item.impact ?? item.runs ?? item.num;
+  }
+  if (item.time !== undefined && points !== undefined) {
+    return cleanNumeric(points) || 0;
+  }
+  return (
+    item.value ??
+    points ??
+    item.rating ??
+    item.impact ??
+    item.runs ??
+    item.sets ??
+    item.leads ??
+    item.num
+  );
+}
 
 interface ASRRankListProps {
   title?: string;
@@ -195,12 +265,12 @@ export const ASRRankList = ({
     return `${entityType || ""}|${valueLabel}|${first}|${last}`;
   }, [finalAthletes, entityType, valueLabel]);
 
-  const [visibleCount, setVisibleCount] = React.useState(20);
+  const [visibleCount, setVisibleCount] = React.useState(RANK_LIST_BATCH_SIZE);
   const loaderRef = React.useRef<HTMLDivElement>(null);
   const isBusyRef = React.useRef(false);
 
   React.useEffect(() => {
-    setVisibleCount(20);
+    setVisibleCount(RANK_LIST_BATCH_SIZE);
     isBusyRef.current = false;
   }, [listResetKey]);
 
@@ -210,11 +280,9 @@ export const ASRRankList = ({
       if (prev >= finalAthletes.length) return prev;
       isBusyRef.current = true;
       requestAnimationFrame(() => {
-        setTimeout(() => {
-          isBusyRef.current = false;
-        }, 50);
+        isBusyRef.current = false;
       });
-      return Math.min(prev + 20, finalAthletes.length);
+      return Math.min(prev + RANK_LIST_BATCH_SIZE, finalAthletes.length);
     });
   }, [finalAthletes.length]);
 
@@ -257,11 +325,11 @@ export const ASRRankList = ({
         ? (() => {
             const containerRect = (container as HTMLElement).getBoundingClientRect();
             return (
-              loaderRect.top <= containerRect.bottom + 350 &&
+              loaderRect.top <= containerRect.bottom + 600 &&
               loaderRect.bottom >= containerRect.top - 100
             );
           })()
-        : loaderRect.top <= window.innerHeight + 350 &&
+        : loaderRect.top <= window.innerHeight + 600 &&
           loaderRect.bottom >= -100;
 
       if (isNear) {
@@ -280,7 +348,7 @@ export const ASRRankList = ({
         },
         {
           root: isElement ? (container as HTMLElement) : null,
-          rootMargin: "350px 0px 350px 0px",
+          rootMargin: "640px 0px 640px 0px",
           threshold: 0,
         },
       );
@@ -438,9 +506,13 @@ export const ASRRankList = ({
                 ? String(entry[0] ?? "")
                 : item.pKey || item.label || item.id || "";
               const points = isArray ? undefined : (item.pts ?? item.points);
-              const time = isArray
-                ? entry[1]
-                : (item.time ?? item.value ?? item.num);
+              const hasExplicitRunTime =
+                !isArray &&
+                (item.time !== undefined ||
+                  (item.timeDisplay !== undefined &&
+                    item.timeDisplay !== null &&
+                    item.timeDisplay !== ""));
+              const time = isArray ? entry[1] : item.time;
               const explicitVideoUrl = isArray ? entry[2] : item.videoUrl;
 
               const meta: Partial<Omit<PlayerProfile, "currentRank">> &
@@ -493,7 +565,7 @@ export const ASRRankList = ({
               } else if (
                 !isArray &&
                 points !== undefined &&
-                time !== undefined
+                hasExplicitRunTime
               ) {
                 stats.push({
                   value: (cleanNumeric(points) || 0).toFixed(2),
@@ -512,14 +584,23 @@ export const ASRRankList = ({
                   label: "TIME",
                 });
               } else {
-                const value = isArray
+                const normalizedValueLabel = String(valueLabel || "")
+                  .trim()
+                  .toUpperCase();
+                const isTimeMetric =
+                  normalizedValueLabel === "TIME" ||
+                  (isArray && !valueLabel);
+                const rawValue = isArray
                   ? entry[1]
-                  : (item.pts ??
-                    item.points ??
-                    item.value ??
-                    item.impact ??
-                    item.runs ??
-                    item.num);
+                  : resolveRankListObjectMetric(item, normalizedValueLabel);
+                const numericVal =
+                  typeof rawValue === "number"
+                    ? rawValue
+                    : typeof rawValue === "string" &&
+                        rawValue.trim() !== "" &&
+                        Number.isFinite(Number(rawValue))
+                      ? Number(rawValue)
+                      : null;
                 const isWholeNumber = [
                   "IMPACT",
                   "🔥",
@@ -529,19 +610,33 @@ export const ASRRankList = ({
                   "CRS",
                   "RECORDS",
                   "SETS",
+                  "LEADS",
                   "RANK",
                   "RUNS",
-                ].includes(String(valueLabel || "").toUpperCase());
+                ].includes(normalizedValueLabel);
                 stats.push({
-                  value:
-                    typeof value === "number"
-                      ? isWholeNumber
-                        ? Math.round(value).toLocaleString()
-                        : value.toLocaleString(undefined, {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })
-                      : value || "--",
+                  value: isTimeMetric ? (
+                    <span className="inline-flex items-center justify-end gap-[0.2em] baseline-normal">
+                      <Timer
+                        className="w-[0.9em] h-[0.9em] opacity-70"
+                        strokeWidth={2.5}
+                      />
+                      {formattedTimeStr}
+                    </span>
+                  ) : numericVal !== null ? (
+                    isWholeNumber
+                      ? Math.round(numericVal).toLocaleString()
+                      : numericVal.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })
+                  ) : rawValue !== undefined &&
+                    rawValue !== null &&
+                    rawValue !== "" ? (
+                    String(rawValue)
+                  ) : (
+                    "--"
+                  ),
                   label: valueLabel,
                 });
               }
@@ -734,7 +829,8 @@ export const ASRRankList = ({
                           : explicitVideoUrl || item.videoUrl || item.demoVideo
                       }
                       videoTitle={
-                        !isArray && points !== undefined && formattedTimeStr !== "--:--"
+                        (isArray || hasExplicitRunTime) &&
+                        formattedTimeStr !== "--:--"
                           ? `${titleStr} · ${formattedTimeStr}`
                           : titleStr
                       }

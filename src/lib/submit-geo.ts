@@ -2,6 +2,7 @@ import {
   createTimeoutSignal,
   fixCountryEntity,
   getCombinedFlags,
+  isIsoDateArtifactOceanCoords,
   normalizeCountryName,
   normalizeForSearch,
   normalizeName,
@@ -80,7 +81,9 @@ export function parseAndFormatCoordinates(
     lat < -90 ||
     lat > 90 ||
     lng < -180 ||
-    lng > 180
+    lng > 180 ||
+    (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) ||
+    isIsoDateArtifactOceanCoords(lat, lng)
   ) {
     return null;
   }

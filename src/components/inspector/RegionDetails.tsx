@@ -6,9 +6,11 @@ import {
   normalizeName,
   fixCountryEntity,
   getCombinedFlags,
+  isPlaceholderPlayer,
   matchesRegionTarget,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
+import { promoteToFullSnapshot } from "../../hooks/useASRData";
 import {
   ProfileHeader,
   CompactKpiStrip,
@@ -49,8 +51,15 @@ export const RegionDetails = React.memo(
 
     const storeData = useDataStore((s) => s.data);
     const storeCourseRunsHistory = useDataStore((s) => s.courseRunsHistory);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+
+    useEffect(() => {
+      if (snapshotKind === "directory") {
+        void promoteToFullSnapshot();
+      }
+    }, [snapshotKind]);
 
     const allTimeRankedPKeys = useMemo(() => {
       const pKeys = new Set<string>();
@@ -244,11 +253,15 @@ export const RegionDetails = React.memo(
       const allCourses: CourseData[] = dataContext.masterCourseList || [];
       return allCourses
         .filter((c) => matchesRegionTarget(region, c))
-        .map((c) => ({
-          ...c,
-          runs: c.totalAllTimeRuns || c.totalRuns || 0,
-          pKey: normalizeName(c.name),
-        }))
+        .map((c) => {
+          const runs = c.totalAllTimeRuns || c.totalRuns || 0;
+          return {
+            ...c,
+            runs,
+            value: runs,
+            pKey: normalizeName(c.name),
+          };
+        })
         .sort((a, b) => b.runs - a.runs)
         .map((c, idx) => ({ ...c, rank: idx + 1 }));
     }, [dataContext.masterCourseList, region]);
@@ -419,16 +432,24 @@ export const RegionDetails = React.memo(
             ? storeData
             : Object.values(atMet);
 
+      const hasLocalActivity =
+        regionalCourses.length > 0 && competedPKeys.size > 0;
       const seen = new Set<string>();
       return playersPool
         .filter((p: PlayerProfile) => {
-          if (!p || p.isDivider || !p.name) return false;
+          if (!p || p.isDivider || !p.name || isPlaceholderPlayer(p.name)) {
+            return false;
+          }
           const pKey = p.pKey || normalizeName(p.name);
           if (!pKey || seen.has(pKey)) return false;
-          const isFromRegion = matchesRegionTarget(region, p);
-          const competedHere = competedPKeys.has(pKey);
-          if (!isFromRegion && !competedHere) return false;
-          if (!allTimeRankedPKeys.has(pKey) && (p.runs || 0) <= 0) return false;
+          const localRuns =
+            localRunsByPKey.get(pKey) ?? (competedPKeys.has(pKey) ? 1 : 0);
+          if (hasLocalActivity) {
+            if (localRuns <= 0) return false;
+          } else {
+            const isFromRegion = matchesRegionTarget(region, p);
+            if (!isFromRegion || (p.runs || 0) <= 0) return false;
+          }
           seen.add(pKey);
           return true;
         })
@@ -533,12 +554,22 @@ export const RegionDetails = React.memo(
       });
 
       const showDivSubtitle = playerDiv === "ALL" && hasBothGenders;
-      return sorted.map(({ p, canonicalRank }) => {
+      const toRow = ({
+        p,
+        isRanked,
+        canonicalRank,
+      }: {
+        p: PlayerProfile;
+        isRanked: boolean;
+        canonicalRank: number | "UR";
+      }) => {
         const pKey = p.pKey || normalizeName(p.name);
         return {
           pKey,
           name: p.name,
+          gender: p.gender,
           rank: canonicalRank,
+          shouldFade: !isRanked,
           value:
             playerSort === "runs"
               ? localRunsByPKey.get(pKey) ?? 0
@@ -549,7 +580,39 @@ export const RegionDetails = React.memo(
               : "Men's Division"
             : undefined,
         };
-      });
+      };
+
+      if (playerSort === "lq") {
+        const rankedRows = sorted.filter((r) => r.isRanked).map(toRow);
+        const unrankedRows = sorted.filter((r) => !r.isRanked).map(toRow);
+        if (rankedRows.length > 0 && unrankedRows.length > 0) {
+          const allWomen =
+            playerDiv === "F" ||
+            (playerDiv === "ALL" &&
+              !hasBothGenders &&
+              (rankedRows[0]?.gender === "F" ||
+                unrankedRows[0]?.gender === "F"));
+          const allMen =
+            playerDiv === "M" ||
+            (playerDiv === "ALL" && !hasBothGenders && !allWomen);
+          const dividerLabel = allWomen
+            ? "RUN 4+ COURSES TO GET RANKED"
+            : allMen
+              ? "RUN 8+ COURSES TO GET RANKED"
+              : "RUN 4+ (W) / 8+ (M) COURSES TO GET RANKED";
+          return [
+            ...rankedRows,
+            {
+              id: "region-unranked-divider",
+              isDivider: true,
+              label: dividerLabel,
+            },
+            ...unrankedRows,
+          ];
+        }
+      }
+
+      return sorted.map(toRow);
     }, [
       regionalPlayers,
       localRunsByPKey,

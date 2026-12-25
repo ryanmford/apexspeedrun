@@ -37,6 +37,7 @@ import {
   getCourseRating,
   getCourseTierConfig,
   isSafeHttpUrl,
+  normalizeName,
   parseCalendarDate,
   prefersReducedMotion,
   resolveVideoThumbnailUrl,
@@ -97,7 +98,6 @@ import {
   matchesCourseReceipt,
   resolveReceiptStatus,
 } from "../../lib/submission-utils";
-import { normalizeName } from "../../lib/asr-utils";
 
 interface CourseDetailsProps {
   course: CourseData;
@@ -203,6 +203,7 @@ export const CourseDetails = React.memo(
     const {
       cMet = {},
       atMet = {},
+      dnMap: ctxDnMap,
       atPerfs = {},
       pRaw = {},
       courseRunsHistory = {},
@@ -222,6 +223,11 @@ export const CourseDetails = React.memo(
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const isCourseHydrated = useDataStore((s) =>
       Boolean(cName && s.hydratedCourses[cName]),
+    );
+    const storeDnMap = useDataStore((s) => s.dnMap);
+    const resolvedDnMap = useMemo(
+      () => ctxDnMap || storeDnMap || {},
+      [ctxDnMap, storeDnMap],
     );
     const storeLbSeason26 = useDataStore((s) => s.lbSeason26);
     const [copiedGps, setCopiedGps] = useState(false);
@@ -262,17 +268,38 @@ export const CourseDetails = React.memo(
     const isQueued = Boolean(cName && queuedCourses.includes(cName));
     const isCourseHydrating =
       snapshotKind === "directory" && !isCourseHydrated;
-    const incomingChallenge = useMemo(
+    const resolveCanonicalAthleteName = useCallback(
+      (
+        entry: {
+          pKey?: string | null;
+          athlete?: string | null;
+          name?: string | null;
+        },
+        fallback: string,
+      ): string => {
+        const normKey =
+          (entry.pKey && normalizeName(entry.pKey)) ||
+          normalizeName(entry.athlete || entry.name || "");
+        const fromDirectory =
+          (entry.pKey && (atMet[entry.pKey]?.name || resolvedDnMap[entry.pKey])) ||
+          (normKey && (atMet[normKey]?.name || resolvedDnMap[normKey]));
+        if (fromDirectory && String(fromDirectory).trim()) {
+          return String(fromDirectory).trim();
+        }
+        const rawAthlete = String(entry.athlete || "").trim();
+        const rawName = String(entry.name || "").trim();
+        // Prefer human-formatted name over lowercase/underscore normalized pKey
+        if (rawAthlete && rawAthlete !== entry.pKey) return rawAthlete;
+        if (rawName && rawName !== entry.pKey) return rawName;
+        return rawAthlete || rawName || String(entry.pKey || "").trim() || fallback;
+      },
+      [atMet, resolvedDnMap],
+    );
+
+    const parsedChallengeParam = useMemo(
       () => parseChallengeParams(location.search),
       [location.search],
     );
-    const incomingChallengeKey = incomingChallenge
-      ? `${cName}:${incomingChallenge.challengerName}:${incomingChallenge.timeSec.toFixed(2)}`
-      : null;
-    const activeIncomingChallenge =
-      incomingChallenge && incomingChallengeKey !== dismissedChallengeKey
-        ? incomingChallenge
-        : null;
     const meta = useMemo<Partial<CourseData>>(
       () => cMet[cName] || course || {},
       [cMet, cName, course],
@@ -326,6 +353,66 @@ export const CourseDetails = React.memo(
 
     const [searchParams, setSearchParams] = useSearchParams();
     const urlTab = searchParams.get("tab");
+    const rawCalloutParam = (searchParams.get("callout") || "").trim();
+
+    const resolvedCalloutChallenge = useMemo(() => {
+      if (!rawCalloutParam) return null;
+      const targetSlug = createSlug(rawCalloutParam);
+      const targetNorm = normalizeName(rawCalloutParam);
+      if (!targetSlug && !targetNorm) return null;
+
+      const matchesCandidate = (candidate?: string | null) => {
+        if (!candidate) return false;
+        return (
+          (targetSlug && createSlug(candidate) === targetSlug) ||
+          (targetNorm && normalizeName(candidate) === targetNorm)
+        );
+      };
+
+      const searchDivision = (
+        list: typeof atRecordsM,
+        div: "M" | "F",
+      ) => {
+        for (const r of list) {
+          if (!r || r.isInterim || !(Number(r.time) > 0)) continue;
+          const candidates = [
+            r.name,
+            r.athlete,
+            r.pKey,
+            r.pKey ? atMet?.[r.pKey]?.name : "",
+            r.pKey ? resolvedDnMap[r.pKey] : "",
+          ];
+          if (candidates.some(matchesCandidate)) {
+            return {
+              challengerName: resolveCanonicalAthleteName(r, rawCalloutParam),
+              timeSec: Number(r.time),
+              division: div,
+            };
+          }
+        }
+        return null;
+      };
+
+      return (
+        searchDivision(atRecordsM, "M") || searchDivision(atRecordsF, "F")
+      );
+    }, [
+      rawCalloutParam,
+      atRecordsM,
+      atRecordsF,
+      atMet,
+      resolvedDnMap,
+      resolveCanonicalAthleteName,
+    ]);
+
+    const incomingChallenge = parsedChallengeParam || resolvedCalloutChallenge;
+    const incomingChallengeKey = incomingChallenge
+      ? `${cName}:${incomingChallenge.challengerName}:${incomingChallenge.timeSec.toFixed(2)}`
+      : null;
+    const activeIncomingChallenge =
+      incomingChallenge && incomingChallengeKey !== dismissedChallengeKey
+        ? incomingChallenge
+        : null;
 
     useEffect(() => {
       const canonical = meta?.name || course?.name;
@@ -335,11 +422,15 @@ export const CourseDetails = React.memo(
     }, [meta?.name, course?.name, setLastViewedCourseName]);
 
     const defaultDivision: "M" | "F" =
-      atRecordsM.length === 0 && atRecordsF.length > 0
+      incomingChallenge?.division === "F" && atRecordsF.length > 0
         ? "F"
-        : globalGen === "F" && atRecordsF.length > 0
-          ? "F"
-          : "M";
+        : incomingChallenge?.division === "M" && atRecordsM.length > 0
+          ? "M"
+          : atRecordsM.length === 0 && atRecordsF.length > 0
+            ? "F"
+            : globalGen === "F" && atRecordsF.length > 0
+              ? "F"
+              : "M";
 
     const initialTabSafe: "leaderboard" | "info" =
       urlTab === "stats" || urlTab === "info" || urlTab === "bio"
@@ -1124,13 +1215,10 @@ export const CourseDetails = React.memo(
         const cleanUrl = fastestMenWithVid.videoUrl.trim();
         if (!seenUrls.has(cleanUrl)) {
           seenUrls.add(cleanUrl);
-          const holderName =
-            String(
-              (fastestMenWithVid.pKey && atMet[fastestMenWithVid.pKey]?.name) ||
-                fastestMenWithVid.name ||
-                fastestMenWithVid.athlete ||
-                "Men's Record",
-            ).trim() || "Men's Record";
+          const holderName = resolveCanonicalAthleteName(
+            fastestMenWithVid,
+            "Men's Record",
+          );
           const runTime = Number(fastestMenWithVid.time);
           const timeStr = runTime.toFixed(2);
           const badge = resolveShowcaseBadge(runTime, nonInterimRecordsM);
@@ -1162,13 +1250,10 @@ export const CourseDetails = React.memo(
         const cleanUrl = fastestWomenWithVid.videoUrl.trim();
         if (!seenUrls.has(cleanUrl)) {
           seenUrls.add(cleanUrl);
-          const holderName =
-            String(
-              (fastestWomenWithVid.pKey && atMet[fastestWomenWithVid.pKey]?.name) ||
-                fastestWomenWithVid.name ||
-                fastestWomenWithVid.athlete ||
-                "Women's Record",
-            ).trim() || "Women's Record";
+          const holderName = resolveCanonicalAthleteName(
+            fastestWomenWithVid,
+            "Women's Record",
+          );
           const runTime = Number(fastestWomenWithVid.time);
           const timeStr = runTime.toFixed(2);
           const badge = resolveShowcaseBadge(runTime, nonInterimRecordsF);
@@ -1203,7 +1288,7 @@ export const CourseDetails = React.memo(
       courseRunsHistory,
       nonInterimRecordsM,
       nonInterimRecordsF,
-      atMet,
+      resolveCanonicalAthleteName,
     ]);
 
     const courseVideoQueue = useMemo(() => {
@@ -1224,14 +1309,7 @@ export const CourseDetails = React.memo(
       const appendRecordList = (list: typeof sortedRecords) => {
         for (const rec of list) {
           if (!rec || rec.isInterim || !rec.videoUrl) continue;
-          const athleteName =
-            String(
-              (rec.pKey && atMet[rec.pKey]?.name) ||
-                rec.name ||
-                rec.athlete ||
-                rec.pKey ||
-                "Run",
-            ).trim() || "Run";
+          const athleteName = resolveCanonicalAthleteName(rec, "Run");
           const t = Number(rec.time);
           const title =
             Number.isFinite(t) && t > 0
@@ -1249,10 +1327,7 @@ export const CourseDetails = React.memo(
         : [];
       for (const h of historyList) {
         if (!h?.videoUrl) continue;
-        const athleteName =
-          String(
-            (h.pKey && atMet[h.pKey]?.name) || h.athlete || h.pKey || "Run",
-          ).trim() || "Run";
+        const athleteName = resolveCanonicalAthleteName(h, "Run");
         const t = Number(h.time);
         const title =
           Number.isFinite(t) && t > 0
@@ -1270,7 +1345,7 @@ export const CourseDetails = React.memo(
       recordsM,
       courseRunsHistory,
       cName,
-      atMet,
+      resolveCanonicalAthleteName,
     ]);
 
     const [selectedVideoId, setSelectedVideoId] = useState<string>("rules");
@@ -1601,20 +1676,22 @@ export const CourseDetails = React.memo(
         .filter((r) => !r.isInterim && Number(r.time) > 0)
         .sort((a, b) => Number(a.time) - Number(b.time))[0];
       if (!topRec) return null;
-      const holderName =
-        String(
-          (topRec.pKey && atMet[topRec.pKey]?.name) ||
-            topRec.name ||
-            topRec.athlete ||
-            "CR",
-        ).trim() || "CR";
+      const holderName = resolveCanonicalAthleteName(topRec, "CR");
       return {
         challengerName: holderName,
         timeSec: Number(topRec.time),
         division: globalGen as "M" | "F",
         isOwnPr: false,
       };
-    }, [pinnedCourseStatus, pinnedPlayerKey, atMet, globalGen, recordsM, recordsF]);
+    }, [
+      pinnedCourseStatus,
+      pinnedPlayerKey,
+      atMet,
+      globalGen,
+      recordsM,
+      recordsF,
+      resolveCanonicalAthleteName,
+    ]);
 
     const handleShareChallengeLink = async () => {
       if (!challengeSource) return;
