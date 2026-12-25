@@ -5,17 +5,18 @@ import { fetchPlayerDetail, fetchCourseDetail } from "../../hooks/useASRData";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { DetailsSkeleton } from "../common/Skeletons";
 import { CourseData, PlayerProfile, TeamProfile } from "../../types";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const PlayerDetails = React.lazy(() =>
+const PlayerDetails = lazyWithRetry(() =>
   import("./PlayerDetails").then((m) => ({ default: m.PlayerDetails })),
 );
-const CourseDetails = React.lazy(() =>
+const CourseDetails = lazyWithRetry(() =>
   import("./CourseDetails").then((m) => ({ default: m.CourseDetails })),
 );
-const TeamDetails = React.lazy(() =>
+const TeamDetails = lazyWithRetry(() =>
   import("./TeamDetails").then((m) => ({ default: m.TeamDetails })),
 );
-const RegionDetails = React.lazy(() =>
+const RegionDetails = lazyWithRetry(() =>
   import("./RegionDetails").then((m) => ({ default: m.RegionDetails })),
 );
 

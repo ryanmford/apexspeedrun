@@ -179,7 +179,8 @@ export const useAppNavigation = () => {
 
   const prefetchEntity = useCallback((entity?: unknown) => {
     void entity;
-    // Zero-Latency Hover Prefetching: Eagerly load the inspector chunks
+    if (import.meta.env.DEV && import.meta.env.MODE !== "test") return;
+    // Zero-Latency Hover Prefetching: Eagerly load bundled inspector chunks in production
     import("../components/inspector/InspectorBody").catch(() => {});
     import("../components/inspector/PlayerDetails").catch(() => {});
     import("../components/inspector/CourseDetails").catch(() => {});

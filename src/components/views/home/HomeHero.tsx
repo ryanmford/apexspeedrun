@@ -529,13 +529,13 @@ export const HomeHero = React.memo(
         ref={heroContainerRef}
         data-hero-theme={theme}
         className={cn(
-          "relative h-[82vh] h-[82dvh] min-h-[500px] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-300 group z-10",
+          "relative h-[82vh] h-[82dvh] min-h-[500px] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden z-10",
           isDark ? "bg-[#0A0A0A]" : "bg-[#FAFAFA]",
         )}
       >
         <div
           className={cn(
-            "absolute inset-0 z-0 transition-colors duration-300",
+            "absolute inset-0 z-0",
             isDark ? "bg-black" : "bg-[#FAFAFA]",
           )}
         >
@@ -656,10 +656,10 @@ export const HomeHero = React.memo(
               onTouchStart={() => preloadRouteChunk("courses")}
               onClick={() => navigate("/courses")}
               className={cn(
-                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full border text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 cursor-pointer",
+                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full border bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 cursor-pointer",
                 isDark
-                  ? "bg-orange-600/90 hover:bg-orange-500/95 border-orange-300/25 shadow-[0_10px_28px_rgba(214,83,23,0.32)] focus-visible:ring-offset-black"
-                  : "bg-orange-600 hover:bg-orange-500 border-orange-700/20 shadow-[0_10px_26px_rgba(214,83,23,0.26)] focus-visible:ring-offset-[#FAFAFA]",
+                  ? "border-orange-300/25 shadow-[0_10px_28px_rgba(214,83,23,0.32)] focus-visible:ring-offset-black"
+                  : "border-orange-700/20 shadow-[0_10px_26px_rgba(214,83,23,0.26)] focus-visible:ring-offset-[#FAFAFA]",
               )}
             >
               <MapPin size={16} strokeWidth={2.5} />
@@ -673,7 +673,7 @@ export const HomeHero = React.memo(
               onTouchStart={() => preloadRouteChunk("rankings")}
               onClick={() => navigate("/rankings")}
               className={cn(
-                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full border sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 cursor-pointer",
+                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full border sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 cursor-pointer",
                 isDark
                   ? "bg-black/70 hover:bg-black/85 border-white/25 hover:border-white/40 text-white shadow-xl focus-visible:ring-offset-black"
                   : "bg-white/92 hover:bg-white border-black/15 hover:border-black/30 text-zinc-950 shadow-[0_8px_24px_rgba(0,0,0,0.08)] focus-visible:ring-offset-[#FAFAFA]",
@@ -688,7 +688,7 @@ export const HomeHero = React.memo(
             type="button"
             onClick={onGetStarted}
             className={cn(
-              "pointer-events-auto min-h-[44px] px-3 text-[11px] font-black uppercase tracking-[0.18em] underline underline-offset-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg cursor-pointer",
+              "pointer-events-auto min-h-[44px] px-3 text-[11px] font-black uppercase tracking-[0.18em] underline underline-offset-4 transition-colors transform-gpu backface-hidden outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg cursor-pointer",
               isDark
                 ? "text-zinc-200/85 hover:text-white decoration-white/40 hover:decoration-white"
                 : "text-zinc-700 hover:text-zinc-950 decoration-zinc-400 hover:decoration-zinc-950",

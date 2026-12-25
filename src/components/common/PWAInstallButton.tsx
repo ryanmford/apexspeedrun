@@ -45,7 +45,7 @@ export const PWAInstallButton = React.memo(
           aria-label="Install Apex Speed Run app"
           title="Install Apex Speed Run"
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer shrink-0",
+            "flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer shrink-0",
             compact ? "w-11 h-11 px-0" : "min-h-11 px-3.5",
             overDarkHero
               ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-orange-400/60"

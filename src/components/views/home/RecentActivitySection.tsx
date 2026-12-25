@@ -388,7 +388,7 @@ export const RecentActivitySection = React.memo(
                                             )
                                           }
                                           aria-label={`Inspect course ${courseName}`}
-                                          className="relative z-20 pointer-events-auto inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full hover:text-orange-600 dark:hover:text-orange-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                                          className="relative z-20 pointer-events-auto inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full text-zinc-500 dark:text-zinc-400 hover:text-orange-600 dark:hover:text-orange-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                                         >
                                           <MapPin className="w-3 h-3 shrink-0 opacity-75" />
                                           <span className="truncate">
@@ -631,7 +631,7 @@ export const RecentActivitySection = React.memo(
                                                       )
                                                     }
                                                     aria-label={`View setter profile for ${sName}`}
-                                                    className="inline-flex items-center min-w-0 max-w-full overflow-hidden hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                                    className="inline-flex items-center min-w-0 max-w-full overflow-hidden text-zinc-600 dark:text-zinc-300 hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                                   >
                                                     <span className="truncate">
                                                       {sName}

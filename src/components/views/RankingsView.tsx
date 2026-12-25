@@ -31,8 +31,9 @@ import {
   useTeamList,
   useURLState,
 } from "../../hooks/useDerivedData";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const LazyASRHOF = React.lazy(() =>
+const LazyASRHOF = lazyWithRetry(() =>
   import("./ASRHOF").then((m) => ({ default: m.ASRHOF })),
 );
 

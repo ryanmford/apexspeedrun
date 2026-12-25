@@ -868,7 +868,12 @@ export const ASRCompareDrawer = React.memo(
                   <div className="text-[10px] font-black uppercase tracking-widest text-orange-500">
                     Player A
                   </div>
-                  <div className="text-xs font-black uppercase truncate mt-0.5">
+                  <div
+                    className={cn(
+                      "text-xs font-black uppercase truncate mt-0.5",
+                      theme === "dark" ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
                     {baseRecord.name}
                   </div>
                 </div>
@@ -918,7 +923,10 @@ export const ASRCompareDrawer = React.memo(
                         opponent as unknown as Record<string, unknown>,
                       )
                     }
-                    className="min-h-[44px] sm:min-h-[34px] w-full flex items-center justify-end text-right text-xs font-black uppercase hover:text-orange-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] w-full flex items-center justify-end text-right text-xs font-black uppercase hover:text-orange-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg",
+                      theme === "dark" ? "text-zinc-100" : "text-zinc-900",
+                    )}
                   >
                     <span className="truncate">{opponent.name}</span>
                   </button>

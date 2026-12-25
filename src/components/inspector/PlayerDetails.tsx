@@ -884,6 +884,9 @@ export const PlayerDetails = React.memo(
         ? `${((allTimeStats.wins / (allTimeStats.courses || allTimeStats.runs)) * 100).toFixed(2)}%`
         : "0.00%";
 
+    const verifiedRunsCount =
+      allTimeStats.runs || Math.round(Number(meta.runs || allRuns.length || 0));
+
     const careerSpecs = useMemo<InspectorSpecItem[]>(() => {
       const rows: InspectorSpecItem[] = [
         {
@@ -894,7 +897,7 @@ export const PlayerDetails = React.memo(
         },
         {
           label: "Verified Runs",
-          value: String(allTimeStats.runs),
+          value: String(verifiedRunsCount),
           hintTitle: STAT_DEFINITIONS.verifiedRuns.title,
           hint: STAT_DEFINITIONS.verifiedRuns.description,
         },
@@ -950,7 +953,7 @@ export const PlayerDetails = React.memo(
       return rows;
     }, [
       allTimeStats.pts,
-      allTimeStats.runs,
+      verifiedRunsCount,
       allTimeStats.fires,
       allTimeWrPct,
       coursesSet.length,
@@ -1394,6 +1397,7 @@ export const PlayerDetails = React.memo(
                                 value: setterInfo?.impact || 0,
                                 hintTitle: STAT_DEFINITIONS.setterImpact.title,
                                 hint: STAT_DEFINITIONS.setterImpact.description,
+                                accentClass: "text-orange-500",
                               },
                               {
                                 label: "Sets",
@@ -1419,22 +1423,22 @@ export const PlayerDetails = React.memo(
                                     : STAT_DEFINITIONS.joined.description,
                                 },
                                 {
+                                  label: "Runs",
+                                  value: verifiedRunsCount,
+                                  hintTitle: STAT_DEFINITIONS.verifiedRuns.title,
+                                  hint: STAT_DEFINITIONS.verifiedRuns.description,
+                                },
+                                {
                                   label: "Cities",
                                   value: bioFootprint.cities,
                                   hintTitle: "Cities Active",
                                   hint: "Unique cities with verified runs or course sets all-time.",
                                 },
                                 {
-                                  label: "Nations",
+                                  label: "Countries",
                                   value: bioFootprint.countries,
-                                  hintTitle: "Nations Active",
+                                  hintTitle: "Countries Active",
                                   hint: "Unique countries with verified runs or course sets all-time.",
-                                },
-                                {
-                                  label: "Films",
-                                  value: Math.round(Number(meta.films || 0)),
-                                  hintTitle: STAT_DEFINITIONS.films.title,
-                                  hint: STAT_DEFINITIONS.films.description,
                                 },
                               ]
                             : [
@@ -1861,7 +1865,8 @@ export const PlayerDetails = React.memo(
                       valueLabel="RUNS"
                       onEntityClick={onEntityClick}
                       dataContext={dataContext}
-                      hideSubtitle={true}
+                      hideSubtitle={false}
+                      showDateSubtitle={true}
                       entityType="course"
                       rowVariant="hairline"
                       hideMapPin

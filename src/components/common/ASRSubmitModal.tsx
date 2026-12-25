@@ -1,6 +1,5 @@
 import {
   Suspense,
-  lazy,
   useCallback,
   useContext,
   useEffect,
@@ -84,16 +83,17 @@ import {
   normalizeProposedCourseRatingString,
   type VideoMetaDetected,
 } from "./submit/types";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const SubmitCourseForm = lazy(() =>
+const SubmitCourseForm = lazyWithRetry(() =>
   import("./submit/SubmitCourseForm").then((m) => ({ default: m.SubmitCourseForm })),
 );
-const SubmitConfirmation = lazy(() =>
+const SubmitConfirmation = lazyWithRetry(() =>
   import("./submit/SubmitConfirmation").then((m) => ({
     default: m.SubmitConfirmation,
   })),
 );
-const SubmitReceiptsSection = lazy(() =>
+const SubmitReceiptsSection = lazyWithRetry(() =>
   import("./submit/SubmitReceiptsSection").then((m) => ({
     default: m.SubmitReceiptsSection,
   })),
@@ -392,8 +392,8 @@ export function ASRSubmitModal() {
   // Prefetch direct-upload capabilities & lazy submit sub-flows on mount / modal open
   useEffect(() => {
     if (isOpen) {
-      void import("./submit/SubmitCourseForm");
-      void import("./submit/SubmitConfirmation");
+      import("./submit/SubmitCourseForm").catch(() => {});
+      import("./submit/SubmitConfirmation").catch(() => {});
     }
     let active = true;
     const cached = getCachedSubmitCapabilities();

@@ -291,11 +291,11 @@ export function VideoLabHubLanding({
   const preloadToolChunk = useCallback(
     (toolId: Exclude<VideoLabToolId, "hub">) => {
       if (toolId === "timer") {
-        void import("./ASRStopwatchTool");
+        import("./ASRStopwatchTool").catch(() => {});
       } else if (toolId === "compare") {
-        void import("./ASRCompareTool");
+        import("./ASRCompareTool").catch(() => {});
       } else {
-        void import("../ASRVideoAnnotator");
+        import("../ASRVideoAnnotator").catch(() => {});
       }
     },
     [],

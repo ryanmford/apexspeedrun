@@ -288,15 +288,15 @@ export const ASRHeader = React.memo(
               }}
               aria-label="Apex Speed Run Home"
               className={cn(
-                "flex items-center gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-orange-500 transition-colors cursor-pointer shrink-0",
+                "flex items-center gap-2 sm:gap-2.5 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-orange-500 transition-colors cursor-pointer shrink-0",
                 useDarkSurface ? "text-white" : "text-zinc-950",
               )}
             >
               <ASRLogoMark
                 surfaceTheme={surfaceTheme}
-                className="max-[359px]:hidden w-[16px] h-[12px] sm:w-[20px] sm:h-[15px] -translate-y-[0.5px]"
+                className="max-[359px]:hidden h-5 sm:h-6 w-auto"
               />
-              <span className="font-display text-[12px] min-[360px]:text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
+              <span className="font-display text-[13px] min-[375px]:text-sm sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
                 APEX SPEED RUN
               </span>
             </button>
@@ -580,7 +580,7 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "hidden md:inline-flex min-h-[44px] px-3 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap shrink-0",
+                "hidden md:inline-flex min-h-[44px] px-3 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap shrink-0",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-orange-400/60"
                   : isOverLightHero
@@ -612,7 +612,7 @@ export const ASRHeader = React.memo(
               aria-label="Submit run or course"
               title={submitLabel}
               className={cn(
-                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 relative",
+                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 relative",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : isOverLightHero
@@ -646,7 +646,7 @@ export const ASRHeader = React.memo(
               onClick={handleHeaderSubmitClick}
               aria-label={submitLabel}
               title={submitLabel}
-              className="relative hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border border-orange-400/20 items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 bg-orange-600/90 hover:bg-orange-500 text-white whitespace-nowrap shrink-0"
+              className="relative hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border border-orange-400/20 items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 bg-orange-600 hover:bg-orange-500 text-white whitespace-nowrap shrink-0"
             >
               <Plus size={14} strokeWidth={2.5} />
               <span>Submit</span>
@@ -681,7 +681,7 @@ export const ASRHeader = React.memo(
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
+                "w-11 h-11 flex items-center justify-center rounded-xl border transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : isOverLightHero

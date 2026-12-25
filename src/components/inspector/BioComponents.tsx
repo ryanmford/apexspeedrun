@@ -59,12 +59,18 @@ export const BioRow = React.memo(
         {href ? (
           <ArrowUpRight
             size={15}
-            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-orange-500 transition-all"
+            className={cn(
+              "shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-orange-500 transition-[color,opacity] duration-150",
+              isDark ? "text-zinc-400" : "text-zinc-500",
+            )}
           />
         ) : onClick ? (
           <ChevronRight
             size={15}
-            className="shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-orange-500 transition-all"
+            className={cn(
+              "shrink-0 opacity-45 group-hover:opacity-100 group-hover:text-orange-500 transition-[color,opacity] duration-150",
+              isDark ? "text-zinc-400" : "text-zinc-500",
+            )}
           />
         ) : null}
       </div>

@@ -11,16 +11,17 @@ import {
   type VideoLabHeaderConfig,
 } from "./video-lab/VideoLabHeader";
 import { VideoLabHubLanding } from "./video-lab/VideoLabHubLanding";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const ASRVideoAnnotator = React.lazy(() =>
+const ASRVideoAnnotator = lazyWithRetry(() =>
   import("./ASRVideoAnnotator").then((m) => ({ default: m.ASRVideoAnnotator })),
 );
-const ASRStopwatchTool = React.lazy(() =>
+const ASRStopwatchTool = lazyWithRetry(() =>
   import("./video-lab/ASRStopwatchTool").then((m) => ({
     default: m.ASRStopwatchTool,
   })),
 );
-const ASRCompareTool = React.lazy(() =>
+const ASRCompareTool = lazyWithRetry(() =>
   import("./video-lab/ASRCompareTool").then((m) => ({
     default: m.ASRCompareTool,
   })),

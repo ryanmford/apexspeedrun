@@ -133,7 +133,12 @@ export const SetterDisplay = React.memo(
                   )}
                 </div>
               </div>
-              <span className="text-[10px] font-black uppercase tracking-widest shrink-0 opacity-50 group-hover:opacity-100 group-hover:text-orange-500 transition-all">
+              <span
+                className={cn(
+                  "text-[10px] font-black uppercase tracking-widest shrink-0 opacity-50 group-hover:opacity-100 group-hover:text-orange-500 transition-[color,opacity] duration-150",
+                  isDark ? "text-zinc-400" : "text-zinc-500",
+                )}
+              >
                 {isLead ? "LEAD" : "ASSIST"}
               </span>
             </button>

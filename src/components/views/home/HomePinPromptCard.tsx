@@ -367,7 +367,12 @@ export const HomePinPromptCard = React.memo(
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {flag && <span className="text-xs shrink-0">{flag}</span>}
-                          <span className="text-xs font-black uppercase tracking-tight truncate group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors">
+                          <span
+                            className={cn(
+                              "text-xs font-black uppercase tracking-tight truncate group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors",
+                              isDark ? "text-zinc-100" : "text-zinc-900",
+                            )}
+                          >
                             {p.name}
                           </span>
                         </div>

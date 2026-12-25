@@ -2250,7 +2250,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               title={locateTitle}
               aria-pressed={trackingMode !== "idle"}
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
                 isLocating
                   ? "bg-orange-600 border-orange-400 text-white animate-pulse"
                   : trackingMode === "compass"
@@ -2287,7 +2287,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 aria-label="Reset map orientation to North"
                 title="Reset to North"
                 className={cn(
-                  "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
+                  "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
                   isDarkControl
                     ? "bg-zinc-950/92 border-white/15 text-zinc-100 hover:text-white"
                     : "bg-white/95 border-black/10 text-zinc-900 hover:text-black",
@@ -2328,7 +2328,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               }
               aria-pressed={mapLayerMode === "satellite"}
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
                 mapLayerMode === "satellite"
                   ? "bg-orange-600 border-orange-400 text-white"
                   : isDarkControl
@@ -2346,7 +2346,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               aria-label="Reset to world view"
               title="Reset to world view"
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:backdrop-blur-md",
                 isDarkControl
                   ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",

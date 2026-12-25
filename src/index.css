@@ -57,13 +57,13 @@
 
 @layer components {
   /* THEME UTILITIES */
-  .theme-bg-base { @apply bg-[#FAFAFA] dark:bg-[#030303] transition-colors duration-200; }
+  .theme-bg-base { @apply bg-[#FAFAFA] dark:bg-[#030303]; }
 
-  .theme-text-base { @apply text-zinc-900 dark:text-zinc-100 transition-colors duration-200; }
-  .theme-text-muted { @apply text-zinc-500 dark:text-zinc-400 transition-colors duration-200; }
-  .theme-text-faint { @apply text-zinc-400 dark:text-zinc-600 transition-colors duration-200; }
+  .theme-text-base { @apply text-zinc-900 dark:text-zinc-100; }
+  .theme-text-muted { @apply text-zinc-500 dark:text-zinc-400; }
+  .theme-text-faint { @apply text-zinc-400 dark:text-zinc-600; }
 
-  .theme-panel { @apply bg-zinc-100/80 border border-black/[0.12] shadow-inner dark:bg-white/[0.035] dark:border-white/[0.10] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] text-black dark:text-white transition-colors duration-200; }
+  .theme-panel { @apply bg-zinc-100/80 border border-black/[0.12] shadow-inner dark:bg-white/[0.035] dark:border-white/[0.10] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] text-black dark:text-white; }
 }
 
 @layer base {
@@ -190,7 +190,15 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Suppress desynchronized hover/surface transitions during atomic Dark <-> Light theme toggles */
+html[data-theme-switching="true"],
+html[data-theme-switching="true"] *,
+html[data-theme-switching="true"] *::before,
+html[data-theme-switching="true"] *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
 }
 
 /* Scope overscroll lock to interactive Map / Video Lab routes and active modal locks

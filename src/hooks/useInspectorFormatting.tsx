@@ -160,6 +160,7 @@ export const usePlayerDetailsData = (
   const rankListSets = useMemo(() => {
     return coursesSet.map((s) => ({
       ...s,
+      date: s.dateSet,
       athleteSlug: s.name,
       pKey: s.name,
     }));

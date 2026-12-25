@@ -75,8 +75,9 @@ import {
   type SessionRouteStop,
 } from "./map/map-utils";
 import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
-const ASRMap = React.lazy(() =>
+const ASRMap = lazyWithRetry(() =>
   import("../ASRMap").then((m) => ({ default: m.ASRMap })),
 );
 
@@ -1660,7 +1661,7 @@ export const MapCoursesView = React.memo(
                           })
                         }
                         className={cn(
-                          "min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl border transition-all active:scale-95 outline-none select-none cursor-pointer focus-visible:ring-2 focus-visible:ring-orange-500",
+                          "min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl border transition-[background-color,border-color,color,transform] duration-150 active:scale-95 outline-none select-none cursor-pointer focus-visible:ring-2 focus-visible:ring-orange-500",
                           isActiveTier
                             ? isDark
                               ? tier.activePillDarkCls
@@ -2233,7 +2234,7 @@ export const MapCoursesView = React.memo(
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               aria-label={isSidebarOpen ? "Collapse course list" : "Expand course list"}
               className={cn(
-                "flex absolute top-6 z-20 items-center justify-center min-w-[44px] h-12 rounded-r-xl border border-l-0 shadow-lg transition-all duration-200 ease-out cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                "flex absolute top-6 z-20 items-center justify-center min-w-[44px] h-12 rounded-r-xl border border-l-0 shadow-lg transition-[left,background-color,border-color,color] duration-200 ease-out transform-gpu backface-hidden cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                 isSidebarOpen ? "left-[416px] lg:left-[456px]" : "left-0",
                 theme === "dark"
                   ? "bg-zinc-950/96 border-white/[0.1] text-white hover:bg-zinc-800"
@@ -2279,7 +2280,7 @@ export const MapCoursesView = React.memo(
               }}
               aria-label="Restore course list"
               className={cn(
-                "pointer-events-auto absolute bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-30 min-h-[44px] px-4 rounded-2xl border shadow-xl inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-wider transition-transform active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 asr-fade-in",
+                "pointer-events-auto absolute bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-30 min-h-[44px] px-4 rounded-2xl border shadow-xl inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 asr-fade-in",
                 theme === "dark"
                   ? "bg-zinc-950/95 border-white/15 text-zinc-100 hover:bg-zinc-900"
                   : "bg-white/95 border-black/10 text-zinc-900 hover:bg-zinc-50",

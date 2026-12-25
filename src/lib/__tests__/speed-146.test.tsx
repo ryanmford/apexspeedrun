@@ -242,6 +242,9 @@ describe("SPEED-146 cross-app convergence (SKILL-110, APW-043 & Speed Run v2 ele
     const darkSvg = hostEl.querySelector("svg[data-asr-logo-surface]");
     expect(darkSvg).not.toBeNull();
     expect(darkSvg?.getAttribute("data-asr-logo-surface")).toBe("dark");
+    expect(darkSvg?.getAttribute("class")).toContain("h-5");
+    expect(darkSvg?.getAttribute("class")).toContain("sm:h-6");
+    expect(darkSvg?.getAttribute("class")).toContain("w-auto");
     expect(darkSvg?.innerHTML).toContain("#ffb067");
 
     // Light theme over dark hero video keeps dark-surface luminous palette

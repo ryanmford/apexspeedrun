@@ -519,7 +519,12 @@ export const HomePinnedCard = React.memo(
               </div>
               <div className="mt-1 flex items-center gap-2 pr-11 sm:pr-0">
                 {flag && <span className="text-lg leading-none">{flag}</span>}
-                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors">
+                <h2
+                  className={cn(
+                    "font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors",
+                    isDark ? "text-white" : "text-zinc-950",
+                  )}
+                >
                   {player.name}
                 </h2>
               </div>

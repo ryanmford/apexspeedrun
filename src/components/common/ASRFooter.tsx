@@ -135,7 +135,7 @@ export const ASRFooter = React.memo(() => {
     <>
       <footer
         className={cn(
-          "w-full py-14 px-6 mt-14 border-t flex flex-col items-center gap-7 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] transition-colors duration-300",
+          "w-full py-14 px-6 mt-14 border-t flex flex-col items-center gap-7 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]",
           theme === "dark"
             ? "bg-zinc-950 text-zinc-400 border-white/[0.08]"
             : "bg-zinc-50 text-zinc-500 border-black/[0.08]",
@@ -154,7 +154,7 @@ export const ASRFooter = React.memo(() => {
                   link_type: "footer_instagram",
                 })
               }
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <InstagramIcon size={20} className="w-5 h-5" />
             </a>
@@ -169,7 +169,7 @@ export const ASRFooter = React.memo(() => {
                   link_type: "footer_youtube",
                 })
               }
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <YoutubeIcon size={20} className="w-5 h-5" />
             </a>
@@ -191,7 +191,7 @@ export const ASRFooter = React.memo(() => {
                       link_type: "footer_substack",
                     })
                   }
-                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
                   <BookOpen className="w-5 h-5" />
                 </a>
@@ -243,7 +243,7 @@ export const ASRFooter = React.memo(() => {
                         link_type: "footer_skill_run",
                       })
                     }
-                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                   >
                     Apex Skill Run <ArrowUpRight className="w-3 h-3 opacity-60" />
                   </a>
@@ -257,7 +257,7 @@ export const ASRFooter = React.memo(() => {
                         link_type: "footer_apw",
                       })
                     }
-                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                   >
                     Apex Parkour World <ArrowUpRight className="w-3 h-3 opacity-60" />
                   </a>
@@ -271,7 +271,7 @@ export const ASRFooter = React.memo(() => {
                         link_type: "footer_hq",
                       })
                     }
-                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                   >
                     Apex Movement CO <ArrowUpRight className="w-3 h-3 opacity-60" />
                   </a>
@@ -285,7 +285,7 @@ export const ASRFooter = React.memo(() => {
                         link_type: "footer_shop",
                       })
                     }
-                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className="min-h-[44px] sm:min-h-[32px] px-1.5 inline-flex items-center gap-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                   >
                     Shop <ArrowUpRight className="w-3 h-3 opacity-60" />
                   </a>
@@ -299,28 +299,28 @@ export const ASRFooter = React.memo(() => {
               to="/lab"
               onMouseEnter={() => preloadRouteChunk("lab")}
               onFocus={() => preloadRouteChunk("lab")}
-              className="min-h-[44px] sm:min-h-[32px] px-2 inline-flex items-center rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-h-[44px] sm:min-h-[32px] px-2 inline-flex items-center rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               ASR Video Lab
             </RouterLink>
             <button
               type="button"
               onClick={() => setActiveModal("about")}
-              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               About
             </button>
             <button
               type="button"
               onClick={() => setActiveModal("privacy")}
-              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               Privacy
             </button>
             <button
               type="button"
               onClick={() => setActiveModal("terms")}
-              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-h-[44px] sm:min-h-[32px] px-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               Terms
             </button>

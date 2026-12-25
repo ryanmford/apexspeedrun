@@ -97,6 +97,19 @@ export function resolveInitialEntityTarget(
   return null;
 }
 
+function warmChunk(key: string, loader: () => Promise<unknown>): void {
+  if (preloadedChunks.has(key)) return;
+  preloadedChunks.add(key);
+  loader().catch(() => {
+    // Prevent unhandled promise rejections on transient server restarts / offline drops and allow future retry
+    preloadedChunks.delete(key);
+  });
+}
+
+function isUnbundledDevServer(): boolean {
+  return Boolean(import.meta.env.DEV) && import.meta.env.MODE !== "test";
+}
+
 /**
  * Shared route-chunk preloader so hovering or focusing any navigation link
  * (header, mobile nav dock, hero CTAs) or initial boot warms the destination view chunk once.
@@ -106,16 +119,22 @@ export function preloadRouteChunk(
   options?: { force?: boolean },
 ): void {
   if (!itemId) return;
-  if (!options?.force && isSlowConnection()) return;
+  if (!options?.force) {
+    // In unbundled Vite dev mode, each dynamic import() fans out into dozens of separate
+    // .ts/.tsx HTTP requests that can trip reverse-proxy rate limits (e.g. Cloud Run dev preview 429s).
+    if (isUnbundledDevServer()) {
+      if (itemId === "courses" || itemId === "map") ensureMapboxPreconnect();
+      return;
+    }
+    if (isSlowConnection()) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  }
+
   if (itemId === "home") {
-    if (preloadedChunks.has("home")) return;
-    preloadedChunks.add("home");
-    void import("../components/views/HomeView");
+    warmChunk("home", () => import("../components/views/HomeView"));
   } else if (itemId === "courses" || itemId === "map") {
     ensureMapboxPreconnect();
-    if (preloadedChunks.has("courses")) return;
-    preloadedChunks.add("courses");
-    void import("../components/views/MapCoursesView");
+    warmChunk("courses", () => import("../components/views/MapCoursesView"));
   } else if (
     itemId === "rankings" ||
     itemId === "stats" ||
@@ -125,41 +144,25 @@ export function preloadRouteChunk(
     itemId === "regions" ||
     itemId === "setters"
   ) {
-    if (preloadedChunks.has("rankings")) return;
-    preloadedChunks.add("rankings");
-    void import("../components/views/RankingsView");
+    warmChunk("rankings", () => import("../components/views/RankingsView"));
   } else if (itemId === "hof" || itemId === "records") {
-    if (!preloadedChunks.has("rankings")) {
-      preloadedChunks.add("rankings");
-      void import("../components/views/RankingsView");
-    }
-    if (preloadedChunks.has("hof")) return;
-    preloadedChunks.add("hof");
-    void import("../components/views/ASRHOF");
+    warmChunk("rankings", () => import("../components/views/RankingsView"));
+    warmChunk("hof", () => import("../components/views/ASRHOF"));
   } else if (itemId === "submit") {
-    if (preloadedChunks.has("submit")) return;
-    preloadedChunks.add("submit");
-    void import("../components/common/ASRSubmitModal");
+    warmChunk("submit", () => import("../components/common/ASRSubmitModal"));
   } else if (itemId === "inspector") {
-    if (preloadedChunks.has("inspector")) return;
-    preloadedChunks.add("inspector");
-    void import("../components/inspector/InspectorBody");
+    warmChunk("inspector", () => import("../components/inspector/InspectorBody"));
   } else if (itemId === "lab" || itemId === "studio") {
-    if (preloadedChunks.has("lab")) return;
-    preloadedChunks.add("lab");
-    void import("../components/views/ASRVideoLabView");
+    warmChunk("lab", () => import("../components/views/ASRVideoLabView"));
   } else if (itemId === "search") {
-    if (preloadedChunks.has("search")) return;
-    preloadedChunks.add("search");
-    void import("../components/common/ASRGlobalSearch");
+    warmChunk("search", () => import("../components/common/ASRGlobalSearch"));
   } else if (itemId === "video") {
-    if (preloadedChunks.has("video")) return;
-    preloadedChunks.add("video");
-    void import("../components/common/ASRVideoModal");
+    warmChunk("video", () => import("../components/common/ASRVideoModal"));
   } else if (itemId === "storycard") {
-    if (preloadedChunks.has("storycard")) return;
-    preloadedChunks.add("storycard");
-    void import("../components/common/StoryCardPreviewModal");
+    warmChunk(
+      "storycard",
+      () => import("../components/common/StoryCardPreviewModal"),
+    );
   }
 }
 
@@ -168,7 +171,7 @@ export function preloadRouteChunk(
  * online connections so going offline on an outdoor plaza never bricks `+ Submit` or clip playback.
  */
 export function scheduleIdleCoreChunkWarmup(): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined" || isUnbundledDevServer()) return () => {};
   const timers = new Set<number>();
   let cancelled = false;
 

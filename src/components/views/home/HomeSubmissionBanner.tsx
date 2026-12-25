@@ -118,7 +118,12 @@ export const HomeSubmissionBanner = React.memo(
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <span className="font-display text-xs sm:text-sm font-black uppercase tracking-tight truncate">
+              <span
+                className={cn(
+                  "font-display text-xs sm:text-sm font-black uppercase tracking-tight truncate",
+                  isDark ? "text-white" : "text-zinc-950",
+                )}
+              >
                 {headline}
               </span>
             </div>

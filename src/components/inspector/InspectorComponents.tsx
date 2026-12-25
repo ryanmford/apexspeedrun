@@ -160,7 +160,7 @@ export const InspectorVideoStage = React.memo(
         />
         <span
           aria-hidden="true"
-          className="relative z-10 w-14 h-14 rounded-full bg-black/70 group-hover/vid:bg-orange-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/vid:scale-105 group-active/vid:scale-95"
+          className="relative z-10 w-14 h-14 rounded-full bg-black/70 group-hover/vid:bg-orange-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-[background-color,border-color,transform] duration-150 transform-gpu backface-hidden group-hover/vid:scale-105 group-active/vid:scale-95"
         >
           <Play size={22} className="fill-current ml-0.5" />
         </span>

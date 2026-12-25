@@ -1,6 +1,8 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
-import { AlertCircle, Home } from "lucide-react";
+import { AlertCircle, Home, RefreshCw } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
+import { isChunkLoadError } from "../../lib/lazy-with-retry";
+import { bumpLazyRetryEpoch } from "../../lib/pwa-reload-guard";
 
 interface Props {
   children: ReactNode;
@@ -11,42 +13,57 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+  retryNonce: number;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
     error: null,
+    retryNonce: 0,
   };
 
-  public static getDerivedStateFromError(error: Error): State {
+  public static getDerivedStateFromError(error: Error): Partial<State> {
     return { hasError: true, error };
   }
 
   public componentDidUpdate(prevProps: Readonly<Props>) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, error: null });
+      bumpLazyRetryEpoch();
+      this.setState((prev) => ({
+        hasError: false,
+        error: null,
+        retryNonce: prev.retryNonce + 1,
+      }));
     }
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    if (isChunkLoadError(error)) {
+      console.warn("[ASR] View chunk failed to load:", error?.message || error);
+      return;
+    }
     console.error("Uncaught error:", error, errorInfo);
   }
 
+  private handleRetry = () => {
+    bumpLazyRetryEpoch();
+    this.setState((prev) => ({
+      hasError: false,
+      error: null,
+      retryNonce: prev.retryNonce + 1,
+    }));
+  };
+
   public render() {
     if (this.state.hasError) {
-      const msg = this.state.error?.message || "";
-      const isModuleError =
-        msg.includes("Failed to fetch dynamically imported module") ||
-        msg.includes("Importing a module script failed") ||
-        msg.includes("ChunkLoadError") ||
-        msg.includes("Loading chunk");
+      const isModuleError = isChunkLoadError(this.state.error);
 
       return (
         <div className="flex flex-col items-center justify-center p-6 sm:p-10 text-center min-h-[50vh] w-full h-full">
           <div
             className={cn(
-              "p-8 sm:p-10 w-full max-w-sm rounded-2xl border flex flex-col items-center justify-center text-center gap-4 transition-colors",
+              "p-8 sm:p-10 w-full max-w-sm rounded-2xl border flex flex-col items-center justify-center text-center gap-4",
               "theme-panel",
             )}
           >
@@ -58,15 +75,24 @@ export class ErrorBoundary extends Component<Props, State> {
             </h3>
             <p className="text-xs font-medium tracking-wide opacity-65 px-2 theme-text-muted">
               {isModuleError
-                ? "This view failed to load. Reload to reconnect."
+                ? "This view failed to load. Retry or reload to reconnect."
                 : this.props.fallbackMessage || "This section failed to render. Reload or return home."}
             </p>
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+              {isModuleError && (
+                <button
+                  type="button"
+                  onClick={this.handleRetry}
+                  className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white hover:bg-orange-500 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                >
+                  <RefreshCw size={14} /> Retry
+                </button>
+              )}
               {isModuleError && (
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-orange-600 text-white hover:bg-orange-500 transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 theme-text-base transition-colors text-xs font-black uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
                   Reload
                 </button>
@@ -74,6 +100,7 @@ export class ErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={() => {
+                  bumpLazyRetryEpoch();
                   this.setState({ hasError: false, error: null });
                   window.location.href = "/";
                 }}
@@ -87,6 +114,10 @@ export class ErrorBoundary extends Component<Props, State> {
       );
     }
 
-    return this.props.children;
+    return (
+      <React.Fragment key={this.state.retryNonce}>
+        {this.props.children}
+      </React.Fragment>
+    );
   }
 }

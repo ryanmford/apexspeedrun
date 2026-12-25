@@ -390,6 +390,7 @@ export const TeamDetails = React.memo(
                       {
                         label: "Impact",
                         value: setterStats.impact,
+                        accentClass: "text-orange-500",
                         hintTitle: STAT_DEFINITIONS.teamImpact.title,
                         hint: STAT_DEFINITIONS.teamImpact.description,
                       },

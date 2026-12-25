@@ -1904,7 +1904,7 @@ export const ASRLiveTicker = React.memo(
               {!hasVideo && (
                 <span
                   className={cn(
-                    "shrink-0 h-5 px-1.5 inline-flex items-center font-mono tabular-nums text-[10px] font-black leading-none rounded-md border transition-all group-hover/course:brightness-115",
+                    "shrink-0 h-5 px-1.5 inline-flex items-center font-mono tabular-nums text-[10px] font-black leading-none rounded-md border transition-[filter,background-color,border-color,color] duration-150 group-hover/course:brightness-115",
                     badgeToneCls,
                   )}
                 >
@@ -1936,7 +1936,7 @@ export const ASRLiveTicker = React.memo(
               >
                 <span
                   className={cn(
-                    "h-5 px-1.5 inline-flex items-center font-mono tabular-nums text-[10px] font-black leading-none rounded-md border transition-all group-hover/pill:brightness-115 group-active/pill:scale-95 group-focus-visible/pill:ring-2",
+                    "h-5 px-1.5 inline-flex items-center font-mono tabular-nums text-[10px] font-black leading-none rounded-md border transition-[filter,transform,background-color,border-color,color] duration-150 group-hover/pill:brightness-115 group-active/pill:scale-95 group-focus-visible/pill:ring-2",
                     isSet
                       ? "group-focus-visible/pill:ring-emerald-500"
                       : "group-focus-visible/pill:ring-orange-500",

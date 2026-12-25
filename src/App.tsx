@@ -7,6 +7,7 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
@@ -22,66 +23,10 @@ import {
   ModalChunkLoadingFallback,
 } from "./components/common/ModalChunkBoundary";
 import {
-  canAttemptChunkErrorReload,
   flushPendingSwUpdateReload,
-  getLazyRetryEpoch,
   registerAutoReloadBusyCheck,
 } from "./lib/pwa-reload-guard";
-
-const isChunkLoadError = (err: unknown): boolean => {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return (
-    msg.includes("Failed to fetch dynamically imported module") ||
-    msg.includes("Importing a module script failed") ||
-    msg.includes("error loading dynamically imported module") ||
-    msg.includes("ChunkLoadError") ||
-    msg.includes("Loading chunk")
-  );
-};
-
-function lazyWithRetry<P extends object>(
-  importer: () => Promise<{ default: React.ComponentType<P> }>,
-  retries = 2,
-): React.FC<P> {
-  const buildLazy = () =>
-    React.lazy(async () => {
-      let lastError: unknown;
-      for (let attempt = 0; attempt <= retries; attempt++) {
-        try {
-          return await importer();
-        } catch (err) {
-          lastError = err;
-          if (!isChunkLoadError(err)) throw err;
-          if (attempt < retries) {
-            await new Promise((resolve) =>
-              setTimeout(resolve, 250 * (attempt + 1)),
-            );
-          }
-        }
-      }
-
-      if (canAttemptChunkErrorReload()) {
-        window.location.reload();
-        return await new Promise<never>(() => {});
-      }
-
-      throw lastError;
-    });
-
-  let activeEpoch = getLazyRetryEpoch();
-  let InnerLazy = buildLazy();
-
-  const RetryableLazy: React.FC<P> = (props) => {
-    const currentEpoch = getLazyRetryEpoch();
-    if (currentEpoch !== activeEpoch) {
-      activeEpoch = currentEpoch;
-      InnerLazy = buildLazy();
-    }
-    return React.createElement(InnerLazy as React.ComponentType<P>, props);
-  };
-
-  return RetryableLazy;
-}
+import { lazyWithRetry } from "./lib/lazy-with-retry";
 
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
 const ASRGlobalSearch = lazyWithRetry(() => import("./components/common/ASRGlobalSearch").then(m => ({ default: m.ASRGlobalSearch })));
@@ -459,7 +404,14 @@ function MainAppContent({
 
   const isPlayingVideoOpen = useAppStore((s) => Boolean(s.playingVideoUrl));
 
-  useEffect(() => {
+  const prevThemeRef = useRef(theme);
+  useLayoutEffect(() => {
+    const isThemeSwitch = prevThemeRef.current !== theme;
+    prevThemeRef.current = theme;
+    const root = document.documentElement;
+    if (isThemeSwitch) {
+      root.setAttribute("data-theme-switching", "true");
+    }
     const bg = theme === "dark" ? "#030303" : "#FAFAFA";
     const fg = theme === "dark" ? "#f4f4f5" : "#18181b";
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -468,6 +420,17 @@ function MainAppContent({
     document.documentElement.style.color = fg;
     document.body.style.backgroundColor = bg;
     document.body.style.color = fg;
+    if (isThemeSwitch) {
+      // Flush style recalculation synchronously before paint so all surfaces cut over atomically in 1 frame
+      void root.offsetHeight;
+      const rafId = window.requestAnimationFrame(() => {
+        root.removeAttribute("data-theme-switching");
+      });
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        root.removeAttribute("data-theme-switching");
+      };
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -892,7 +855,7 @@ function MainAppContent({
   return (
     <div
       className={cn(
-        "flex flex-col transition-colors duration-200",
+        "flex flex-col",
         view === "courses" ? "fixed inset-0 overflow-hidden" : "asr-min-h-screen",
         theme === "dark" 
           ? "dark theme-bg-base text-zinc-100 selection:bg-orange-500/30" 

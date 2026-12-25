@@ -1046,7 +1046,12 @@ export const SessionCircuitDrawer = React.memo(
                   >
                     <div className="flex items-center gap-2">
                       {flag && <span className="text-base">{flag}</span>}
-                      <h3 className="font-display text-lg font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors">
+                      <h3
+                        className={cn(
+                          "font-display text-lg font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors",
+                          isDark ? "text-white" : "text-zinc-950",
+                        )}
+                      >
                         {course.name}
                       </h3>
                       {(isStopDone || isCleared) && (

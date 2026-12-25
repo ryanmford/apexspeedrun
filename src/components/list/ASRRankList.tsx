@@ -52,6 +52,7 @@ interface RankListItemObject {
   flag?: string;
   region?: string;
   date?: string | number | Date;
+  dateSet?: string | number | Date;
   isUnclaimed?: boolean;
   isInterim?: boolean;
   shouldFade?: boolean;
@@ -766,7 +767,12 @@ export const ASRRankList = ({
                         <span>{item.customSubtitle}</span>
                       ) : hideSubtitle ? null : showDateSubtitle ? (
                         (() => {
-                          const parsedDate = parseCalendarDate(item.date);
+                          const parsedDate = parseCalendarDate(
+                            item.date ??
+                              item.dateSet ??
+                              courseMeta.dateSet ??
+                              meta.dateSet,
+                          );
                           return parsedDate ? (
                             <span className="flex items-center gap-1">
                               <Calendar size={10} className="opacity-70" />{" "}
@@ -817,7 +823,7 @@ export const ASRRankList = ({
                                     flag: getCombinedFlags(item, meta),
                                   });
                                 }}
-                                className="relative pointer-events-auto inline-block max-w-full truncate hover:underline active:opacity-50 transition-all text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1.5"
+                                className="relative pointer-events-auto inline-block max-w-full truncate hover:underline active:opacity-50 transition-opacity duration-150 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1.5"
                               >
                                 {locText}
                               </button>

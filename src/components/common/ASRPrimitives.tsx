@@ -362,7 +362,7 @@ export const CompactKpiStrip = React.memo(
                   className={cn(
                     isEmojiOnly
                       ? "text-[13px] leading-none tracking-normal"
-                      : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.08em] sm:tracking-[0.14em] leading-none",
+                      : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.05em] min-[375px]:tracking-[0.08em] sm:tracking-[0.14em] leading-none",
                     "block truncate max-w-full transition-colors",
                     item.active
                       ? isDark
@@ -743,7 +743,7 @@ const CompactPromoFooterInner = React.memo(
         ) : (
           <ArrowUpRight
             size={15}
-            className="opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+            className="opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-[opacity,transform] duration-150 shrink-0"
           />
         )}
       </>
