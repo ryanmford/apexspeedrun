@@ -258,7 +258,12 @@ export const MobilePinPreviewCard = React.memo(
               {typeof course.distanceKm === "number" && (
                 <>
                   {previewLoc && <span aria-hidden="true">·</span>}
-                  <span className="text-orange-500 font-bold">
+                  <span
+                    className={cn(
+                      "font-bold",
+                      theme === "dark" ? "text-orange-400" : "text-orange-700",
+                    )}
+                  >
                     {course.distanceKm.toFixed(2)} km
                   </span>
                 </>
@@ -370,9 +375,13 @@ export const MobilePinPreviewCard = React.memo(
             className={cn(
               "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",
               previewCapNotice
-                ? "bg-amber-500/15 border-amber-500/40 text-amber-500"
+                ? theme === "dark"
+                  ? "bg-amber-500/15 border-amber-500/40 text-amber-400"
+                  : "bg-amber-50 border-amber-500/40 text-amber-800"
                 : isPreviewQueued
-                  ? "bg-orange-500/15 border-orange-500/40 text-orange-500"
+                  ? theme === "dark"
+                    ? "bg-orange-500/15 border-orange-500/40 text-orange-400"
+                    : "bg-orange-50 border-orange-500/40 text-orange-700"
                   : theme === "dark"
                     ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                     : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200",

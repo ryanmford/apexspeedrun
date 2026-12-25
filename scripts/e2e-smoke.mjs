@@ -189,9 +189,12 @@ export function startStaticDistServer(distDir) {
   const server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
     if (reqUrl.pathname === "/favicon.ico") {
-      res.writeHead(204);
-      res.end();
-      return;
+      const icoCandidate = path.join(resolvedRoot, "favicon.ico");
+      if (!fs.existsSync(icoCandidate)) {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
     }
     const { filePath, status } = resolveDistFile(resolvedRoot, reqUrl.pathname);
     const ext = path.extname(filePath).toLowerCase();

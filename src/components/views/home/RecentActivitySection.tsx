@@ -118,41 +118,48 @@ export const RecentActivitySection = React.memo(
       : recentSets.length > homeVisibleSets;
 
     const visibleRunsQueue = React.useMemo(() => {
-      return recentFeed
-        .slice(0, homeVisibleRuns)
-        .filter((item) => Boolean(item.videoUrl))
-        .map((item) => {
-          const pName = String(item.name || "").trim();
-          const cName = String(
-            item.courseName || item.course?.name || "UNKNOWN COURSE",
-          ).trim();
-          const res = formatRunTimeResult(item.result, item.time);
-          return {
-            url: item.videoUrl!,
-            title: `${pName} · ${cName} (${res})`,
-          };
+      const seen = new Set<string>();
+      const queue: { url: string; title: string }[] = [];
+      for (const item of recentFeed.slice(0, homeVisibleRuns)) {
+        if (!isSafeHttpUrl(item.videoUrl)) continue;
+        const url = item.videoUrl!.trim();
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        const pName = String(item.name || "").trim();
+        const cName = String(
+          item.courseName || item.course?.name || "UNKNOWN COURSE",
+        ).trim();
+        const res = formatRunTimeResult(item.result, item.time);
+        queue.push({
+          url,
+          title: `${pName} · ${cName} (${res})`,
         });
+      }
+      return queue;
     }, [recentFeed, homeVisibleRuns]);
 
     const visibleSetsQueue = React.useMemo(() => {
-      return recentSets
-        .slice(0, homeVisibleSets)
-        .map((item) => {
-          const url = item.rulesVideo || item.allTimeMVideo || item.allTimeFVideo;
-          if (!url) return null;
-          return {
-            url,
-            title: `${item.name} · Course Rules`,
-          };
-        })
-        .filter((x): x is { url: string; title: string } => Boolean(x));
+      const seen = new Set<string>();
+      const queue: { url: string; title: string }[] = [];
+      for (const item of recentSets.slice(0, homeVisibleSets)) {
+        const rawUrl = item.videoUrl || item.demoVideo;
+        if (!isSafeHttpUrl(rawUrl)) continue;
+        const url = rawUrl!.trim();
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        queue.push({
+          url,
+          title: `${item.name} · Course Rules`,
+        });
+      }
+      return queue;
     }, [recentSets, homeVisibleSets]);
 
     return (
       <div className="w-full">
-        <div className="flex flex-col bg-white dark:bg-zinc-950/70 border border-black/[0.08] dark:border-white/[0.08] rounded-2xl overflow-hidden">
+        <div className="flex flex-col bg-white dark:bg-[#0a0a0c] border border-black/[0.12] dark:border-white/[0.12] rounded-2xl overflow-hidden">
           {/* Unified Header + Segmented Activity Tab Toggle */}
-          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/60 dark:bg-white/[0.015]">
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-black/[0.09] dark:border-white/[0.09] bg-zinc-100/75 dark:bg-white/[0.035]">
             <div className="flex items-center gap-2 min-w-0">
               <Activity
                 className={cn(
@@ -194,7 +201,7 @@ export const RecentActivitySection = React.memo(
               />
             </div>
           ) : (
-            <div className="flex flex-col divide-y divide-black/[0.06] dark:divide-white/[0.06]">
+            <div className="flex flex-col divide-y divide-black/[0.08] dark:divide-white/[0.08]">
               {isLoading
                 ? Array.from({ length: 4 }).map((_, idx) => (
                     <div
@@ -281,7 +288,9 @@ export const RecentActivitySection = React.memo(
                             currentMonth = monthStr;
                           }
 
-                          const videoLink = item.videoUrl;
+                          const videoLink = isSafeHttpUrl(item.videoUrl)
+                            ? item.videoUrl!.trim()
+                            : "";
                           const runPlayerKey = normalizeName(
                             item.athlete?.pKey ||
                               item.athlete?.name ||
@@ -297,8 +306,8 @@ export const RecentActivitySection = React.memo(
                           return (
                             <React.Fragment key={`${item.id}-${idx}`}>
                               {isNewMonth && (
-                                <div className="px-4 sm:px-6 py-1.5 bg-black/[0.02] dark:bg-white/[0.02]">
-                                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
+                                <div className="px-4 sm:px-6 py-1.5 bg-zinc-100/85 dark:bg-white/[0.045]">
+                                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
                                     {monthStr}
                                   </span>
                                 </div>
@@ -341,7 +350,7 @@ export const RecentActivitySection = React.memo(
                                 />
 
                                 <div className="relative z-10 pointer-events-none flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
-                                  <div className="w-8 h-8 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-orange-500/40">
+                                  <div className="w-8 h-8 rounded-lg bg-zinc-100/80 dark:bg-zinc-900 border border-black/[0.10] dark:border-white/[0.10] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-orange-500/40">
                                     {dayStr ? (
                                       <span className="text-xs font-mono font-black tabular-nums text-zinc-900 dark:text-white">
                                         {dayStr}
@@ -506,8 +515,8 @@ export const RecentActivitySection = React.memo(
                           return (
                             <React.Fragment key={`set-${item.name}-${idx}`}>
                               {isNewMonth && (
-                                <div className="px-4 sm:px-6 py-1.5 bg-black/[0.02] dark:bg-white/[0.02]">
-                                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
+                                <div className="px-4 sm:px-6 py-1.5 bg-zinc-100/85 dark:bg-white/[0.045]">
+                                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
                                     {monthStr}
                                   </span>
                                 </div>
@@ -547,7 +556,7 @@ export const RecentActivitySection = React.memo(
                                 />
 
                                 <div className="relative z-10 pointer-events-none flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
-                                  <div className="w-8 h-8 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-black/[0.08] dark:border-white/[0.08] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-emerald-500/40">
+                                  <div className="w-8 h-8 rounded-lg bg-zinc-100/80 dark:bg-zinc-900 border border-black/[0.10] dark:border-white/[0.10] flex items-center justify-center shrink-0 transition-colors group-hover/card:border-emerald-500/40">
                                     <span className="text-xs font-mono font-black tabular-nums text-zinc-900 dark:text-white">
                                       {dayStr}
                                     </span>
@@ -578,21 +587,66 @@ export const RecentActivitySection = React.memo(
                                         (setterNames.length > 0 &&
                                         setterLabel.toLowerCase() !==
                                           "local community" ? (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              onNavigateEntity("setter", {
-                                                name: setterNames[0],
-                                              })
-                                            }
-                                            aria-label={`View setter profile for ${setterNames[0]}`}
-                                            className="relative z-20 pointer-events-auto inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full text-zinc-600 dark:text-zinc-300 hover:text-emerald-500 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                                          >
+                                          <span className="relative z-20 pointer-events-auto inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 max-w-full text-zinc-600 dark:text-zinc-300">
                                             <Waypoints className="w-3 h-3 shrink-0 opacity-75" />
-                                            <span className="truncate">
-                                              {setterLabel}
-                                            </span>
-                                          </button>
+                                            {setterNames.map((sName, sIdx) => {
+                                              const setterKey =
+                                                normalizeName(sName);
+                                              return (
+                                                <React.Fragment
+                                                  key={`${sName}-${sIdx}`}
+                                                >
+                                                  <button
+                                                    type="button"
+                                                    onMouseEnter={() => {
+                                                      if (setterKey)
+                                                        prefetchPlayerDetail(
+                                                          setterKey,
+                                                        );
+                                                    }}
+                                                    onMouseLeave={() => {
+                                                      if (setterKey)
+                                                        cancelPrefetchPlayerDetail(
+                                                          setterKey,
+                                                        );
+                                                    }}
+                                                    onFocus={() => {
+                                                      if (setterKey)
+                                                        prefetchPlayerDetail(
+                                                          setterKey,
+                                                        );
+                                                    }}
+                                                    onBlur={() => {
+                                                      if (setterKey)
+                                                        cancelPrefetchPlayerDetail(
+                                                          setterKey,
+                                                        );
+                                                    }}
+                                                    onClick={() =>
+                                                      onNavigateEntity(
+                                                        "setter",
+                                                        {
+                                                          name: sName,
+                                                        },
+                                                      )
+                                                    }
+                                                    aria-label={`View setter profile for ${sName}`}
+                                                    className="inline-flex items-center min-w-0 max-w-full overflow-hidden hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline underline-offset-2 transition-colors cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                                  >
+                                                    <span className="truncate">
+                                                      {sName}
+                                                    </span>
+                                                  </button>
+                                                  {sIdx <
+                                                    setterNames.length - 1 && (
+                                                    <span aria-hidden="true">
+                                                      ,
+                                                    </span>
+                                                  )}
+                                                </React.Fragment>
+                                              );
+                                            })}
+                                          </span>
                                         ) : (
                                           <span className="inline-flex items-center gap-1 min-w-0 overflow-hidden max-w-full text-zinc-600 dark:text-zinc-300">
                                             <Waypoints className="w-3 h-3 shrink-0 opacity-75" />

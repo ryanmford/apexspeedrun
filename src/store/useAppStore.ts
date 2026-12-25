@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isSafeHttpUrl } from "../lib/video-embed";
 
 export interface RecentSearchItem {
   type: "player" | "course" | "setter" | "gym" | "team" | "location";
@@ -235,7 +236,11 @@ export const useAppStore = create<AppState>((set) => ({
   videoQueue: [],
   videoQueueIndex: -1,
   setPlayingVideoUrl: (playingVideoUrl, title = null, queue, queueIndex) => {
-    if (!playingVideoUrl) {
+    const safeUrl =
+      typeof playingVideoUrl === "string" && isSafeHttpUrl(playingVideoUrl)
+        ? playingVideoUrl.trim()
+        : null;
+    if (!safeUrl) {
       set({
         playingVideoUrl: null,
         playingVideoTitle: null,
@@ -246,48 +251,39 @@ export const useAppStore = create<AppState>((set) => ({
     }
     const cleanQueue =
       Array.isArray(queue) && queue.length > 1
-        ? queue.filter((item) => item && typeof item.url === "string" && item.url.trim())
+        ? queue
+            .filter(
+              (item) =>
+                Boolean(item) &&
+                typeof item.url === "string" &&
+                isSafeHttpUrl(item.url),
+            )
+            .map((item) => ({
+              url: item.url.trim(),
+              title: item.title ?? null,
+            }))
         : [];
     const resolvedIdx =
       cleanQueue.length > 1
         ? typeof queueIndex === "number" &&
           queueIndex >= 0 &&
-          queueIndex < cleanQueue.length
+          queueIndex < cleanQueue.length &&
+          cleanQueue[queueIndex]?.url === safeUrl
           ? queueIndex
           : Math.max(
               0,
-              cleanQueue.findIndex((item) => item.url === playingVideoUrl),
+              cleanQueue.findIndex((item) => item.url === safeUrl),
             )
         : -1;
     set({
-      playingVideoUrl,
+      playingVideoUrl: safeUrl,
       playingVideoTitle: title,
       videoQueue: cleanQueue.length > 1 ? cleanQueue : [],
       videoQueueIndex: cleanQueue.length > 1 ? resolvedIdx : -1,
     });
   },
   openVideo: (url, title = null, queue, queueIndex) => {
-    const cleanQueue =
-      Array.isArray(queue) && queue.length > 1
-        ? queue.filter((item) => item && typeof item.url === "string" && item.url.trim())
-        : [];
-    const resolvedIdx =
-      cleanQueue.length > 1
-        ? typeof queueIndex === "number" &&
-          queueIndex >= 0 &&
-          queueIndex < cleanQueue.length
-          ? queueIndex
-          : Math.max(
-              0,
-              cleanQueue.findIndex((item) => item.url === url),
-            )
-        : -1;
-    set({
-      playingVideoUrl: url,
-      playingVideoTitle: title,
-      videoQueue: cleanQueue.length > 1 ? cleanQueue : [],
-      videoQueueIndex: cleanQueue.length > 1 ? resolvedIdx : -1,
-    });
+    useAppStore.getState().setPlayingVideoUrl(url, title, queue, queueIndex);
   },
   stepVideoQueue: (delta) =>
     set((prev) => {

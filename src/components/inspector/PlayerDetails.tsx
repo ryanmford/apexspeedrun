@@ -801,14 +801,25 @@ export const PlayerDetails = React.memo(
     const memberSince = useMemo(() => {
       if (!isBioActive) return "";
       const dates: Date[] = [];
+      const playerCoursesUpper = new Set<string>();
       allRuns.forEach((r: Record<string, unknown>) => {
         const d = parseCalendarDate(r.date as string | number | Date | null | undefined);
         if (d) dates.push(d);
+        const courseUpper = String(r.course || r.courseName || "")
+          .trim()
+          .toUpperCase();
+        if (courseUpper) playerCoursesUpper.add(courseUpper);
       });
       const playerKey = meta?.pKey || player.pKey;
       const historyMap = bioCourseRunsHistory || dataContext.courseRunsHistory;
       if (playerKey && historyMap) {
-        Object.values(historyMap).forEach((entries) => {
+        const historyBuckets =
+          playerCoursesUpper.size > 0
+            ? Array.from(playerCoursesUpper)
+                .map((c) => historyMap[c])
+                .filter(Boolean)
+            : Object.values(historyMap);
+        historyBuckets.forEach((entries) => {
           entries.forEach((entry) => {
             if (entry.pKey === playerKey && entry.date) {
               const d = parseCalendarDate(entry.date);
@@ -1225,7 +1236,12 @@ export const PlayerDetails = React.memo(
             <span className="opacity-70 truncate">
               {[prefix, clip.courseName, clip.dateStr].filter(Boolean).join(" · ")}
             </span>
-            <span className="font-black text-orange-500 shrink-0">
+            <span
+              className={cn(
+                "font-black shrink-0",
+                isDark ? "text-orange-400" : "text-orange-700",
+              )}
+            >
               {clip.lq > 0
                 ? `${clip.timeSec.toFixed(2)} · ${clip.lq.toFixed(2)} LQ`
                 : clip.timeSec.toFixed(2)}
@@ -1259,7 +1275,12 @@ export const PlayerDetails = React.memo(
                 .filter(Boolean)
                 .join(" · ")}
             </span>
-            <span className="font-black text-emerald-500 shrink-0">
+            <span
+              className={cn(
+                "font-black shrink-0",
+                isDark ? "text-emerald-400" : "text-emerald-700",
+              )}
+            >
               {featuredSetVideo.runs} {featuredSetVideo.runs === 1 ? "RUN" : "RUNS"}
             </span>
           </div>

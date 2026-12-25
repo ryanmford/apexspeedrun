@@ -137,9 +137,9 @@ export const OfTheDaySection = React.memo(
               : dailyRecord.rank
                 ? `Run of the Day · #${dailyRecord.rank}`
                 : "Run of the Day",
-        color: "text-orange-500",
+        color: "text-orange-700 dark:text-orange-400",
         bg: "bg-orange-500/10",
-        hoverBg: "group-hover:bg-orange-500",
+        hoverBg: "group-hover:bg-orange-600 dark:group-hover:bg-orange-500",
         hoverText:
           "group-hover:text-orange-600 dark:group-hover:text-orange-400",
         prefetchPlayerKey: dailyRecord.athlete
@@ -189,9 +189,9 @@ export const OfTheDaySection = React.memo(
         entityData: topPlayer as unknown as Record<string, unknown>,
         displayName: pFlags ? `${pFlags} ${topPlayer.name}` : topPlayer.name,
         label: "Player of the Day",
-        color: "text-orange-500",
+        color: "text-orange-700 dark:text-orange-400",
         bg: "bg-orange-500/10",
-        hoverBg: "group-hover:bg-orange-500",
+        hoverBg: "group-hover:bg-orange-600 dark:group-hover:bg-orange-500",
         hoverText:
           "group-hover:text-orange-600 dark:group-hover:text-orange-400",
         prefetchPlayerKey: normalizeName(topPlayer.pKey || topPlayer.name),
@@ -259,11 +259,11 @@ export const OfTheDaySection = React.memo(
         entityData: topCourse as unknown as Record<string, unknown>,
         displayName: cFlags ? `${cFlags} ${topCourse.name}` : topCourse.name,
         label: "Course of the Day",
-        color: "text-emerald-500",
+        color: "text-emerald-700 dark:text-emerald-400",
         bg: "bg-emerald-500/10",
-        hoverBg: "group-hover:bg-emerald-500",
+        hoverBg: "group-hover:bg-emerald-600 dark:group-hover:bg-emerald-500",
         hoverText:
-          "group-hover:text-emerald-600 dark:group-hover:text-emerald-400",
+          "group-hover:text-emerald-700 dark:group-hover:text-emerald-400",
         prefetchCourseName: topCourse.name,
         metrics: [
           {
@@ -374,10 +374,10 @@ export const OfTheDaySection = React.memo(
               handleStep(dx < 0 ? 1 : -1);
             }
           }}
-          className="rounded-2xl border overflow-hidden bg-white dark:bg-zinc-950/70 border-black/[0.08] dark:border-white/[0.08] transition-colors"
+          className="rounded-2xl border overflow-hidden bg-white dark:bg-[#0a0a0c] border-black/[0.12] dark:border-white/[0.12] transition-colors"
         >
           {/* Unified Header + Segmented Spotlight Tab Strip */}
-          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-black/[0.06] dark:border-white/[0.06] bg-zinc-50/60 dark:bg-white/[0.015]">
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-black/[0.09] dark:border-white/[0.09] bg-zinc-100/75 dark:bg-white/[0.035]">
             <div className="flex items-center gap-2 min-w-0">
               <Trophy
                 className={cn("w-4 h-4 shrink-0", feat.color)}
@@ -438,7 +438,7 @@ export const OfTheDaySection = React.memo(
                   playSpotlightClip(activePreviewUrl, activePreviewTitle);
                 }}
                 aria-label={`Play video: ${activePreviewTitle}`}
-                className="relative z-20 pointer-events-auto w-full h-40 sm:h-52 mb-3.5 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-zinc-950 group/media cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                className="relative z-20 pointer-events-auto w-full h-40 sm:h-52 mb-3.5 rounded-xl overflow-hidden border border-black/[0.12] dark:border-white/[0.12] bg-zinc-950 group/media cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
                 {previewThumbUrl && !failedThumbs[previewThumbUrl] ? (
                   <img

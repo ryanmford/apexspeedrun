@@ -7,11 +7,19 @@ import { ASRModalShell } from "./ASRModalShell";
 interface PWAInstallButtonProps {
   theme: "light" | "dark";
   surfaceTheme?: "light" | "dark";
+  overDarkHero?: boolean;
+  overLightHero?: boolean;
   compact?: boolean;
 }
 
 export const PWAInstallButton = React.memo(
-  ({ theme, surfaceTheme, compact = false }: PWAInstallButtonProps) => {
+  ({
+    theme,
+    surfaceTheme,
+    overDarkHero = false,
+    overLightHero = false,
+    compact = false,
+  }: PWAInstallButtonProps) => {
     const btnTheme = surfaceTheme || theme;
     const { isInstallable, isInstalled, isIOS, isIOSNonSafari, install } =
       usePWAInstall();
@@ -37,14 +45,25 @@ export const PWAInstallButton = React.memo(
           aria-label="Install Apex Speed Run app"
           title="Install Apex Speed Run"
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+            "flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer shrink-0",
             compact ? "w-11 h-11 px-0" : "min-h-11 px-3.5",
-            btnTheme === "dark"
-              ? "bg-zinc-900/80 border-white/10 text-zinc-100 hover:border-orange-500/60 hover:text-white"
-              : "bg-white border-black/[0.1] text-zinc-700 hover:border-orange-500/50 hover:text-zinc-950",
+            overDarkHero
+              ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-orange-400/60"
+              : overLightHero
+                ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:border-orange-500/45 hover:text-zinc-950"
+                : btnTheme === "dark"
+                  ? "bg-zinc-900/80 border-white/[0.12] text-zinc-100 hover:border-orange-400/50 hover:text-white"
+                  : "bg-white border-black/[0.12] text-zinc-700 hover:border-orange-500/45 hover:text-zinc-950",
           )}
         >
-          <Download size={16} strokeWidth={2.5} className="text-orange-500 shrink-0" />
+          <Download
+            size={16}
+            strokeWidth={2.5}
+            className={cn(
+              "shrink-0",
+              btnTheme === "dark" ? "text-orange-400" : "text-orange-600",
+            )}
+          />
           {!compact && <span className="hidden lg:inline">Install</span>}
         </button>
 

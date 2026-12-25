@@ -18,8 +18,8 @@
     <!-- Using the ASR logo as a fallback share image -->
     <meta property="og:image" content="https://apexspeedrun.com/apexspeedrun.png">
     <meta property="og:image:type" content="image/png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
+    <meta property="og:image:width" content="512">
+    <meta property="og:image:height" content="512">
     <meta property="og:image:alt" content="APEX SPEED RUN">
     <meta property="og:site_name" content="APEX SPEED RUN">
 
@@ -37,7 +37,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Apex Speed">
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <meta id="asr-theme-color" name="theme-color" content="#030303">
@@ -126,8 +128,14 @@
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
         document.documentElement.style.backgroundColor = bg;
         document.documentElement.style.color = fg;
+        var rootSeg = (window.location.pathname || "/").split("/")[1] || "";
+        var isDarkRoute =
+          rootSeg === "lab" ||
+          rootSeg === "studio" ||
+          rootSeg === "annotator" ||
+          rootSeg === "admin";
         var meta = document.getElementById("asr-theme-color");
-        if (meta) meta.setAttribute("content", bg);
+        if (meta) meta.setAttribute("content", isDark || isDarkRoute ? "#030303" : bg);
       })();
     </script>
 
@@ -138,6 +146,7 @@
         "name": "Apex Speed Run",
         "alternateName": "ASR",
         "url": "https://apexspeedrun.com/",
+        "image": "https://apexspeedrun.com/apexspeedrun.png",
         "applicationCategory": "SportsApplication",
         "operatingSystem": "Any",
         "description": "Open-source global speed parkour leaderboards, Locomotive Quotient (LQ) rankings, and verified urban course directory.",
@@ -340,7 +349,7 @@
           btn.textContent = "RELOAD";
           btn.setAttribute(
             "style",
-            "min-height:44px;min-width:140px;padding:0 20px;border:none;border-radius:12px;background:#ea580c;color:#ffffff;font-family:'Space Grotesk',system-ui,sans-serif;font-weight:800;font-size:12px;letter-spacing:0.12em;cursor:pointer;"
+            "min-height:44px;min-width:140px;padding:0 20px;border:none;border-radius:12px;background:#d65317;color:#ffffff;font-family:'Space Grotesk',system-ui,sans-serif;font-weight:800;font-size:12px;letter-spacing:0.12em;cursor:pointer;"
           );
           btn.addEventListener("click", function () {
             btn.disabled = true;

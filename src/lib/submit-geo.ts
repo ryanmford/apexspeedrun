@@ -2,20 +2,26 @@ import {
   createTimeoutSignal,
   fixCountryEntity,
   getCombinedFlags,
-  isIsoDateArtifactOceanCoords,
   normalizeCountryName,
   normalizeForSearch,
   normalizeName,
 } from "./asr-utils";
 import { computeDistanceKm } from "./geo-utils";
 import { getMapboxAccessToken } from "./mapbox";
+import {
+  extractCoordsFromMapsUrl,
+  extractFirstUrlFromText,
+  parseAndFormatCoordinates,
+  type ParsedCoordinates,
+} from "./submission-utils";
 import type { CourseData, PlayerProfile, SetterProfile } from "../types";
 
-export interface ParsedCoordinates {
-  lat: number;
-  lng: number;
-  formatted: string;
-}
+export {
+  extractCoordsFromMapsUrl,
+  extractFirstUrlFromText,
+  parseAndFormatCoordinates,
+  type ParsedCoordinates,
+};
 
 export interface NearbyCoursePin {
   name: string;
@@ -61,90 +67,7 @@ export interface MapboxGeocodeFeature {
   context?: Array<{ id?: string; text?: string }>;
 }
 
-/**
- * Validates and normalizes a `lat, lng` coordinate string to 6 decimal places (~0.11m precision).
- */
-export function parseAndFormatCoordinates(
-  raw: string | null | undefined,
-): ParsedCoordinates | null {
-  if (!raw) return null;
-  const cleaned = String(raw).trim();
-  const match = cleaned.match(
-    /^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/,
-  );
-  if (!match) return null;
-  const lat = Number(match[1]);
-  const lng = Number(match[2]);
-  if (
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lng) ||
-    lat < -90 ||
-    lat > 90 ||
-    lng < -180 ||
-    lng > 180 ||
-    (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) ||
-    isIsoDateArtifactOceanCoords(lat, lng)
-  ) {
-    return null;
-  }
-  return {
-    lat,
-    lng,
-    formatted: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
-  };
-}
 
-export function extractFirstUrlFromText(raw: string): string {
-  const match = String(raw || "").match(/https?:\/\/[^\s"'<>]+/i);
-  return match ? match[0].trim() : "";
-}
-
-/**
- * Extracts coordinates from an expanded Google Maps URL (`!3dLAT!4dLNG`, `?q=lat,lng`, or `@lat,lng`)
- * or a direct `lat, lng` paste.
- */
-export function extractCoordsFromMapsUrl(
-  rawUrl: string | null | undefined,
-): ParsedCoordinates | null {
-  if (!rawUrl) return null;
-  const s = String(rawUrl).trim();
-  if (!s) return null;
-
-  const direct = parseAndFormatCoordinates(s);
-  if (direct) return direct;
-
-  // Prefer exact pin coordinates (!3dLAT!4dLNG) over viewport center (@LAT,LNG)
-  const bangMatches = Array.from(
-    s.matchAll(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/g),
-  );
-  if (bangMatches.length > 0) {
-    const last = bangMatches[bangMatches.length - 1];
-    const parsed = parseAndFormatCoordinates(`${last[1]}, ${last[2]}`);
-    if (parsed) return parsed;
-  }
-
-  const candidateUrl = extractFirstUrlFromText(s) || s;
-  try {
-    const parsedUrl = new URL(candidateUrl);
-    for (const key of ["q", "ll", "query", "destination", "center"]) {
-      const val = parsedUrl.searchParams.get(key);
-      if (val) {
-        const parsed = parseAndFormatCoordinates(val);
-        if (parsed) return parsed;
-      }
-    }
-  } catch {
-    // Fall through to @lat,lng pattern
-  }
-
-  const atMatch = s.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/);
-  if (atMatch) {
-    const parsed = parseAndFormatCoordinates(`${atMatch[1]}, ${atMatch[2]}`);
-    if (parsed) return parsed;
-  }
-
-  return null;
-}
 
 export function normalizeGeocodedLocation(input: {
   city?: string;

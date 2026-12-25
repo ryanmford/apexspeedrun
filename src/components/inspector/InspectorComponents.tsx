@@ -49,8 +49,8 @@ export const ProfileHeader = React.memo(
           "px-4 py-4 flex flex-col gap-3.5 relative overflow-x-clip transition-colors",
           !noBorder &&
             (isDark
-              ? "border-b border-white/[0.08]"
-              : "border-b border-black/[0.08]"),
+              ? "border-b border-white/[0.10]"
+              : "border-b border-black/[0.10]"),
           isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
         )}
       >
@@ -136,7 +136,7 @@ export const InspectorVideoStage = React.memo(
         aria-label={ariaLabel}
         className={cn(
           "group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-          isDark ? "border-white/[0.08]" : "border-black/[0.08]",
+          isDark ? "border-white/[0.12]" : "border-black/[0.12]",
         )}
       >
         {posterUrl && !imgFailed ? (

@@ -1,5 +1,10 @@
 import type { CourseData, SubmissionStatusEntry } from "../types.ts";
-import { cleanNumeric, createTimeoutSignal, normalizeName } from "./asr-utils.ts";
+import {
+  cleanNumeric,
+  createTimeoutSignal,
+  isIsoDateArtifactOceanCoords,
+  normalizeName,
+} from "./asr-utils.ts";
 
 export { createTimeoutSignal };
 
@@ -586,9 +591,15 @@ export function hasCommaSeparatedToken(current: string, token: string): boolean 
     .some((p) => p.trim().toLowerCase() === targetLower);
 }
 
+export interface ParsedCoordinates {
+  lat: number;
+  lng: number;
+  formatted: string;
+}
+
 export function parseAndFormatCoordinates(
   raw: string | null | undefined,
-): { lat: number; lng: number; formatted: string } | null {
+): ParsedCoordinates | null {
   if (!raw) return null;
   const cleaned = String(raw).trim();
   const match = cleaned.match(
@@ -603,7 +614,9 @@ export function parseAndFormatCoordinates(
     lat < -90 ||
     lat > 90 ||
     lng < -180 ||
-    lng > 180
+    lng > 180 ||
+    (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) ||
+    isIsoDateArtifactOceanCoords(lat, lng)
   ) {
     return null;
   }
@@ -615,22 +628,28 @@ export function parseAndFormatCoordinates(
 }
 
 export function extractCoordsFromMapsUrl(
-  rawUrl: string,
-): { lat: number; lng: number; formatted: string } | null {
+  rawUrl: string | null | undefined,
+): ParsedCoordinates | null {
   if (!rawUrl) return null;
   const s = String(rawUrl).trim();
+  if (!s) return null;
 
   const direct = parseAndFormatCoordinates(s);
   if (direct) return direct;
 
-  const bangMatch = s.match(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/);
-  if (bangMatch) {
-    const parsed = parseAndFormatCoordinates(`${bangMatch[1]}, ${bangMatch[2]}`);
+  // Prefer the final exact pin (!3dLAT!4dLNG) over earlier route waypoints or viewport center (@LAT,LNG)
+  const bangMatches = Array.from(
+    s.matchAll(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/g),
+  );
+  if (bangMatches.length > 0) {
+    const last = bangMatches[bangMatches.length - 1];
+    const parsed = parseAndFormatCoordinates(`${last[1]}, ${last[2]}`);
     if (parsed) return parsed;
   }
 
+  const candidateUrl = extractFirstUrlFromText(s) || s;
   try {
-    const parsedUrl = new URL(s);
+    const parsedUrl = new URL(candidateUrl);
     for (const key of ["q", "ll", "query", "destination", "center"]) {
       const val = parsedUrl.searchParams.get(key);
       if (val) {
@@ -639,7 +658,7 @@ export function extractCoordsFromMapsUrl(
       }
     }
   } catch {
-    // ignore URL parse error and fall through to regex
+    // ignore URL parse error and fall through to @lat,lng pattern
   }
 
   const atMatch = s.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/);

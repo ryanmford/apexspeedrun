@@ -20,7 +20,16 @@ import {
   MAX_REALISTIC_SESSION_SPEEDUP,
   selectBestOpportunityCourse,
 } from "../asr-simulation";
+import path from "path";
+import type { AddressInfo } from "net";
 import type { CourseData, PlayerPerformance, PlayerProfile } from "../../types";
+import {
+  extractCoordsFromMapsUrl,
+  parseAndFormatCoordinates,
+} from "../submission-utils";
+import * as submitGeo from "../submit-geo";
+import { createTokenBucketChecker } from "../../../server/rate-limit";
+import { createServerApp } from "../../../server";
 
 const extractZIndex = (cls: string): number => {
   const match = cls.match(/z-\[(\d+)\]/);
@@ -137,6 +146,33 @@ describe("useAppStore video clip queue navigation", () => {
       .getState()
       .setPlayingVideoUrl(queue[1].url, "Clip B", queue);
     expect(useAppStore.getState().videoQueueIndex).toBe(1);
+  });
+
+  it("rejects unsafe video URLs and strips non-http(s) entries from clip queues", () => {
+    useAppStore.getState().openVideo("javascript:alert(1)", "Bad");
+    expect(useAppStore.getState().playingVideoUrl).toBeNull();
+
+    useAppStore.getState().setPlayingVideoUrl("--", "Placeholder");
+    expect(useAppStore.getState().playingVideoUrl).toBeNull();
+
+    useAppStore.getState().openVideo(
+      "https://youtu.be/safe1111111",
+      "Safe 1",
+      [
+        { url: "javascript:alert(1)", title: "Unsafe" },
+        { url: "https://youtu.be/safe1111111", title: "Safe 1" },
+        { url: "--", title: "Dash" },
+        { url: "https://youtu.be/safe2222222", title: "Safe 2" },
+      ],
+    );
+    expect(useAppStore.getState().playingVideoUrl).toBe(
+      "https://youtu.be/safe1111111",
+    );
+    expect(useAppStore.getState().videoQueue).toEqual([
+      { url: "https://youtu.be/safe1111111", title: "Safe 1" },
+      { url: "https://youtu.be/safe2222222", title: "Safe 2" },
+    ]);
+    expect(useAppStore.getState().videoQueueIndex).toBe(0);
   });
 });
 
@@ -501,4 +537,91 @@ describe("selectBestOpportunityCourse location awareness", () => {
     expect(res.regionLabel).toBe("Tokyo");
   });
 });
+
+describe("SPEED-150 unified GPS/Maps parser parity, true-LRU rate limiting & cold-boot CSP", () => {
+  it("shares a single canonical coordinate & Google Maps URL parser between client and server", () => {
+    expect(submitGeo.parseAndFormatCoordinates).toBe(parseAndFormatCoordinates);
+    expect(submitGeo.extractCoordsFromMapsUrl).toBe(extractCoordsFromMapsUrl);
+
+    // Rejects Null Island and QuickTime creationdate ocean artifacts
+    expect(parseAndFormatCoordinates("0, 0")).toBeNull();
+    expect(parseAndFormatCoordinates("0.0000001, -0.0000001")).toBeNull();
+    expect(parseAndFormatCoordinates("-12, -25")).toBeNull();
+    expect(
+      extractCoordsFromMapsUrl("https://www.google.com/maps?q=0,0"),
+    ).toBeNull();
+    expect(
+      extractCoordsFromMapsUrl("https://www.google.com/maps?q=-12,-25"),
+    ).toBeNull();
+
+    // Picks the final destination pin (!3d!4d) on multi-pin Google Maps URLs
+    const multiPinUrl =
+      "https://www.google.com/maps/dir/Boulder/Denver/@39.88,-105.1,10z/data=!4m13!4m12!1m5!1m1!1s0x1!2m2!1d-105.2705!2d40.0150!3d40.0150!4d-105.2705!1m5!1m1!1s0x2!2m2!1d-105.0059!2d39.7441!3d39.744132!4d-105.005912";
+    const resolved = extractCoordsFromMapsUrl(multiPinUrl);
+    expect(resolved).not.toBeNull();
+    expect(resolved!.lat).toBeCloseTo(39.744132, 5);
+    expect(resolved!.lng).toBeCloseTo(-105.005912, 5);
+  });
+
+  it("promotes active rate-limit keys via true LRU instead of evicting the oldest active client", () => {
+    const limiter = createTokenBucketChecker({
+      windowMs: 60_000,
+      maxRequests: 2,
+      maxTrackedKeys: 2,
+    });
+
+    // Key A hits limit (2/2)
+    expect(limiter.allow("ip-A").allowed).toBe(true);
+    expect(limiter.allow("ip-A").allowed).toBe(true);
+    expect(limiter.allow("ip-A").allowed).toBe(false);
+
+    // Key B enters (map at capacity: [ip-A, ip-B])
+    expect(limiter.allow("ip-B").allowed).toBe(true);
+
+    // Key A makes another blocked attempt -> refreshed as most-recently-used ([ip-B, ip-A])
+    expect(limiter.allow("ip-A").allowed).toBe(false);
+
+    // Key C enters -> evicts least-recently-used ip-B, keeping active abuser ip-A rate-limited
+    expect(limiter.allow("ip-C").allowed).toBe(true);
+    expect(limiter.allow("ip-A").allowed).toBe(false);
+  });
+
+  it("primes Content-Security-Policy on cold request #1 and redacts public /api/health degraded reasons", async () => {
+    const { app } = createServerApp({
+      isProd: true,
+      indexHtmlFallbackPath: path.join(process.cwd(), "index.html"),
+    });
+    const server = await new Promise<import("http").Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+
+      // Cold request #1 to a 301 redirect route already carries Content-Security-Policy
+      const redirectRes = await fetch(`${base}/home`, { redirect: "manual" });
+      expect(redirectRes.status).toBe(301);
+      const csp = redirectRes.headers.get("content-security-policy") || "";
+      expect(csp).toContain("default-src 'self'");
+      expect(csp).toContain("script-src 'self'");
+
+      // Unauthenticated /api/health preserves full monitoring schema while redacting lastDegradedReason
+      const healthRes = await fetch(`${base}/api/health`);
+      expect(healthRes.status).toBe(200);
+      const body = (await healthRes.json()) as {
+        status: string;
+        snapshot: { lastDegradedReason: string | null };
+        entityCache: { bytes: number; maxBytes: number };
+        ssrHtmlCache: { bytes: number; maxBytes: number };
+      };
+      expect(body.status).toBe("ok");
+      expect(body.snapshot.lastDegradedReason).toBeNull();
+      expect(body.entityCache.maxBytes).toBeGreaterThan(0);
+      expect(body.ssrHtmlCache.maxBytes).toBeGreaterThan(0);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
 

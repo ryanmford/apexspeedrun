@@ -622,7 +622,10 @@ export function SubmitRunForm({
               setGpsMatchedDistanceM(null);
               onUnlockCourse?.();
             }}
-            className="min-h-[34px] px-2 -mr-1 rounded-lg font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            className={cn(
+              "min-h-[34px] px-2 -mr-1 rounded-lg font-mono text-[10px] font-black uppercase tracking-wider hover:underline shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+              isDark ? "text-orange-400" : "text-orange-700",
+            )}
           >
             Change
           </button>
@@ -673,7 +676,10 @@ export function SubmitRunForm({
                 type="button"
                 onClick={handleFindCoursesNearMe}
                 disabled={isLocatingNearMe}
-                className="min-h-[28px] px-1 text-[11px] font-mono font-bold uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                className={cn(
+                  "min-h-[28px] px-1 text-[11px] font-mono font-bold uppercase tracking-wider hover:underline inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded",
+                  isDark ? "text-orange-400" : "text-orange-700",
+                )}
               >
                 <LocateFixed
                   size={12}
@@ -882,7 +888,10 @@ export function SubmitRunForm({
                           setCourseMenuOpen(false);
                           onSwitchToNewCourse(undefined, detectedVideoCoords || undefined);
                         }}
-                        className="shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        className={cn(
+                          "shrink-0 font-mono text-[11px] font-black uppercase tracking-wider hover:underline inline-flex items-center gap-1 cursor-pointer",
+                          isDark ? "text-orange-400" : "text-orange-700",
+                        )}
                       >
                         <span>Set Course</span>
                         <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
@@ -937,7 +946,13 @@ export function SubmitRunForm({
                         <span
                           className={cn(
                             "shrink-0 font-mono text-[10px] font-black uppercase tracking-wider tabular-nums",
-                            hasDivCr ? "text-emerald-500" : "text-orange-500",
+                            hasDivCr
+                              ? isDark
+                                ? "text-emerald-400"
+                                : "text-emerald-700"
+                              : isDark
+                                ? "text-orange-400"
+                                : "text-orange-700",
                           )}
                         >
                           {hasDivCr ? `${rawDivCr!.toFixed(2)} CR` : "UNRUN"}
@@ -961,7 +976,10 @@ export function SubmitRunForm({
                             detectedVideoCoords || undefined,
                           );
                         }}
-                        className="min-h-[36px] px-1.5 shrink-0 font-mono text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        className={cn(
+                          "min-h-[36px] px-1.5 shrink-0 font-mono text-[11px] font-black uppercase tracking-wider hover:underline inline-flex items-center gap-1 cursor-pointer",
+                          isDark ? "text-orange-400" : "text-orange-700",
+                        )}
                       >
                         <span>Set New Course</span>
                         <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
@@ -992,7 +1010,10 @@ export function SubmitRunForm({
                       onClick={() =>
                         onSwitchToNewCourse(undefined, detectedVideoCoords)
                       }
-                      className="shrink-0 font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      className={cn(
+                        "shrink-0 font-mono text-[10px] font-black uppercase tracking-wider hover:underline inline-flex items-center gap-1 cursor-pointer",
+                        isDark ? "text-orange-400" : "text-orange-700",
+                      )}
                     >
                       <span>Set New Course Here</span>
                       <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
@@ -1018,13 +1039,17 @@ export function SubmitRunForm({
               className={cn(
                 "min-w-0 font-mono text-[11px] font-black uppercase tracking-tight tabular-nums truncate",
                 projectedRunPreview.isExactSameDayDuplicate ||
-                  projectedRunPreview.isSlowerSameDayRepeat
-                  ? "text-amber-500"
-                  : projectedRunPreview.beatsCr || projectedRunPreview.tiesCr
-                    ? "text-amber-500"
-                    : projectedRunPreview.isSlowerRepeat
-                      ? bodyTextCls
-                      : "text-emerald-500",
+                  projectedRunPreview.isSlowerSameDayRepeat ||
+                  projectedRunPreview.beatsCr ||
+                  projectedRunPreview.tiesCr
+                  ? isDark
+                    ? "text-amber-400"
+                    : "text-amber-700"
+                  : projectedRunPreview.isSlowerRepeat
+                    ? bodyTextCls
+                    : isDark
+                      ? "text-emerald-400"
+                      : "text-emerald-700",
               )}
             >
               {projectedRunPreview.isExactSameDayDuplicate ? (
@@ -1072,7 +1097,10 @@ export function SubmitRunForm({
               onClick={() => setIsQuickTimerOpen(true)}
               aria-label="Frame-time clip in ASR Video Lab"
               title="Scrub clip frame-by-frame to mark Start and Stop contact"
-              className="min-h-[32px] px-1.5 -mr-1 rounded-lg font-mono text-[11px] font-bold uppercase tracking-wider text-orange-500 hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className={cn(
+                "min-h-[32px] px-1.5 -mr-1 rounded-lg font-mono text-[11px] font-bold uppercase tracking-wider hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                isDark ? "text-orange-400" : "text-orange-700",
+              )}
             >
               <Timer size={12} className="shrink-0" />
               <span>{activeLocalFile ? "Time Clip" : "Frame-Time Clip"}</span>
@@ -1109,7 +1137,10 @@ export function SubmitRunForm({
               onClick={() => setIsQuickTimerOpen(true)}
               aria-label="Re-open frame-by-frame clip timer"
               title="Frame-time clip"
-              className="absolute right-11 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] rounded-lg flex items-center justify-center text-orange-500 hover:bg-orange-500/10 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className={cn(
+                "absolute right-11 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] rounded-lg flex items-center justify-center hover:bg-orange-500/10 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                isDark ? "text-orange-400" : "text-orange-700",
+              )}
             >
               <Timer size={14} />
             </button>

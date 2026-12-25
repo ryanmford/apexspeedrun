@@ -1728,8 +1728,8 @@ export const ASRLiveTicker = React.memo(
     const shellClass = cn(
       "asr-marquee-region relative z-20 w-full h-11 flex items-center select-none border-y transition-colors duration-300",
       isDark
-        ? "bg-[#08080a] border-white/[0.08] text-zinc-100"
-        : "bg-white border-black/[0.08] text-zinc-900",
+        ? "bg-[#09090b] border-white/[0.12] text-zinc-100"
+        : "bg-white border-black/[0.12] text-zinc-900",
       className,
     );
 
@@ -1841,7 +1841,7 @@ export const ASRLiveTicker = React.memo(
             aria-hidden="true"
             className={cn(
               "text-[10px] font-mono select-none",
-              isDark ? "text-zinc-600" : "text-zinc-300",
+              isDark ? "text-zinc-600" : "text-zinc-400",
             )}
           >
             /

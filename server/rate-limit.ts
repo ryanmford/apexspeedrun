@@ -1,6 +1,33 @@
 import crypto from "crypto";
 import type express from "express";
 
+function upsertBucketLru(
+  buckets: Map<string, number[]>,
+  key: string,
+  timestamps: number[],
+  now: number,
+  windowMs: number,
+  maxTracked: number,
+): void {
+  buckets.delete(key);
+  buckets.set(key, timestamps);
+  if (buckets.size <= maxTracked) return;
+
+  for (const [trackedKey, ts] of buckets) {
+    if (trackedKey === key) continue;
+    if (ts.length === 0 || ts.every((t) => now - t >= windowMs)) {
+      buckets.delete(trackedKey);
+      if (buckets.size <= maxTracked) return;
+    }
+  }
+
+  while (buckets.size > maxTracked) {
+    const lruKey = buckets.keys().next().value;
+    if (lruKey === undefined) break;
+    buckets.delete(lruKey);
+  }
+}
+
 export function createSlidingWindowRateLimit(opts: {
   windowMs: number;
   maxRequests: number;
@@ -22,15 +49,12 @@ export function createSlidingWindowRateLimit(opts: {
       (t) => now - t < opts.windowMs,
     );
     if (timestamps.length >= opts.maxRequests) {
+      upsertBucketLru(buckets, ip, timestamps, now, opts.windowMs, maxTracked);
       res.setHeader("Retry-After", retryAfterSec);
       return res.status(429).send(opts.message);
     }
     timestamps.push(now);
-    buckets.set(ip, timestamps);
-    if (buckets.size > maxTracked) {
-      const oldestKey = buckets.keys().next().value;
-      if (oldestKey) buckets.delete(oldestKey);
-    }
+    upsertBucketLru(buckets, ip, timestamps, now, opts.windowMs, maxTracked);
     return next();
   };
 }
@@ -38,8 +62,10 @@ export function createSlidingWindowRateLimit(opts: {
 export function createTokenBucketChecker(opts: {
   windowMs: number;
   maxRequests: number;
+  maxTrackedKeys?: number;
 }) {
   const buckets = new Map<string, number[]>();
+  const maxTracked = opts.maxTrackedKeys ?? 10_000;
   const retryAfterSec = Math.max(1, Math.ceil(opts.windowMs / 1000));
   return {
     allow(key: string): { allowed: boolean; retryAfterSec: number } {
@@ -48,14 +74,18 @@ export function createTokenBucketChecker(opts: {
         (t) => now - t < opts.windowMs,
       );
       if (timestamps.length >= opts.maxRequests) {
+        upsertBucketLru(
+          buckets,
+          key,
+          timestamps,
+          now,
+          opts.windowMs,
+          maxTracked,
+        );
         return { allowed: false, retryAfterSec };
       }
       timestamps.push(now);
-      buckets.set(key, timestamps);
-      if (buckets.size > 10_000) {
-        const oldestKey = buckets.keys().next().value;
-        if (oldestKey) buckets.delete(oldestKey);
-      }
+      upsertBucketLru(buckets, key, timestamps, now, opts.windowMs, maxTracked);
       return { allowed: true, retryAfterSec };
     },
   };

@@ -24,8 +24,8 @@ export const OverlayBackdrop: React.FC<OverlayBackdropProps> = ({
     tone === "heavy"
       ? "bg-black/88"
       : tone === "medium"
-        ? "bg-black/65"
-        : "bg-black/60";
+        ? "bg-black/45 dark:bg-black/65"
+        : "bg-black/40 dark:bg-black/60";
 
   return (
     <div

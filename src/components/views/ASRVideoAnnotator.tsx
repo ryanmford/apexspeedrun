@@ -65,7 +65,6 @@ interface HistorySnapshot {
 type DrawingState = AnnotatorDrawingState;
 
 export function ASRVideoAnnotator(props: {
-  theme?: "light" | "dark";
   onBackToVideoLabHub?: () => void;
   onSelectVideoLabTool?: (
     tool: "hub" | "timer" | "compare" | "checkpoints",

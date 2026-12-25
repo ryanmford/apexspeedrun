@@ -210,7 +210,7 @@ export const ASRNavDock = React.memo(
               "relative grid grid-cols-5 items-center rounded-full border p-1 touch-none",
               theme === "dark"
                 ? "bg-zinc-950/95 border-white/12 shadow-[0_16px_32px_rgba(0,0,0,0.55)]"
-                : "bg-white/95 border-black/[0.08] shadow-[0_16px_32px_rgba(0,0,0,0.12)]",
+                : "bg-white/95 border-black/[0.12] shadow-[0_16px_32px_rgba(0,0,0,0.12)]",
             )}
           >
             {/* Single GPU-composited sliding spring pill (zero motion layoutId) */}

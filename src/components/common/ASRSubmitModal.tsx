@@ -1779,43 +1779,68 @@ export function ASRSubmitModal() {
   };
 
   const isAnyUploading = runSnap.isUploading || courseSnap.isUploading;
+  const hasHeldLocalClipOrMarks = Boolean(
+    runController.state.file ||
+      courseController.state.file ||
+      runTimingMarks ||
+      courseTimingMarks,
+  );
 
   const isDirty = useMemo(() => {
     if (completedReceipt || receiptsOnlyView) return false;
     if (isAnyUploading) return true;
     if (submitMode === "course") {
       return Boolean(
-        courseVideoUrl.trim() ||
+        courseController.state.file ||
+          courseTimingMarks ||
+          courseVideoUrl.trim() ||
           newCourseName.trim() ||
           coordsInput.trim() ||
           (courseRunMode === "official" && courseRunTimeText.trim()),
       );
     }
-    return Boolean(videoUrl.trim() || runTimeText.trim());
+    return Boolean(
+      runController.state.file ||
+        runTimingMarks ||
+        videoUrl.trim() ||
+        runTimeText.trim(),
+    );
   }, [
     completedReceipt,
     coordsInput,
+    courseController.state.file,
     courseRunMode,
     courseRunTimeText,
+    courseTimingMarks,
     courseVideoUrl,
     isAnyUploading,
     newCourseName,
     receiptsOnlyView,
+    runController.state.file,
     runTimeText,
+    runTimingMarks,
     submitMode,
     videoUrl,
   ]);
 
-  // Prevent PWA Service Worker or chunk-recovery auto-reloads while an upload or draft session is active
+  // Prevent PWA Service Worker or chunk-recovery auto-reloads while an upload, local clip, or draft session is active
   useEffect(() => {
     const lockReload = Boolean(
-      (isOpen || isMinimized) && (isAnyUploading || isSubmitting || isDirty),
+      (isOpen || isMinimized) &&
+        (isAnyUploading || isSubmitting || isDirty || hasHeldLocalClipOrMarks),
     );
     setSubmitSessionReloadLock(lockReload);
     return () => {
       setSubmitSessionReloadLock(false);
     };
-  }, [isAnyUploading, isDirty, isMinimized, isOpen, isSubmitting]);
+  }, [
+    hasHeldLocalClipOrMarks,
+    isAnyUploading,
+    isDirty,
+    isMinimized,
+    isOpen,
+    isSubmitting,
+  ]);
 
   const handleBlockedDismiss = useCallback(() => {
     if (isSubmitting) return;

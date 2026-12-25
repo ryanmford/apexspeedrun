@@ -262,11 +262,21 @@ export function VideoProofField({
                     <span className="font-display text-xs sm:text-sm font-black uppercase tracking-tight">
                       Upload Raw Video
                     </span>
-                    <span className="font-mono text-[10px] font-black uppercase tracking-wider text-orange-500 shrink-0">
+                    <span
+                      className={cn(
+                        "font-mono text-[10px] font-black uppercase tracking-wider shrink-0",
+                        isDark ? "text-orange-400" : "text-orange-700",
+                      )}
+                    >
                       · Best
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] font-black uppercase text-orange-500 inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+                  <span
+                    className={cn(
+                      "font-mono text-[11px] font-black uppercase inline-flex items-center gap-1 shrink-0 whitespace-nowrap",
+                      isDark ? "text-orange-400" : "text-orange-700",
+                    )}
+                  >
                     <span>Choose</span>
                     <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                   </span>
@@ -458,9 +468,20 @@ export function VideoProofField({
           )}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
+            <CheckCircle2
+              size={16}
+              className={cn(
+                "shrink-0",
+                isDark ? "text-emerald-400" : "text-emerald-600",
+              )}
+            />
             <div className="min-w-0">
-              <div className="font-mono text-[11px] font-black uppercase tracking-wider text-emerald-500 truncate">
+              <div
+                className={cn(
+                  "font-mono text-[11px] font-black uppercase tracking-wider truncate",
+                  isDark ? "text-emerald-400" : "text-emerald-700",
+                )}
+              >
                 Raw Video Ready
               </div>
               <div className={cn("text-[11px] truncate tabular-nums", bodyTextCls)}>
@@ -572,10 +593,21 @@ export function VideoProofField({
           ) : (
             <>
               <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
+                <CheckCircle2
+                  size={16}
+                  className={cn(
+                    "shrink-0",
+                    isDark ? "text-emerald-400" : "text-emerald-600",
+                  )}
+                />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-mono text-[11px] font-black uppercase tracking-wider text-emerald-500 truncate">
+                    <span
+                      className={cn(
+                        "font-mono text-[11px] font-black uppercase tracking-wider truncate",
+                        isDark ? "text-emerald-400" : "text-emerald-700",
+                      )}
+                    >
                       {validation.platform === "youtube"
                         ? "YouTube Ready"
                         : validation.platform === "gdrive"
@@ -597,7 +629,10 @@ export function VideoProofField({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-orange-500 hover:underline font-semibold inline-flex items-center gap-1 max-w-full cursor-pointer text-left"
+                        className={cn(
+                          "hover:underline font-semibold inline-flex items-center gap-1 max-w-full cursor-pointer text-left",
+                          isDark ? "text-orange-400" : "text-orange-700",
+                        )}
                       >
                         <span className="truncate">Have the raw file? Upload instead</span>
                         <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />

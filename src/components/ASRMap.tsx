@@ -1973,7 +1973,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const handleZoomIn = () => mapRef.current?.zoomIn({ duration: 240 });
     const handleZoomOut = () => mapRef.current?.zoomOut({ duration: 240 });
 
-    const isDarkControl = isDark || mapLayerMode === "satellite";
+    const isDarkControl = isDark;
     const showNorthReset =
       Math.abs(cameraBearing) > 1.5 || Math.abs(cameraPitch) > 1.5;
     const locateTitle =
@@ -2200,13 +2200,28 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           <div
             role="status"
             aria-live="polite"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 px-6"
+            className={cn(
+              "absolute inset-0 z-30 flex items-center justify-center px-6",
+              isDark ? "bg-black/70" : "bg-black/45",
+            )}
           >
-            <div className="max-w-xs w-full rounded-2xl border border-white/15 bg-zinc-950 p-4 text-center shadow-2xl">
-              <p className="font-display text-sm font-black uppercase tracking-tight text-white">
+            <div
+              className={cn(
+                "max-w-xs w-full rounded-2xl border p-4 text-center shadow-2xl",
+                isDark
+                  ? "border-white/15 bg-zinc-950 text-white"
+                  : "border-black/[0.12] bg-white text-zinc-900",
+              )}
+            >
+              <p className="font-display text-sm font-black uppercase tracking-tight">
                 Map Graphics Paused
               </p>
-              <p className="mt-1 text-xs text-zinc-400">
+              <p
+                className={cn(
+                  "mt-1 text-xs",
+                  isDark ? "text-zinc-400" : "text-zinc-600",
+                )}
+              >
                 Your browser paused WebGL memory while backgrounded.
               </p>
               <button

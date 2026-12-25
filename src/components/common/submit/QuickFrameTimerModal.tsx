@@ -405,7 +405,11 @@ export function QuickFrameTimerModal({
       aria-modal="true"
       aria-label="Frame-by-frame clip timer"
       className="fixed inset-0 z-[265] bg-black/85 flex items-center justify-center p-3"
-      onClick={onClose}
+      onClick={() => {
+        if (startSec === null && stopSec === null) {
+          onClose();
+        }
+      }}
     >
       <div
         ref={modalPanelRef}

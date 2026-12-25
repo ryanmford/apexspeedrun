@@ -19,6 +19,7 @@ import { parseAndFormatCoordinates } from "../submit-geo";
 import { shouldPreventNativePageZoom } from "../../hooks/useTouchZoomPolicy";
 import { buildMultiStopWalkingUrl } from "../geo-utils";
 import { buildCourseJsonLd } from "../asr-seo";
+import { ASRHeader } from "../../components/common/ASRHeader";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -222,5 +223,64 @@ describe("SPEED-146 cross-app convergence (SKILL-110, APW-043 & Speed Run v2 ele
       value: -6,
       unitCode: "MTR",
     });
+  });
+
+  it("renders the vector hollow Flame-Orange ASRLogoMark in ASRHeader and adapts stops between dark, light, and dark-hero surfaces", () => {
+    act(() => {
+      reactRoot!.render(
+        <MemoryRouter>
+          <ASRHeader
+            theme="dark"
+            setTheme={() => {}}
+            currentView="home"
+            onNavigateView={() => {}}
+          />
+        </MemoryRouter>,
+      );
+    });
+
+    const darkSvg = hostEl.querySelector("svg[data-asr-logo-surface]");
+    expect(darkSvg).not.toBeNull();
+    expect(darkSvg?.getAttribute("data-asr-logo-surface")).toBe("dark");
+    expect(darkSvg?.innerHTML).toContain("#ffb067");
+
+    // Light theme over dark hero video keeps dark-surface luminous palette
+    act(() => {
+      reactRoot!.render(
+        <MemoryRouter>
+          <ASRHeader
+            theme="light"
+            setTheme={() => {}}
+            currentView="home"
+            onNavigateView={() => {}}
+            isTransparent
+            overDarkHero
+          />
+        </MemoryRouter>,
+      );
+    });
+    expect(
+      hostEl
+        .querySelector("svg[data-asr-logo-surface]")
+        ?.getAttribute("data-asr-logo-surface"),
+    ).toBe("dark");
+
+    // Light theme on solid light header deepens Flame-Orange stops (#f4792f -> #d65317 -> #b04110)
+    act(() => {
+      reactRoot!.render(
+        <MemoryRouter>
+          <ASRHeader
+            theme="light"
+            setTheme={() => {}}
+            currentView="rankings"
+            onNavigateView={() => {}}
+            overDarkHero={false}
+          />
+        </MemoryRouter>,
+      );
+    });
+    const lightSvg = hostEl.querySelector("svg[data-asr-logo-surface]");
+    expect(lightSvg?.getAttribute("data-asr-logo-surface")).toBe("light");
+    expect(lightSvg?.innerHTML).toContain("#b04110");
   });
 });

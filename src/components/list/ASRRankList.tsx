@@ -3,6 +3,7 @@ import { Calendar, ChevronDown, Timer } from "lucide-react";
 import {
   cn,
   isPlaceholderPlayer,
+  isSafeHttpUrl,
   cleanNumeric,
   getCombinedFlags,
   formatYYYYMMDD,
@@ -196,11 +197,11 @@ export const ASRRankList = ({
       : displayAthletes;
 
     const _hasAnyVideo = _finalAthletes.some((entry) => {
-      if (Array.isArray(entry)) return Boolean(entry[2]);
+      if (Array.isArray(entry)) return isSafeHttpUrl(entry[2]);
       if (entry && typeof entry === "object") {
         const obj = entry as RankListItemObject;
         if (obj.isDivider) return false;
-        return Boolean(
+        return isSafeHttpUrl(
           strictRunVideo ? obj.videoUrl : obj.videoUrl || obj.demoVideo,
         );
       }
@@ -215,17 +216,19 @@ export const ASRRankList = ({
 
   const listVideoQueue = React.useMemo(() => {
     if (!hasAnyVideo) return undefined;
+    const seen = new Set<string>();
     const queue: { url: string; title?: string | null }[] = [];
     for (const entry of finalAthletes) {
       if (Array.isArray(entry)) {
-        const url = typeof entry[2] === "string" ? entry[2].trim() : "";
-        if (!url) continue;
+        const rawUrl = typeof entry[2] === "string" ? entry[2].trim() : "";
+        if (!isSafeHttpUrl(rawUrl) || seen.has(rawUrl)) continue;
+        seen.add(rawUrl);
         const pKey = String(entry[0] ?? "");
         const meta = atMet[pKey];
         const name = String(meta?.name || pKey || "Run").trim();
         const t = Number(entry[1]);
         queue.push({
-          url,
+          url: rawUrl,
           title: Number.isFinite(t) && t > 0 ? `${name} · ${t.toFixed(2)}` : name,
         });
       } else if (entry && typeof entry === "object") {
@@ -235,7 +238,8 @@ export const ASRRankList = ({
           ? obj.videoUrl
           : obj.videoUrl || obj.demoVideo;
         const url = String(rawUrl || "").trim();
-        if (!url) continue;
+        if (!isSafeHttpUrl(url) || seen.has(url)) continue;
+        seen.add(url);
         const label = String(obj.label || obj.name || obj.pKey || "Video").trim();
         const t = Number(obj.time);
         queue.push({
@@ -823,11 +827,14 @@ export const ASRRankList = ({
                       }
                       flag={getCombinedFlags(item, meta)}
                       stats={stats}
-                      videoUrl={
-                        strictRunVideo
+                      videoUrl={(() => {
+                        const rawRowVideo = strictRunVideo
                           ? explicitVideoUrl || item.videoUrl
-                          : explicitVideoUrl || item.videoUrl || item.demoVideo
-                      }
+                          : explicitVideoUrl || item.videoUrl || item.demoVideo;
+                        return isSafeHttpUrl(rawRowVideo)
+                          ? String(rawRowVideo).trim()
+                          : undefined;
+                      })()}
                       videoTitle={
                         (isArray || hasExplicitRunTime) &&
                         formattedTimeStr !== "--:--"

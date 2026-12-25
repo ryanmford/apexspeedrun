@@ -341,7 +341,12 @@ export const SessionQueuePanel = React.memo(
                 {resolvedItems.length}
               </span>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
+                <div
+                  className={cn(
+                    "flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest",
+                    isDark ? "text-orange-400" : "text-orange-700",
+                  )}
+                >
                   <span className="truncate">
                     {trimmedTitle || "SESSION CIRCUIT"}
                   </span>
@@ -351,7 +356,12 @@ export const SessionQueuePanel = React.memo(
                 </div>
               </div>
             </div>
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-black uppercase tracking-wider text-orange-500 shrink-0 whitespace-nowrap">
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 text-[10px] font-black uppercase tracking-wider shrink-0 whitespace-nowrap",
+                isDark ? "text-orange-400" : "text-orange-700",
+              )}
+            >
               <span className="hidden sm:inline">OPEN</span>
               <ChevronRight size={14} strokeWidth={2.5} />
             </span>
@@ -720,7 +730,12 @@ export const SessionCircuitDrawer = React.memo(
           )}
 
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
-            <span className="font-bold text-orange-500">
+            <span
+              className={cn(
+                "font-bold",
+                isDark ? "text-orange-400" : "text-orange-700",
+              )}
+            >
               {resolvedItems.length}{" "}
               {resolvedItems.length === 1 ? "COURSE" : "COURSES"}
             </span>
@@ -749,7 +764,10 @@ export const SessionCircuitDrawer = React.memo(
                 <span aria-hidden="true">·</span>
                 <span
                   className={cn(
-                    summary.clearedCount > 0 && "text-emerald-500 font-bold",
+                    summary.clearedCount > 0 &&
+                      (isDark
+                        ? "text-emerald-400 font-bold"
+                        : "text-emerald-700 font-bold"),
                   )}
                 >
                   {summary.clearedCount}/{resolvedItems.length} RUN
@@ -877,7 +895,10 @@ export const SessionCircuitDrawer = React.memo(
                 className={cn(
                   "min-h-[44px] sm:min-h-[34px] px-2 rounded-lg inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
                   justOptimized || !summary.canOptimize
-                    ? "text-emerald-500 cursor-default"
+                    ? cn(
+                        "cursor-default",
+                        isDark ? "text-emerald-400" : "text-emerald-700",
+                      )
                     : isDark
                       ? "text-zinc-300 hover:text-white hover:bg-white/[0.06] cursor-pointer"
                       : "text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.05] cursor-pointer",
@@ -958,7 +979,12 @@ export const SessionCircuitDrawer = React.memo(
               >
                 {/* Stop Progress Header & Prev/Next */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="font-mono text-[11px] font-black uppercase tracking-widest text-orange-500 tabular-nums">
+                  <div
+                    className={cn(
+                      "font-mono text-[11px] font-black uppercase tracking-widest tabular-nums",
+                      isDark ? "text-orange-400" : "text-orange-700",
+                    )}
+                  >
                     STOP {safeIdx + 1} / {resolvedItems.length} · {doneCount} DONE
                   </div>
                   {resolvedItems.length > 1 && (
@@ -1037,12 +1063,22 @@ export const SessionCircuitDrawer = React.memo(
                       {meters > 0 && <span>{Math.round(meters)}m</span>}
                       {activeRec > 0 && <span>🥇 {activeRec.toFixed(2)}</span>}
                       {personalBestSec !== null && (
-                        <span className="text-emerald-500 font-bold opacity-100">
+                        <span
+                          className={cn(
+                            "font-bold opacity-100",
+                            isDark ? "text-emerald-400" : "text-emerald-700",
+                          )}
+                        >
                           PR {personalBestSec.toFixed(2)}
                         </span>
                       )}
                       {typeof distanceKm === "number" && (
-                        <span className="text-orange-500 font-bold opacity-100">
+                        <span
+                          className={cn(
+                            "font-bold opacity-100",
+                            isDark ? "text-orange-400" : "text-orange-700",
+                          )}
+                        >
                           {distanceKm.toFixed(2)} KM
                         </span>
                       )}
@@ -1232,8 +1268,12 @@ export const SessionCircuitDrawer = React.memo(
                       className={cn(
                         "w-6 h-6 rounded-lg font-mono text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums",
                         isCleared
-                          ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/35"
-                          : "bg-orange-500/15 text-orange-500 border border-orange-500/30",
+                          ? isDark
+                            ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/35"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-500/35"
+                          : isDark
+                            ? "bg-orange-500/15 text-orange-400 border border-orange-500/30"
+                            : "bg-orange-50 text-orange-700 border border-orange-500/30",
                       )}
                     >
                       {idx + 1}
@@ -1259,12 +1299,22 @@ export const SessionCircuitDrawer = React.memo(
                           <span>🥇 {activeRec.toFixed(2)}</span>
                         )}
                         {personalBestSec !== null && (
-                          <span className="text-emerald-500 font-bold opacity-100">
+                          <span
+                            className={cn(
+                              "font-bold opacity-100",
+                              isDark ? "text-emerald-400" : "text-emerald-700",
+                            )}
+                          >
                             PR {personalBestSec.toFixed(2)}
                           </span>
                         )}
                         {typeof distanceKm === "number" && (
-                          <span className="text-orange-500 font-bold opacity-100">
+                          <span
+                            className={cn(
+                              "font-bold opacity-100",
+                              isDark ? "text-orange-400" : "text-orange-700",
+                            )}
+                          >
                             {distanceKm.toFixed(2)} KM
                           </span>
                         )}

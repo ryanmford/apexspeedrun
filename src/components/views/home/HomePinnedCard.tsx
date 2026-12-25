@@ -305,8 +305,8 @@ export const HomePinnedCard = React.memo(
               className={cn(
                 "rounded-2xl border p-5 sm:p-6 h-[168px] animate-pulse",
                 theme === "dark"
-                  ? "bg-zinc-950/85 border-orange-500/20"
-                  : "bg-white border-orange-500/20",
+                  ? "bg-[#0a0a0c] border-orange-500/25"
+                  : "bg-white border-orange-500/25",
               )}
             />
           </section>
@@ -478,8 +478,8 @@ export const HomePinnedCard = React.memo(
           className={cn(
             "relative rounded-2xl border p-5 sm:p-6 transition-colors",
             isDark
-              ? "bg-zinc-950/85 border-orange-500/25 hover:border-orange-500/45 hover:bg-zinc-950"
-              : "bg-white border-orange-500/25 hover:border-orange-500/45",
+              ? "bg-[#0a0a0c] border-orange-500/30 hover:border-orange-500/50 hover:bg-[#0d0d10]"
+              : "bg-white border-orange-500/30 hover:border-orange-500/50",
           )}
         >
           {/* Full-card stretched hit-target (no nested buttons) */}
@@ -493,8 +493,13 @@ export const HomePinnedCard = React.memo(
               className="flex-1 min-w-0 text-left group cursor-pointer focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-orange-500"
             >
               <div className="flex flex-wrap items-center gap-2 pr-11 sm:pr-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
-                  <Pin size={12} className="fill-orange-500 shrink-0" />
+                <div
+                  className={cn(
+                    "flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest",
+                    isDark ? "text-orange-400" : "text-orange-700",
+                  )}
+                >
+                  <Pin size={12} className="fill-current shrink-0" />
                   <span>Pinned Profile</span>
                 </div>
                 {streaks.currentMonthStreak > 0 && (
@@ -538,13 +543,14 @@ export const HomePinnedCard = React.memo(
 
           <CompactKpiStrip
             theme={theme}
+            interactiveHints={false}
             className="mt-4 pointer-events-none"
             items={[
               { label: "Rank", value: rankDisplay },
               {
                 label: "LQ",
                 value: Number(player.rating || 0).toFixed(2),
-                accentClass: "text-orange-500",
+                accentClass: isDark ? "text-orange-500" : "text-orange-700",
               },
               { label: "Courses", value: uniqueCourses },
               { label: "Runs", value: totalRuns },
@@ -566,8 +572,8 @@ export const HomePinnedCard = React.memo(
               className={cn(
                 "relative z-10 mt-3.5 rounded-xl border overflow-hidden divide-y",
                 isDark
-                  ? "bg-orange-500/[0.04] border-orange-500/20 divide-white/[0.07]"
-                  : "bg-orange-50/55 border-orange-500/20 divide-orange-500/15",
+                  ? "bg-orange-500/[0.05] border-orange-500/25 divide-white/[0.09]"
+                  : "bg-orange-50/65 border-orange-500/25 divide-orange-500/20",
               )}
             >
               {/* Row 1: Rival Rank-Up / Qualification / #1 Leader Header (visible on all viewports) */}
@@ -592,9 +598,17 @@ export const HomePinnedCard = React.memo(
                     <Target
                       size={12}
                       strokeWidth={2.5}
-                      className="text-orange-500 shrink-0"
+                      className={cn(
+                        "shrink-0",
+                        isDark ? "text-orange-400" : "text-orange-700",
+                      )}
                     />
-                    <span className="text-[10px] font-mono font-black uppercase tracking-[0.12em] text-orange-500 shrink-0 whitespace-nowrap">
+                    <span
+                      className={cn(
+                        "text-[10px] font-mono font-black uppercase tracking-[0.12em] shrink-0 whitespace-nowrap",
+                        isDark ? "text-orange-400" : "text-orange-700",
+                      )}
+                    >
                       {nextRankUp.clearsRival ? "Pass" : "Chase"} #{nextRankUp.targetRank}
                     </span>
                     <span
@@ -611,9 +625,17 @@ export const HomePinnedCard = React.memo(
                     <Target
                       size={12}
                       strokeWidth={2.5}
-                      className="text-orange-500 shrink-0"
+                      className={cn(
+                        "shrink-0",
+                        isDark ? "text-orange-400" : "text-orange-700",
+                      )}
                     />
-                    <span className="text-[10px] font-mono font-black uppercase tracking-[0.12em] text-orange-500 truncate">
+                    <span
+                      className={cn(
+                        "text-[10px] font-mono font-black uppercase tracking-[0.12em] truncate",
+                        isDark ? "text-orange-400" : "text-orange-700",
+                      )}
+                    >
                       {remainingToQualify > 0
                         ? `Qualify For Rank · ${remainingToQualify} more ${remainingToQualify === 1 ? "course" : "courses"}`
                         : player.currentRank === 1
@@ -626,7 +648,12 @@ export const HomePinnedCard = React.memo(
                 )}
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono font-black uppercase tracking-wider text-orange-500 tabular-nums whitespace-nowrap">
+                  <span
+                    className={cn(
+                      "text-[10px] font-mono font-black uppercase tracking-wider tabular-nums whitespace-nowrap",
+                      isDark ? "text-orange-400" : "text-orange-700",
+                    )}
+                  >
                     {nextRankUp
                       ? nextRankUp.clearsRival
                         ? "1 run away"
@@ -692,8 +719,12 @@ export const HomePinnedCard = React.memo(
                           className={cn(
                             "text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 whitespace-nowrap tabular-nums",
                             primaryTarget.isNearby
-                              ? "text-orange-500/85"
-                              : "text-zinc-500",
+                              ? isDark
+                                ? "text-orange-400"
+                                : "text-orange-700"
+                              : isDark
+                                ? "text-zinc-500"
+                                : "text-zinc-600",
                           )}
                         >
                           {primaryTarget.locBadge}
@@ -713,7 +744,12 @@ export const HomePinnedCard = React.memo(
                       <span className="whitespace-nowrap">
                         -{primaryTarget.shaveSec.toFixed(2)}s
                       </span>
-                      <span className="text-amber-500 font-black whitespace-nowrap">
+                      <span
+                        className={cn(
+                          "font-black whitespace-nowrap",
+                          isDark ? "text-amber-400" : "text-amber-700",
+                        )}
+                      >
                         +{primaryTarget.lqGain.toFixed(2)} LQ
                       </span>
                     </div>
@@ -780,7 +816,12 @@ export const HomePinnedCard = React.memo(
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 min-w-0">
                   <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono font-bold uppercase tracking-wider tabular-nums">
-                      <span className="inline-flex items-center gap-1 text-orange-500 font-black">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 font-black",
+                          isDark ? "text-orange-400" : "text-orange-700",
+                        )}
+                      >
                         <Navigation size={10} className="shrink-0" />
                         <span>
                           Nearest{" "}
@@ -797,7 +838,12 @@ export const HomePinnedCard = React.memo(
                       </span>
                       {typeof nearestActionCourse.lqGain === "number" &&
                         nearestActionCourse.lqGain > 0 && (
-                          <span className="text-amber-500 font-black">
+                          <span
+                            className={cn(
+                              "font-black",
+                              isDark ? "text-amber-400" : "text-amber-700",
+                            )}
+                          >
                             +{nearestActionCourse.lqGain.toFixed(2)} LQ
                           </span>
                         )}
@@ -901,7 +947,12 @@ export const HomePinnedCard = React.memo(
               {remainingToQualify > 0 ? (
                 <>
                   Run{" "}
-                  <strong className="font-mono text-orange-500">
+                  <strong
+                    className={cn(
+                      "font-mono",
+                      isDark ? "text-orange-400" : "text-orange-700",
+                    )}
+                  >
                     {remainingToQualify}
                   </strong>{" "}
                   more unique{" "}
@@ -911,7 +962,12 @@ export const HomePinnedCard = React.memo(
               ) : (
                 <>
                   CR rate:{" "}
-                  <strong className="font-mono tabular-nums text-orange-500">
+                  <strong
+                    className={cn(
+                      "font-mono tabular-nums",
+                      isDark ? "text-orange-400" : "text-orange-700",
+                    )}
+                  >
                     {winPct.toFixed(2)}%
                   </strong>{" "}
                   across{" "}

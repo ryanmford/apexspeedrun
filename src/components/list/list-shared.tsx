@@ -22,12 +22,12 @@ export function getListFrameClass(
     divide && "divide-y",
     isDark
       ? cn(
-          "bg-zinc-950/70 border-white/[0.08]",
-          divide && "divide-white/[0.06]",
+          "bg-[#0a0a0c] border-white/[0.12]",
+          divide && "divide-white/[0.08]",
         )
       : cn(
-          "bg-white border-black/[0.08]",
-          divide && "divide-black/[0.06]",
+          "bg-white border-black/[0.12]",
+          divide && "divide-black/[0.08]",
         ),
   );
 }
@@ -82,11 +82,11 @@ export const ASRListDividerRow = React.memo(
     const isAccent = variant === "accent";
     const lineCls = isAccent
       ? isDark
-        ? "bg-orange-500/25"
-        : "bg-orange-600/20"
+        ? "bg-orange-500/30"
+        : "bg-orange-600/25"
       : isDark
-        ? "bg-white/[0.08]"
-        : "bg-black/[0.08]";
+        ? "bg-white/[0.12]"
+        : "bg-black/[0.12]";
 
     return (
       <div
@@ -100,11 +100,11 @@ export const ASRListDividerRow = React.memo(
           isAccent ? "py-2" : "py-2.5 border-b",
           isAccent
             ? isDark
-              ? "bg-white/[0.02]"
-              : "bg-black/[0.02]"
+              ? "bg-white/[0.03]"
+              : "bg-black/[0.025]"
             : isDark
-              ? "bg-white/[0.03] border-white/[0.06]"
-              : "bg-black/[0.03] border-black/[0.06]",
+              ? "bg-white/[0.045] border-white/[0.09]"
+              : "bg-zinc-100/90 border-black/[0.09]",
           className,
         )}
       >
@@ -153,7 +153,7 @@ export const ASRListDividerRow = React.memo(
             )}
           </div>
         ) : (
-          <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
+          <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
             {label}
           </span>
         )}

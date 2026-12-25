@@ -991,6 +991,23 @@ export const MapCoursesView = React.memo(
     );
     const isCircuitOnlyActive = circuitOnly && queuedUpperSet.size > 0;
 
+    const tierSearchTokenByUpper = useMemo(() => {
+      const map = new Map<string, string>();
+      for (const item of courseList) {
+        if (!item || item.isDivider) continue;
+        const upper = (item.name || "").toUpperCase();
+        if (!upper || map.has(upper)) continue;
+        const lvl = getCourseRating(item);
+        if (lvl > 0) {
+          map.set(
+            upper,
+            normalizeForSearch(`lvl ${lvl} ${getCourseTierConfig(lvl).tierName}`),
+          );
+        }
+      }
+      return map;
+    }, [courseList]);
+
     const searchedData = useMemo(() => {
       if (
         isPinnedHydrating &&
@@ -1042,13 +1059,9 @@ export const MapCoursesView = React.memo(
           if (clearedSet.has(upperName)) return false;
         }
         if (searchTerms.length > 0) {
-          const lvl = getCourseRating(item);
-          const tierStr =
-            lvl > 0 ? `lvl ${lvl} ${getCourseTierConfig(lvl).tierName}` : "";
+          const tierToken = tierSearchTokenByUpper.get(upperName) || "";
           const baseKey = item?.searchKey || "";
-          const key = tierStr
-            ? `${baseKey} ${normalizeForSearch(tierStr)}`
-            : baseKey;
+          const key = tierToken ? `${baseKey} ${tierToken}` : baseKey;
           return searchTerms.every((t: string) => key.includes(t));
         }
         return true;
@@ -1088,6 +1101,7 @@ export const MapCoursesView = React.memo(
       dnaFilter,
       isCircuitOnlyActive,
       queuedUpperSet,
+      tierSearchTokenByUpper,
     ]);
 
     const nearestOverallCourse = useMemo(() => {
@@ -1179,6 +1193,30 @@ export const MapCoursesView = React.memo(
 
       return pruneOrphanedDividers(filtered);
     }, [searchedData, visibleBounds, userLocation, sortMode, runKey]);
+
+    const totalRealCoursesCount = useMemo(() => {
+      let count = 0;
+      for (const item of courseList) {
+        if (item && !item.isDivider) count += 1;
+      }
+      return count;
+    }, [courseList]);
+
+    const searchedRealCoursesCount = useMemo(() => {
+      let count = 0;
+      for (const item of searchedData) {
+        if (item && !item.isDivider) count += 1;
+      }
+      return count;
+    }, [searchedData]);
+
+    const visibleRealCoursesCount = useMemo(() => {
+      let count = 0;
+      for (const item of visibleData) {
+        if (item && !item.isDivider) count += 1;
+      }
+      return count;
+    }, [visibleData]);
 
     const handleJumpToNearest = React.useCallback(() => {
       if (!nearestOverallCourse) return;
@@ -1356,15 +1394,7 @@ export const MapCoursesView = React.memo(
       scrollRef: React.RefObject<HTMLDivElement | null>,
       dRef: React.RefObject<ASRDataTableRef | null>,
     ) => {
-      const courseCount = courseList
-        ? courseList.filter((i) => !i.isDivider).length
-        : 0;
-      const visibleRealCoursesCount = visibleData.filter(
-        (i) => i && !i.isDivider,
-      ).length;
-      const searchedRealCoursesCount = searchedData.filter(
-        (i) => i && !i.isDivider,
-      ).length;
+      const courseCount = totalRealCoursesCount;
       const hasPinnedFilter = Boolean(
         pinnedPlayerKey && (clearedSet.size > 0 || pinnedRadar),
       );
@@ -1551,7 +1581,10 @@ export const MapCoursesView = React.memo(
                       <button
                         type="button"
                         onClick={() => mapRef.current?.fitToCourses?.()}
-                        className="min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 inline-flex items-center min-w-0 overflow-hidden text-[10px] font-black uppercase tracking-[0.12em] text-orange-500 hover:underline tabular-nums cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                        className={cn(
+                          "min-h-[44px] sm:min-h-0 -my-2 py-2 sm:my-0 sm:py-0 inline-flex items-center min-w-0 overflow-hidden text-[10px] font-black uppercase tracking-[0.12em] hover:underline tabular-nums cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded",
+                          isDark ? "text-orange-400" : "text-orange-700",
+                        )}
                       >
                         <span className="truncate">
                           0 IN VIEW · FIT {searchedRealCoursesCount}
@@ -1667,7 +1700,12 @@ export const MapCoursesView = React.memo(
                   <button
                     type="button"
                     onClick={() => mapRef.current?.fitToCourses?.()}
-                    className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl border border-orange-500/35 bg-orange-500/12 text-orange-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-orange-500/20 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl border text-[10px] font-mono font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      isDark
+                        ? "border-orange-500/35 bg-orange-500/12 text-orange-400 hover:bg-orange-500/20"
+                        : "border-orange-500/35 bg-orange-50 text-orange-700 hover:bg-orange-100",
+                    )}
                   >
                     0 IN VIEW · FIT {searchedRealCoursesCount}
                     {eventType === "2026" ? ` · ${ACTIVE_SEASON_LABEL}` : ""}
@@ -1813,7 +1851,12 @@ export const MapCoursesView = React.memo(
                           />
                           <span className="truncate">{pinnedDisplayName}</span>
                           {pinnedRadar && !pinnedRadar.isQualified && (
-                            <span className="font-mono text-[10px] text-amber-500 shrink-0">
+                            <span
+                              className={cn(
+                                "font-mono text-[10px] shrink-0",
+                                isDark ? "text-amber-400" : "text-amber-700",
+                              )}
+                            >
                               · {pinnedRadar.currentCourses}/
                               {pinnedRadar.requiredCourses} QUAL
                             </span>
@@ -1831,7 +1874,10 @@ export const MapCoursesView = React.memo(
                                 <button
                                   type="button"
                                   onClick={resetFiltersAndSeason}
-                                  className="text-[10px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+                                  className={cn(
+                                    "text-[10px] font-black uppercase tracking-wider hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded",
+                                    isDark ? "text-orange-400" : "text-orange-700",
+                                  )}
                                 >
                                   Clear {activeFilterCount}×
                                 </button>
@@ -2131,7 +2177,7 @@ export const MapCoursesView = React.memo(
               ref={mapRef}
               isActive={isActive}
               courses={searchedData}
-              totalCourses={courseList.filter((c) => c && !c.isDivider).length}
+              totalCourses={totalRealCoursesCount}
               searchQuery={debouncedSearch}
               filterKey={
                 urlCountry ||
@@ -2241,7 +2287,7 @@ export const MapCoursesView = React.memo(
             >
               <ChevronUp size={15} strokeWidth={2.5} className="text-orange-500" />
               <span>
-                Courses ({searchedData.filter((i) => i && !i.isDivider).length})
+                Courses ({searchedRealCoursesCount})
               </span>
             </button>
           )}

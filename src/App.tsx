@@ -223,7 +223,7 @@ function EntityRouteBackground({
   canonicalTeamType,
 }: {
   theme: "light" | "dark";
-  canonicalMode?: "players" | "setters" | "teams";
+  canonicalMode?: "players" | "setters" | "teams" | "hof";
   canonicalTeamType?: "teams" | "gyms";
 }) {
   const { id } = useParams();
@@ -457,6 +457,8 @@ function MainAppContent({
   const { eventType, setEventType } = useURLState();
   const { navigateToEntity, closeModals, goBackOne, jumpBackSteps, canGoForward, goForwardOne } = useAppNavigation();
 
+  const isPlayingVideoOpen = useAppStore((s) => Boolean(s.playingVideoUrl));
+
   useEffect(() => {
     const bg = theme === "dark" ? "#030303" : "#FAFAFA";
     const fg = theme === "dark" ? "#f4f4f5" : "#18181b";
@@ -466,13 +468,6 @@ function MainAppContent({
     document.documentElement.style.color = fg;
     document.body.style.backgroundColor = bg;
     document.body.style.color = fg;
-
-    const themeColorMeta =
-      document.getElementById("asr-theme-color") ||
-      document.querySelector('meta[name="theme-color"]');
-    if (themeColorMeta) {
-      themeColorMeta.setAttribute("content", bg);
-    }
   }, [theme]);
 
   useEffect(() => {
@@ -588,6 +583,19 @@ function MainAppContent({
     view === "studio" ||
     view === "annotator" ||
     view === "admin";
+
+  useEffect(() => {
+    const effectiveTopChromeBg =
+      theme === "dark" || isVideoLabView || isPlayingVideoOpen
+        ? "#030303"
+        : "#FAFAFA";
+    const themeColorMeta =
+      document.getElementById("asr-theme-color") ||
+      document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute("content", effectiveTopChromeBg);
+    }
+  }, [theme, isVideoLabView, isPlayingVideoOpen]);
 
   const initialHydrationPathRef = useRef(activeLocation.pathname);
   useEffect(() => {
@@ -822,10 +830,10 @@ function MainAppContent({
     return () => window.clearTimeout(idleTimer);
   }, [view, isVideoLabView, isBlockingSubmitOpen, hasVisitedCourses]);
 
-  const [isOverDarkHero, setIsOverDarkHero] = useState(view === "home");
+  const [isOverHero, setIsOverHero] = useState(view === "home");
   useEffect(() => {
     if (view !== "home") {
-      setIsOverDarkHero(false);
+      setIsOverHero(false);
       return;
     }
     const updateHeroOverlap = () => {
@@ -834,7 +842,7 @@ function MainAppContent({
           ? window.innerHeight - 44
           : Math.max(window.innerHeight * 0.82, 500);
       const threshold = Math.max(heroBottom - 72, 220);
-      setIsOverDarkHero(window.scrollY < threshold);
+      setIsOverHero(window.scrollY < threshold);
     };
     updateHeroOverlap();
     window.addEventListener("scroll", updateHeroOverlap, { passive: true });
@@ -971,7 +979,8 @@ function MainAppContent({
               view === "home"
             }
             isTransparent={view === "home"}
-            overDarkHero={view === "home" && isOverDarkHero}
+            overHero={view === "home" && isOverHero}
+            overDarkHero={view === "home" && theme === "dark" && isOverHero}
             activeEntitySlug={activeEntitySlug}
             activeEntityType={activeEntityType}
             activeEntityName={activeEntityName}
@@ -1061,11 +1070,15 @@ function MainAppContent({
                     />
                   }
                 />
-                <Route path="/regions/:id?" element={
-                  <div className="flex-1 flex flex-col asr-fade-in">
-                    <RankingsView theme={theme} />
-                  </div>
-                } />
+                <Route
+                  path="/regions/:id?"
+                  element={
+                    <EntityRouteBackground
+                      theme={theme}
+                      canonicalMode="hof"
+                    />
+                  }
+                />
                 <Route
                   path="/setters/:id?"
                   element={
@@ -1084,7 +1097,7 @@ function MainAppContent({
                 <Route path="/submit" element={<SubmitRouteRedirect />} />
                 <Route path="/lab" element={
                   <div className="flex-1 flex flex-col bg-black text-zinc-100 [color-scheme:dark] min-h-0 z-50 relative asr-fade-in">
-                    <ASRVideoLabView theme={theme} />
+                    <ASRVideoLabView />
                   </div>
                 } />
                 <Route path="/studio" element={<LegacyVideoLabRedirect />} />
@@ -1215,11 +1228,16 @@ function LazyGlobalModals({ theme }: { theme: "light" | "dark" }) {
   return (
     <>
       {playingVideoUrl && (
-        <ModalChunkErrorBoundary title="Video Player" onDismiss={closeVideo}>
+        <ModalChunkErrorBoundary
+          title="Video Player"
+          theme="dark"
+          onDismiss={closeVideo}
+        >
           <React.Suspense
             fallback={
               <ModalChunkLoadingFallback
                 label="Loading Video…"
+                theme="dark"
                 onCancel={closeVideo}
               />
             }

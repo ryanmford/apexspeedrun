@@ -1,5 +1,6 @@
 import express from "express";
 import path from "path";
+import fsSync from "fs";
 import fs from "fs/promises";
 import { fileURLToPath } from "url";
 import {
@@ -14,10 +15,7 @@ import {
   shouldIncludeFrameAncestorsForHost,
   isHttpsForwardedProto,
 } from "./src/lib/server-utils.ts";
-import {
-  injectMetaTags,
-  injectHomeHeroPreload,
-} from "./src/lib/asr-seo.ts";
+import { injectMetaTags } from "./src/lib/asr-seo.ts";
 import {
   OgImageCache,
   OG_IMAGE_CACHE_BUST,
@@ -71,6 +69,20 @@ export function createServerApp(options?: CreateServerAppOptions) {
       : productionCsp;
   };
 
+  const applyProductionIndexHtml = (html: string): string => {
+    cachedIndexHtml = html;
+    const hashes = extractInlineScriptHashes(html);
+    productionCsp = buildProductionCsp(hashes, {
+      uploadPublicOrigin: getConfiguredUploadPublicOrigin(),
+      includeFrameAncestors: false,
+    });
+    productionFrameLockedCsp = buildProductionCsp(hashes, {
+      uploadPublicOrigin: getConfiguredUploadPublicOrigin(),
+      includeFrameAncestors: true,
+    });
+    return html;
+  };
+
   const ensureProductionIndexHtml = (): Promise<string> => {
     if (!isProd) return Promise.resolve("");
     if (cachedIndexHtml) return Promise.resolve(cachedIndexHtml);
@@ -83,19 +95,7 @@ export function createServerApp(options?: CreateServerAppOptions) {
           }
           throw primaryErr;
         })
-        .then((html) => {
-          cachedIndexHtml = html;
-          const hashes = extractInlineScriptHashes(html);
-          productionCsp = buildProductionCsp(hashes, {
-            uploadPublicOrigin: getConfiguredUploadPublicOrigin(),
-            includeFrameAncestors: false,
-          });
-          productionFrameLockedCsp = buildProductionCsp(hashes, {
-            uploadPublicOrigin: getConfiguredUploadPublicOrigin(),
-            includeFrameAncestors: true,
-          });
-          return html;
-        })
+        .then(applyProductionIndexHtml)
         .catch((err) => {
           console.error("Failed to load dist/index.html:", err);
           return "";
@@ -108,7 +108,23 @@ export function createServerApp(options?: CreateServerAppOptions) {
   };
 
   if (isProd) {
-    void ensureProductionIndexHtml();
+    const primaryIndexPath = path.join(distPath, "index.html");
+    try {
+      if (fsSync.existsSync(primaryIndexPath)) {
+        applyProductionIndexHtml(fsSync.readFileSync(primaryIndexPath, "utf-8"));
+      } else if (
+        fallbackTemplatePath &&
+        fsSync.existsSync(fallbackTemplatePath)
+      ) {
+        applyProductionIndexHtml(
+          fsSync.readFileSync(fallbackTemplatePath, "utf-8"),
+        );
+      } else {
+        void ensureProductionIndexHtml();
+      }
+    } catch {
+      void ensureProductionIndexHtml();
+    }
   }
 
   app.use((req, res, next) => {
@@ -249,9 +265,6 @@ export function createServerApp(options?: CreateServerAppOptions) {
           noIndex: Boolean(meta.notFound || meta.noIndex),
           jsonLd: meta.notFound ? null : meta.jsonLd || null,
         });
-        if (req.path === "/") {
-          template = injectHomeHeroPreload(template);
-        }
         return res
           .status(meta.notFound ? 404 : 200)
           .set({ "Content-Type": "text/html", "Cache-Control": "no-cache" })
@@ -314,7 +327,7 @@ export function createServerApp(options?: CreateServerAppOptions) {
             ? `${origin}/api/og.png?path=%2F&v=${OG_IMAGE_CACHE_BUST}`
             : `${origin}/api/og.png?path=${encodeURIComponent(req.path)}${canonQuery ? `&query=${encodeURIComponent(canonQuery)}` : ""}&v=${OG_IMAGE_CACHE_BUST}`;
 
-          let html = injectMetaTags(baseTemplate, {
+          const html = injectMetaTags(baseTemplate, {
             title: meta.title,
             ogTitle: meta.notFound ? "APEX SPEED RUN" : meta.ogTitle,
             description: meta.notFound
@@ -327,9 +340,6 @@ export function createServerApp(options?: CreateServerAppOptions) {
             noIndex: Boolean(meta.notFound || meta.noIndex),
             jsonLd: meta.notFound ? null : meta.jsonLd || null,
           });
-          if (req.path === "/") {
-            html = injectHomeHeroPreload(html);
-          }
           return { html, statusCode: meta.notFound ? 404 : 200 };
         });
 

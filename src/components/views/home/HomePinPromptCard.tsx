@@ -147,14 +147,17 @@ export const HomePinPromptCard = React.memo(
           className={cn(
             "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl border transition-colors",
             isDark
-              ? "bg-zinc-950/80 border-white/[0.08] text-zinc-200"
-              : "bg-white border-black/[0.08] text-zinc-800",
+              ? "bg-[#0a0a0c] border-white/[0.12] text-zinc-200"
+              : "bg-white border-black/[0.12] text-zinc-800",
           )}
         >
           <button
             type="button"
             onClick={() => handleToggleHomeCollapsed(false)}
-            className="flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[10px] font-black uppercase tracking-widest text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+            className={cn(
+              "flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[10px] font-black uppercase tracking-widest hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded",
+              isDark ? "text-orange-400" : "text-orange-700",
+            )}
           >
             <Pin size={12} className="shrink-0" />
             <span className="truncate">PIN YOUR PROFILE</span>
@@ -184,7 +187,10 @@ export const HomePinPromptCard = React.memo(
           <button
             type="button"
             onClick={() => setIsExpanded(true)}
-            className="flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider text-orange-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+            className={cn(
+              "flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] text-left text-[11px] font-black uppercase tracking-wider hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded",
+              isDark ? "text-orange-400" : "text-orange-700",
+            )}
           >
             <Pin size={12} className="shrink-0" />
             <span className="truncate">Pin Player — Unlock LQ Boosts &amp; H2H</span>
@@ -221,13 +227,18 @@ export const HomePinPromptCard = React.memo(
             "relative rounded-2xl border transition-colors",
             compact ? "p-3" : "p-4 sm:p-5",
             isDark
-              ? "bg-zinc-950/80 border-white/[0.08]"
-              : "bg-white border-black/[0.08]",
+              ? "bg-[#0a0a0c] border-white/[0.12]"
+              : "bg-white border-black/[0.12]",
           )}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-orange-500">
+              <div
+                className={cn(
+                  "flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest",
+                  isDark ? "text-orange-400" : "text-orange-700",
+                )}
+              >
                 <Pin size={12} className="shrink-0" />
                 <span>PIN YOUR PROFILE</span>
               </div>
@@ -277,11 +288,17 @@ export const HomePinPromptCard = React.memo(
               className={cn(
                 "flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-xl border transition-colors focus-within:border-orange-500/60",
                 isDark
-                  ? "bg-zinc-900/90 border-white/[0.1]"
-                  : "bg-zinc-50 border-black/[0.1]",
+                  ? "bg-zinc-900/90 border-white/[0.14]"
+                  : "bg-zinc-100/70 border-black/[0.12]",
               )}
             >
-              <Search size={15} className="text-orange-500 shrink-0" />
+              <Search
+                size={15}
+                className={cn(
+                  "shrink-0",
+                  isDark ? "text-orange-400" : "text-orange-600",
+                )}
+              />
               <input
                 type="text"
                 value={query}
@@ -326,8 +343,8 @@ export const HomePinPromptCard = React.memo(
                 className={cn(
                   "mt-2 rounded-xl border overflow-hidden divide-y",
                   isDark
-                    ? "bg-zinc-950 border-white/[0.08] divide-white/[0.06]"
-                    : "bg-white border-black/[0.08] divide-black/[0.06]",
+                    ? "bg-zinc-950 border-white/[0.12] divide-white/[0.08]"
+                    : "bg-white border-black/[0.12] divide-black/[0.08]",
                 )}
               >
                 {matches.map((p) => {
@@ -350,7 +367,7 @@ export const HomePinPromptCard = React.memo(
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {flag && <span className="text-xs shrink-0">{flag}</span>}
-                          <span className="text-xs font-black uppercase tracking-tight truncate group-hover:text-orange-500 transition-colors">
+                          <span className="text-xs font-black uppercase tracking-tight truncate group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors">
                             {p.name}
                           </span>
                         </div>
@@ -423,7 +440,10 @@ export const HomePinPromptCard = React.memo(
                           : "bg-white border-black/[0.1] text-zinc-800 hover:bg-zinc-100",
                       )}
                     >
-                      <Pin size={12} className="text-orange-500" />
+                      <Pin
+                        size={12}
+                        className={isDark ? "text-orange-400" : "text-orange-600"}
+                      />
                       <span>Pin #{1} {topAthlete.name}</span>
                     </button>
                   )}

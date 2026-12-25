@@ -18,6 +18,7 @@ import {
   trackEvent,
 } from "../../lib/asr-utils";
 import { appendEcosystemUtm } from "../../lib/promo-policy";
+import { ASRLogoMark } from "./ASRLogoMark";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
 import { preloadRouteChunk } from "../../lib/route-preload";
@@ -33,6 +34,7 @@ interface ASRHeaderProps {
   hideTabs?: boolean;
   centerSlot?: React.ReactNode;
   isTransparent?: boolean;
+  overHero?: boolean;
   overDarkHero?: boolean;
   activeEntitySlug?: string | null;
   activeEntityType?: string | null;
@@ -56,6 +58,7 @@ export const ASRHeader = React.memo(
     hideTabs,
     centerSlot,
     isTransparent,
+    overHero,
     overDarkHero,
     activeEntitySlug,
     activeEntityType,
@@ -78,7 +81,7 @@ export const ASRHeader = React.memo(
       openSubmitModal(summary.rejected > 0 ? { showReceipts: true } : null);
     };
     const [isNetworkOpen, setIsNetworkOpen] = useState(false);
-    const [internalOverDarkHero, setInternalOverDarkHero] = useState(
+    const [internalOverHero, setInternalOverHero] = useState(
       Boolean(isTransparent),
     );
     const headerRef = useRef<HTMLElement>(null);
@@ -103,21 +106,34 @@ export const ASRHeader = React.memo(
       return () => ro.disconnect();
     }, []);
 
+    const effectiveOverHero =
+      typeof overHero === "boolean"
+        ? overHero
+        : typeof overDarkHero === "boolean"
+          ? overDarkHero
+          : internalOverHero;
     const isOverDarkHero =
-      typeof overDarkHero === "boolean" ? overDarkHero : internalOverDarkHero;
+      typeof overDarkHero === "boolean"
+        ? overDarkHero
+        : Boolean(effectiveOverHero && theme === "dark");
+    const isOverLightHero = Boolean(
+      effectiveOverHero && !isOverDarkHero && theme === "light",
+    );
 
     const shortcutLabel = getSearchShortcutLabel();
 
-    // Fallback scroll tracking if parent does not pass overDarkHero
+    // Fallback scroll tracking if parent does not pass overHero / overDarkHero
     useEffect(() => {
-      if (typeof overDarkHero === "boolean") return;
+      if (typeof overHero === "boolean" || typeof overDarkHero === "boolean") {
+        return;
+      }
       if (!isTransparent) {
-        setInternalOverDarkHero(false);
+        setInternalOverHero(false);
         return;
       }
       const updateHeroOverlap = () => {
         const threshold = Math.max(window.innerHeight - 96, 260);
-        setInternalOverDarkHero(window.scrollY < threshold);
+        setInternalOverHero(window.scrollY < threshold);
       };
       updateHeroOverlap();
       window.addEventListener("scroll", updateHeroOverlap, { passive: true });
@@ -126,7 +142,7 @@ export const ASRHeader = React.memo(
         window.removeEventListener("scroll", updateHeroOverlap);
         window.removeEventListener("resize", updateHeroOverlap);
       };
-    }, [isTransparent, overDarkHero]);
+    }, [isTransparent, overHero, overDarkHero]);
 
     useEffect(() => {
       if (!isNetworkOpen) return;
@@ -245,12 +261,14 @@ export const ASRHeader = React.memo(
             : "transition-[background-color,border-color,box-shadow] duration-200",
           isOverDarkHero
             ? "bg-gradient-to-b from-black/70 via-black/35 to-transparent bg-no-repeat bg-clip-padding border-transparent shadow-none"
-            : cn(
-                "sm:backdrop-blur-md",
-                theme === "dark"
-                  ? "bg-[#030303] sm:bg-zinc-950/90 border-white/[0.06]"
-                  : "bg-[#FAFAFA] sm:bg-white/92 border-black/[0.08]",
-              ),
+            : isOverLightHero
+              ? "bg-gradient-to-b from-[#FAFAFA]/85 via-[#FAFAFA]/45 to-transparent bg-no-repeat bg-clip-padding border-transparent shadow-none"
+              : cn(
+                  "sm:backdrop-blur-md",
+                  theme === "dark"
+                    ? "bg-[#030303] sm:bg-zinc-950/92 border-white/[0.10]"
+                    : "bg-[#FAFAFA] sm:bg-white/94 border-black/[0.10]",
+                ),
         )}
       >
         {/* Primary Top Row */}
@@ -274,7 +292,10 @@ export const ASRHeader = React.memo(
                 useDarkSurface ? "text-white" : "text-zinc-950",
               )}
             >
-              <span className="max-[359px]:hidden w-2.5 h-2.5 rounded-full bg-orange-500 shadow-[0_0_8px_rgba(244,121,47,0.55)] shrink-0" />
+              <ASRLogoMark
+                surfaceTheme={surfaceTheme}
+                className="max-[359px]:hidden w-[16px] h-[12px] sm:w-[20px] sm:h-[15px] -translate-y-[0.5px]"
+              />
               <span className="font-display text-[12px] min-[360px]:text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
                 APEX SPEED RUN
               </span>
@@ -300,12 +321,14 @@ export const ASRHeader = React.memo(
                 isNetworkOpen
                   ? useDarkSurface
                     ? "bg-white/10 text-white"
-                    : "bg-zinc-100 text-zinc-950"
+                    : "bg-black/[0.07] text-zinc-950"
                   : isOverDarkHero
                     ? "text-white/70 hover:text-white hover:bg-white/10"
-                    : theme === "dark"
-                      ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                      : "text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100",
+                    : isOverLightHero
+                      ? "text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.06]"
+                      : theme === "dark"
+                        ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                        : "text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100",
               )}
             >
               <ChevronDown
@@ -356,7 +379,10 @@ export const ASRHeader = React.memo(
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-1 h-4 rounded-full bg-orange-400 shrink-0"
+                      className={cn(
+                        "w-1 h-4 rounded-full shrink-0",
+                        theme === "dark" ? "bg-orange-400" : "bg-orange-600",
+                      )}
                       aria-hidden="true"
                     />
                     <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
@@ -364,7 +390,10 @@ export const ASRHeader = React.memo(
                     </span>
                   </span>
                   <Check
-                    className="w-4 h-4 text-orange-400 shrink-0"
+                    className={cn(
+                      "w-4 h-4 shrink-0",
+                      theme === "dark" ? "text-orange-400" : "text-orange-600",
+                    )}
                     aria-hidden="true"
                   />
                 </button>
@@ -554,9 +583,11 @@ export const ASRHeader = React.memo(
                 "hidden md:inline-flex min-h-[44px] px-3 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap shrink-0",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-orange-400/60"
-                  : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:border-orange-400/35"
-                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:border-orange-500/35",
+                  : isOverLightHero
+                    ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:text-zinc-950 hover:border-orange-500/45"
+                    : theme === "dark"
+                      ? "bg-zinc-900/85 border-white/[0.12] text-zinc-300 hover:text-white hover:border-orange-400/40"
+                      : "bg-white border-black/[0.12] text-zinc-700 hover:text-zinc-950 hover:border-orange-500/40",
               )}
             >
               <Search size={15} strokeWidth={2.5} />
@@ -568,7 +599,7 @@ export const ASRHeader = React.memo(
                   "hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono",
                   useDarkSurface
                     ? "bg-white/15 text-zinc-100"
-                    : "bg-black/5 text-zinc-600",
+                    : "bg-black/[0.06] text-zinc-600",
                 )}
               >
                 {shortcutLabel}
@@ -584,9 +615,11 @@ export const ASRHeader = React.memo(
                 "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 relative",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
-                  : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:text-white hover:bg-zinc-800"
-                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50",
+                  : isOverLightHero
+                    ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:text-zinc-950"
+                    : theme === "dark"
+                      ? "bg-zinc-900/85 border-white/[0.12] text-zinc-200 hover:text-white hover:bg-zinc-800"
+                      : "bg-white border-black/[0.12] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50",
               )}
             >
               <Plus size={18} strokeWidth={2.5} />
@@ -638,6 +671,8 @@ export const ASRHeader = React.memo(
             <PWAInstallButton
               theme={theme}
               surfaceTheme={surfaceTheme}
+              overDarkHero={isOverDarkHero}
+              overLightHero={isOverLightHero}
               compact
             />
 
@@ -649,9 +684,11 @@ export const ASRHeader = React.memo(
                 "w-11 h-11 flex items-center justify-center rounded-xl border transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
-                  : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
-                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50",
+                  : isOverLightHero
+                    ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:text-zinc-950"
+                    : theme === "dark"
+                      ? "bg-zinc-900/85 border-white/[0.12] text-zinc-300 hover:text-white hover:bg-zinc-800"
+                      : "bg-white border-black/[0.12] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50",
               )}
             >
               {theme === "dark" ? (

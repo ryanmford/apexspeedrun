@@ -81,12 +81,19 @@ export const HomeHero = React.memo(
             nextIndex = (parsed + 1) % HERO_VIDEO_ENTRIES.length;
           }
         }
-        sessionStorage.setItem(key, String(nextIndex));
       } catch {
         // safe fallback
       }
       return nextIndex;
     }, []);
+
+    React.useEffect(() => {
+      try {
+        sessionStorage.setItem("asr_hero_video_index", String(initialIdx));
+      } catch {
+        // safe fallback
+      }
+    }, [initialIdx]);
 
     const resolveWorkingSrc = React.useCallback(
       (entry: HeroVideoEntry): string | null => {
@@ -515,16 +522,23 @@ export const HomeHero = React.memo(
         : "YOU VS. THE COURSE. VERIFIED ON VIDEO.";
 
     const posterSrc = activeMedia?.posterSrc || HERO_VIDEO_ENTRIES[0].posterSrc;
+    const isDark = theme === "dark";
 
     return (
       <div
         ref={heroContainerRef}
+        data-hero-theme={theme}
         className={cn(
-          "relative h-[82vh] h-[82dvh] min-h-[500px] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-500 group z-10",
-          theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
+          "relative h-[82vh] h-[82dvh] min-h-[500px] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-end overflow-hidden transition-colors duration-300 group z-10",
+          isDark ? "bg-[#0A0A0A]" : "bg-[#FAFAFA]",
         )}
       >
-        <div className="absolute inset-0 z-0 bg-black">
+        <div
+          className={cn(
+            "absolute inset-0 z-0 transition-colors duration-300",
+            isDark ? "bg-black" : "bg-[#FAFAFA]",
+          )}
+        >
           {!shouldSuppressVideo &&
             videoHydrated &&
             ([0, 1] as const).map((slot) => {
@@ -571,7 +585,11 @@ export const HomeHero = React.memo(
                   className={cn(
                     "absolute inset-0 w-full h-full object-cover transition-opacity ease-out pointer-events-none",
                     // Never use opacity-0 on standby WebKit <video> or iOS throttles frame decode
-                    isActive ? "opacity-80 z-[2]" : "opacity-[0.01] z-[1]",
+                    isActive
+                      ? isDark
+                        ? "opacity-80 z-[2]"
+                        : "opacity-[0.70] contrast-[1.05] saturate-[1.04] z-[2]"
+                      : "opacity-[0.01] z-[1]",
                   )}
                 />
               );
@@ -586,20 +604,46 @@ export const HomeHero = React.memo(
               "absolute inset-0 z-[3] w-full h-full object-cover transition-opacity duration-500 pointer-events-none",
               !shouldSuppressVideo && hasFirstFrame && activeMedia?.src
                 ? "opacity-0"
-                : "opacity-80",
+                : isDark
+                  ? "opacity-80"
+                  : "opacity-[0.70] contrast-[1.05] saturate-[1.04]",
             )}
           />
-          <div className="absolute inset-0 z-[4] bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none" />
-          <div className="absolute inset-0 z-[4] bg-gradient-to-b from-black/75 via-black/25 to-black/85 pointer-events-none" />
+          {isDark ? (
+            <>
+              <div className="absolute inset-0 z-[4] bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none" />
+              <div className="absolute inset-0 z-[4] bg-gradient-to-b from-black/75 via-black/25 to-black/85 pointer-events-none" />
+            </>
+          ) : (
+            <>
+              {/* 3-Zone Asymmetric Daylight Scrim: seamless borderless top header feather -> clear upper-mid athlete action window -> crisp lower headline/ticker wash */}
+              <div className="absolute inset-0 z-[4] bg-[linear-gradient(180deg,rgba(250,250,250,0.78)_0%,rgba(250,250,250,0.26)_18%,rgba(250,250,250,0.16)_44%,rgba(250,250,250,0.84)_70%,rgba(250,250,250,0.98)_100%)] pointer-events-none" />
+              <div className="absolute inset-0 z-[4] bg-[radial-gradient(ellipse_85%_55%_at_50%_78%,rgba(250,250,250,0.82)_0%,rgba(250,250,250,0)_100%)] pointer-events-none" />
+            </>
+          )}
         </div>
 
         {/* Center-Lower Headline, Live Stats & Dual Action CTAs */}
         <div className="relative z-20 w-full max-w-4xl mx-auto px-4 sm:px-5 pb-8 sm:pb-12 md:pb-[72px] flex flex-col items-center text-center gap-4 sm:gap-6 pointer-events-none">
           <div className="flex flex-col items-center gap-2 sm:gap-2.5 w-full">
-            <h1 className="font-display text-4xl xs:text-5xl sm:text-6xl md:text-7xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] max-w-3xl [text-wrap:balance]">
+            <h1
+              className={cn(
+                "font-display text-4xl xs:text-5xl sm:text-6xl md:text-7xl font-black uppercase tracking-tight leading-[0.95] max-w-3xl [text-wrap:balance]",
+                isDark
+                  ? "text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)]"
+                  : "text-zinc-950 drop-shadow-[0_1px_12px_rgba(255,255,255,0.85)]",
+              )}
+            >
               LVL 1-100 SPEED PARKOUR COURSES
             </h1>
-            <p className="font-mono text-[10px] xs:text-[11px] sm:text-xs font-bold uppercase tracking-[0.08em] xs:tracking-[0.12em] sm:tracking-[0.2em] whitespace-nowrap text-zinc-200/90 tabular-nums drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] max-w-full">
+            <p
+              className={cn(
+                "font-mono text-[10px] xs:text-[11px] sm:text-xs font-bold uppercase tracking-[0.08em] xs:tracking-[0.12em] sm:tracking-[0.2em] whitespace-nowrap tabular-nums max-w-full",
+                isDark
+                  ? "text-zinc-200/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]"
+                  : "text-zinc-700",
+              )}
+            >
               {subtitleText}
             </p>
           </div>
@@ -611,7 +655,12 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("courses")}
               onTouchStart={() => preloadRouteChunk("courses")}
               onClick={() => navigate("/courses")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-orange-600/90 hover:bg-orange-500/95 border border-orange-300/25 text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(214,83,23,0.32)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
+              className={cn(
+                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full border text-white text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 cursor-pointer",
+                isDark
+                  ? "bg-orange-600/90 hover:bg-orange-500/95 border-orange-300/25 shadow-[0_10px_28px_rgba(214,83,23,0.32)] focus-visible:ring-offset-black"
+                  : "bg-orange-600 hover:bg-orange-500 border-orange-700/20 shadow-[0_10px_26px_rgba(214,83,23,0.26)] focus-visible:ring-offset-[#FAFAFA]",
+              )}
             >
               <MapPin size={16} strokeWidth={2.5} />
               <span>Explore Map</span>
@@ -623,7 +672,12 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("rankings")}
               onTouchStart={() => preloadRouteChunk("rankings")}
               onClick={() => navigate("/rankings")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
+              className={cn(
+                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full border sm:backdrop-blur-sm text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 cursor-pointer",
+                isDark
+                  ? "bg-black/70 hover:bg-black/85 border-white/25 hover:border-white/40 text-white shadow-xl focus-visible:ring-offset-black"
+                  : "bg-white/92 hover:bg-white border-black/15 hover:border-black/30 text-zinc-950 shadow-[0_8px_24px_rgba(0,0,0,0.08)] focus-visible:ring-offset-[#FAFAFA]",
+              )}
             >
               <Trophy size={16} strokeWidth={2.5} />
               <span>See Stats</span>
@@ -633,7 +687,12 @@ export const HomeHero = React.memo(
           <button
             type="button"
             onClick={onGetStarted}
-            className="pointer-events-auto min-h-[44px] px-3 text-[11px] font-black uppercase tracking-[0.18em] text-zinc-200/85 hover:text-white underline underline-offset-4 decoration-white/40 hover:decoration-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-lg cursor-pointer"
+            className={cn(
+              "pointer-events-auto min-h-[44px] px-3 text-[11px] font-black uppercase tracking-[0.18em] underline underline-offset-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg cursor-pointer",
+              isDark
+                ? "text-zinc-200/85 hover:text-white decoration-white/40 hover:decoration-white"
+                : "text-zinc-700 hover:text-zinc-950 decoration-zinc-400 hover:decoration-zinc-950",
+            )}
           >
             How it works
           </button>

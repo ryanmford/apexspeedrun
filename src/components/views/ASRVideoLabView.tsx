@@ -112,7 +112,7 @@ export function resolveVideoLabToolFromParams(
   return "hub";
 }
 
-export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
+export function ASRVideoLabView() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTool = useMemo(
     () => resolveVideoLabToolFromParams(searchParams),
@@ -319,7 +319,6 @@ export function ASRVideoLabView(props: { theme?: "light" | "dark" }) {
     return (
       <React.Suspense fallback={<VideoLabToolFallback />}>
         <ASRVideoAnnotator
-          theme={props.theme}
           onBackToVideoLabHub={handleBackToHub}
           onSelectVideoLabTool={handleSelectTool}
           initialFile={pendingCheckpointFile}

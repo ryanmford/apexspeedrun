@@ -43,18 +43,34 @@ const adminRefreshRateLimiter = createTokenBucketChecker({
   maxRequests: 25,
 });
 
+function hasValidAdminRefreshToken(req: express.Request): boolean {
+  const expectedToken = String(process.env.ADMIN_REFRESH_TOKEN || "").trim();
+  if (!expectedToken) return false;
+  const authHeader = String(req.headers.authorization || "");
+  const bearer = authHeader.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const providedToken =
+    String(req.headers["x-admin-token"] || "").trim() || bearer;
+  return constantTimeTokenMatch(providedToken, expectedToken);
+}
+
 export function registerDataRoutes(
   app: express.Express,
   deps: { ogCache: OgImageCache },
 ): void {
   const { ogCache } = deps;
 
-  app.get("/api/health", (_req, res) => {
+  app.get("/api/health", (req, res) => {
+    const rawSnapshot = getSnapshotHealth();
+    const isAuthorizedAdmin = hasValidAdminRefreshToken(req);
     res.status(200).json({
       status: "ok",
       service: "apex-speed-run",
       uptimeSec: Math.round(process.uptime()),
-      snapshot: getSnapshotHealth(),
+      snapshot: isAuthorizedAdmin
+        ? rawSnapshot
+        : { ...rawSnapshot, lastDegradedReason: null },
       ogCache: ogCache.stats(),
       entityCache: getEntityCacheStats(),
       ssrHtmlCache: getSsrHtmlCacheStats(),
@@ -94,19 +110,7 @@ export function registerDataRoutes(
       const wantRefresh =
         req.query.refresh === "1" || req.query.refresh === "true";
       if (wantRefresh) {
-        const expectedToken = String(
-          process.env.ADMIN_REFRESH_TOKEN || "",
-        ).trim();
-        if (!expectedToken) {
-          return res.status(403).json({ error: "Forbidden" });
-        }
-        const authHeader = String(req.headers.authorization || "");
-        const bearer = authHeader.toLowerCase().startsWith("bearer ")
-          ? authHeader.slice(7).trim()
-          : "";
-        const providedToken =
-          String(req.headers["x-admin-token"] || "").trim() || bearer;
-        if (!constantTimeTokenMatch(providedToken, expectedToken)) {
+        if (!hasValidAdminRefreshToken(req)) {
           return res.status(403).json({ error: "Forbidden" });
         }
         const rl = adminRefreshRateLimiter.allow(getClientIp(req));

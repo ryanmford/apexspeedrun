@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, RefreshCw, WifiOff, X } from "lucide-react";
+import { cn } from "../../lib/asr-utils";
 import { bumpLazyRetryEpoch } from "../../lib/pwa-reload-guard";
 import { Z_LAYERS } from "../../lib/z-layers";
+import { ThemeContext } from "../../theme-context";
 
 /**
  * Delayed translucent spinner shown only when a lazy modal chunk takes >120ms to load
@@ -10,11 +12,16 @@ import { Z_LAYERS } from "../../lib/z-layers";
  */
 export function ModalChunkLoadingFallback({
   label = "Loading…",
+  theme,
   onCancel,
 }: {
   label?: string;
+  theme?: "light" | "dark";
   onCancel?: () => void;
 }) {
+  const ctxTheme = useContext(ThemeContext);
+  const resolvedTheme = theme || ctxTheme || "dark";
+  const isDark = resolvedTheme === "dark";
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -28,14 +35,30 @@ export function ModalChunkLoadingFallback({
     <div
       role="status"
       aria-live="polite"
-      className={`fixed inset-0 ${Z_LAYERS.MODAL_SHELL} flex items-center justify-center bg-black/60 p-4`}
+      className={cn(
+        "fixed inset-0 flex items-center justify-center p-4",
+        Z_LAYERS.MODAL_SHELL,
+        isDark ? "bg-black/60" : "bg-black/40",
+      )}
       onClick={() => onCancel?.()}
     >
       <div
-        className="flex items-center gap-3 rounded-2xl border border-white/15 bg-zinc-950 px-4 py-3 text-zinc-100 shadow-2xl"
+        data-modal-chunk-theme={resolvedTheme}
+        className={cn(
+          "flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-2xl",
+          isDark
+            ? "border-white/15 bg-zinc-950 text-zinc-100"
+            : "border-black/[0.12] bg-white text-zinc-900",
+        )}
         onClick={(e) => e.stopPropagation()}
       >
-        <Loader2 size={18} className="animate-spin text-orange-500 shrink-0" />
+        <Loader2
+          size={18}
+          className={cn(
+            "animate-spin shrink-0",
+            isDark ? "text-orange-400" : "text-orange-600",
+          )}
+        />
         <span className="font-mono text-xs font-bold uppercase tracking-wider">
           {label}
         </span>
@@ -44,7 +67,12 @@ export function ModalChunkLoadingFallback({
             type="button"
             onClick={onCancel}
             aria-label="Cancel loading"
-            className="ml-1 min-w-[44px] min-h-[44px] -my-2 -mr-2 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className={cn(
+              "ml-1 min-w-[44px] min-h-[44px] -my-2 -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer",
+              isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+            )}
           >
             <X size={15} />
           </button>
@@ -58,6 +86,7 @@ export function ModalChunkLoadingFallback({
 interface ModalChunkErrorBoundaryProps {
   children: React.ReactNode;
   title?: string;
+  theme?: "light" | "dark";
   onDismiss: () => void;
 }
 
@@ -75,6 +104,9 @@ export class ModalChunkErrorBoundary extends React.Component<
   ModalChunkErrorBoundaryProps,
   ModalChunkErrorBoundaryState
 > {
+  public static contextType = ThemeContext;
+  declare context: React.ContextType<typeof ThemeContext>;
+
   public state: ModalChunkErrorBoundaryState = {
     hasError: false,
     retryNonce: 0,
@@ -106,6 +138,8 @@ export class ModalChunkErrorBoundary extends React.Component<
     }
 
     if (typeof document === "undefined") return null;
+    const resolvedTheme = this.props.theme || this.context || "dark";
+    const isDark = resolvedTheme === "dark";
     const isOffline =
       typeof navigator !== "undefined" && navigator.onLine === false;
 
@@ -114,23 +148,45 @@ export class ModalChunkErrorBoundary extends React.Component<
         role="alertdialog"
         aria-modal="true"
         aria-label={this.props.title || "Could not load view"}
-        className={`fixed inset-0 ${Z_LAYERS.MODAL_SHELL} flex items-center justify-center bg-black/75 p-4`}
+        className={cn(
+          "fixed inset-0 flex items-center justify-center p-4",
+          Z_LAYERS.MODAL_SHELL,
+          isDark ? "bg-black/75" : "bg-black/50",
+        )}
         onClick={this.props.onDismiss}
       >
         <div
-          className="w-full max-w-sm rounded-2xl border border-white/15 bg-zinc-950 p-5 text-zinc-100 shadow-2xl space-y-4"
+          data-modal-chunk-theme={resolvedTheme}
+          className={cn(
+            "w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4",
+            isDark
+              ? "border-white/15 bg-zinc-950 text-zinc-100"
+              : "border-black/[0.12] bg-white text-zinc-900",
+          )}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <div
+                className={cn(
+                  "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
+                  isDark
+                    ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                    : "bg-amber-50 border-amber-300 text-amber-700",
+                )}
+              >
                 <WifiOff size={18} />
               </div>
               <div>
                 <h3 className="font-display text-base font-black uppercase tracking-tight">
                   {isOffline ? "You’re Offline" : "Connection Interrupted"}
                 </h3>
-                <p className="text-xs text-zinc-400 leading-snug mt-0.5">
+                <p
+                  className={cn(
+                    "text-xs leading-snug mt-0.5",
+                    isDark ? "text-zinc-400" : "text-zinc-600",
+                  )}
+                >
                   {isOffline
                     ? "Reconnect to load this panel. Your current view is still intact."
                     : "Could not load this panel over your current connection."}
@@ -141,7 +197,12 @@ export class ModalChunkErrorBoundary extends React.Component<
               type="button"
               onClick={this.props.onDismiss}
               aria-label="Close dialog"
-              className="min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className={cn(
+                "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center transition-colors cursor-pointer",
+                isDark
+                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                  : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+              )}
             >
               <X size={16} />
             </button>
@@ -151,7 +212,12 @@ export class ModalChunkErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.props.onDismiss}
-              className="min-h-[44px] px-4 rounded-xl border border-white/15 bg-zinc-900 hover:bg-zinc-800 font-mono text-xs font-bold uppercase tracking-wider text-zinc-200 transition-colors cursor-pointer"
+              className={cn(
+                "min-h-[44px] px-4 rounded-xl border font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer",
+                isDark
+                  ? "border-white/15 bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
+                  : "border-black/15 bg-zinc-100 hover:bg-zinc-200 text-zinc-800",
+              )}
             >
               Close
             </button>

@@ -34,8 +34,8 @@ export const InspectorDisclosure: React.FC<InspectorDisclosureProps> = ({
       className={cn(
         "w-full rounded-2xl border overflow-hidden transition-colors",
         isDark
-          ? "bg-zinc-950/70 border-white/[0.08]"
-          : "bg-zinc-50/80 border-black/[0.08]",
+          ? "bg-zinc-900/50 border-white/[0.11]"
+          : "bg-zinc-100/65 border-black/[0.11]",
       )}
     >
       <button
@@ -93,7 +93,7 @@ export const InspectorDisclosure: React.FC<InspectorDisclosureProps> = ({
         <div
           className={cn(
             "px-3.5 pb-3.5 pt-2.5 border-t asr-fade-in",
-            isDark ? "border-white/[0.06]" : "border-black/[0.06]",
+            isDark ? "border-white/[0.09]" : "border-black/[0.09]",
           )}
         >
           {children}

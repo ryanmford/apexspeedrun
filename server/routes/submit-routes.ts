@@ -45,7 +45,7 @@ import {
 
 const submitIpRateLimiter = createTokenBucketChecker({
   windowMs: 10 * 60_000,
-  maxRequests: 30,
+  maxRequests: 12,
 });
 const submitActorRateLimiter = createTokenBucketChecker({
   windowMs: 10 * 60_000,

@@ -318,8 +318,8 @@ export const ASRBaseModal = React.memo(
           className={cn(
             "relative flex-1 sm:flex-none flex flex-col w-full asr-h-screen sm:h-[86vh] sm:max-h-[840px] sm:max-w-[520px] mx-auto sm:rounded-2xl overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
             isDark
-              ? "bg-[#030303] text-zinc-100 sm:ring-white/[0.08]"
-              : "bg-white text-zinc-900 sm:ring-black/[0.08]",
+              ? "bg-[#030303] text-zinc-100 sm:ring-white/[0.12]"
+              : "bg-white text-zinc-900 sm:ring-black/[0.12]",
           )}
         >
           {/* Mobile Swipe Handle + Sticky Modal Header */}
@@ -329,8 +329,8 @@ export const ASRBaseModal = React.memo(
             className={cn(
               "sticky top-0 z-50 px-3 sm:px-4 pb-2.5 flex flex-col border-b sm:backdrop-blur-sm pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 transition-shadow duration-200 max-sm:touch-none",
               isDark
-                ? "bg-[#030303]/95 sm:bg-zinc-950/90 border-white/[0.08]"
-                : "bg-white/95 sm:bg-white/90 border-black/[0.08]",
+                ? "bg-[#030303]/95 sm:bg-zinc-950/90 border-white/[0.10]"
+                : "bg-white/95 sm:bg-white/90 border-black/[0.10]",
               isScrolled &&
                 (isDark
                   ? "shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
@@ -723,8 +723,8 @@ export const ASRBaseModal = React.memo(
               className={cn(
                 "p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] border-t shrink-0",
                 isDark
-                  ? "bg-zinc-950/60 border-white/[0.08]"
-                  : "bg-zinc-50/80 border-black/[0.08]",
+                  ? "bg-zinc-950/60 border-white/[0.10]"
+                  : "bg-zinc-100/70 border-black/[0.10]",
               )}
             >
               {footer}

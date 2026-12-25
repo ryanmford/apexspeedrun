@@ -92,8 +92,8 @@ export const ASRSearchInput = React.memo(
             "relative flex items-center h-11 sm:h-11 border transition-colors duration-150 overflow-hidden",
             radiusClass,
             isDark
-              ? "bg-zinc-950/90 border-white/[0.1] focus-within:border-orange-500/60 focus-within:bg-zinc-950"
-              : "bg-white border-black/[0.1] focus-within:border-orange-500/60 focus-within:bg-white",
+              ? "bg-zinc-950/90 border-white/[0.14] focus-within:border-orange-500/60 focus-within:bg-zinc-950"
+              : "bg-white border-black/[0.14] focus-within:border-orange-500/60 focus-within:bg-white",
             variant === "docked" &&
               "border-x-0 border-t-0 bg-transparent dark:bg-transparent focus-within:bg-transparent",
           )}

@@ -400,6 +400,10 @@ describe("SEO meta injection & Schema.org JSON-LD helpers", () => {
     });
     expect(webApp["@type"]).toBe("WebApplication");
     expect(webApp.url).toBe("https://apexspeedrun.com/");
+    expect(webApp.image).toBe("https://apexspeedrun.com/apexspeedrun.png");
+    expect((webApp.publisher as { logo?: string })?.logo).toBe(
+      "https://apexspeedrun.com/apexspeedrun.png",
+    );
 
     const course = buildCourseJsonLd("https://apexspeedrun.com", {
       name: "Tivoli",
@@ -1065,18 +1069,33 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       expect(fs.statSync(fullPath).size).toBeGreaterThan(1000);
     }
 
-    const expectedIcons = [
-      "pwa-192x192.png",
-      "pwa-512x512.png",
-      "pwa-maskable-512x512.png",
-      "apple-touch-icon.png",
-      "favicon-32x32.png",
+    const expectedPngIcons: Array<[string, number]> = [
+      ["apexspeedrun.png", 512],
+      ["pwa-192x192.png", 192],
+      ["pwa-512x512.png", 512],
+      ["pwa-maskable-512x512.png", 512],
+      ["apple-touch-icon.png", 180],
+      ["favicon-32x32.png", 32],
+      ["favicon-16x16.png", 16],
     ];
-    for (const iconFile of expectedIcons) {
+    for (const [iconFile, dim] of expectedPngIcons) {
       const fullPath = path.join(root, "public", iconFile);
       expect(fs.existsSync(fullPath)).toBe(true);
-      expect(fs.statSync(fullPath).size).toBeGreaterThan(200);
+      const buf = fs.readFileSync(fullPath);
+      expect(buf.length).toBeGreaterThan(200);
+      expect(buf.readUInt32BE(16)).toBe(dim);
+      expect(buf.readUInt32BE(20)).toBe(dim);
+      // Enforce 8-bit RGBA color (colorType === 6), never 8-bit grayscale (0)
+      expect(buf[24]).toBe(8);
+      expect(buf[25]).toBe(6);
     }
+
+    const icoPath = path.join(root, "public", "favicon.ico");
+    expect(fs.existsSync(icoPath)).toBe(true);
+    const icoBuf = fs.readFileSync(icoPath);
+    expect(icoBuf.readUInt16LE(0)).toBe(0);
+    expect(icoBuf.readUInt16LE(2)).toBe(1);
+    expect(icoBuf.readUInt16LE(4)).toBe(2);
 
     const csp = buildProductionCsp([]);
     expect(csp).not.toContain("fonts.googleapis.com");

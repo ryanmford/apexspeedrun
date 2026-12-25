@@ -59,6 +59,16 @@ export function isInsideStatPopout(target: EventTarget | null): boolean {
   );
 }
 
+export function shouldFlipPopoutUpward(
+  anchorEl: HTMLElement | null,
+  estimatedHeight = 140,
+): boolean {
+  if (!anchorEl || typeof window === "undefined") return false;
+  const rect = anchorEl.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  return spaceBelow < estimatedHeight && rect.top > spaceBelow;
+}
+
 export const StatHintPopout = React.memo(
   ({
     id,
@@ -205,7 +215,12 @@ export const StatHintPopout = React.memo(
             : "bg-white border-black/15 text-zinc-800",
         )}
       >
-        <div className="text-[10px] font-black uppercase tracking-wider text-orange-500 leading-tight">
+        <div
+          className={cn(
+            "text-[10px] font-black uppercase tracking-wider leading-tight",
+            isDark ? "text-orange-400" : "text-orange-700",
+          )}
+        >
           {title}
         </div>
         <div
@@ -235,33 +250,33 @@ export const StatHintPopout = React.memo(
   },
 );
 
-function shouldFlipPopoutUpward(el: HTMLElement | null): boolean {
-  if (!el || typeof window === "undefined") return false;
-  const rect = el.getBoundingClientRect();
-  return window.innerHeight - rect.bottom < 145 && rect.top > 155;
-}
-
 export const CompactKpiStrip = React.memo(
   ({
     items,
     theme,
     className,
     statContext,
+    interactiveHints = true,
   }: {
     items: KpiStripItem[];
     theme: "light" | "dark";
     className?: string;
     statContext?: StatContext;
+    interactiveHints?: boolean;
   }) => {
     const [pinnedKey, setPinnedKey] = useState<string | null>(null);
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
-    const [openUpward, setOpenUpward] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
+    const cellRefs = useRef<Record<string, HTMLElement | null>>({});
+    const activeAnchorRef = useRef<HTMLElement | null>(null);
     const isDark = theme === "dark";
 
     const enrichedItems = useMemo(
       () =>
         items.map((item) => {
+          if (!interactiveHints) {
+            return { ...item, hint: undefined, hintTitle: undefined };
+          }
           if (item.hint) return item;
           const def = resolveStatDefinition(item.label, statContext);
           if (!def) return item;
@@ -271,14 +286,17 @@ export const CompactKpiStrip = React.memo(
             hint: def.description,
           };
         }),
-      [items, statContext],
+      [items, statContext, interactiveHints],
     );
 
-    const activeKey = pinnedKey ?? hoveredKey;
+    const activeKey = interactiveHints ? (pinnedKey ?? hoveredKey) : null;
     const activeIndex = activeKey
       ? enrichedItems.findIndex((i) => i.label === activeKey && Boolean(i.hint))
       : -1;
     const activeItem = activeIndex >= 0 ? enrichedItems[activeIndex] : null;
+    activeAnchorRef.current = activeItem
+      ? (cellRefs.current[activeItem.label] ?? rootRef.current)
+      : null;
 
     useEffect(() => {
       if (!pinnedKey) return;
@@ -304,13 +322,6 @@ export const CompactKpiStrip = React.memo(
       };
     }, [pinnedKey]);
 
-    const popoutAlign: "left" | "center" | "right" =
-      activeIndex <= 0
-        ? "left"
-        : activeIndex >= items.length - 1
-          ? "right"
-          : "center";
-
     return (
       <div
         ref={rootRef}
@@ -330,8 +341,8 @@ export const CompactKpiStrip = React.memo(
                 ? "grid-cols-3"
                 : "grid-cols-4",
             isDark
-              ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
-              : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
+              ? "bg-zinc-900/55 border-white/[0.11] divide-white/[0.09]"
+              : "bg-zinc-100/70 border-black/[0.11] divide-black/[0.09]",
           )}
         >
           {enrichedItems.map((item) => {
@@ -354,7 +365,9 @@ export const CompactKpiStrip = React.memo(
                       : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.08em] sm:tracking-[0.14em] leading-none",
                     "block truncate max-w-full transition-colors",
                     item.active
-                      ? "text-orange-500"
+                      ? isDark
+                        ? "text-orange-400"
+                        : "text-orange-700"
                       : hasAction
                         ? isDark
                           ? "text-zinc-400 group-hover:text-zinc-200 underline decoration-zinc-700 underline-offset-4"
@@ -394,6 +407,9 @@ export const CompactKpiStrip = React.memo(
               return (
                 <button
                   key={item.label}
+                  ref={(el) => {
+                    cellRefs.current[item.label] = el;
+                  }}
                   type="button"
                   aria-label={
                     isEmojiOnly && item.hintTitle
@@ -402,7 +418,6 @@ export const CompactKpiStrip = React.memo(
                   }
                   onPointerEnter={(e) => {
                     if (e.pointerType === "mouse" && hasHint) {
-                      setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
                       setHoveredKey(item.label);
                     }
                   }}
@@ -416,7 +431,6 @@ export const CompactKpiStrip = React.memo(
                   onClick={() => {
                     if (item.onClick) {
                       if (item.active && hasHint) {
-                        setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
                         setPinnedKey((prev) =>
                           prev === item.label ? null : item.label,
                         );
@@ -425,7 +439,6 @@ export const CompactKpiStrip = React.memo(
                         item.onClick();
                       }
                     } else if (hasHint) {
-                      setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
                       setPinnedKey((prev) =>
                         prev === item.label ? null : item.label,
                       );
@@ -452,6 +465,9 @@ export const CompactKpiStrip = React.memo(
             return (
               <div
                 key={item.label}
+                ref={(el) => {
+                  cellRefs.current[item.label] = el;
+                }}
                 className="relative min-w-0 flex flex-col items-center justify-center py-3 px-1 sm:px-2 min-h-[58px]"
               >
                 {inner}
@@ -465,8 +481,8 @@ export const CompactKpiStrip = React.memo(
             title={activeItem.hintTitle || activeItem.label}
             description={activeItem.hint}
             theme={theme}
-            align={popoutAlign}
-            openUpward={openUpward}
+            align="center"
+            anchorRef={activeAnchorRef}
             interactive={Boolean(pinnedKey)}
             onDismiss={() => {
               setPinnedKey(null);
@@ -514,10 +530,10 @@ const PROMO_ACCENT_STYLES: Record<
   { badge: string; hoverDark: string; hoverLight: string; ctaText: string }
 > = {
   orange: {
-    badge: "bg-orange-500/12 text-orange-500",
+    badge: "bg-orange-500/12 text-orange-700 dark:text-orange-400",
     hoverDark: "hover:border-orange-500/35 hover:bg-orange-500/[0.05]",
     hoverLight: "hover:border-orange-500/40 hover:bg-orange-50/60",
-    ctaText: "text-orange-500",
+    ctaText: "text-orange-700 dark:text-orange-400",
   },
   blue: {
     badge: "bg-[#3b82f6]/12 text-[#1d4ed8] dark:text-[#60a5fa]",
@@ -526,22 +542,22 @@ const PROMO_ACCENT_STYLES: Record<
     ctaText: "text-[#1d4ed8] dark:text-[#60a5fa]",
   },
   emerald: {
-    badge: "bg-emerald-500/12 text-emerald-500",
+    badge: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
     hoverDark: "hover:border-emerald-500/35 hover:bg-emerald-500/[0.05]",
     hoverLight: "hover:border-emerald-500/40 hover:bg-emerald-50/60",
-    ctaText: "text-emerald-500",
+    ctaText: "text-emerald-700 dark:text-emerald-400",
   },
   amber: {
-    badge: "bg-amber-500/12 text-amber-500",
+    badge: "bg-amber-500/12 text-amber-700 dark:text-amber-400",
     hoverDark: "hover:border-amber-500/35 hover:bg-amber-500/[0.05]",
     hoverLight: "hover:border-amber-500/40 hover:bg-amber-50/60",
-    ctaText: "text-amber-500",
+    ctaText: "text-amber-700 dark:text-amber-400",
   },
   zinc: {
-    badge: "bg-zinc-500/12 text-zinc-500 dark:text-zinc-300",
+    badge: "bg-zinc-500/12 text-zinc-700 dark:text-zinc-300",
     hoverDark: "hover:border-white/20 hover:bg-white/[0.03]",
     hoverLight: "hover:border-black/20 hover:bg-zinc-100/70",
-    ctaText: "text-zinc-500 dark:text-zinc-300",
+    ctaText: "text-zinc-700 dark:text-zinc-300",
   },
 };
 
@@ -594,7 +610,12 @@ export const AdoptCourseStrip = React.memo(
             · Put your brand on this line
           </span>
         </div>
-        <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 inline-flex items-center gap-1 shrink-0">
+        <span
+          className={cn(
+            "text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0",
+            isDark ? "text-amber-400" : "text-amber-700",
+          )}
+        >
           <span>Inquire</span>
           <ArrowUpRight size={13} />
         </span>
@@ -679,8 +700,8 @@ const CompactPromoFooterInner = React.memo(
     const baseClasses = cn(
       "w-full min-h-[52px] px-3.5 py-3 rounded-xl border flex items-center justify-between gap-3 transition-colors group text-left outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
       isDark
-        ? cn("bg-zinc-950/70 border-white/[0.08]", accent.hoverDark)
-        : cn("bg-zinc-50 border-black/[0.08]", accent.hoverLight),
+        ? cn("bg-[#0a0a0c] border-white/[0.11]", accent.hoverDark)
+        : cn("bg-zinc-100/70 border-black/[0.11]", accent.hoverLight),
       className,
     );
 
@@ -888,10 +909,10 @@ export function InspectorSegmentedControl<T extends string>({
           : isBrand
             ? isDark
               ? "bg-zinc-950/90 border-white/[0.12]"
-              : "bg-zinc-100 border-black/[0.10]"
+              : "bg-zinc-200/70 border-black/[0.11]"
             : isDark
-              ? "bg-zinc-900 border-white/[0.08]"
-              : "bg-zinc-100 border-black/[0.08]",
+              ? "bg-zinc-900 border-white/[0.11]"
+              : "bg-zinc-200/70 border-black/[0.11]",
         className,
       )}
     >
@@ -1187,8 +1208,8 @@ export const InspectorSpecGrid = React.memo(
         className={cn(
           "rounded-2xl border",
           isDark
-            ? "bg-zinc-950/70 border-white/[0.08]"
-            : "bg-zinc-50/80 border-black/[0.08]",
+            ? "bg-zinc-900/55 border-white/[0.11]"
+            : "bg-zinc-100/65 border-black/[0.11]",
           className,
         )}
       >
@@ -1221,12 +1242,12 @@ export const InspectorSpecGrid = React.memo(
                 isLeftCol &&
                   !isOrphanLast &&
                   (isDark
-                    ? "border-r border-white/[0.06]"
-                    : "border-r border-black/[0.06]"),
+                    ? "border-r border-white/[0.09]"
+                    : "border-r border-black/[0.09]"),
                 (!isLastRow || wide.length > 0) &&
                   (isDark
-                    ? "border-b border-white/[0.06]"
-                    : "border-b border-black/[0.06]"),
+                    ? "border-b border-white/[0.09]"
+                    : "border-b border-black/[0.09]"),
               );
 
               if (item.hint) {
@@ -1335,7 +1356,7 @@ export const InspectorSpecGrid = React.memo(
           <div
             className={cn(
               "divide-y",
-              isDark ? "divide-white/[0.06]" : "divide-black/[0.06]",
+              isDark ? "divide-white/[0.09]" : "divide-black/[0.09]",
             )}
           >
             {wide.map((item, idx) => {
@@ -1546,8 +1567,8 @@ export function InspectorSortMenu<T extends string>({
           "inline-flex items-center border overflow-hidden",
           isSmall ? "rounded-lg" : "rounded-xl",
           isDark
-            ? "bg-zinc-900 border-white/[0.08]"
-            : "bg-zinc-100 border-black/[0.08]",
+            ? "bg-zinc-900 border-white/[0.11]"
+            : "bg-zinc-200/70 border-black/[0.11]",
         )}
       >
         <button
@@ -1593,8 +1614,8 @@ export function InspectorSortMenu<T extends string>({
               : "min-w-[36px] sm:min-w-[34px] min-h-[44px] sm:min-h-[36px]",
             "flex items-center justify-center border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500",
             isDark
-              ? "border-white/[0.08] text-zinc-300 hover:bg-white/[0.06]"
-              : "border-black/[0.08] text-zinc-700 hover:bg-black/[0.05]",
+              ? "border-white/[0.10] text-zinc-300 hover:bg-white/[0.06]"
+              : "border-black/[0.10] text-zinc-700 hover:bg-black/[0.05]",
           )}
         >
           {direction === "asc" ? (

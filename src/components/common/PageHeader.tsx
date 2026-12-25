@@ -24,8 +24,8 @@ export const PageHeader = ({ title, theme, children }: PageHeaderProps) => {
             className={cn(
               "w-full border-b transition-colors px-3 sm:px-4 py-2.5 sm:py-3 sm:backdrop-blur-md",
               isDark
-                ? "border-white/[0.06] bg-[#030303]/95 sm:bg-[#030303]/88"
-                : "border-black/[0.06] bg-[#FAFAFA]/95 sm:bg-[#FAFAFA]/88",
+                ? "border-white/[0.10] bg-[#030303]/95 sm:bg-[#030303]/88"
+                : "border-black/[0.10] bg-[#FAFAFA]/95 sm:bg-[#FAFAFA]/88",
             )}
           >
             <div className="w-full max-w-5xl mx-auto flex flex-col gap-2">

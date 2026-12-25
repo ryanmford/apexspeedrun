@@ -1,5 +1,5 @@
 import React, { useContext } from "react";
-import { cn } from "../../lib/asr-utils";
+import { cn, isSafeHttpUrl } from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { ASRListItem } from "../ASRListItems";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -170,8 +170,8 @@ const MemoizedVirtualRow = React.memo(
           "w-full",
           !isLast &&
             (isDark
-              ? "border-b border-white/[0.06]"
-              : "border-b border-black/[0.06]"),
+              ? "border-b border-white/[0.08]"
+              : "border-b border-black/[0.08]"),
         )}
       >
         <ASRListItem
@@ -184,7 +184,12 @@ const MemoizedVirtualRow = React.memo(
           flag={item.region || item.flag || item.country}
           stats={stats}
           statsLayout="columns"
-          videoUrl={item.videoUrl || item.demoVideo}
+          videoUrl={(() => {
+            const raw = item.videoUrl || item.demoVideo;
+            return isSafeHttpUrl(raw as string | undefined)
+              ? String(raw).trim()
+              : undefined;
+          })()}
           videoTitle={String(item.displayName || item.name || "").trim() || undefined}
           videoQueue={videoQueue}
           videoVariant={videoVariant}
@@ -303,11 +308,13 @@ export const ASRDataTable = React.memo(
       const tableVideoQueue = React.useMemo(() => {
         if (!showVideoColumn || !data || data.length === 0) return undefined;
         const queue: { url: string; title?: string | null }[] = [];
+        const seen = new Set<string>();
         for (const raw of data) {
           const item = raw as VirtualTableRowItem;
           if (!item || item.isDivider) continue;
           const url = String(item.videoUrl || item.demoVideo || "").trim();
-          if (!url) continue;
+          if (!url || !isSafeHttpUrl(url) || seen.has(url)) continue;
+          seen.add(url);
           queue.push({
             url,
             title: String(item.displayName || item.name || "Video").trim(),
@@ -597,17 +604,17 @@ export const ASRDataTable = React.memo(
         <div
           ref={headerRowRef}
           className={cn(
-            "z-20 rounded-t-2xl flex items-center text-[10px] font-black uppercase tracking-[0.14em] select-none text-zinc-500 border-b",
+            "z-20 rounded-t-2xl flex items-center text-[10px] font-black uppercase tracking-[0.14em] select-none text-zinc-600 dark:text-zinc-400 border-b",
             isWindowScrolledRankings
               ? "sticky top-[var(--asr-header-h,56px)]"
               : "relative",
             isWindowScrolledRankings
               ? isDark
-                ? "bg-[#0a0a0a] border-white/[0.08]"
-                : "bg-zinc-50 border-black/[0.08]"
+                ? "bg-[#101013] border-white/[0.11]"
+                : "bg-zinc-100/95 border-black/[0.10]"
               : isDark
-                ? "bg-white/[0.02] border-white/[0.06]"
-                : "bg-zinc-50/90 border-black/[0.06]",
+                ? "bg-white/[0.035] border-white/[0.09]"
+                : "bg-zinc-100/80 border-black/[0.09]",
             hasHeaderControl
               ? "px-3 sm:px-4 py-1 sm:py-1.5"
               : isCompact

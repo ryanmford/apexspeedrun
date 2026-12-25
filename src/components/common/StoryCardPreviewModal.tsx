@@ -287,7 +287,12 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
           1080 × 1920 PNG · Ready for Stories
         </p>
         {showLongPressHint && (
-          <p className="mt-1 text-[11px] font-medium text-center text-orange-500/90">
+          <p
+            className={cn(
+              "mt-1 text-[11px] font-medium text-center",
+              theme === "dark" ? "text-orange-400" : "text-orange-700",
+            )}
+          >
             In-app browser? Long-press the card above to save directly to Photos.
           </p>
         )}
