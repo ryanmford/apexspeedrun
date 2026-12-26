@@ -295,6 +295,7 @@ export function getSnapshotHealth() {
     courses: cachedBundle?.state.masterCourseList?.length ?? 0,
     etag: cachedBundle?.etag ?? null,
     directoryEtag: cachedBundle?.directoryEtag ?? null,
+    degraded: Boolean(lastDegradedReason),
     degradedFallbacks,
     lastDegradedReason,
     lastUpdated: cachedBundle

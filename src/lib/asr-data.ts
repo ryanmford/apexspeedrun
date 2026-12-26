@@ -450,6 +450,21 @@ export const processSettersData = (csv: string): SetterProfile[] => {
     .filter((s): s is SetterProfile => s !== null);
 };
 
+export function shouldPromoteDisplayName(
+  currentName: string | undefined | null,
+  candidateName: string | undefined | null,
+): boolean {
+  const next = String(candidateName || "").trim();
+  if (!next) return false;
+  const curr = String(currentName || "").trim();
+  if (!curr) return true;
+  const currHasSpace = /\s/.test(curr);
+  const nextHasSpace = /\s/.test(next);
+  if (!currHasSpace && nextHasSpace) return true;
+  if (currHasSpace && !nextHasSpace) return false;
+  return next.length > curr.length;
+}
+
 export const processLiveFeedData = (
   csv: string,
   athleteMetadata: Record<string, PlayerProfile> = {},
@@ -649,8 +664,9 @@ export const processLiveFeedData = (
           countryName: "",
           searchKey: normalizeForSearch(pName),
         };
-      } else if (pName.length > (athleteMetadata[pKey].name || "").length) {
+      } else if (shouldPromoteDisplayName(athleteMetadata[pKey].name, pName)) {
         athleteMetadata[pKey].name = pName;
+        athleteMetadata[pKey].searchKey = normalizeForSearch(pName);
         athleteDisplayNameMap[pKey] = pName;
       }
 
@@ -743,6 +759,22 @@ export const processLiveFeedData = (
         season26CourseLeaderboards[pGender][normC][pKey] = numericValue;
       }
     }
+  });
+
+  // Back-propagate canonical promoted display names onto display-name map & earlier run history rows
+  Object.keys(athleteMetadata).forEach((pKey) => {
+    const canonical = athleteMetadata[pKey]?.name;
+    if (canonical && !isPlaceholderPlayer(canonical)) {
+      athleteDisplayNameMap[pKey] = canonical;
+    }
+  });
+  Object.values(courseRunsHistory).forEach((entries) => {
+    entries.forEach((entry) => {
+      const canonical = entry.pKey ? athleteMetadata[entry.pKey]?.name : undefined;
+      if (canonical && !isPlaceholderPlayer(canonical)) {
+        entry.athlete = canonical;
+      }
+    });
   });
 
   const buildPerfs = (
@@ -873,7 +905,7 @@ export const processLiveFeedData = (
 
     return {
       id: `feed-${i}`,
-      name: pName,
+      name: athleteMeta?.name || pName,
       athlete: athleteMeta,
       courseName,
       course: { ...(courseSetMap[normC] || {}), name: courseName },

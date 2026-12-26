@@ -14,7 +14,6 @@ import {
   buildSisterAppUrl,
   buildSkillRunEntityPath,
   cn,
-  getSearchShortcutLabel,
   trackEvent,
 } from "../../lib/asr-utils";
 import { appendEcosystemUtm } from "../../lib/promo-policy";
@@ -119,8 +118,6 @@ export const ASRHeader = React.memo(
     const isOverLightHero = Boolean(
       effectiveOverHero && !isOverDarkHero && theme === "light",
     );
-
-    const shortcutLabel = getSearchShortcutLabel();
 
     // Fallback scroll tracking if parent does not pass overHero / overDarkHero
     useEffect(() => {
@@ -594,16 +591,6 @@ export const ASRHeader = React.memo(
               <span className="hidden lg:inline opacity-70 font-medium">
                 search
               </span>
-              <kbd
-                className={cn(
-                  "hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono",
-                  useDarkSurface
-                    ? "bg-white/15 text-zinc-100"
-                    : "bg-black/[0.06] text-zinc-600",
-                )}
-              >
-                {shortcutLabel}
-              </kbd>
             </button>
 
             <button

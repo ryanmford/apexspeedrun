@@ -494,7 +494,7 @@ export function useModalBehavior(
       if (container.contains(target)) return;
       if (
         target.closest(
-          '[data-asr-stat-popout="true"], [role="dialog"], [role="alertdialog"]',
+          '[data-asr-stat-popout="true"], [role="tooltip"], [role="dialog"], [role="alertdialog"]',
         )
       ) {
         return;

@@ -695,7 +695,7 @@ export const ASRVideoModal = () => {
   const swipeHandlers = useSwipeSheet({
     panelRef: containerRef,
     backdropRef,
-    enabled: isOpen,
+    enabled: isOpen && !isVideoZoomed,
     handleOnly: true,
     maxWidthPx: 768,
     dismissDistancePx: 85,

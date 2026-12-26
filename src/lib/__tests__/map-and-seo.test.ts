@@ -1912,8 +1912,9 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(searchSrc).toContain('label: "Submit a run or course"');
     expect(searchSrc).toContain("formatLocation(foundRecentCourse)");
     expect(searchSrc).toContain("if (isSingleChar) return matchesSingleCharPrefix(t.name);");
-    expect(searchSrc).toContain('className="sm:[@media(pointer:fine)]:hidden"');
-    expect(searchSrc).toContain('className="hidden sm:[@media(pointer:fine)]:inline"');
+    expect(searchSrc).toContain("sm:[@media(pointer:fine)]:hidden");
+    expect(searchSrc).not.toContain(">ESC<");
+    expect(searchSrc).not.toContain("Footer Hints (Desktop)");
 
     const mapSrc = [
       path.join(root, "src", "components", "views", "MapCoursesView.tsx"),

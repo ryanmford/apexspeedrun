@@ -40,6 +40,8 @@ export const ENTITY_LRU_MAX_BYTES = 24 * 1024 * 1024;
 let entityMaxBytesLimit = ENTITY_LRU_MAX_BYTES;
 let entityCacheSnapTag = "";
 let entityCacheBytes = 0;
+let entityCacheHits = 0;
+let entityCacheMisses = 0;
 const entityCompressedCache = new Map<string, CompressedEntityEntry>();
 
 function clearEntityCache() {
@@ -53,6 +55,8 @@ export function getEntityCacheStats() {
     maxEntries: ENTITY_LRU_MAX,
     bytes: entityCacheBytes,
     maxBytes: entityMaxBytesLimit,
+    hits: entityCacheHits,
+    misses: entityCacheMisses,
   };
 }
 
@@ -67,10 +71,12 @@ export async function getOrCompressEntity(
   }
   const existing = entityCompressedCache.get(key);
   if (existing) {
+    entityCacheHits++;
     entityCompressedCache.delete(key);
     entityCompressedCache.set(key, existing);
     return existing;
   }
+  entityCacheMisses++;
   const raw = buildRaw();
   const buf = Buffer.from(raw, "utf8");
   const [gzip, brotli] = await Promise.all([
@@ -110,6 +116,8 @@ export const SSR_HTML_LRU_MAX_BYTES = 32 * 1024 * 1024;
 let ssrHtmlMaxBytesLimit = SSR_HTML_LRU_MAX_BYTES;
 let ssrHtmlCacheSnapTag = "";
 let ssrHtmlCacheBytes = 0;
+let ssrHtmlCacheHits = 0;
+let ssrHtmlCacheMisses = 0;
 const ssrHtmlCache = new Map<string, CachedSsrHtmlEntry>();
 
 function clearSsrHtmlCache() {
@@ -123,6 +131,8 @@ export function getSsrHtmlCacheStats() {
     maxEntries: SSR_HTML_LRU_MAX,
     bytes: ssrHtmlCacheBytes,
     maxBytes: ssrHtmlMaxBytesLimit,
+    hits: ssrHtmlCacheHits,
+    misses: ssrHtmlCacheMisses,
   };
 }
 
@@ -134,6 +144,10 @@ export function __resetServerCompressionCachesForTests(limits?: {
   clearSsrHtmlCache();
   entityCacheSnapTag = "";
   ssrHtmlCacheSnapTag = "";
+  entityCacheHits = 0;
+  entityCacheMisses = 0;
+  ssrHtmlCacheHits = 0;
+  ssrHtmlCacheMisses = 0;
   entityMaxBytesLimit = limits?.entityMaxBytes ?? ENTITY_LRU_MAX_BYTES;
   ssrHtmlMaxBytesLimit = limits?.ssrHtmlMaxBytes ?? SSR_HTML_LRU_MAX_BYTES;
 }
@@ -149,10 +163,12 @@ export async function getOrBuildSsrHtml(
   }
   const existing = ssrHtmlCache.get(cacheKey);
   if (existing) {
+    ssrHtmlCacheHits++;
     ssrHtmlCache.delete(cacheKey);
     ssrHtmlCache.set(cacheKey, existing);
     return existing;
   }
+  ssrHtmlCacheMisses++;
   const { html, statusCode } = await buildHtml();
   const buf = Buffer.from(html, "utf8");
   const digest = crypto

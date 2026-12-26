@@ -23,6 +23,7 @@ import {
   Home,
   Trophy,
   Plus,
+  Check,
   TrendingUp,
   ArrowLeftRight,
   Map as MapIcon,
@@ -31,6 +32,7 @@ import {
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, type RecentSearchItem } from "../../store/useAppStore";
+import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import {
   prefetchPlayerDetail,
@@ -127,6 +129,12 @@ export const ASRGlobalSearch = React.memo(
     const setActiveCourseId = useAppStore((s) => s.setActiveCourseId);
     const setPendingMapFocus = useAppStore((s) => s.setPendingMapFocus);
     const userLocation = useAppStore((s) => s.userLocation);
+    const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
+    const toggleCourseInQueue = useSessionQueueStore((s) => s.toggleCourse);
+    const queuedCourseSet = useMemo(
+      () => new Set(queuedCourses.map((n) => String(n || "").trim().toUpperCase())),
+      [queuedCourses],
+    );
     const listboxId = useId();
 
     const cMet = useDataStore((s) => s.cMet);
@@ -300,6 +308,24 @@ export const ASRGlobalSearch = React.memo(
       ],
     );
 
+    const buildCourseCircuitAction = useCallback(
+      (courseName: string): NonNullable<CommandItem["secondaryAction"]> => {
+        const upper = String(courseName || "").trim().toUpperCase();
+        const isQueued = Boolean(upper && queuedCourseSet.has(upper));
+        return {
+          label: isQueued
+            ? `Remove ${courseName} from session circuit`
+            : `Add ${courseName} to session circuit`,
+          active: isQueued,
+          icon: isQueued ? <Check size={15} strokeWidth={2.5} /> : <Plus size={15} />,
+          onClick: () => {
+            toggleCourseInQueue(courseName);
+          },
+        };
+      },
+      [queuedCourseSet, toggleCourseInQueue],
+    );
+
     const items = useMemo<CommandItem[]>(() => {
       const trimmed = deferredQuery.trim();
       const out: CommandItem[] = [];
@@ -467,7 +493,10 @@ export const ASRGlobalSearch = React.memo(
               isRecentCourse && foundRecentCourse
                 ? () => flyToCourseOnMap(foundRecentCourse)
                 : undefined,
-            secondaryAction:
+            secondaryAction: isRecentCourse
+              ? buildCourseCircuitAction(foundRecentCourse?.name || recent.name)
+              : undefined,
+            tertiaryAction:
               isRecentCourse && foundRecentCourse
                 ? {
                     label: `View ${foundRecentCourse.name} on map`,
@@ -651,7 +680,8 @@ export const ASRGlobalSearch = React.memo(
             icon: <TrendingUp size={15} className="text-amber-500" />,
             prefetchCourseName: c.name,
             onMapJump: () => flyToCourseOnMap(c),
-            secondaryAction: {
+            secondaryAction: buildCourseCircuitAction(c.name),
+            tertiaryAction: {
               label: `View ${c.name} on map`,
               icon: <MapIcon size={14} />,
               onClick: () => flyToCourseOnMap(c),
@@ -674,7 +704,8 @@ export const ASRGlobalSearch = React.memo(
             icon: <MapPin size={15} className="text-orange-500" />,
             prefetchCourseName: c.name,
             onMapJump: () => flyToCourseOnMap(c),
-            secondaryAction: {
+            secondaryAction: buildCourseCircuitAction(c.name),
+            tertiaryAction: {
               label: `View ${c.name} on map`,
               icon: <MapIcon size={14} />,
               onClick: () => flyToCourseOnMap(c),
@@ -793,7 +824,8 @@ export const ASRGlobalSearch = React.memo(
           icon: <MapPin size={15} className="text-orange-500" />,
           prefetchCourseName: c.name,
           onMapJump: () => flyToCourseOnMap(c),
-          secondaryAction: {
+          secondaryAction: buildCourseCircuitAction(c.name),
+          tertiaryAction: {
             label: `View ${c.name} on map`,
             icon: <MapIcon size={14} />,
             onClick: () => flyToCourseOnMap(c),
@@ -1005,6 +1037,7 @@ export const ASRGlobalSearch = React.memo(
       location,
       navigateFromSearch,
       flyToCourseOnMap,
+      buildCourseCircuitAction,
       pinnedPlayerKey,
       setPinnedPlayerKey,
       setIsSubmitModalOpen,
@@ -1173,20 +1206,13 @@ export const ASRGlobalSearch = React.memo(
                 onClick={handleClose}
                 aria-label="Close search"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] -my-1 -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 sm:[@media(pointer:fine)]:min-w-0 sm:[@media(pointer:fine)]:min-h-[36px] sm:[@media(pointer:fine)]:my-0 sm:[@media(pointer:fine)]:mr-0 sm:[@media(pointer:fine)]:px-2.5 sm:[@media(pointer:fine)]:rounded-lg sm:[@media(pointer:fine)]:border text-[10px] font-mono uppercase tracking-wider",
+                  "sm:[@media(pointer:fine)]:hidden min-w-[44px] min-h-[44px] -my-1 -mr-2 rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
                   theme === "dark"
-                    ? "text-zinc-500 hover:text-zinc-200 active:bg-white/10 sm:[@media(pointer:fine)]:border-white/15 sm:[@media(pointer:fine)]:text-zinc-400 sm:[@media(pointer:fine)]:hover:text-white sm:[@media(pointer:fine)]:hover:bg-white/5"
-                    : "text-zinc-400 hover:text-zinc-800 active:bg-black/5 sm:[@media(pointer:fine)]:border-black/10 sm:[@media(pointer:fine)]:text-zinc-500 sm:[@media(pointer:fine)]:hover:text-black sm:[@media(pointer:fine)]:hover:bg-black/5",
+                    ? "text-zinc-500 hover:text-zinc-200 active:bg-white/10"
+                    : "text-zinc-400 hover:text-zinc-800 active:bg-black/5",
                 )}
               >
-                <X
-                  size={17}
-                  strokeWidth={2}
-                  className="sm:[@media(pointer:fine)]:hidden"
-                />
-                <span className="hidden sm:[@media(pointer:fine)]:inline">
-                  ESC
-                </span>
+                <X size={17} strokeWidth={2} />
               </button>
             )}
           </div>
@@ -1337,21 +1363,6 @@ export const ASRGlobalSearch = React.memo(
                 />
               </div>
             )}
-          </div>
-
-          {/* Footer Hints (Desktop) */}
-          <div
-            className={cn(
-              "hidden sm:[@media(pointer:fine)]:flex items-center justify-between px-5 py-2.5 border-t text-[10px] font-mono uppercase tracking-wider opacity-60 shrink-0",
-              theme === "dark" ? "border-white/10" : "border-black/5",
-            )}
-          >
-            <span>
-              {items[activeIndex]?.onMapJump
-                ? "↑↓ Navigate · ↵ Open · ⌘↵ Map · Esc Close"
-                : "↑↓ Navigate · ↵ Open · Esc Close"}
-            </span>
-            <span>Apex Speed Run</span>
           </div>
         </div>
       </div>

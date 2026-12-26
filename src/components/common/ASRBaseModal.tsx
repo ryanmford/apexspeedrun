@@ -286,6 +286,7 @@ export const ASRBaseModal = React.memo(
 
     const isDark = theme === "dark";
     const storyStatus = storyAction?.status || "idle";
+    const isShareFailure = shareStatus === "failed";
     const activeShareToast =
       storyStatus === "shared"
         ? "Story Shared"
@@ -295,7 +296,9 @@ export const ASRBaseModal = React.memo(
             ? "Shared"
             : shareStatus === "copied"
               ? "Link Copied"
-              : null;
+              : shareStatus === "failed"
+                ? "Copy Failed"
+                : null;
 
     const hasRootTitleNode = Boolean((!history || historyIndex <= 0) && title);
 
@@ -547,7 +550,10 @@ export const ASRBaseModal = React.memo(
                   <div
                     role="status"
                     aria-live="polite"
-                    className="absolute -bottom-9 right-2 px-2.5 py-1 bg-orange-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50"
+                    className={cn(
+                      "absolute -bottom-9 right-2 px-2.5 py-1 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50",
+                      isShareFailure ? "bg-rose-600" : "bg-orange-600",
+                    )}
                   >
                     {activeShareToast}
                   </div>

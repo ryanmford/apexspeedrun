@@ -31,6 +31,7 @@ import {
   processLiveFeedData,
   processSetListData,
   processSettersData,
+  shouldPromoteDisplayName,
 } from "./asr-data.ts";
 import {
   buildCourseLists,
@@ -64,6 +65,24 @@ export function computeAllState(payload: {
 
   const setSubmissionStatuses: Record<string, SubmissionStatusEntry> = {};
   const courseSetMap = processSetListData(rSet || "", setSubmissionStatuses);
+  const courseSetterDisplayNames: Record<string, string> = {};
+  Object.values(courseSetMap).forEach((c) => {
+    for (const rawName of [
+      ...splitNameList(c.leadSetters),
+      ...splitNameList(c.assistantsetters),
+    ]) {
+      if (!rawName || rawName === "-" || rawName.toLowerCase() === "n/a") continue;
+      const norm = normalizeName(rawName);
+      if (!norm || isPlaceholderPlayer(rawName)) continue;
+      if (shouldPromoteDisplayName(courseSetterDisplayNames[norm], rawName)) {
+        courseSetterDisplayNames[norm] = rawName;
+      }
+      if (initialMetadata[norm] && shouldPromoteDisplayName(initialMetadata[norm].name, rawName)) {
+        initialMetadata[norm].name = rawName;
+        initialMetadata[norm].searchKey = normalizeForSearch(rawName);
+      }
+    }
+  });
   const processed = processLiveFeedData(
     rLive || "",
     initialMetadata,
@@ -71,6 +90,30 @@ export function computeAllState(payload: {
     setSubmissionStatuses,
     seasonYear,
   );
+  Object.entries(courseSetterDisplayNames).forEach(([pKey, candidateName]) => {
+    const meta = processed.athleteMetadata[pKey];
+    if (meta && shouldPromoteDisplayName(meta.name, candidateName)) {
+      meta.name = candidateName;
+      meta.searchKey = normalizeForSearch(candidateName);
+      processed.athleteDisplayNameMap[pKey] = candidateName;
+      for (const r of processed.allTimeRankings) {
+        if (r.pKey === pKey) r.name = candidateName;
+      }
+      for (const r of processed.season26Rankings) {
+        if (r.pKey === pKey) r.name = candidateName;
+      }
+      for (const entries of Object.values(processed.courseRunsHistory)) {
+        for (const entry of entries) {
+          if (entry.pKey === pKey) entry.athlete = candidateName;
+        }
+      }
+      for (const item of processed.recentFeed) {
+        if (item.athlete?.pKey === pKey || normalizeName(item.name) === pKey) {
+          item.name = candidateName;
+        }
+      }
+    }
+  });
 
   const assignRanks = (
     arr: PlayerProfile[],
@@ -140,6 +183,34 @@ export function computeAllState(payload: {
     ...processSettersData(rM || ""),
     ...processSettersData(rF || ""),
   ];
+  allSetters.forEach((s) => {
+    if (!s) return;
+    const meta = processed.athleteMetadata[s.pKey];
+    if (!meta) return;
+    if (shouldPromoteDisplayName(meta.name, s.name)) {
+      meta.name = s.name;
+      meta.searchKey = normalizeForSearch(s.name);
+      processed.athleteDisplayNameMap[s.pKey] = s.name;
+      for (const r of processed.allTimeRankings) {
+        if (r.pKey === s.pKey) r.name = s.name;
+      }
+      for (const r of processed.season26Rankings) {
+        if (r.pKey === s.pKey) r.name = s.name;
+      }
+      for (const entries of Object.values(processed.courseRunsHistory)) {
+        for (const entry of entries) {
+          if (entry.pKey === s.pKey) entry.athlete = s.name;
+        }
+      }
+      for (const item of processed.recentFeed) {
+        if (item.athlete?.pKey === s.pKey || normalizeName(item.name) === s.pKey) {
+          item.name = s.name;
+        }
+      }
+    } else if (shouldPromoteDisplayName(s.name, meta.name)) {
+      s.name = meta.name;
+    }
+  });
 
   const nextState = {
     data: processed.allTimeRankings,
@@ -511,7 +582,9 @@ export function computeAllState(payload: {
     rawLeads.forEach((rawName) => {
       if (rawName === "-" || rawName.toLowerCase() === "n/a") return;
       const norm = normalizeName(rawName);
-      if (norm && !setterRawNames[norm]) setterRawNames[norm] = rawName;
+      if (norm && shouldPromoteDisplayName(setterRawNames[norm], rawName)) {
+        setterRawNames[norm] = rawName;
+      }
     });
     const leads =
       c.leadSettersNormalized ||
@@ -528,7 +601,9 @@ export function computeAllState(payload: {
     rawAssists.forEach((rawName) => {
       if (rawName === "-" || rawName.toLowerCase() === "n/a") return;
       const norm = normalizeName(rawName);
-      if (norm && !setterRawNames[norm]) setterRawNames[norm] = rawName;
+      if (norm && shouldPromoteDisplayName(setterRawNames[norm], rawName)) {
+        setterRawNames[norm] = rawName;
+      }
     });
     const assists =
       c.assistantSettersNormalized ||
