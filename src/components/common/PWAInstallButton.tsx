@@ -48,20 +48,31 @@ export const PWAInstallButton = React.memo(
             "flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer shrink-0",
             compact ? "w-11 h-11 px-0" : "min-h-11 px-3.5",
             overDarkHero
-              ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-orange-400/60"
+              ? cn(
+                  "bg-black/40 border-white/20 text-white hover:bg-black/60",
+                  !compact && "hover:border-orange-400/60",
+                )
               : overLightHero
-                ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:border-orange-500/45 hover:text-zinc-950"
+                ? cn(
+                    "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:text-zinc-950",
+                    !compact && "hover:border-orange-500/45",
+                  )
                 : btnTheme === "dark"
-                  ? "bg-zinc-900/80 border-white/[0.12] text-zinc-100 hover:border-orange-400/50 hover:text-white"
-                  : "bg-white border-black/[0.12] text-zinc-700 hover:border-orange-500/45 hover:text-zinc-950",
+                  ? compact
+                    ? "bg-zinc-900/85 border-white/[0.12] text-zinc-300 hover:text-white hover:bg-zinc-800"
+                    : "bg-zinc-900/80 border-white/[0.12] text-zinc-100 hover:border-orange-400/50 hover:text-white"
+                  : compact
+                    ? "bg-white border-black/[0.12] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50"
+                    : "bg-white border-black/[0.12] text-zinc-700 hover:border-orange-500/45 hover:text-zinc-950",
           )}
         >
           <Download
             size={16}
-            strokeWidth={2.5}
+            strokeWidth={compact ? 2 : 2.5}
             className={cn(
               "shrink-0",
-              btnTheme === "dark" ? "text-orange-400" : "text-orange-600",
+              !compact &&
+                (btnTheme === "dark" ? "text-orange-400" : "text-orange-600"),
             )}
           />
           {!compact && <span className="hidden lg:inline">Install</span>}

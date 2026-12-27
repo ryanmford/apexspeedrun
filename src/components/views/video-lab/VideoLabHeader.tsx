@@ -91,7 +91,7 @@ export function VideoLabHeader({
     Number.isFinite(primaryAction.progressPercent);
 
   return (
-    <header className="pt-[var(--safe-top)] border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0">
+    <header className="pt-[var(--safe-top)] border-b border-zinc-800 bg-[#030303] text-zinc-100 shrink-0">
       <div className="h-11 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-4 flex items-center justify-between gap-2">
         {/* Zone 1: Back affordance + single-line Brand wordmark (1-click tool switcher in editors) */}
         <div

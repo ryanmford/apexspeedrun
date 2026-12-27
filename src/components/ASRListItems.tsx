@@ -92,6 +92,7 @@ export interface ASRListItemProps {
   videoThumbAccent?: "orange" | "emerald";
   icon?: React.ReactNode;
   onClick?: (e?: React.MouseEvent | React.KeyboardEvent) => void;
+  titleBadge?: React.ReactNode;
   badgeContent?: React.ReactNode;
   shouldFade?: boolean;
   flag?: string | null;
@@ -121,6 +122,7 @@ export const ASRListItem = React.memo(
     videoThumbAccent = "orange",
     icon,
     onClick,
+    titleBadge,
     badgeContent,
     shouldFade = false,
     flag,
@@ -252,11 +254,11 @@ export const ASRListItem = React.memo(
               </div>
             ))}
 
-          <div className="flex flex-col min-w-0 text-left">
-            <div className="flex items-center gap-1 min-w-0">
+          <div className="flex flex-col min-w-0 flex-1 text-left">
+            <div className="flex items-center gap-1.5 min-w-0">
               <div
                 className={cn(
-                  "font-black uppercase leading-tight truncate",
+                  "font-black uppercase leading-tight truncate min-w-0",
                   isCompact ? "text-[13px]" : "text-[13px] sm:text-[15px]",
                   isUnclaimed
                     ? theme === "dark"
@@ -268,14 +270,17 @@ export const ASRListItem = React.memo(
                 )}
               >
                 {flag && (
-                  <span className="mr-1.5 shrink-0">
+                  <span className="mr-1.5">
                     {formatFlagsWithSpace(flag)}
                   </span>
                 )}
                 {title}
               </div>
+              {titleBadge && (
+                <div className="flex items-center shrink-0">{titleBadge}</div>
+              )}
               {badgeContent && (
-                <div className="flex items-center gap-1 shrink-0 ml-1 scale-75 origin-left">
+                <div className="flex items-center gap-1 shrink-0 ml-0.5 scale-75 origin-left">
                   {badgeContent}
                 </div>
               )}

@@ -36,7 +36,8 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Apex Speed">
+    <meta name="apple-mobile-web-app-title" content="Apex Speed Run">
+    <meta name="application-name" content="Apex Speed Run">
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
@@ -120,20 +121,25 @@
               ? "light"
               : "dark";
         }
-        var isDark = theme === "dark";
-        var bg = isDark ? "#030303" : "#FAFAFA";
-        var fg = isDark ? "#f4f4f5" : "#18181b";
-        document.documentElement.dataset.asrTheme = theme;
-        document.documentElement.classList.toggle("dark", isDark);
-        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
-        document.documentElement.style.backgroundColor = bg;
-        document.documentElement.style.color = fg;
-        var rootSeg = (window.location.pathname || "/").split("/")[1] || "";
+        if (window.navigator && window.navigator.standalone === true) {
+          document.documentElement.dataset.iosPwa = "true";
+        }
+        var pathname = window.location.pathname || "/";
+        var rootSeg = pathname.split("/")[1] || "";
         var isDarkRoute =
           rootSeg === "lab" ||
           rootSeg === "studio" ||
           rootSeg === "annotator" ||
-          rootSeg === "admin";
+          /^\/admin\/annotator(?:\/|$)/i.test(pathname);
+        var isDark = theme === "dark";
+        var effectiveDark = isDark || isDarkRoute;
+        var bg = effectiveDark ? "#030303" : "#FAFAFA";
+        var fg = effectiveDark ? "#f4f4f5" : "#18181b";
+        document.documentElement.dataset.asrTheme = theme;
+        document.documentElement.classList.toggle("dark", effectiveDark);
+        document.documentElement.style.colorScheme = effectiveDark ? "dark" : "light";
+        document.documentElement.style.backgroundColor = bg;
+        document.documentElement.style.color = fg;
         var meta = document.getElementById("asr-theme-color");
         if (meta) meta.setAttribute("content", isDark || isDarkRoute ? "#030303" : bg);
       })();

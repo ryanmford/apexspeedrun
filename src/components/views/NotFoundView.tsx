@@ -69,7 +69,12 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
         >
           <AlertCircle size={24} />
         </div>
-        <span className="font-mono text-[11px] font-black uppercase tracking-[0.22em] text-orange-500 mb-2">
+        <span
+          className={cn(
+            "font-mono text-[11px] font-black uppercase tracking-[0.22em] mb-2",
+            theme === "dark" ? "text-orange-400" : "text-orange-700",
+          )}
+        >
           404 · OFF COURSE
         </span>
         <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tight">

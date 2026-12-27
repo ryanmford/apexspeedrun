@@ -154,6 +154,21 @@ export function preloadRouteChunk(
     warmChunk("inspector", () => import("../components/inspector/InspectorBody"));
   } else if (itemId === "lab" || itemId === "studio") {
     warmChunk("lab", () => import("../components/views/ASRVideoLabView"));
+  } else if (itemId === "lab-timer") {
+    warmChunk(
+      "lab-timer",
+      () => import("../components/views/video-lab/ASRStopwatchTool"),
+    );
+  } else if (itemId === "lab-compare") {
+    warmChunk(
+      "lab-compare",
+      () => import("../components/views/video-lab/ASRCompareTool"),
+    );
+  } else if (itemId === "lab-checkpoints") {
+    warmChunk(
+      "lab-checkpoints",
+      () => import("../components/views/ASRVideoAnnotator"),
+    );
   } else if (itemId === "search") {
     warmChunk("search", () => import("../components/common/ASRGlobalSearch"));
   } else if (itemId === "video") {

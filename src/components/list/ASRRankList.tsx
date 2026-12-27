@@ -666,9 +666,8 @@ export const ASRRankList = ({
                 !isArray && typeof item.runCount === "number" && item.runCount > 1
                   ? Math.round(item.runCount)
                   : 0;
-              const titleNode = repeatRunCount > 1 ? (
-                <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
-                  <span className="truncate">{titleStr}</span>
+              const repeatRunBadge =
+                repeatRunCount > 1 ? (
                   <span
                     title={`${repeatRunCount} verified runs on this course`}
                     className={cn(
@@ -680,10 +679,7 @@ export const ASRRankList = ({
                   >
                     ×{repeatRunCount}
                   </span>
-                </span>
-              ) : (
-                titleStr
-              );
+                ) : undefined;
 
               const resolvedKind =
                 entityType ||
@@ -752,7 +748,8 @@ export const ASRRankList = ({
                           item.currentRank ||
                           (isUnclaimedItem ? i + 1 : "UR")
                     }
-                    title={titleNode}
+                    title={titleStr}
+                    titleBadge={repeatRunBadge}
                     isUnclaimed={isUnclaimedItem || Boolean(item.isInterim)}
                     shouldFade={isUnclaimedItem || Boolean(item.shouldFade)}
                     accentRail={!isArray && Boolean(item.accentRail)}

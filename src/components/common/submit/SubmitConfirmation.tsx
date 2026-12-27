@@ -79,14 +79,17 @@ export function SubmitConfirmation({
   const { status: copyIdStatus, triggerCopy: triggerCopyId } =
     useShareAction(1800);
   const copiedId = copyIdStatus === "copied";
+  const copyIdFailed = copyIdStatus === "failed";
   const { status: receiptShareStatus, triggerShare: triggerShareReceipt } =
     useShareAction(2000);
-  const sharedStatus: "idle" | "copied" | "shared" =
+  const sharedStatus: "idle" | "copied" | "shared" | "failed" =
     receiptShareStatus === "shared"
       ? "shared"
       : receiptShareStatus === "copied"
         ? "copied"
-        : "idle";
+        : receiptShareStatus === "failed"
+          ? "failed"
+          : "idle";
   const [localBlobUrl, setLocalBlobUrl] = useState<string | null>(null);
   const [showLocalPreview, setShowLocalPreview] = useState(false);
 
@@ -304,9 +307,11 @@ export function SubmitConfirmation({
               title="Copy submission ID"
               className={cn(
                 "shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-                isDark
-                  ? "bg-zinc-950 border-white/15 text-zinc-100 hover:bg-zinc-900"
-                  : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100",
+                copyIdFailed
+                  ? "bg-rose-600 border-rose-500 text-white"
+                  : isDark
+                    ? "bg-zinc-950 border-white/15 text-zinc-100 hover:bg-zinc-900"
+                    : "bg-white border-black/15 text-zinc-900 hover:bg-zinc-100",
               )}
             >
               {copiedId ? (
@@ -314,7 +319,13 @@ export function SubmitConfirmation({
               ) : (
                 <Copy size={12} className="opacity-70 shrink-0" />
               )}
-              <span>{copiedId ? "Copied" : receipt.runId}</span>
+              <span>
+                {copiedId
+                  ? "Copied"
+                  : copyIdFailed
+                    ? "Copy Failed"
+                    : receipt.runId}
+              </span>
             </button>
           </div>
 
@@ -522,21 +533,35 @@ export function SubmitConfirmation({
               <button
                 type="button"
                 onClick={() => void handleShareReceipt()}
-                className={secondaryChipCls}
+                className={cn(
+                  secondaryChipCls,
+                  sharedStatus === "failed" &&
+                    "bg-rose-600 border-rose-500 text-white hover:bg-rose-500",
+                )}
               >
-                {sharedStatus !== "idle" ? (
+                {sharedStatus === "copied" || sharedStatus === "shared" ? (
                   <Check size={12} className="text-emerald-500 shrink-0" />
                 ) : (
-                  <Share size={12} className="text-orange-500 shrink-0" />
+                  <Share
+                    size={12}
+                    className={cn(
+                      "shrink-0",
+                      sharedStatus === "failed"
+                        ? "text-white"
+                        : "text-orange-500",
+                    )}
+                  />
                 )}
                 <span>
                   {sharedStatus === "copied"
                     ? "Copied Link"
                     : sharedStatus === "shared"
                       ? "Shared"
-                      : isCourse
-                        ? "Share Course"
-                        : "Share Run"}
+                      : sharedStatus === "failed"
+                        ? "Copy Failed"
+                        : isCourse
+                          ? "Share Course"
+                          : "Share Run"}
                 </span>
               </button>
 

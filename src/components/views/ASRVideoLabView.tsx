@@ -29,7 +29,7 @@ const ASRCompareTool = lazyWithRetry(() =>
 
 function VideoLabToolFallback() {
   return (
-    <div className="flex-1 w-full min-h-[60dvh] flex items-center justify-center bg-zinc-950 text-zinc-100 [color-scheme:dark]">
+    <div className="flex-1 w-full min-h-[60dvh] flex items-center justify-center bg-[#030303] text-zinc-100 [color-scheme:dark]">
       <div className="w-9 h-9 border-3 border-orange-500 border-t-transparent rounded-full animate-spin opacity-80" />
     </div>
   );
@@ -338,7 +338,7 @@ export function ASRVideoLabView() {
   return (
     <div
       data-asr-no-page-zoom="true"
-      className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]"
+      className="w-full h-dvh overflow-hidden flex flex-col bg-[#030303] text-zinc-100 [color-scheme:dark]"
     >
       <VideoLabHeader
         activeTool={activeTool}

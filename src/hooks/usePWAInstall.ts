@@ -45,11 +45,29 @@ export function usePWAInstall() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const isStandalone =
-      window.matchMedia?.("(display-mode: standalone)").matches ||
+    const iosStandalone =
       (window.navigator as unknown as { standalone?: boolean }).standalone ===
-        true;
+      true;
+    if (iosStandalone && typeof document !== "undefined") {
+      document.documentElement.dataset.iosPwa = "true";
+    }
+    const mq = window.matchMedia?.("(display-mode: standalone)");
+    const isStandalone = Boolean(mq?.matches) || iosStandalone;
     setIsInstalled(isStandalone);
+
+    const handleDisplayModeChange = (e: MediaQueryListEvent) => {
+      if (e.matches || iosStandalone) {
+        setIsInstalled(true);
+        setDeferredPrompt(null);
+      }
+    };
+    if (mq) {
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", handleDisplayModeChange);
+      } else if (typeof mq.addListener === "function") {
+        mq.addListener(handleDisplayModeChange);
+      }
+    }
 
     const iosState = detectIOSBrowserState(
       window.navigator.userAgent,
@@ -72,6 +90,13 @@ export function usePWAInstall() {
     window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
+      if (mq) {
+        if (typeof mq.removeEventListener === "function") {
+          mq.removeEventListener("change", handleDisplayModeChange);
+        } else if (typeof mq.removeListener === "function") {
+          mq.removeListener(handleDisplayModeChange);
+        }
+      }
       window.removeEventListener(
         "beforeinstallprompt",
         handleBeforeInstallPrompt,

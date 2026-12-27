@@ -389,7 +389,7 @@ export function AnnotatorTopBar({
     <>
       <header
         ref={coursePickerRef}
-        className="pt-[var(--safe-top)] border-b border-zinc-800 bg-zinc-950 text-zinc-100 shrink-0"
+        className="pt-[var(--safe-top)] border-b border-zinc-800 bg-[#030303] text-zinc-100 shrink-0"
       >
         <div className="h-11 pl-[max(0.625rem,env(safe-area-inset-left,0px))] pr-[max(0.625rem,env(safe-area-inset-right,0px))] sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2">
           <div

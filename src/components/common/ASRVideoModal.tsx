@@ -84,6 +84,7 @@ export const ASRVideoModal = () => {
     triggerCopy: copyVideoLink,
   } = useShareAction(2000);
   const copiedLink = copyLinkStatus === "copied";
+  const copyLinkFailed = copyLinkStatus === "failed";
   const [replayNonce, setReplayNonce] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
@@ -1390,14 +1391,25 @@ export const ASRVideoModal = () => {
                     onClick={() => {
                       void handleCopyVideoLink();
                     }}
-                    className="min-h-[44px] px-4 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/12 text-zinc-200 hover:text-white font-mono font-bold uppercase tracking-wider text-xs transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                    className={cn(
+                      "min-h-[44px] px-4 py-2.5 rounded-xl border font-mono font-bold uppercase tracking-wider text-xs transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
+                      copyLinkFailed
+                        ? "border-rose-500/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                        : "border-white/15 bg-white/5 hover:bg-white/12 text-zinc-200 hover:text-white",
+                    )}
                   >
                     {copiedLink ? (
                       <Check size={14} className="text-emerald-400 shrink-0" />
                     ) : (
                       <Copy size={14} className="shrink-0" />
                     )}
-                    <span>{copiedLink ? "Copied" : "Copy Link"}</span>
+                    <span>
+                      {copiedLink
+                        ? "Copied"
+                        : copyLinkFailed
+                          ? "Copy Failed"
+                          : "Copy Link"}
+                    </span>
                   </button>
                 </div>
               )}

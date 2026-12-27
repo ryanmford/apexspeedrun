@@ -759,7 +759,12 @@ export const ASRCompareDrawer = React.memo(
                     H2H vs {pinnedCandidate.name}
                   </span>
                 </span>
-                <span className="font-mono text-[11px] font-black tabular-nums text-orange-500 shrink-0">
+                <span
+                  className={cn(
+                    "font-mono text-[11px] font-black tabular-nums shrink-0",
+                    theme === "dark" ? "text-orange-400" : "text-orange-700",
+                  )}
+                >
                   {Number(pinnedCandidate.rating || 0).toFixed(2)} LQ
                 </span>
               </button>

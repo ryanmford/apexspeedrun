@@ -197,7 +197,13 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                   ) : (
                     <Copy size={15} strokeWidth={2} />
                   )}
-                  <span>{copyState === "copied" ? "Copied" : "Copy"}</span>
+                  <span>
+                    {copyState === "copied"
+                      ? "Copied"
+                      : copyState === "failed"
+                        ? "Retry"
+                        : "Copy"}
+                  </span>
                 </button>
               )}
               <button

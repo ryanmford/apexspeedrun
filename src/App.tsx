@@ -403,24 +403,59 @@ function MainAppContent({
   const { navigateToEntity, closeModals, goBackOne, jumpBackSteps, canGoForward, goForwardOne } = useAppNavigation();
 
   const isPlayingVideoOpen = useAppStore((s) => Boolean(s.playingVideoUrl));
+  const activeLocation = useLocation();
+  const navigate = useNavigate();
 
-  const prevThemeRef = useRef(theme);
+  let backgroundLocation = activeLocation;
+  while (
+    backgroundLocation.state &&
+    (backgroundLocation.state as { backgroundLocation?: typeof activeLocation })
+      .backgroundLocation
+  ) {
+    backgroundLocation = (
+      backgroundLocation.state as { backgroundLocation: typeof activeLocation }
+    ).backgroundLocation;
+  }
+
+  const bgPathClean =
+    backgroundLocation.pathname.replace(/\/+$/, "").toLowerCase() || "/";
+  const view = backgroundLocation.pathname.split("/")[1] || "home";
+  const isVideoLabView =
+    view === "lab" ||
+    view === "studio" ||
+    view === "annotator" ||
+    bgPathClean === "/admin/annotator";
+  const effectiveSurfaceDark = theme === "dark" || isVideoLabView;
+
+  const prevSurfaceDarkRef = useRef(effectiveSurfaceDark);
   useLayoutEffect(() => {
-    const isThemeSwitch = prevThemeRef.current !== theme;
-    prevThemeRef.current = theme;
+    const isSurfaceSwitch = prevSurfaceDarkRef.current !== effectiveSurfaceDark;
+    prevSurfaceDarkRef.current = effectiveSurfaceDark;
     const root = document.documentElement;
-    if (isThemeSwitch) {
+    if (isSurfaceSwitch) {
       root.setAttribute("data-theme-switching", "true");
     }
-    const bg = theme === "dark" ? "#030303" : "#FAFAFA";
-    const fg = theme === "dark" ? "#f4f4f5" : "#18181b";
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.style.colorScheme = theme;
+    const bg = effectiveSurfaceDark ? "#030303" : "#FAFAFA";
+    const fg = effectiveSurfaceDark ? "#f4f4f5" : "#18181b";
+    document.documentElement.classList.toggle("dark", effectiveSurfaceDark);
+    document.documentElement.style.colorScheme = theme === "dark" || isVideoLabView ? "dark" : "light";
     document.documentElement.style.backgroundColor = bg;
     document.documentElement.style.color = fg;
     document.body.style.backgroundColor = bg;
     document.body.style.color = fg;
-    if (isThemeSwitch) {
+
+    const effectiveTopChromeBg =
+      theme === "dark" || isVideoLabView || isPlayingVideoOpen
+        ? "#030303"
+        : "#FAFAFA";
+    const themeColorMeta =
+      document.getElementById("asr-theme-color") ||
+      document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute("content", effectiveTopChromeBg);
+    }
+
+    if (isSurfaceSwitch) {
       // Flush style recalculation synchronously before paint so all surfaces cut over atomically in 1 frame
       void root.offsetHeight;
       const rafId = window.requestAnimationFrame(() => {
@@ -431,7 +466,7 @@ function MainAppContent({
         root.removeAttribute("data-theme-switching");
       };
     }
-  }, [theme]);
+  }, [theme, isVideoLabView, isPlayingVideoOpen, effectiveSurfaceDark]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -471,17 +506,9 @@ function MainAppContent({
     return () => window.removeEventListener("storage", onStorage);
   }, [syncThemeFromExternal]);
 
-  const activeLocation = useLocation();
-  const navigate = useNavigate();
-
   useEffect(() => {
     trackPageview(activeLocation.pathname);
   }, [activeLocation.pathname]);
-
-  let backgroundLocation = activeLocation;
-  while (backgroundLocation.state && (backgroundLocation.state as { backgroundLocation?: typeof activeLocation }).backgroundLocation) {
-    backgroundLocation = (backgroundLocation.state as { backgroundLocation: typeof activeLocation }).backgroundLocation;
-  }
 
   const hasModalBackgroundLocation = backgroundLocation !== activeLocation;
   const activeCourseId = useAppStore((s) => s.activeCourseId);
@@ -540,25 +567,7 @@ function MainAppContent({
         ) || null
       : null;
 
-  const view = backgroundLocation.pathname.split("/")[1] || "home";
-  const isVideoLabView =
-    view === "lab" ||
-    view === "studio" ||
-    view === "annotator" ||
-    view === "admin";
 
-  useEffect(() => {
-    const effectiveTopChromeBg =
-      theme === "dark" || isVideoLabView || isPlayingVideoOpen
-        ? "#030303"
-        : "#FAFAFA";
-    const themeColorMeta =
-      document.getElementById("asr-theme-color") ||
-      document.querySelector('meta[name="theme-color"]');
-    if (themeColorMeta) {
-      themeColorMeta.setAttribute("content", effectiveTopChromeBg);
-    }
-  }, [theme, isVideoLabView, isPlayingVideoOpen]);
 
   const initialHydrationPathRef = useRef(activeLocation.pathname);
   useEffect(() => {
@@ -756,7 +765,7 @@ function MainAppContent({
     (s) => s.isSubmitModalOpen && !s.isSubmitMinimized,
   );
   const [hasVisitedCourses, setHasVisitedCourses] = useState(view === "courses");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") return;
     if (view === "courses") {
       document.documentElement.setAttribute("data-route-lock", "courses");
@@ -856,13 +865,15 @@ function MainAppContent({
     <div
       className={cn(
         "flex flex-col",
-        view === "courses" ? "fixed inset-0 overflow-hidden" : "asr-min-h-screen",
-        theme === "dark" 
-          ? "dark theme-bg-base text-zinc-100 selection:bg-orange-500/30" 
+        view === "courses" || isVideoLabView
+          ? "fixed inset-0 overflow-hidden"
+          : "asr-min-h-screen",
+        effectiveSurfaceDark
+          ? "dark theme-bg-base text-zinc-100 selection:bg-orange-500/30"
           : "theme-bg-base text-zinc-900 selection:bg-orange-500/20",
       )}
     >
-      {view !== "courses" && (
+      {view !== "courses" && !isVideoLabView && (
         <>
           {/* Background Texture/Gradient */}
           <div
@@ -914,6 +925,11 @@ function MainAppContent({
         Skip to content
       </a>
 
+      <OfflineIndicator
+        theme={effectiveSurfaceDark ? "dark" : theme}
+        dockHidden={isVideoLabView}
+      />
+
       {!isVideoLabView && (
         <div
           className={cn(
@@ -923,7 +939,6 @@ function MainAppContent({
               : "sticky top-0",
           )}
         >
-          <OfflineIndicator theme={theme} />
           <ASRHeader
             theme={theme as "light" | "dark"}
             setTheme={setTheme}
@@ -1059,7 +1074,7 @@ function MainAppContent({
                 <Route path="/wof" element={<LegacyHofRedirect />} />
                 <Route path="/submit" element={<SubmitRouteRedirect />} />
                 <Route path="/lab" element={
-                  <div className="flex-1 flex flex-col bg-black text-zinc-100 [color-scheme:dark] min-h-0 z-50 relative asr-fade-in">
+                  <div className="flex-1 flex flex-col bg-[#030303] text-zinc-100 [color-scheme:dark] min-h-0 z-50 relative">
                     <ASRVideoLabView />
                   </div>
                 } />

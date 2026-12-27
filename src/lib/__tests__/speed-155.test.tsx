@@ -263,4 +263,168 @@ describe("SPEED-155 4-App Audit Convergence", () => {
     expect(dialogEl!.textContent).not.toContain("Navigate");
     expect(dialogEl!.textContent).not.toContain("Apex Speed Run");
   });
+
+  it("sets 'Apex Speed Run' as the default Add to Home Screen title across manifest.json and index.html and locks /lab root surface to #030303 in Light Mode", async () => {
+    const repoRoot = path.resolve(__dirname, "../../..");
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "public/manifest.json"), "utf8"),
+    ) as { short_name?: string; name?: string };
+    expect(manifest.short_name).toBe("Apex Speed Run");
+    expect(manifest.name).toBe("Apex Speed Run");
+
+    const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf8");
+    expect(indexHtml).toContain(
+      '<meta name="apple-mobile-web-app-title" content="Apex Speed Run">',
+    );
+    expect(indexHtml).toContain(
+      '<meta name="application-name" content="Apex Speed Run">',
+    );
+    expect(indexHtml).toContain("var effectiveDark = isDark || isDarkRoute;");
+
+    const appSrc = fs.readFileSync(path.join(repoRoot, "src/App.tsx"), "utf8");
+    expect(appSrc).toContain(
+      "const effectiveSurfaceDark = theme === \"dark\" || isVideoLabView;",
+    );
+    expect(appSrc).toContain('bgPathClean === "/admin/annotator"');
+
+    const labHeaderSrc = fs.readFileSync(
+      path.join(repoRoot, "src/components/views/video-lab/VideoLabHeader.tsx"),
+      "utf8",
+    );
+    expect(labHeaderSrc).toContain("bg-[#030303]");
+
+    // Mount App in Light Mode on /lab and verify root surface + theme-color meta lock to #030303,
+    // then restore cleanly to #FAFAFA when navigating back to /
+    const { default: App } = await import("../../App");
+    const prevPrefs = localStorage.getItem("asr_user_prefs_v1");
+    localStorage.setItem("asr_user_prefs_v1", JSON.stringify({ theme: "light" }));
+    let themeMeta = document.getElementById("asr-theme-color");
+    let createdMeta = false;
+    if (!themeMeta) {
+      themeMeta = document.createElement("meta");
+      themeMeta.id = "asr-theme-color";
+      themeMeta.setAttribute("name", "theme-color");
+      document.head.appendChild(themeMeta);
+      createdMeta = true;
+    }
+
+    try {
+      hostEl = document.createElement("div");
+      document.body.appendChild(hostEl);
+      root = createRoot(hostEl);
+
+      await act(async () => {
+        root!.render(
+          <MemoryRouter initialEntries={["/lab"]}>
+            <App />
+          </MemoryRouter>,
+        );
+      });
+
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.style.colorScheme).toBe("dark");
+      expect(themeMeta.getAttribute("content")).toBe("#030303");
+      expect(document.documentElement.getAttribute("data-route-lock")).toBe("lab");
+
+      // Re-render on /admin (unknown route, not /admin/annotator) in Light Mode -> must NOT lock into Video Lab dark chrome
+      await act(async () => {
+        root!.unmount();
+      });
+      root = createRoot(hostEl);
+      await act(async () => {
+        root!.render(
+          <MemoryRouter initialEntries={["/admin"]}>
+            <App />
+          </MemoryRouter>,
+        );
+      });
+
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+      expect(document.documentElement.style.colorScheme).toBe("light");
+      expect(themeMeta.getAttribute("content")).toBe("#FAFAFA");
+      expect(document.documentElement.getAttribute("data-route-lock")).toBeNull();
+    } finally {
+      if (createdMeta) themeMeta.remove();
+      if (prevPrefs === null) {
+        localStorage.removeItem("asr_user_prefs_v1");
+      } else {
+        localStorage.setItem("asr_user_prefs_v1", prevPrefs);
+      }
+    }
+  });
+
+  it("unifies ASRHeader Search, Submit, and Theme Toggle buttons to identical 44x44px neutral icon squares and renders repeat-run ASRRankList names outside atomic inline-flex truncation traps", async () => {
+    const { ASRHeader } = await import("../../components/common/ASRHeader");
+    const { ASRRankList } = await import("../../components/list/ASRRankList");
+
+    hostEl = document.createElement("div");
+    document.body.appendChild(hostEl);
+    root = createRoot(hostEl);
+
+    await act(async () => {
+      root!.render(
+        <MemoryRouter>
+          <ASRHeader
+            theme="dark"
+            setTheme={() => {}}
+            currentView="home"
+            onNavigateView={() => {}}
+          />
+          <ASRRankList
+            valueLabel="LQ"
+            athletes={[
+              {
+                pKey: "taylorcarpenter",
+                name: "Taylor Carpenter",
+                flag: "🇺🇸",
+                pts: 89.32,
+                time: 14.32,
+                date: "2026-05-02",
+                runCount: 3,
+                rank: 2,
+              },
+            ]}
+            showDateSubtitle={true}
+            onEntityClick={() => {}}
+          />
+        </MemoryRouter>,
+      );
+    });
+
+    const searchBtn = hostEl.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open global search"]',
+    );
+    const submitBtn = hostEl.querySelector<HTMLButtonElement>(
+      'button[aria-label="Submit run or course"]',
+    );
+    const themeBtn = hostEl.querySelector<HTMLButtonElement>(
+      'button[aria-label="Switch to light theme"]',
+    );
+
+    expect(searchBtn).not.toBeNull();
+    expect(submitBtn).not.toBeNull();
+    expect(themeBtn).not.toBeNull();
+
+    // All three buttons are icon-only w-11 h-11 squares with identical neutral surface tokens
+    for (const btn of [searchBtn!, submitBtn!, themeBtn!]) {
+      expect(btn.textContent?.trim()).toBe("");
+      expect(btn.className).toContain("w-11 h-11");
+      expect(btn.className).toContain("rounded-xl border");
+      expect(btn.className).not.toContain("bg-orange-600");
+    }
+
+    // Repeat-run athlete row must keep plain string title inside .truncate and render ×3 as a sibling titleBadge
+    const rowButton = hostEl.querySelector<HTMLButtonElement>(
+      'button[aria-label="TAYLOR CARPENTER"]',
+    );
+    expect(rowButton).not.toBeNull();
+
+    const repeatBadge = hostEl.querySelector<HTMLElement>(
+      '[title="3 verified runs on this course"]',
+    );
+    expect(repeatBadge).not.toBeNull();
+    expect(repeatBadge!.textContent).toBe("×3");
+    // Must NOT sit inside a .truncate element (which caused WebKit/Blink to replace atomic inline-flex max-w-full with "...")
+    expect(repeatBadge!.closest(".truncate")).toBeNull();
+  });
 });

@@ -3124,7 +3124,7 @@ export function ASRVideoAnnotator(props: {
   return (
     <div
       data-asr-no-page-zoom="true"
-      className="w-full h-dvh overflow-hidden flex flex-col bg-zinc-950 text-zinc-100 [color-scheme:dark]"
+      className="w-full h-dvh overflow-hidden flex flex-col bg-[#030303] text-zinc-100 [color-scheme:dark]"
     >
       <AnnotatorTopBar
         onBackToVideoLabHub={props.onBackToVideoLabHub} onSelectVideoLabTool={props.onSelectVideoLabTool}

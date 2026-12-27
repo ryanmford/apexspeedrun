@@ -1771,8 +1771,9 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(headerUtilitySlice).not.toContain("<span>H2H</span>");
     expect(headerSrc).toContain('aria-label="Submit run or course"');
     expect(headerSrc).toContain(
-      "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border",
+      "w-11 h-11 flex items-center justify-center rounded-xl border relative",
     );
+    expect(headerSrc).not.toContain("<span>Submit</span>");
     expect(headerSrc).not.toContain("hover:text-orange-300");
 
     const navDockSrcCheck = fs.readFileSync(
