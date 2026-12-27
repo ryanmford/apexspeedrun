@@ -383,14 +383,13 @@ export function ASRVideoAnnotator(props: {
     [nearbyKeyframe, selectedShapeId],
   );
 
-  const sourceWidth = sourceMeta?.width ?? videoDims?.width ?? 0;
-  const sourceHeight = sourceMeta?.height ?? videoDims?.height ?? 0;
+  const sourceWidth = videoDims?.width ?? sourceMeta?.width ?? 0;
+  const sourceHeight = videoDims?.height ?? sourceMeta?.height ?? 0;
   const isPortraitVideo = sourceHeight > sourceWidth && sourceWidth > 0;
   const sourceResTag =
-    sourceMeta?.resolutionTag ??
-    (sourceWidth > 0 && sourceHeight > 0
+    sourceWidth > 0 && sourceHeight > 0
       ? formatResolutionTag(sourceWidth, sourceHeight)
-      : "4K");
+      : (sourceMeta?.resolutionTag ?? "4K");
   const isSourceAbove1080p = Math.max(sourceWidth, sourceHeight) > 1920;
 
   const showToast = useCallback((msg: string) => {
@@ -794,8 +793,10 @@ export function ASRVideoAnnotator(props: {
         setSourceMeta(meta);
         if (!matchingDraft) {
           setFps(meta.snappedFps);
-          // Auto-enable 9:16 Reels/Shorts Safe HUD whenever a portrait clip is loaded
-          setVerticalSafeHud(meta.height > meta.width);
+          const liveVid = videoRef.current;
+          if (!liveVid || liveVid.videoWidth === 0 || liveVid.videoHeight === 0) {
+            setVerticalSafeHud(meta.height > meta.width);
+          }
         }
       });
     },
@@ -857,8 +858,8 @@ export function ASRVideoAnnotator(props: {
       filename: videoFilename,
       meta: sourceMeta,
       durationSec: duration,
-      width: sourceMeta?.width ?? videoDims?.width ?? 1920,
-      height: sourceMeta?.height ?? videoDims?.height ?? 1080,
+      width: videoDims?.width ?? sourceMeta?.width ?? 1920,
+      height: videoDims?.height ?? sourceMeta?.height ?? 1080,
       fps,
       startSec: startKf ? startKf.time : referenceMarks.startSec,
       stopSec: stopKf ? stopKf.time : referenceMarks.stopSec,

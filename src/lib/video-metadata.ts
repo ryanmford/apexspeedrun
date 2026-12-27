@@ -393,11 +393,29 @@ const CONTAINER_ATOMS = new Set([
 
 const MAX_SCANNED_ATOMS = 4096;
 
+function isIsoMatrixRotated90Or270(
+  view: DataView,
+  matrixOffset: number,
+  bodyEnd: number,
+): boolean {
+  if (matrixOffset + 36 > bodyEnd) return false;
+  const matA = view.getInt32(matrixOffset, false);
+  const matB = view.getInt32(matrixOffset + 4, false);
+  const matC = view.getInt32(matrixOffset + 12, false);
+  const matD = view.getInt32(matrixOffset + 16, false);
+  return (
+    Math.abs(matA) < 4096 &&
+    Math.abs(matD) < 4096 &&
+    Math.abs(matB) > 16384 &&
+    Math.abs(matC) > 16384
+  );
+}
+
 /**
  * Safely scans a bounded MP4/MOV buffer for:
- * - `mvhd` creation_time -> local YYYY-MM-DD recordedDate
+ * - `mvhd` creation_time -> local YYYY-MM-DD recordedDate (+ movie-level rotation matrix)
  * - QuickTime `©xyz` / 3GPP `loci` / `meta -> keys -> ilst` (UTF-8 & UTF-16) -> GPS coords
- * - Video `trak` (`mdhd` duration/timescale + `stsz` sample_count, with `stts` fallback) -> native FPS
+ * - Video `trak` (`tkhd` display dimensions/rotation + `mdhd` duration/timescale + `stsz`/`stts`) -> native FPS & aspect
  */
 export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMetadata {
   const view = new DataView(buffer);
@@ -406,6 +424,7 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
   const maxAllowedMs = Date.now() + 24 * 60 * 60 * 1000;
   let scannedAtoms = 0;
   let bestVideoSampleCount = 0;
+  let movieRotated90or270 = false;
 
   const walk = (
     start: number,
@@ -446,21 +465,27 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
       const bodyStart = pos + headerLen;
       const bodyEnd = pos + size;
 
-      if (type === "mvhd" && !result.recordedDate) {
+      if (type === "mvhd") {
         const version = bodyStart < bodyEnd ? view.getUint8(bodyStart) : 0;
-        let macSec = 0;
-        if (version === 0 && bodyStart + 8 <= bodyEnd) {
-          macSec = view.getUint32(bodyStart + 4, false);
-        } else if (version === 1 && bodyStart + 12 <= bodyEnd) {
-          const high = view.getUint32(bodyStart + 4, false);
-          const low = view.getUint32(bodyStart + 8, false);
-          macSec = high * 0x100000000 + low;
-        }
-        if (macSec > MAC_EPOCH_OFFSET_SEC) {
-          const unixMs = (macSec - MAC_EPOCH_OFFSET_SEC) * 1000;
-          if (unixMs >= MIN_VALID_UNIX_MS && unixMs <= maxAllowedMs) {
-            result.recordedDate = formatLocalIsoDate(new Date(unixMs));
+        if (!result.recordedDate) {
+          let macSec = 0;
+          if (version === 0 && bodyStart + 8 <= bodyEnd) {
+            macSec = view.getUint32(bodyStart + 4, false);
+          } else if (version === 1 && bodyStart + 12 <= bodyEnd) {
+            const high = view.getUint32(bodyStart + 4, false);
+            const low = view.getUint32(bodyStart + 8, false);
+            macSec = high * 0x100000000 + low;
           }
+          if (macSec > MAC_EPOCH_OFFSET_SEC) {
+            const unixMs = (macSec - MAC_EPOCH_OFFSET_SEC) * 1000;
+            if (unixMs >= MIN_VALID_UNIX_MS && unixMs <= maxAllowedMs) {
+              result.recordedDate = formatLocalIsoDate(new Date(unixMs));
+            }
+          }
+        }
+        const mvhdMatrixOffset = version === 1 ? bodyStart + 48 : bodyStart + 36;
+        if (isIsoMatrixRotated90Or270(view, mvhdMatrixOffset, bodyEnd)) {
+          movieRotated90or270 = true;
         }
       } else if (type === "keys" && parentType === "meta") {
         const parsedKeys = parseQuickTimeKeysBox(view, bytes, bodyStart, bodyEnd);
@@ -506,21 +531,20 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
         }
       } else if (type === "tkhd" && trackCtx && bodyStart + 84 <= bodyEnd) {
         const version = view.getUint8(bodyStart);
-        const matrixOffset = version === 1 ? bodyStart + 48 : bodyStart + 36;
+        // ISO/IEC 14496-12 TrackHeaderBox: 36-byte transformation matrix starts at byte 40 (v0) or 52 (v1),
+        // immediately followed by 16.16 fixed-point width & height at byte 76 (v0) or 88 (v1).
+        const matrixOffset = version === 1 ? bodyStart + 52 : bodyStart + 40;
         const dimOffset = version === 1 ? bodyStart + 88 : bodyStart + 76;
         if (dimOffset + 8 <= bodyEnd && matrixOffset + 36 <= bodyEnd) {
           const rawW = view.getUint32(dimOffset, false) / 65536;
           const rawH = view.getUint32(dimOffset + 4, false) / 65536;
           if (rawW > 0 && rawH > 0 && rawW <= 16384 && rawH <= 16384) {
-            const matA = view.getInt32(matrixOffset, false);
-            const matB = view.getInt32(matrixOffset + 4, false);
-            const matC = view.getInt32(matrixOffset + 12, false);
-            const matD = view.getInt32(matrixOffset + 16, false);
-            const isRotated90or270 =
-              Math.abs(matA) < 4096 &&
-              Math.abs(matD) < 4096 &&
-              Math.abs(matB) > 16384 &&
-              Math.abs(matC) > 16384;
+            const trackRotated = isIsoMatrixRotated90Or270(
+              view,
+              matrixOffset,
+              bodyEnd,
+            );
+            const isRotated90or270 = trackRotated !== movieRotated90or270;
             trackCtx.displayWidth = Math.round(isRotated90or270 ? rawH : rawW);
             trackCtx.displayHeight = Math.round(isRotated90or270 ? rawW : rawH);
           }

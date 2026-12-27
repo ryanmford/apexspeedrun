@@ -40,23 +40,25 @@ function buildSyntheticVideoMoov(opts: {
   durationTicks: number;
   sampleCount: number;
 }): ArrayBufferLike {
-  // tkhd version 0: 84 bytes body
+  // tkhd version 0: 84 bytes body (ISO/IEC 14496-12 Section 8.3.2.2)
   const tkhdBody = new Uint8Array(84);
   const tkhdView = new DataView(tkhdBody.buffer);
   tkhdView.setUint8(0, 0); // version 0
-  // Matrix starts at byte 36 (9 x int32 = 36 bytes)
+  tkhdView.setInt16(36, 0x0100, false); // volume = 1.0 (8.8 fixed-point at bytes 36..37)
+  // Matrix starts at byte 40 (9 x int32 = 36 bytes -> bytes 40..75)
   if (opts.rotate90) {
-    // 90 deg clockwise QuickTime rotation matrix: [0, 1<<16, 0, -(1<<16), 0, 0, 0, 0, 1<<30]
-    tkhdView.setInt32(36, 0, false); // a
-    tkhdView.setInt32(40, 0x00010000, false); // b = 1.0 (16.16)
-    tkhdView.setInt32(48, -0x00010000, false); // c = -1.0 (16.16)
-    tkhdView.setInt32(52, 0, false); // d
+    // 90 deg clockwise QuickTime rotation matrix: [0, 1<<16, 0, -(1<<16), 0, 0, H<<16, 0, 1<<30]
+    tkhdView.setInt32(40, 0, false); // a
+    tkhdView.setInt32(44, 0x00010000, false); // b = 1.0 (16.16)
+    tkhdView.setInt32(52, -0x00010000, false); // c = -1.0 (16.16)
+    tkhdView.setInt32(56, 0, false); // d
+    tkhdView.setInt32(64, Math.round(opts.codedHeight * 65536), false); // tx
   } else {
     // Identity matrix: [1<<16, 0, 0, 0, 1<<16, 0, 0, 0, 1<<30]
-    tkhdView.setInt32(36, 0x00010000, false); // a = 1.0
-    tkhdView.setInt32(52, 0x00010000, false); // d = 1.0
+    tkhdView.setInt32(40, 0x00010000, false); // a = 1.0
+    tkhdView.setInt32(56, 0x00010000, false); // d = 1.0
   }
-  tkhdView.setInt32(68, 0x40000000, false); // w = 1.0 (2.30)
+  tkhdView.setInt32(72, 0x40000000, false); // w = 1.0 (2.30)
   // Width & Height in 16.16 fixed point at bytes 76 and 80
   tkhdView.setUint32(76, Math.round(opts.codedWidth * 65536), false);
   tkhdView.setUint32(80, Math.round(opts.codedHeight * 65536), false);

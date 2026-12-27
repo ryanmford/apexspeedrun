@@ -321,15 +321,17 @@ export function ASRStopwatchTool({
     return () => ro.disconnect();
   }, []);
 
-  const srcW = probedMeta?.width ?? videoDims?.width ?? 0;
-  const srcH = probedMeta?.height ?? videoDims?.height ?? 0;
+  // Browser hardware decoder (`videoDims` from `videoWidth` x `videoHeight`) is always authoritative
+  // over container header probes once metadata decodes (honoring tkhd/mvhd/HEVC irot/pasp/clap).
+  const srcW = videoDims?.width ?? probedMeta?.width ?? 0;
+  const srcH = videoDims?.height ?? probedMeta?.height ?? 0;
   const isPortrait = srcH > srcW && srcW > 0;
   const fittedStageStyle = useMemo<React.CSSProperties | undefined>(() => {
-    if (
-      !(srcW > 0 && srcH > 0) ||
-      !(stageBounds.width > 0 && stageBounds.height > 0)
-    ) {
+    if (!(srcW > 0 && srcH > 0)) {
       return undefined;
+    }
+    if (!(stageBounds.width > 0 && stageBounds.height > 0)) {
+      return { aspectRatio: `${srcW} / ${srcH}` };
     }
     const scale = Math.min(stageBounds.width / srcW, stageBounds.height / srcH);
     return {
@@ -511,7 +513,10 @@ export function ASRStopwatchTool({
         if (probeReqRef.current !== reqId || !meta) return;
         setProbedMeta(meta);
         setFps(meta.snappedFps);
-        setVerticalSafeHud(meta.height > meta.width);
+        const liveVid = videoRef.current;
+        if (!liveVid || liveVid.videoWidth === 0 || liveVid.videoHeight === 0) {
+          setVerticalSafeHud(meta.height > meta.width);
+        }
       });
     },
     [searchParams],
@@ -1663,7 +1668,7 @@ export function ASRStopwatchTool({
           <div
             style={fittedStageStyle}
             className={cn(
-              "relative flex items-center justify-center overflow-hidden",
+              "relative max-w-full max-h-full flex items-center justify-center overflow-hidden",
               !fittedStageStyle && "w-full h-full",
             )}
           >

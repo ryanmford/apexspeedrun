@@ -846,13 +846,18 @@ export function ASRCompareTool({
 
       void probeVideoFile(file).then((meta) => {
         if (!meta) return;
+        const liveVid = videoRefs.current[index];
+        const decodedW =
+          liveVid && liveVid.videoWidth > 0 ? liveVid.videoWidth : 0;
+        const decodedH =
+          liveVid && liveVid.videoHeight > 0 ? liveVid.videoHeight : 0;
         setSlots((prev) =>
           prev.map((slot, i) =>
             i === index && slot.file === file
               ? {
                   ...slot,
-                  width: meta.width || slot.width,
-                  height: meta.height || slot.height,
+                  width: decodedW || meta.width || slot.width,
+                  height: decodedH || meta.height || slot.height,
                   fps: meta.snappedFps,
                   durationSec:
                     meta.durationSec > 0 ? meta.durationSec : slot.durationSec,
@@ -3397,7 +3402,7 @@ export function ASRCompareTool({
                       width: `${cssPlacement.widthPct}%`,
                       height: `${cssPlacement.heightPct}%`,
                     }}
-                    className="absolute max-w-none max-h-none pointer-events-none select-none"
+                    className="absolute max-w-none max-h-none object-cover pointer-events-none select-none"
                     onLoadedMetadata={(e) => {
                       const v = e.currentTarget;
                       const dur = Number.isFinite(v.duration) ? v.duration : 0;
