@@ -8,20 +8,16 @@ import {
   SHAPE_PRESETS, TOOL_PRESETS, applyDraggedShapeVertex,
   applyTranslatedShapePoints, buildAxisAlignedQuad,
   buildDefaultStampedShapePoints, buildSkyLaserPoints, buildVerticalSkyLaserPoints, clampPoint,
-  clientToNormalizedPoint, computeFreezeAnimState,
-  computeLiveRunClock, computeTouchOffsetNormalizedPoint,
+  clientToNormalizedPoint,
+  computeTouchOffsetNormalizedPoint,
   evaluateRulesQa, findCrossedKeyframe, findNearbyKeyframe,
-  flipLaserShapeAndNote, getDefaultCaptionForTool,
+  flipLaserShapeAndNote, formatAnnotatorTimer, getDefaultCaptionForTool,
   hitTestArrowCurveMidpoint, hitTestKeyframeShapeBody, hitTestKeyframeVertex,
   hitTestPolygonEdgeForInsert, inferKeyframeLabel, insertShapeVertex,
   isBlueLaserColor, isNearFirstPoint, isOrangeLaserColor, isSkyLaserShape,
   isVerticalSkyLaserTool, makeId,
   matchCourseNameFromFilename, mergeRuleCaption,
   parseExpectedCheckpointCount, removeOrphanedLaserCaption,
-  renderDraftPolygonMaskToCanvas, renderDraftShapeToCanvas,
-  renderEraserCursorToCanvas, renderKeyframeOverlay, renderLiveRunTimerToCanvas,
-  renderMagnifierLoupeToCanvas, renderSkyLaserAimPreviewToCanvas,
-  renderTopCourseBadgeToCanvas,
   renumberCheckpointLabels, resolveShapeHandleNormalizedPoint, resolveTrimBounds,
   snapPointToAngle, sortKeyframes, stepFrameTime,
 } from "../../lib/annotator-utils";
@@ -39,19 +35,23 @@ import { AnnotatorTransportBar } from "./annotator/AnnotatorTransportBar";
 import { AnnotatorSidebar } from "./annotator/AnnotatorSidebar";
 import { AnnotatorExportModal } from "./annotator/AnnotatorExportModal";
 import { AnnotatorTopBar } from "./annotator/AnnotatorTopBar";
+import { InAppBrowserEscapeBanner } from "./video-lab/InAppBrowserEscapeBanner";
 import {
   AnnotatorEmptyStageOverlay,
   AnnotatorStageHudBadges,
 } from "./annotator/AnnotatorStageChrome";
 import { useAnnotatorDraftAndExports } from "./annotator/useAnnotatorDraftAndExports";
 import { useAnnotatorHotkeys } from "./annotator/useAnnotatorHotkeys";
+import { renderAnnotatorVectorOverlay } from "./annotator/renderAnnotatorStageOverlay";
 import type { VideoLabSharedClip } from "../../lib/video-lab-export";
 import {
-  type VideoLabSpeedRate, computePreviewCanvasDimensions,
+  type VideoLabSpeedRate,
   getRecommendedPreviewMaxEdge,
-  OFFSCREEN_DECODER_VIDEO_CLASS, primeVideoFirstFrame,
+  isConstrainedMobileVideoDevice,
+  primeVideoFirstFrame,
   renderVideoLabAttributionWatermark, triggerVideoLabTactileTick,
   useCoalescedVideoSeek,
+  validateLocalVideoFile,
 } from "../../lib/video-lab-shared";
 
 const MAX_HISTORY = 35;
@@ -90,9 +90,17 @@ export function ASRVideoAnnotator(props: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageScrollRef = useRef<HTMLDivElement>(null);
   const scrubberTrackRef = useRef<HTMLDivElement>(null);
+  const scrubberClockRef = useRef<HTMLSpanElement>(null);
+  const scrubberInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const thumbCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const thumbTimerRef = useRef<number | null>(null);
   const cleanLoupeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cleanLoupeCacheKeyRef = useRef<string>("");
+  const lastOverlaySigRef = useRef<string>("");
+  const lastPlaybackVideoTimeRef = useRef<number>(-1);
+  const lastReactTimeSyncMsRef = useRef<number>(0);
+  const dragPendingSeekSecRef = useRef<number | null>(null);
   const coalescedSeek = useCoalescedVideoSeek();
 
   // Source video state
@@ -439,24 +447,47 @@ export function ASRVideoAnnotator(props: {
     });
   }, [showToast]);
 
-  // Capture crisp miniature sidebar thumbnail for the active keyframe
+  const syncScrubberDom = useCallback((timeSec: number) => {
+    if (scrubberInputRef.current) {
+      scrubberInputRef.current.value = String(timeSec);
+    }
+    if (scrubberClockRef.current) {
+      scrubberClockRef.current.textContent = formatAnnotatorTimer(timeSec);
+    }
+  }, []);
+
+  // Capture crisp miniature sidebar thumbnail for the active keyframe (compositing video + vector overlay)
   const captureKeyframeThumbnail = useCallback((kfId: string) => {
+    const video = videoRef.current;
     const srcCanvas = canvasRef.current;
-    if (!srcCanvas || srcCanvas.width === 0 || srcCanvas.height === 0) return;
+    if (
+      !video ||
+      video.videoWidth === 0 ||
+      video.videoHeight === 0 ||
+      video.readyState < 2
+    ) {
+      return;
+    }
     try {
       if (!thumbCanvasRef.current) {
         thumbCanvasRef.current = document.createElement("canvas");
       }
       const tc = thumbCanvasRef.current;
       const tw = 128;
-      const th = Math.max(48, Math.round((srcCanvas.height / srcCanvas.width) * tw));
+      const th = Math.max(
+        48,
+        Math.round((video.videoHeight / video.videoWidth) * tw),
+      );
       if (tc.width !== tw || tc.height !== th) {
         tc.width = tw;
         tc.height = th;
       }
       const tctx = tc.getContext("2d");
       if (!tctx) return;
-      tctx.drawImage(srcCanvas, 0, 0, tw, th);
+      tctx.drawImage(video, 0, 0, tw, th);
+      if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
+        tctx.drawImage(srcCanvas, 0, 0, tw, th);
+      }
       const url = tc.toDataURL("image/jpeg", 0.72);
       setThumbnails((prev) => (prev[kfId] === url ? prev : { ...prev, [kfId]: url }));
     } catch {
@@ -642,6 +673,42 @@ export function ASRVideoAnnotator(props: {
     };
   }, [videoSrc]);
 
+  // Deterministically release hardware video decoder and offscreen canvas backing buffers on unmount
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    const overlayCanvasEl = canvasRef.current;
+    return () => {
+      if (thumbTimerRef.current !== null) {
+        window.clearTimeout(thumbTimerRef.current);
+        thumbTimerRef.current = null;
+      }
+      coalescedSeek.clear(videoEl);
+      if (videoEl) {
+        try {
+          videoEl.pause();
+          videoEl.removeAttribute("src");
+          videoEl.load();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+      if (overlayCanvasEl) {
+        overlayCanvasEl.width = 0;
+        overlayCanvasEl.height = 0;
+      }
+      if (thumbCanvasRef.current) {
+        thumbCanvasRef.current.width = 0;
+        thumbCanvasRef.current.height = 0;
+        thumbCanvasRef.current = null;
+      }
+      if (cleanLoupeCanvasRef.current) {
+        cleanLoupeCanvasRef.current.width = 0;
+        cleanLoupeCanvasRef.current.height = 0;
+        cleanLoupeCanvasRef.current = null;
+      }
+    };
+  }, [coalescedSeek]);
+
   // Keep video playback rate & mute synced (always muted while paused so iOS WebKit decodes frame 0)
   useEffect(() => {
     if (videoRef.current) {
@@ -652,9 +719,17 @@ export function ASRVideoAnnotator(props: {
 
   const loadVideoFile = useCallback(
     (file: File) => {
+      const validation = validateLocalVideoFile(file);
+      if (!validation.valid) {
+        setVideoError(validation.reason);
+        return;
+      }
       const hadPreviousVideo = Boolean(videoSrc);
       clearFreezeTimer();
       coalescedSeek.clear(videoRef.current);
+      cleanLoupeCacheKeyRef.current = "";
+      lastOverlaySigRef.current = "";
+      lastPlaybackVideoTimeRef.current = -1;
       const url = URL.createObjectURL(file);
       const reqId = ++probeRequestIdRef.current;
       setVideoError(null);
@@ -667,7 +742,7 @@ export function ASRVideoAnnotator(props: {
       setCurrentTime(0);
       setIsPlaying(false);
       setZoom(1);
-      setExportMaxDim(3840);
+      setExportMaxDim(isConstrainedMobileVideoDevice() ? 1920 : 3840);
       setMp4Result(null);
       setMp4Error(null);
       setThumbnails({});
@@ -844,7 +919,7 @@ export function ASRVideoAnnotator(props: {
     }
   };
 
-  // Pure single-frame canvas draw (WYSIWYG with animated freezes, live timer & 3x loupe)
+  // Vector-only HUD & shape overlay draw over hardware-composited <video> (0 full-video blits during playback/scrubbing)
   const renderFrame = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
@@ -857,23 +932,21 @@ export function ASRVideoAnnotator(props: {
       return;
     }
 
-    const previewDims = computePreviewCanvasDimensions(
-      video.videoWidth,
-      video.videoHeight,
-      getRecommendedPreviewMaxEdge(),
+    const maxEdge = isConstrainedMobileVideoDevice()
+      ? 854
+      : getRecommendedPreviewMaxEdge();
+    const scale = Math.min(
+      1,
+      maxEdge / Math.max(video.videoWidth, video.videoHeight),
     );
-    if (
-      canvas.width !== previewDims.width ||
-      canvas.height !== previewDims.height
-    ) {
-      canvas.width = previewDims.width;
-      canvas.height = previewDims.height;
+    const targetW = Math.max(2, Math.round(video.videoWidth * scale));
+    const targetH = Math.max(2, Math.round(video.videoHeight * scale));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+      lastOverlaySigRef.current = "";
+      cleanLoupeCacheKeyRef.current = "";
     }
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
     const time = video.currentTime;
 
@@ -906,6 +979,7 @@ export function ASRVideoAnnotator(props: {
         if (Math.abs(video.currentTime - crossed.time) > 0.002) {
           video.currentTime = crossed.time;
         }
+        syncScrubberDom(crossed.time);
         setCurrentTime(crossed.time);
         lastFrozenIdRef.current = crossed.id;
         clearFreezeTimer();
@@ -934,6 +1008,7 @@ export function ASRVideoAnnotator(props: {
             lastFrozenIdRef.current = null;
             prevPlaybackTimeRef.current = loopStart;
             v.currentTime = loopStart;
+            syncScrubberDom(loopStart);
             setCurrentTime(loopStart);
             v.play().catch(() => setIsPlaying(false));
           } else {
@@ -955,6 +1030,7 @@ export function ASRVideoAnnotator(props: {
         lastFrozenIdRef.current = null;
         prevPlaybackTimeRef.current = loopStart;
         video.currentTime = loopStart;
+        syncScrubberDom(loopStart);
         setCurrentTime(loopStart);
         if (video.paused) {
           video.play().catch(() => setIsPlaying(false));
@@ -962,228 +1038,43 @@ export function ASRVideoAnnotator(props: {
       }
     }
 
-    const activeLiveFreeze = activeFreezeRef.current;
-    const activeKf =
-      (activeLiveFreeze ? activeLiveFreeze.kf : undefined) ||
-      (lastFrozenIdRef.current && video.paused
-        ? keyframes.find((k) => k.id === lastFrozenIdRef.current)
-        : undefined) ||
-      (video.paused ? findNearbyKeyframe(keyframes, time, 0.05) : undefined);
-
-    const shouldShowLoupe =
-      loupeEnabled &&
-      zoom === 1 &&
-      !isPlaying &&
-      !panMode &&
-      cursorPoint !== null &&
-      (drawingState.active ||
-        draggingVertexRef.current !== null ||
-        (eraserActive && eraserMode === "polygon"));
-
-    if (shouldShowLoupe && typeof document !== "undefined") {
-      if (!cleanLoupeCanvasRef.current) {
-        cleanLoupeCanvasRef.current = document.createElement("canvas");
-      }
-      const cleanCanvas = cleanLoupeCanvasRef.current;
-      if (
-        cleanCanvas.width !== canvas.width ||
-        cleanCanvas.height !== canvas.height
-      ) {
-        cleanCanvas.width = canvas.width;
-        cleanCanvas.height = canvas.height;
-      }
-      const cleanCtx = cleanCanvas.getContext("2d");
-      if (cleanCtx) {
-        cleanCtx.drawImage(canvas, 0, 0);
-        if (activeKf) {
-          renderKeyframeOverlay(
-            cleanCtx,
-            activeKf,
-            canvas.width,
-            canvas.height,
-            {
-              showHudOverlay: false,
-              courseName,
-              allKeyframes: keyframes,
-              showHandles: false,
-              activeEraserStroke,
-              verticalSafeHud,
-              hideTopCoursePill: true,
-            },
-          );
-        }
-      }
-    }
-
-    if (activeKf) {
-      let animProgress = 1;
-      let opacity = 1;
-      if (activeLiveFreeze && activeLiveFreeze.kf.id === activeKf.id) {
-        const elapsedSec = (performance.now() - activeLiveFreeze.startedAtMs) / 1000;
-        const anim = computeFreezeAnimState(elapsedSec, activeKf.freezeDuration);
-        animProgress = anim.intro;
-        opacity = anim.outro;
-      }
-
-      renderKeyframeOverlay(ctx, activeKf, canvas.width, canvas.height, {
-        showHudOverlay,
-        courseName,
-        allKeyframes: keyframes,
-        showHandles:
-          video.paused && !isPlaying && !drawingState.active && !eraserActive,
-        selectedShapeId,
-        hoveredVertex,
-        hoveredArrowMidId,
-        activeEraserStroke,
-        animProgress,
-        opacity,
-        verticalSafeHud,
-        hideTopCoursePill: true,
-      });
-    }
-
-    // Persistent top-left overlays across both normal motion and checkpoint pauses (WYSIWYG with MP4 export)
-    if (showLiveTimer && keyframes.length > 0) {
-      const clock = computeLiveRunClock(time, keyframes, Boolean(activeKf));
-      if (clock.visible) {
-        renderLiveRunTimerToCanvas(ctx, canvas.width, canvas.height, {
-          courseName,
-          elapsedSec: clock.elapsedSec,
-          state: clock.state,
-          verticalSafeHud,
-        });
-      }
-    } else if (showHudOverlay && courseName.trim()) {
-      renderTopCourseBadgeToCanvas(
-        ctx,
-        canvas.width,
-        canvas.height,
-        courseName,
-        { verticalSafeHud },
-      );
-    }
-
-    if (showWatermark) {
-      renderVideoLabAttributionWatermark(ctx, canvas.width, canvas.height, {
-        courseName,
-      });
-    }
-
-    // Occlusion eraser live cursors (Brush or Polygon cutout)
-    if (eraserActive && !panMode && !isPlaying) {
-      if (eraserMode === "polygon" && draftMaskPolyPoints.length > 0) {
-        const snapRadiusPx = Math.max(
-          14,
-          Math.min(canvas.width, canvas.height) * 0.025,
-        );
-        const snapClose =
-          cursorPoint !== null &&
-          isNearFirstPoint(
-            cursorPoint,
-            draftMaskPolyPoints,
-            canvas.width,
-            canvas.height,
-            snapRadiusPx,
-          );
-        renderDraftPolygonMaskToCanvas(
-          ctx,
-          draftMaskPolyPoints,
-          cursorPoint,
-          canvas.width,
-          canvas.height,
-          snapClose,
-          altKeyHeld,
-        );
-      } else if (eraserMode === "brush" && cursorPoint) {
-        renderEraserCursorToCanvas(
-          ctx,
-          cursorPoint,
-          eraserRadiusScale,
-          canvas.width,
-          canvas.height,
-          altKeyHeld,
-        );
-      }
-    }
-
-    if (
-      drawingState.active &&
-      fastTwoPointLaser &&
-      isVerticalSkyLaserTool(drawingState.toolId)
-    ) {
-      const skyAnchor = drawingState.points[0] ?? cursorPoint;
-      const skyAim =
-        drawingState.points.length >= 1 && dragDrawAnchorRef.current?.hasDragged
-          ? cursorPoint
-          : null;
-      if (skyAnchor) {
-        renderSkyLaserAimPreviewToCanvas(
-          ctx,
-          skyAnchor,
-          drawingState.color,
-          drawingState.strokeScale,
-          canvas.width,
-          canvas.height,
-          skyAim,
-        );
-      }
-    } else if (drawingState.active && drawingState.points.length > 0) {
-      const preset = SHAPE_PRESETS[drawingState.shapeType];
-      const snapRadiusPx = Math.max(
-        14,
-        Math.min(canvas.width, canvas.height) * 0.025,
-      );
-      const snapToClose =
-        preset.isPolygon &&
-        cursorPoint !== null &&
-        isNearFirstPoint(
-          cursorPoint,
-          drawingState.points,
-          canvas.width,
-          canvas.height,
-          snapRadiusPx,
-        );
-
-      renderDraftShapeToCanvas(
-        ctx,
-        drawingState.points,
-        cursorPoint,
-        drawingState.shapeType,
-        drawingState.color,
-        drawingState.strokeScale,
-        canvas.width,
-        canvas.height,
-        snapToClose,
-        Boolean(dragDrawAnchorRef.current?.hasDragged),
-      );
-    }
-
-    // Live 3x precision magnifier loupe at FIT zoom while drawing, polygon-masking, or dragging a vertex
-    if (shouldShowLoupe && cursorPoint) {
-      const isTouchPointer = lastPointerTypeRef.current === "touch";
-      renderMagnifierLoupeToCanvas(
-        ctx,
-        canvas,
-        cursorPoint,
-        canvas.width,
-        canvas.height,
-        drawingState.active
-          ? drawingState.color
-          : eraserActive
-            ? altKeyHeld
-              ? "#38bdf8"
-              : "#fbbf24"
-            : "#ffffff",
-        {
-          isTouch: isTouchPointer,
-          cleanSource: cleanLoupeCanvasRef.current ?? undefined,
-          drawTargetReticle:
-            isTouchPointer &&
-            (drawingState.active ||
-              (eraserActive && eraserMode === "polygon")),
-        },
-      );
-    }
+    renderAnnotatorVectorOverlay({
+      video,
+      canvas,
+      time,
+      keyframes,
+      activeLiveFreeze: activeFreezeRef.current,
+      lastFrozenId: lastFrozenIdRef.current,
+      showHudOverlay,
+      courseName,
+      showLiveTimer,
+      showWatermark,
+      verticalSafeHud,
+      isPlaying,
+      panMode,
+      zoom,
+      loupeEnabled,
+      cursorPoint,
+      drawingState,
+      fastTwoPointLaser,
+      hasDraggedDrawAnchor: Boolean(dragDrawAnchorRef.current?.hasDragged),
+      isDraggingVertex: draggingVertexRef.current !== null,
+      eraserActive,
+      eraserMode,
+      eraserRadiusScale,
+      activeEraserStroke,
+      draftMaskPolyPoints,
+      altKeyHeld,
+      selectedShapeId,
+      hoveredVertex,
+      hoveredArrowMidId,
+      isTouchPointer: lastPointerTypeRef.current === "touch",
+      lastOverlaySigRef,
+      cleanLoupeCanvasRef,
+      cleanLoupeCacheKeyRef,
+      renderWatermark: (overlayCtx, w, h) =>
+        renderVideoLabAttributionWatermark(overlayCtx, w, h, { courseName }),
+    });
   }, [
     keyframes,
     showHudOverlay,
@@ -1212,15 +1103,39 @@ export function ASRVideoAnnotator(props: {
     resolvedTrim.endSec,
     duration,
     clearFreezeTimer,
+    syncScrubberDom,
   ]);
 
-  // Run rAF loop ONLY while actively playing; otherwise render on demand
+  // Run rAF loop ONLY while actively playing; skip duplicate 120Hz video timestamps and throttle React state sync
   useEffect(() => {
     if (!videoSrc) return;
     if (!isPlaying) {
       renderFrame();
-      if (nearbyKeyframe && !drawingState.active && !eraserActive) {
-        captureKeyframeThumbnail(nearbyKeyframe.id);
+      if (thumbTimerRef.current !== null) {
+        window.clearTimeout(thumbTimerRef.current);
+        thumbTimerRef.current = null;
+      }
+      if (
+        nearbyKeyframe &&
+        !drawingState.active &&
+        !eraserActive &&
+        !isScrubbingRef.current &&
+        !draggingVertexRef.current &&
+        !draggingShapeRef.current &&
+        !activeEraserRef.current
+      ) {
+        const targetId = nearbyKeyframe.id;
+        thumbTimerRef.current = window.setTimeout(() => {
+          thumbTimerRef.current = null;
+          if (
+            !isPlayingRef.current &&
+            !isScrubbingRef.current &&
+            !draggingVertexRef.current &&
+            !draggingShapeRef.current
+          ) {
+            captureKeyframeThumbnail(targetId);
+          }
+        }, 140);
       }
       return;
     }
@@ -1228,9 +1143,29 @@ export function ASRVideoAnnotator(props: {
     let active = true;
     const tick = () => {
       if (!active) return;
+      const v = videoRef.current;
+      const isAnimatingFreeze = activeFreezeRef.current !== null;
+      if (
+        v &&
+        !isAnimatingFreeze &&
+        !v.paused &&
+        v.currentTime === lastPlaybackVideoTimeRef.current
+      ) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
+      if (v && !v.paused) {
+        lastPlaybackVideoTimeRef.current = v.currentTime;
+      }
       renderFrame();
-      if (videoRef.current && !videoRef.current.paused) {
-        setCurrentTime(videoRef.current.currentTime);
+      if (v && !v.paused) {
+        const t = v.currentTime;
+        syncScrubberDom(t);
+        const nowMs = performance.now();
+        if (nowMs - lastReactTimeSyncMsRef.current >= 90) {
+          lastReactTimeSyncMsRef.current = nowMs;
+          setCurrentTime(t);
+        }
       }
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -1251,10 +1186,15 @@ export function ASRVideoAnnotator(props: {
     drawingState.active,
     eraserActive,
     captureKeyframeThumbnail,
+    syncScrubberDom,
   ]);
 
   const seekToTime = useCallback(
-    (targetSec: number, pauseFirst = false) => {
+    (
+      targetSec: number,
+      pauseFirst = false,
+      options?: { fast?: boolean },
+    ) => {
       const video = videoRef.current;
       if (!video) return;
       clearFreezeTimer();
@@ -1273,9 +1213,22 @@ export function ASRVideoAnnotator(props: {
         maxDur > 0 &&
         resolvedTrim.endSec < maxDur - 0.04 &&
         clamped >= resolvedTrim.endSec - 0.02;
-      coalescedSeek.seek(video, clamped);
+      coalescedSeek.seek(
+        video,
+        clamped,
+        options?.fast ? { fast: true, minIntervalMs: 28 } : { fast: false },
+      );
       prevPlaybackTimeRef.current = clamped;
-      setCurrentTime(clamped);
+      syncScrubberDom(clamped);
+      if (!options?.fast) {
+        setCurrentTime(clamped);
+      } else {
+        const nowMs = performance.now();
+        if (nowMs - lastReactTimeSyncMsRef.current >= 70) {
+          lastReactTimeSyncMsRef.current = nowMs;
+          setCurrentTime(clamped);
+        }
+      }
       if (
         !pauseFirst &&
         isPlayingRef.current &&
@@ -1285,7 +1238,13 @@ export function ASRVideoAnnotator(props: {
         video.play().catch(() => setIsPlaying(false));
       }
     },
-    [duration, resolvedTrim.endSec, clearFreezeTimer, coalescedSeek],
+    [
+      duration,
+      resolvedTrim.endSec,
+      clearFreezeTimer,
+      coalescedSeek,
+      syncScrubberDom,
+    ],
   );
 
   const jumpRelativeKeyframe = useCallback(
@@ -1316,6 +1275,8 @@ export function ASRVideoAnnotator(props: {
       clearFreezeTimer();
       video.pause();
       video.muted = true;
+      syncScrubberDom(video.currentTime);
+      setCurrentTime(video.currentTime);
       setIsPlaying(false);
     } else {
       if (drawingState.active) {
@@ -1355,6 +1316,7 @@ export function ASRVideoAnnotator(props: {
     eraserActive,
     panMode,
     clearFreezeTimer,
+    syncScrubberDom,
   ]);
 
   // Context preview: jump 1.0s before active/selected checkpoint and play through the freeze
@@ -3033,7 +2995,8 @@ export function ASRVideoAnnotator(props: {
             prev.map((k) => (k.id === kfId ? { ...k, time: res.time } : k)),
           ),
         );
-        seekToTime(res.time, false);
+        dragPendingSeekSecRef.current = res.time;
+        seekToTime(res.time, false, { fast: true });
       } else if (draggingTrimHandleRef.current) {
         const res = clientXToTimelineSec(e.clientX);
         if (!res) return;
@@ -3041,25 +3004,37 @@ export function ASRVideoAnnotator(props: {
           const maxIn = Math.max(0, resolvedTrim.endSec - 0.15);
           const nextIn = Math.min(maxIn, res.time);
           setTrimStart(nextIn);
-          seekToTime(nextIn, false);
+          dragPendingSeekSecRef.current = nextIn;
+          seekToTime(nextIn, false, { fast: true });
         } else {
           const minOut = Math.min(duration, resolvedTrim.startSec + 0.15);
           const nextOut = Math.max(minOut, res.time);
           setTrimEnd(nextOut);
-          seekToTime(nextOut, false);
+          dragPendingSeekSecRef.current = nextOut;
+          seekToTime(nextOut, false, { fast: true });
         }
       }
     };
     const onUp = () => {
+      const hadHandleDrag =
+        draggingMarkerKfIdRef.current !== null ||
+        draggingTrimHandleRef.current !== null;
       draggingMarkerKfIdRef.current = null;
       draggingTrimHandleRef.current = null;
       isScrubbingRef.current = false;
+      if (hadHandleDrag && dragPendingSeekSecRef.current !== null) {
+        const settleSec = dragPendingSeekSecRef.current;
+        dragPendingSeekSecRef.current = null;
+        seekToTime(settleSec, false, { fast: false });
+      }
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
   }, [clientXToTimelineSec, seekToTime, resolvedTrim.startSec, resolvedTrim.endSec, duration]);
 
@@ -3182,6 +3157,7 @@ export function ASRVideoAnnotator(props: {
         shortcutsOpen={shortcutsOpen} setShortcutsOpen={setShortcutsOpen}
         onCopyDraftLink={handleCopyDraftLink}
       />
+      <InAppBrowserEscapeBanner />
 
       {/* Main Split Workspace — Zero Outer Page Scroll */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
@@ -3225,94 +3201,105 @@ export function ASRVideoAnnotator(props: {
               handleDismissDraft={handleDismissDraft}
             />
 
-            {/* Hidden source video element */}
-            <video
-              ref={videoRef}
-              src={videoSrc || undefined}
-              preload="auto"
-              className={OFFSCREEN_DECODER_VIDEO_CLASS}
-              playsInline
-              muted={isMuted || !isPlaying}
-              controls={false}
-              onLoadedMetadata={(e) => {
-                const v = e.currentTarget;
-                const dur = Number.isFinite(v.duration) ? v.duration : 0;
-                setDuration(dur);
-                setVideoError(null);
-                if (v.videoWidth === 0 || v.videoHeight === 0) {
-                  setVideoError(
-                    "Your browser cannot decode this video codec (likely HEVC/H.265). Try Safari or convert to H.264 MP4.",
-                  );
-                } else {
-                  setVideoDims({ width: v.videoWidth, height: v.videoHeight });
-                  setVerticalSafeHud(v.videoHeight > v.videoWidth);
-                  const pendingSeek = pendingInitialSeekRef.current;
-                  pendingInitialSeekRef.current = null;
-                  const targetInitialTime =
-                    pendingSeek !== null &&
-                    pendingSeek > 0 &&
-                    pendingSeek <= dur &&
-                    keyframesRef.current.length === 0
-                      ? pendingSeek
-                      : 0;
-                  primeVideoFirstFrame(v, targetInitialTime, dur);
-                  if (targetInitialTime > 0) {
-                    setCurrentTime(targetInitialTime);
-                  }
-                  renderFrame();
-                }
-              }}
-              onLoadedData={(e) => {
-                const v = e.currentTarget;
-                if (v.videoWidth > 0 && v.videoHeight > 0) {
-                  setVideoError(null);
-                  renderFrame();
-                }
-              }}
-              onCanPlay={() => renderFrame()}
-              onError={() => {
-                if (!videoSrc) return;
-                setVideoError(
-                  "Browser video decoder failed on this file. Use H.264 .mp4, .webm, or open .mov in Safari.",
-                );
-              }}
-              onSeeked={(e) => {
-                const v = e.currentTarget;
-                if (coalescedSeek.flush(v)) return;
-                setCurrentTime(v.currentTime);
-                renderFrame();
-              }}
-              onEnded={(e) => {
-                allowOutsideTrimEndRef.current = false;
-                if (!isPlayingRef.current || isScrubbingRef.current) {
-                  if (!isPlayingRef.current) {
-                    clearFreezeTimer();
-                    setIsPlaying(false);
-                  }
-                  return;
-                }
-                if (activeFreezeRef.current) {
-                  // Let end-of-clip checkpoint freeze complete before wrapping around
-                  return;
-                }
-                const v = e.currentTarget;
-                const loopStart = resolvedTrim.startSec;
-                clearFreezeTimer();
-                lastFrozenIdRef.current = null;
-                prevPlaybackTimeRef.current = loopStart;
-                v.currentTime = loopStart;
-                setCurrentTime(loopStart);
-                v.play().catch(() => setIsPlaying(false));
-              }}
-            />
-
-            {/* Strictly contained Fit-to-Screen / Zoomable Canvas */}
-            {videoSrc && (
+            {/* Hardware-composited <video> + vector-only overlay <canvas> in Fit-to-Screen / Zoomable Stage */}
+            <div
+              ref={stageScrollRef}
+              className={cn(
+                "absolute inset-0",
+                !videoSrc && "invisible pointer-events-none",
+                zoom > 1 ? "overflow-auto" : "overflow-hidden",
+              )}
+            >
               <div
-                ref={stageScrollRef}
-                className={cn("absolute inset-0", zoom > 1 ? "overflow-auto" : "overflow-hidden")}
+                className="relative"
+                style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
               >
-                <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
+                <video
+                  ref={videoRef}
+                  src={videoSrc || undefined}
+                  preload="metadata"
+                  className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+                  playsInline
+                  muted={isMuted || !isPlaying}
+                  controls={false}
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget;
+                    const dur = Number.isFinite(v.duration) ? v.duration : 0;
+                    setDuration(dur);
+                    setVideoError(null);
+                    if (v.videoWidth === 0 || v.videoHeight === 0) {
+                      setVideoError(
+                        "Your browser cannot decode this video codec (likely HEVC/H.265). Try Safari or convert to H.264 MP4.",
+                      );
+                    } else {
+                      setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                      setVerticalSafeHud(v.videoHeight > v.videoWidth);
+                      const pendingSeek = pendingInitialSeekRef.current;
+                      pendingInitialSeekRef.current = null;
+                      const targetInitialTime =
+                        pendingSeek !== null &&
+                        pendingSeek > 0 &&
+                        pendingSeek <= dur &&
+                        keyframesRef.current.length === 0
+                          ? pendingSeek
+                          : 0;
+                      primeVideoFirstFrame(v, targetInitialTime, dur);
+                      if (targetInitialTime > 0) {
+                        syncScrubberDom(targetInitialTime);
+                        setCurrentTime(targetInitialTime);
+                      }
+                      renderFrame();
+                    }
+                  }}
+                  onLoadedData={(e) => {
+                    const v = e.currentTarget;
+                    if (v.videoWidth > 0 && v.videoHeight > 0) {
+                      setVideoError(null);
+                      renderFrame();
+                    }
+                  }}
+                  onCanPlay={() => renderFrame()}
+                  onError={() => {
+                    if (!videoSrc) return;
+                    setVideoError(
+                      "Browser video decoder failed on this file. Use H.264 .mp4, .webm, or open .mov in Safari.",
+                    );
+                  }}
+                  onSeeked={(e) => {
+                    const v = e.currentTarget;
+                    if (coalescedSeek.flush(v)) return;
+                    syncScrubberDom(v.currentTime);
+                    if (!isScrubbingRef.current) {
+                      setCurrentTime(v.currentTime);
+                    }
+                    renderFrame();
+                  }}
+                  onEnded={(e) => {
+                    allowOutsideTrimEndRef.current = false;
+                    if (!isPlayingRef.current || isScrubbingRef.current) {
+                      if (!isPlayingRef.current) {
+                        clearFreezeTimer();
+                        setIsPlaying(false);
+                      }
+                      return;
+                    }
+                    if (activeFreezeRef.current) {
+                      // Let end-of-clip checkpoint freeze complete before wrapping around
+                      return;
+                    }
+                    const v = e.currentTarget;
+                    const loopStart = resolvedTrim.startSec;
+                    clearFreezeTimer();
+                    lastFrozenIdRef.current = null;
+                    prevPlaybackTimeRef.current = loopStart;
+                    v.currentTime = loopStart;
+                    syncScrubberDom(loopStart);
+                    setCurrentTime(loopStart);
+                    v.play().catch(() => setIsPlaying(false));
+                  }}
+                />
+
+                {videoSrc && (
                   <canvas
                     ref={canvasRef}
                     onPointerDown={handleCanvasPointerDown}
@@ -3339,9 +3326,9 @@ export function ASRVideoAnnotator(props: {
                         : hoveredShapeId ? "cursor-move" : "cursor-pointer",
                     )}
                   />
-                </div>
+                )}
               </div>
-            )}
+            </div>
 
             <AnnotatorStageHudBadges
               videoSrc={videoSrc}
@@ -3394,7 +3381,8 @@ export function ASRVideoAnnotator(props: {
 
           {/* Transport Bar with Trim Range & Draggable Checkpoint Markers */}
           <AnnotatorTransportBar
-            scrubberTrackRef={scrubberTrackRef} isPlaying={isPlaying} handlePlayPause={handlePlayPause}
+            scrubberTrackRef={scrubberTrackRef} scrubberClockRef={scrubberClockRef} scrubberInputRef={scrubberInputRef}
+            isPlaying={isPlaying} handlePlayPause={handlePlayPause}
             currentTime={currentTime} duration={duration} fps={fps} sourceWidth={sourceWidth} sourceResTag={sourceResTag}
             isTrimmed={isTrimmed} resolvedTrim={resolvedTrim} trimInPct={trimInPct} trimOutPct={trimOutPct} qa={qa}
             scrubberHoverTime={scrubberHoverTime} setScrubberHoverTime={setScrubberHoverTime}

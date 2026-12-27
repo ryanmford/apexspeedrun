@@ -16,7 +16,10 @@ import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { cn } from "../../../lib/asr-utils";
 import {
   primeVideoFirstFrame,
+  subscribeVideoFrames,
+  useCoalescedVideoSeek,
   usePressHoldRepeat,
+  validateLocalVideoFile,
 } from "../../../lib/video-lab-shared";
 import {
   extractVideoFileMetadata,
@@ -62,6 +65,11 @@ export function QuickFrameTimerModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const timeReadoutRef = useRef<HTMLDivElement | null>(null);
+  const rangeInputRef = useRef<HTMLInputElement | null>(null);
+  const liveTimeSecRef = useRef<number>(0);
+  const isRangeScrubbingRef = useRef<boolean>(false);
+  const coalescedSeek = useCoalescedVideoSeek();
   const initialMarksRef = useRef(initialMarks);
   initialMarksRef.current = initialMarks;
 
@@ -71,6 +79,7 @@ export function QuickFrameTimerModal({
   });
 
   const [pickedFile, setPickedFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const effectiveFile = file || pickedFile;
 
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -88,8 +97,27 @@ export function QuickFrameTimerModal({
     startX: number;
     startY: number;
     baseSec: number;
+    lastTargetSec: number;
     didScrub: boolean;
   } | null>(null);
+
+  const syncLiveTimeDom = useCallback(
+    (timeSec: number, durOverride?: number) => {
+      liveTimeSecRef.current = timeSec;
+      const dur = durOverride ?? duration;
+      if (timeReadoutRef.current) {
+        timeReadoutRef.current.textContent =
+          `${formatPreciseSeconds(timeSec)}s` +
+          (dur > 0 ? ` / ${formatPreciseSeconds(dur)}s` : "");
+      }
+      if (rangeInputRef.current) {
+        rangeInputRef.current.value = String(
+          Math.min(timeSec, dur > 0 ? dur : 1),
+        );
+      }
+    },
+    [duration],
+  );
 
   const effectiveFps = useMemo(() => {
     const candidate = pickedFile ? probedFps : probedFps ?? detectedFps;
@@ -100,16 +128,39 @@ export function QuickFrameTimerModal({
 
   const frameStepSec = 1 / effectiveFps;
 
-  // Sync local pickedFile reset when modal closes
+  const releaseVideoDecoder = useCallback(() => {
+    const vid = videoRef.current;
+    coalescedSeek.clear(vid);
+    if (vid) {
+      try {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+  }, [coalescedSeek]);
+
+  // Sync local pickedFile reset & decoder release when modal closes or unmounts
   useEffect(() => {
     if (!isOpen) {
+      releaseVideoDecoder();
       setPickedFile(null);
+      setFileError(null);
       setIsPlaying(false);
       setIsStageScrubbing(false);
       setIsVideoZoomed(false);
       stageDragRef.current = null;
+      isRangeScrubbingRef.current = false;
     }
-  }, [isOpen]);
+  }, [isOpen, releaseVideoDecoder]);
+
+  useEffect(() => {
+    return () => {
+      releaseVideoDecoder();
+    };
+  }, [releaseVideoDecoder]);
 
   // Probe native MP4/MOV `stts` frame rate whenever effectiveFile changes
   useEffect(() => {
@@ -132,21 +183,35 @@ export function QuickFrameTimerModal({
     };
   }, [detectedFps, effectiveFile, isOpen, pickedFile]);
 
-  // Manage object URL lifecycle for the active local clip
+  // Manage object URL lifecycle for the active local clip (with input safety check)
   useEffect(() => {
     if (!isOpen || !effectiveFile) {
       setBlobUrl(null);
       setDuration(0);
       setCurrentTime(0);
+      liveTimeSecRef.current = 0;
       setStartSec(null);
       setStopSec(null);
       setIsPlaying(false);
       return;
     }
+    const validation = validateLocalVideoFile(effectiveFile);
+    if (!validation.valid) {
+      setFileError(validation.reason);
+      setBlobUrl(null);
+      setDuration(0);
+      setCurrentTime(0);
+      liveTimeSecRef.current = 0;
+      setIsPlaying(false);
+      return;
+    }
+    setFileError(null);
     const url = URL.createObjectURL(effectiveFile);
     const seeded = pickedFile ? null : initialMarksRef.current;
+    const initialSec = seeded?.startSec ?? 0;
     setBlobUrl(url);
-    setCurrentTime(seeded?.startSec ?? 0);
+    liveTimeSecRef.current = initialSec;
+    setCurrentTime(initialSec);
     setStartSec(seeded ? seeded.startSec : null);
     setStopSec(seeded ? seeded.stopSec : null);
     setIsPlaying(false);
@@ -154,6 +219,17 @@ export function QuickFrameTimerModal({
       URL.revokeObjectURL(url);
     };
   }, [isOpen, effectiveFile, pickedFile]);
+
+  // Drive live playback time readout & slider at native frame cadence without React re-renders
+  useEffect(() => {
+    if (!isOpen || !isPlaying || !videoRef.current) return;
+    const vid = videoRef.current;
+    return subscribeVideoFrames(vid, () => {
+      if (!vid.paused) {
+        syncLiveTimeDom(vid.currentTime);
+      }
+    });
+  }, [isOpen, isPlaying, syncLiveTimeDom]);
 
   // Fallback runtime FPS estimator via requestVideoFrameCallback for non-MP4 (e.g. WebM) clips
   useEffect(() => {
@@ -202,7 +278,11 @@ export function QuickFrameTimerModal({
   }, [blobUrl, detectedFps, isOpen, pickedFile, probedFps]);
 
   const seekTo = useCallback(
-    (targetSec: number, pauseFirst = true) => {
+    (
+      targetSec: number,
+      pauseFirst = true,
+      options?: { fast?: boolean; commitState?: boolean },
+    ) => {
       const vid = videoRef.current;
       if (!vid) return;
       if (pauseFirst && !vid.paused) {
@@ -212,16 +292,23 @@ export function QuickFrameTimerModal({
       const maxDur =
         Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : duration;
       const clamped = Math.max(0, maxDur > 0 ? Math.min(maxDur, targetSec) : targetSec);
-      vid.currentTime = clamped;
-      setCurrentTime(clamped);
+      coalescedSeek.seek(
+        vid,
+        clamped,
+        options?.fast ? { fast: true, minIntervalMs: 28 } : { fast: false },
+      );
+      syncLiveTimeDom(clamped, maxDur);
+      if (options?.commitState !== false) {
+        setCurrentTime(clamped);
+      }
     },
-    [duration],
+    [coalescedSeek, duration, syncLiveTimeDom],
   );
 
   const stepFrames = useCallback(
     (frames: number) => {
       const vid = videoRef.current;
-      const base = vid ? vid.currentTime : currentTime;
+      const base = vid ? liveTimeSecRef.current || vid.currentTime : currentTime;
       // Add a micro-epsilon in the step direction when landing on frame boundaries so decoders never round down into the prior frame
       const epsilon = frames > 0 ? 0.0001 : -0.0001;
       seekTo(base + frames * frameStepSec + epsilon, true);
@@ -249,9 +336,11 @@ export function QuickFrameTimerModal({
         .catch(() => setIsPlaying(false));
     } else {
       vid.pause();
+      syncLiveTimeDom(vid.currentTime);
+      setCurrentTime(vid.currentTime);
       setIsPlaying(false);
     }
-  }, []);
+  }, [syncLiveTimeDom]);
 
   const nudgeStart = useCallback(
     (frames: number) => {
@@ -287,11 +376,13 @@ export function QuickFrameTimerModal({
     const target = e.target as Element | null;
     if (target?.closest("[data-zoom-reset-btn='true']")) return;
     const vid = videoRef.current;
+    const base = vid ? vid.currentTime : currentTime;
     stageDragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      baseSec: vid ? vid.currentTime : currentTime,
+      baseSec: base,
+      lastTargetSec: base,
       didScrub: false,
     };
   };
@@ -325,7 +416,8 @@ export function QuickFrameTimerModal({
     const stageWidth = Math.max(180, stageRef.current?.clientWidth || 320);
     const scrubSpanSec = Math.min(Math.max(duration > 0 ? duration : 6, 2), 6);
     const deltaSec = (dx / stageWidth) * scrubSpanSec;
-    seekTo(drag.baseSec + deltaSec, true);
+    drag.lastTargetSec = drag.baseSec + deltaSec;
+    seekTo(drag.lastTargetSec, true, { fast: true, commitState: false });
   };
 
   const finishStagePointer = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
@@ -340,7 +432,9 @@ export function QuickFrameTimerModal({
         // ignore
       }
     }
-    if (!cancelled && !drag.didScrub && !isVideoZoomed) {
+    if (drag.didScrub) {
+      seekTo(drag.lastTargetSec, true, { fast: false, commitState: true });
+    } else if (!cancelled && !isVideoZoomed) {
       togglePlay();
     }
   };
@@ -392,10 +486,16 @@ export function QuickFrameTimerModal({
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const chosen = e.target.files?.[0];
+    e.target.value = "";
     if (!chosen) return;
+    const validation = validateLocalVideoFile(chosen);
+    if (!validation.valid) {
+      setFileError(validation.reason);
+      return;
+    }
+    setFileError(null);
     setPickedFile(chosen);
     onFileSelected?.(chosen);
-    e.target.value = "";
   };
 
   return createPortal(
@@ -404,7 +504,7 @@ export function QuickFrameTimerModal({
       role="dialog"
       aria-modal="true"
       aria-label="Frame-by-frame clip timer"
-      className="fixed inset-0 z-[265] bg-black/85 flex items-center justify-center p-3"
+      className="fixed inset-0 z-[265] bg-black/85 flex items-center justify-center p-3 [color-scheme:dark]"
       onClick={() => {
         if (startSec === null && stopSec === null) {
           onClose();
@@ -455,6 +555,15 @@ export function QuickFrameTimerModal({
             className="sr-only text-[16px]"
             tabIndex={-1}
           />
+
+          {fileError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+            >
+              {fileError}
+            </p>
+          )}
 
           {!effectiveFile || !blobUrl ? (
             <div className="space-y-2.5 py-2">
@@ -524,7 +633,7 @@ export function QuickFrameTimerModal({
                     src={blobUrl}
                     playsInline
                     muted
-                    preload="auto"
+                    preload="metadata"
                     onLoadedMetadata={(e) => {
                       const dur = e.currentTarget.duration;
                       const seedStart =
@@ -538,21 +647,40 @@ export function QuickFrameTimerModal({
                         setDuration(dur);
                         if (seedStart > 0) {
                           e.currentTarget.currentTime = seedStart;
+                          syncLiveTimeDom(seedStart, dur);
                           setCurrentTime(seedStart);
+                        } else {
+                          syncLiveTimeDom(0, dur);
                         }
                       }
                       primeVideoFirstFrame(e.currentTarget, seedStart, dur);
                     }}
-                    onTimeUpdate={(e) => {
-                      setCurrentTime(e.currentTarget.currentTime);
+                    onSeeked={(e) => {
+                      const v = e.currentTarget;
+                      if (coalescedSeek.flush(v)) return;
+                      syncLiveTimeDom(v.currentTime);
+                      if (!isRangeScrubbingRef.current && !stageDragRef.current) {
+                        setCurrentTime(v.currentTime);
+                      }
                     }}
                     onPlay={() => setIsPlaying(true)}
-                    onPause={() => setIsPlaying(false)}
-                    onEnded={() => setIsPlaying(false)}
+                    onPause={(e) => {
+                      setIsPlaying(false);
+                      syncLiveTimeDom(e.currentTarget.currentTime);
+                      setCurrentTime(e.currentTarget.currentTime);
+                    }}
+                    onEnded={(e) => {
+                      setIsPlaying(false);
+                      syncLiveTimeDom(e.currentTarget.currentTime);
+                      setCurrentTime(e.currentTarget.currentTime);
+                    }}
                     className="w-full max-h-[36dvh] sm:max-h-[42dvh] object-contain bg-black pointer-events-none"
                   />
                 </VideoPinchZoomStage>
-                <div className="absolute left-2 bottom-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 font-mono text-[11px] font-bold tabular-nums text-white pointer-events-none">
+                <div
+                  ref={timeReadoutRef}
+                  className="absolute left-2 bottom-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 font-mono text-[11px] font-bold tabular-nums text-white pointer-events-none"
+                >
                   {formatPreciseSeconds(currentTime)}s
                   {duration > 0 ? ` / ${formatPreciseSeconds(duration)}s` : ""}
                 </div>
@@ -569,12 +697,35 @@ export function QuickFrameTimerModal({
 
               {/* Scrubber */}
               <input
+                ref={rangeInputRef}
                 type="range"
                 min={0}
                 max={duration > 0 ? duration : 1}
                 step={0.001}
-                value={Math.min(currentTime, duration > 0 ? duration : 1)}
-                onChange={(e) => seekTo(Number(e.target.value), true)}
+                defaultValue={Math.min(currentTime, duration > 0 ? duration : 1)}
+                onPointerDown={() => {
+                  isRangeScrubbingRef.current = true;
+                }}
+                onPointerUp={(e) => {
+                  isRangeScrubbingRef.current = false;
+                  seekTo(Number(e.currentTarget.value), true, {
+                    fast: false,
+                    commitState: true,
+                  });
+                }}
+                onPointerCancel={(e) => {
+                  isRangeScrubbingRef.current = false;
+                  seekTo(Number(e.currentTarget.value), true, {
+                    fast: false,
+                    commitState: true,
+                  });
+                }}
+                onChange={(e) =>
+                  seekTo(Number(e.target.value), true, {
+                    fast: isRangeScrubbingRef.current,
+                    commitState: !isRangeScrubbingRef.current,
+                  })
+                }
                 aria-label="Scrub clip timeline"
                 className="w-full h-6 accent-orange-500 cursor-pointer text-[16px]"
               />

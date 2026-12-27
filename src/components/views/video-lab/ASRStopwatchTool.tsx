@@ -49,19 +49,24 @@ import {
 } from "../../../lib/video-lab-export";
 import {
   type VideoLabSpeedRate,
+  VIDEO_LAB_EXPORT_PREFS_KEY,
+  acquireVideoExportWakeLock,
   computeDualGearScrubDeltaSec,
   computePreviewCanvasDimensions,
   cycleVideoLabSpeedRate,
-  getRecommendedPreviewMaxEdge,
+  hibernateHtmlVideoDecoders,
+  isConstrainedMobileVideoDevice,
   loadVideoLabExportPrefs,
-  OFFSCREEN_DECODER_VIDEO_CLASS,
   primeVideoFirstFrame,
   renderVideoLabAttributionWatermark,
+  resolveStopwatchEffectiveExportTrim,
   saveVideoLabExportPrefs,
   snapTimelineTimeToDetents,
+  subscribeVideoFrames,
   triggerVideoLabTactileTick,
   useCoalescedVideoSeek,
   usePressHoldRepeat,
+  validateLocalVideoFile,
 } from "../../../lib/video-lab-shared";
 import { useAppStore } from "../../../store/useAppStore";
 import { VideoLabExportModal } from "./VideoLabExportModal";
@@ -112,16 +117,32 @@ export function ASRStopwatchTool({
   onRegisterHeaderConfig,
 }: ASRStopwatchToolProps) {
   const [searchParams] = useSearchParams();
+  const stageContainerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
+  const timelineClockRef = useRef<HTMLSpanElement>(null);
+  const playheadBarRef = useRef<HTMLDivElement>(null);
+  const scrubBubbleRef = useRef<HTMLDivElement>(null);
+  const startHandleRef = useRef<HTMLDivElement>(null);
+  const stopHandleRef = useRef<HTMLDivElement>(null);
+  const runSpanBarRef = useRef<HTMLDivElement>(null);
+  const trimInHandleRef = useRef<HTMLDivElement>(null);
+  const trimOutHandleRef = useRef<HTMLDivElement>(null);
+  const trimSpanBarRef = useRef<HTMLDivElement>(null);
+
   const probeReqRef = useRef(0);
   const exportAbortRef = useRef<AbortController | null>(null);
   const lastHudBoxRef = useRef<StopwatchHudBox | null>(null);
+  const lastHudSignatureRef = useRef<string>("");
+  const activeVideoUrlRef = useRef<string | null>(null);
   const inheritedMetaRef = useRef<{ label?: string; courseName?: string }>({});
   const scrubDragKindRef = useRef<
     "playhead" | "start" | "stop" | "trimIn" | "trimOut" | null
+  >(null);
+  const scrubDirtyHandleRef = useRef<
+    "start" | "stop" | "trimIn" | "trimOut" | null
   >(null);
   const scrubGestureRef = useRef<{
     lastClientX: number;
@@ -156,6 +177,10 @@ export function ASRStopwatchTool({
     width: number;
     height: number;
   } | null>(null);
+  const [stageBounds, setStageBounds] = useState<{
+    width: number;
+    height: number;
+  }>({ width: 0, height: 0 });
   const [duration, setDuration] = useState(0);
   const [fps, setFps] = useState<24 | 30 | 60>(60);
   const [videoError, setVideoError] = useState<string | null>(null);
@@ -176,10 +201,41 @@ export function ASRStopwatchTool({
   const [stopSec, setStopSec] = useState<number | null>(null);
   const [trimInSec, setTrimInSec] = useState<number>(0);
   const [trimOutSec, setTrimOutSec] = useState<number | null>(null);
-  const [scrubPreviewSec, setScrubPreviewSec] = useState<number | null>(null);
   const [activeCourseName, setActiveCourseName] = useState<string>(() =>
     (searchParams.get("course") || "").trim(),
   );
+
+  // Live refs used during 60-120Hz playback & touch scrubbing so frame updates bypass React re-renders
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
+  const liveStartSecRef = useRef<number | null>(null);
+  const liveStopSecRef = useRef<number | null>(null);
+  const liveTrimInSecRef = useRef<number>(0);
+  const liveTrimOutSecRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    durationRef.current = duration;
+  }, [duration]);
+  useEffect(() => {
+    if (!isScrubbingRef.current) {
+      liveStartSecRef.current = startSec;
+    }
+  }, [startSec]);
+  useEffect(() => {
+    if (!isScrubbingRef.current) {
+      liveStopSecRef.current = stopSec;
+    }
+  }, [stopSec]);
+  useEffect(() => {
+    if (!isScrubbingRef.current) {
+      liveTrimInSecRef.current = trimInSec;
+    }
+  }, [trimInSec]);
+  useEffect(() => {
+    if (!isScrubbingRef.current) {
+      liveTrimOutSecRef.current = trimOutSec;
+    }
+  }, [trimOutSec]);
 
   useEffect(() => {
     const paramCourse = (searchParams.get("course") || "").trim();
@@ -196,6 +252,7 @@ export function ASRStopwatchTool({
   const [verticalSafeHud, setVerticalSafeHud] = useState<boolean>(true);
   const [includeAudio, setIncludeAudio] = useState<boolean>(true);
   const [showWatermark, setShowWatermark] = useState<boolean>(true);
+  const [autoTrimRun, setAutoTrimRun] = useState<boolean>(true);
   const [quality, setQuality] = useState<ExportQualityPreset>("master");
   const [maxDimension, setMaxDimension] = useState<ExportMaxDimension>(3840);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -211,14 +268,33 @@ export function ASRStopwatchTool({
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportToast, setExportToast] = useState<string | null>(null);
   const webCodecsSupported = useMemo(() => isWebCodecsMp4Supported(), []);
+  const isConstrainedMobile = useMemo(
+    () => isConstrainedMobileVideoDevice(),
+    [],
+  );
 
-  // Hydrate saved non-clip-specific export preferences
+  // Hydrate saved non-clip-specific export preferences (defaulting constrained mobile devices to fast 1080p Standard when unconfigured)
   useEffect(() => {
+    const hasExplicitSavedPrefs = (() => {
+      try {
+        return (
+          typeof localStorage !== "undefined" &&
+          localStorage.getItem(VIDEO_LAB_EXPORT_PREFS_KEY) !== null
+        );
+      } catch {
+        return false;
+      }
+    })();
     const prefs = loadVideoLabExportPrefs();
-    setQuality(prefs.quality);
+    setQuality(
+      !hasExplicitSavedPrefs && isConstrainedMobile ? "standard" : prefs.quality,
+    );
+    if (!hasExplicitSavedPrefs && isConstrainedMobile) {
+      setMaxDimension(1920);
+    }
     setIncludeAudio(prefs.includeAudio);
     setShowWatermark(prefs.showWatermark);
-  }, []);
+  }, [isConstrainedMobile]);
 
   useEffect(() => {
     if (!exportToast) return;
@@ -226,9 +302,42 @@ export function ASRStopwatchTool({
     return () => window.clearTimeout(id);
   }, [exportToast]);
 
+  // Measure stage viewport so the hardware <video> and transparent HUD <canvas> share pixel-identical bounds
+  useEffect(() => {
+    const el = stageContainerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      setStageBounds((prev) =>
+        Math.abs(prev.width - rect.width) < 1 &&
+        Math.abs(prev.height - rect.height) < 1
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const srcW = probedMeta?.width ?? videoDims?.width ?? 0;
   const srcH = probedMeta?.height ?? videoDims?.height ?? 0;
   const isPortrait = srcH > srcW && srcW > 0;
+  const fittedStageStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (
+      !(srcW > 0 && srcH > 0) ||
+      !(stageBounds.width > 0 && stageBounds.height > 0)
+    ) {
+      return undefined;
+    }
+    const scale = Math.min(stageBounds.width / srcW, stageBounds.height / srcH);
+    return {
+      width: `${Math.max(2, Math.round(srcW * scale))}px`,
+      height: `${Math.max(2, Math.round(srcH * scale))}px`,
+    };
+  }, [srcW, srcH, stageBounds.width, stageBounds.height]);
+
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const hudMenuRef = useRef<HTMLDivElement>(null);
@@ -263,9 +372,51 @@ export function ASRStopwatchTool({
     [duration, resolvedTrim],
   );
 
+  const effectiveExportTrim = useMemo(
+    () =>
+      resolveStopwatchEffectiveExportTrim({
+        durationSec: duration,
+        startSec,
+        stopSec,
+        trimInSec,
+        trimOutSec,
+        autoTrimRun,
+      }),
+    [duration, startSec, stopSec, trimInSec, trimOutSec, autoTrimRun],
+  );
+
+  const canOfferAutoTrimToggle = useMemo(
+    () =>
+      !isTrimmed &&
+      startSec !== null &&
+      stopSec !== null &&
+      stopSec > startSec &&
+      duration - (stopSec - startSec) >= 6,
+    [isTrimmed, startSec, stopSec, duration],
+  );
+
+  // Deterministic cleanup of active export, ObjectURL, and hardware <video> decoder on unmount
   useEffect(() => {
+    const videoEl = videoRef.current;
     return () => {
       exportAbortRef.current?.abort();
+      if (videoEl) {
+        try {
+          videoEl.pause();
+          videoEl.removeAttribute("src");
+          videoEl.load();
+        } catch {
+          // Ignore unmount media cleanup errors
+        }
+      }
+      if (activeVideoUrlRef.current) {
+        try {
+          URL.revokeObjectURL(activeVideoUrlRef.current);
+        } catch {
+          // Ignore
+        }
+        activeVideoUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -293,6 +444,7 @@ export function ASRStopwatchTool({
     quality,
     includeAudio,
     showWatermark,
+    autoTrimRun,
   ]);
 
   const loadFile = useCallback(
@@ -305,16 +457,23 @@ export function ASRStopwatchTool({
         courseName?: string;
       },
     ) => {
-      setVideoUrl((prev) => {
-        if (prev) {
-          try {
-            URL.revokeObjectURL(prev);
-          } catch {
-            // Ignore
-          }
+      const validation = validateLocalVideoFile(file);
+      if (!validation.valid) {
+        setVideoError(validation.reason);
+        return;
+      }
+
+      const nextObjectUrl = URL.createObjectURL(file);
+      if (activeVideoUrlRef.current) {
+        try {
+          URL.revokeObjectURL(activeVideoUrlRef.current);
+        } catch {
+          // Ignore
         }
-        return URL.createObjectURL(file);
-      });
+      }
+      activeVideoUrlRef.current = nextObjectUrl;
+      setVideoUrl(nextObjectUrl);
+
       const paramCourse = (searchParams.get("course") || "").trim();
       const nextCourse = preset?.courseName || paramCourse || undefined;
       inheritedMetaRef.current = {
@@ -324,12 +483,20 @@ export function ASRStopwatchTool({
       if (nextCourse) {
         setActiveCourseName(nextCourse);
       }
+      const initialTime = preset?.startSec ?? 0;
+      currentTimeRef.current = initialTime;
+      liveStartSecRef.current = preset?.startSec ?? null;
+      liveStopSecRef.current = preset?.stopSec ?? null;
+      liveTrimInSecRef.current = 0;
+      liveTrimOutSecRef.current = null;
+      lastHudSignatureRef.current = "";
+
       setSourceFile(file);
       setFilename(file.name || "run.mp4");
       setProbedMeta(null);
       setVideoDims(null);
       setDuration(0);
-      setCurrentTime(preset?.startSec ?? 0);
+      setCurrentTime(initialTime);
       setIsPlaying(false);
       setStartSec(preset?.startSec ?? null);
       setStopSec(preset?.stopSec ?? null);
@@ -403,40 +570,50 @@ export function ASRStopwatchTool({
     onSessionClipChange(buildSharedClipPayload());
   }, [onSessionClipChange, sourceFile, videoUrl, buildSharedClipPayload]);
 
-  const drawCanvasFrame = useCallback(
-    (overrideTime?: number) => {
-      const video = videoRef.current;
+  /**
+   * Zero-copy HUD overlay renderer:
+   * `<video>` renders directly via the browser/iOS hardware compositor (`AVSampleBufferDisplayLayer`),
+   * while this transparent overlay `<canvas>` draws ONLY the Stopwatch pill + optional attribution
+   * watermark—and skips drawing entirely whenever the centisecond string & state have not changed.
+   */
+  const drawHudOverlay = useCallback(
+    (overrideTime?: number, force = false) => {
       const canvas = canvasRef.current;
-      if (
-        !video ||
-        !canvas ||
-        video.readyState < 2 ||
-        video.videoWidth <= 0 ||
-        video.videoHeight <= 0
-      ) {
-        return;
-      }
+      const video = videoRef.current;
+      const rawW = (video && video.videoWidth > 0 ? video.videoWidth : srcW) || 0;
+      const rawH = (video && video.videoHeight > 0 ? video.videoHeight : srcH) || 0;
+      if (!canvas || rawW <= 0 || rawH <= 0) return;
 
       const previewDims = computePreviewCanvasDimensions(
-        video.videoWidth,
-        video.videoHeight,
-        getRecommendedPreviewMaxEdge(),
+        rawW,
+        rawH,
+        isConstrainedMobile ? 720 : 1080,
       );
-      if (
+      const resized =
         canvas.width !== previewDims.width ||
-        canvas.height !== previewDims.height
-      ) {
+        canvas.height !== previewDims.height;
+      if (resized) {
         canvas.width = previewDims.width;
         canvas.height = previewDims.height;
       }
 
-      const ctx = canvas.getContext("2d", { alpha: false });
+      const t =
+        overrideTime ??
+        (video ? video.currentTime : currentTimeRef.current);
+      const activeStart = liveStartSecRef.current;
+      const activeStop = liveStopSecRef.current;
+      const clock = computeStopwatchClock(t, activeStart, activeStop);
+      const timeText = formatAnnotatorTimer(clock.elapsedSec);
+      const sig = `${previewDims.width}x${previewDims.height}|${clock.state}|${timeText}|${hudPosition}|${hudScale}|${verticalSafeHud ? 1 : 0}|${showWatermark ? 1 : 0}`;
+      if (!force && !resized && lastHudSignatureRef.current === sig) {
+        return;
+      }
+      lastHudSignatureRef.current = sig;
+
+      const ctx = canvas.getContext("2d");
       if (!ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      const t = overrideTime ?? video.currentTime;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      const clock = computeStopwatchClock(t, startSec, stopSec);
       lastHudBoxRef.current = renderStopwatchHudToCanvas(
         ctx,
         canvas.width,
@@ -458,8 +635,9 @@ export function ASRStopwatchTool({
       }
     },
     [
-      startSec,
-      stopSec,
+      srcW,
+      srcH,
+      isConstrainedMobile,
       hudPosition,
       hudScale,
       verticalSafeHud,
@@ -467,9 +645,37 @@ export function ASRStopwatchTool({
     ],
   );
 
+  // Imperatively updates timeline clock, playhead bar, and HUD canvas without triggering a React re-render
+  const syncLiveTimeUi = useCallback(
+    (timeSec: number, forceHud = false) => {
+      currentTimeRef.current = timeSec;
+      if (timelineClockRef.current) {
+        timelineClockRef.current.textContent = formatAnnotatorTimer(timeSec);
+      }
+      const dur = durationRef.current;
+      if (playheadBarRef.current && dur > 0) {
+        const pct = Math.max(0, Math.min(100, (timeSec / dur) * 100));
+        playheadBarRef.current.style.left = `${pct}%`;
+      }
+      drawHudOverlay(timeSec, forceHud);
+    },
+    [drawHudOverlay],
+  );
+
   useEffect(() => {
-    drawCanvasFrame();
-  }, [drawCanvasFrame, currentTime]);
+    syncLiveTimeUi(currentTime, true);
+  }, [
+    syncLiveTimeUi,
+    currentTime,
+    startSec,
+    stopSec,
+    hudPosition,
+    hudScale,
+    verticalSafeHud,
+    showWatermark,
+    srcW,
+    srcH,
+  ]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -479,51 +685,48 @@ export function ASRStopwatchTool({
     v.muted = isMuted || !isPlaying;
   }, [playbackRate, isMuted, isPlaying, videoUrl]);
 
-  // Smooth 60fps canvas loop while playing (loops seamlessly back to trim In or 0:00)
+  // Frame-synchronized playback loop via requestVideoFrameCallback (0 React re-renders/frame, 0 video canvas copies)
   useEffect(() => {
     if (!isPlaying) return;
-    let rafId = 0;
-    const tick = () => {
-      const v = videoRef.current;
-      if (v && !v.paused && !v.ended) {
-        const t = v.currentTime;
-        if (allowOutsideTrimEndRef.current && t < resolvedTrim.endSec - 0.05) {
-          allowOutsideTrimEndRef.current = false;
-        }
-        if (
-          isTrimmed &&
-          !isScrubbingRef.current &&
-          !allowOutsideTrimEndRef.current &&
-          resolvedTrim.endSec > resolvedTrim.startSec + 0.02 &&
-          t >= resolvedTrim.endSec - 0.01
-        ) {
-          const loopStart = resolvedTrim.startSec;
-          v.currentTime = loopStart;
-          setCurrentTime(loopStart);
-          drawCanvasFrame(loopStart);
-          if (v.paused) {
-            void v.play().catch(() => setIsPlaying(false));
-          }
-          rafId = requestAnimationFrame(tick);
-          return;
-        }
-        setCurrentTime(t);
-        drawCanvasFrame(t);
+    const v = videoRef.current;
+    if (!v) return;
+    return subscribeVideoFrames(v, (t) => {
+      if (v.paused || v.ended) return;
+      if (allowOutsideTrimEndRef.current && t < resolvedTrim.endSec - 0.05) {
+        allowOutsideTrimEndRef.current = false;
       }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+      if (
+        isTrimmed &&
+        !isScrubbingRef.current &&
+        !allowOutsideTrimEndRef.current &&
+        resolvedTrim.endSec > resolvedTrim.startSec + 0.02 &&
+        t >= resolvedTrim.endSec - 0.01
+      ) {
+        const loopStart = resolvedTrim.startSec;
+        v.currentTime = loopStart;
+        syncLiveTimeUi(loopStart);
+        setCurrentTime(loopStart);
+        if (v.paused) {
+          void v.play().catch(() => setIsPlaying(false));
+        }
+        return;
+      }
+      syncLiveTimeUi(t);
+    });
   }, [
     isPlaying,
-    drawCanvasFrame,
+    syncLiveTimeUi,
     isTrimmed,
     resolvedTrim.startSec,
     resolvedTrim.endSec,
   ]);
 
   const seekTo = useCallback(
-    (targetSec: number, pauseIfPlaying = false) => {
+    (
+      targetSec: number,
+      pauseIfPlaying = false,
+      options?: { fast?: boolean; skipReactState?: boolean },
+    ) => {
       const v = videoRef.current;
       if (!v || duration <= 0) return;
       if (pauseIfPlaying) {
@@ -533,9 +736,15 @@ export function ASRStopwatchTool({
       const clamped = Math.max(0, Math.min(duration, targetSec));
       allowOutsideTrimEndRef.current =
         isTrimmed && clamped >= resolvedTrim.endSec - 0.02;
-      coalescedSeek.seek(v, clamped);
-      setCurrentTime(clamped);
-      drawCanvasFrame(clamped);
+      coalescedSeek.seek(
+        v,
+        clamped,
+        options?.fast ? { fast: true } : undefined,
+      );
+      syncLiveTimeUi(clamped);
+      if (!options?.skipReactState) {
+        setCurrentTime(clamped);
+      }
       if (
         !pauseIfPlaying &&
         isPlayingRef.current &&
@@ -549,7 +758,7 @@ export function ASRStopwatchTool({
       duration,
       isTrimmed,
       resolvedTrim.endSec,
-      drawCanvasFrame,
+      syncLiveTimeUi,
       coalescedSeek,
     ],
   );
@@ -563,6 +772,7 @@ export function ASRStopwatchTool({
       const endEdge = isTrimmed ? resolvedTrim.endSec : duration;
       if (v.currentTime >= endEdge - 0.04 || v.currentTime < beginEdge - 0.04) {
         v.currentTime = beginEdge;
+        syncLiveTimeUi(beginEdge);
         setCurrentTime(beginEdge);
       }
       v.muted = isMuted;
@@ -576,9 +786,19 @@ export function ASRStopwatchTool({
     } else {
       v.pause();
       v.muted = true;
+      syncLiveTimeUi(v.currentTime);
+      setCurrentTime(v.currentTime);
       setIsPlaying(false);
     }
-  }, [videoUrl, isTrimmed, resolvedTrim, duration, isMuted, coalescedSeek]);
+  }, [
+    videoUrl,
+    isTrimmed,
+    resolvedTrim,
+    duration,
+    isMuted,
+    coalescedSeek,
+    syncLiveTimeUi,
+  ]);
 
   const stepFrames = useCallback(
     (deltaFrames: number) => {
@@ -588,37 +808,43 @@ export function ASRStopwatchTool({
         v.pause();
         setIsPlaying(false);
       }
-      const baseTime = currentTime;
+      const baseTime = currentTimeRef.current;
       const next = stepFrameTime(baseTime, deltaFrames, fps, duration);
       coalescedSeek.seek(v, next);
+      syncLiveTimeUi(next);
       setCurrentTime(next);
-      drawCanvasFrame(next);
       triggerVideoLabTactileTick("frame", !isMuted);
     },
-    [duration, fps, currentTime, drawCanvasFrame, coalescedSeek, isMuted],
+    [duration, fps, syncLiveTimeUi, coalescedSeek, isMuted],
   );
 
   const handleSetTrimIn = useCallback(() => {
     if (duration <= 0) return;
-    const t = Number(currentTime.toFixed(3));
+    const t = Number(currentTimeRef.current.toFixed(3));
+    liveTrimInSecRef.current = t;
     setTrimInSec(t);
     if (trimOutSec !== null && trimOutSec <= t + 0.1) {
+      liveTrimOutSecRef.current = null;
       setTrimOutSec(null);
     }
     setExportResult(null);
-  }, [duration, currentTime, trimOutSec]);
+  }, [duration, trimOutSec]);
 
   const handleSetTrimOut = useCallback(() => {
     if (duration <= 0) return;
-    const t = Number(currentTime.toFixed(3));
+    const t = Number(currentTimeRef.current.toFixed(3));
     if (t <= trimInSec + 0.1) {
+      liveTrimInSecRef.current = 0;
       setTrimInSec(0);
     }
+    liveTrimOutSecRef.current = t;
     setTrimOutSec(t);
     setExportResult(null);
-  }, [duration, currentTime, trimInSec]);
+  }, [duration, trimInSec]);
 
   const handleResetTrim = useCallback(() => {
+    liveTrimInSecRef.current = 0;
+    liveTrimOutSecRef.current = null;
     setTrimInSec(0);
     setTrimOutSec(null);
     setExportResult(null);
@@ -635,8 +861,11 @@ export function ASRStopwatchTool({
     }
     const nextIn = Number(Math.max(0, startSec - 1).toFixed(3));
     const nextOut = Number(Math.min(duration, stopSec + 1).toFixed(3));
+    const cleanOut = nextOut < duration - 0.02 ? nextOut : null;
+    liveTrimInSecRef.current = nextIn;
+    liveTrimOutSecRef.current = cleanOut;
     setTrimInSec(nextIn);
-    setTrimOutSec(nextOut < duration - 0.02 ? nextOut : null);
+    setTrimOutSec(cleanOut);
     setExportResult(null);
   }, [duration, startSec, stopSec]);
 
@@ -647,6 +876,7 @@ export function ASRStopwatchTool({
       if (stopSec !== null && next >= stopSec - 0.004) {
         next = Math.max(0, stopSec - 1 / Math.max(24, fps));
       }
+      liveStartSecRef.current = next;
       setStartSec(next);
       setExportResult(null);
       seekTo(next, true);
@@ -661,6 +891,7 @@ export function ASRStopwatchTool({
       if (startSec !== null && next <= startSec + 0.004) {
         next = Math.min(duration, startSec + 1 / Math.max(24, fps));
       }
+      liveStopSecRef.current = next;
       setStopSec(next);
       setExportResult(null);
       seekTo(next, true);
@@ -668,7 +899,7 @@ export function ASRStopwatchTool({
     [stopSec, startSec, duration, fps, seekTo],
   );
 
-  // Hit-test HUD timer card on canvas for direct drag-to-snap repositioning & wheel scaling
+  // Hit-test HUD timer card on overlay canvas for direct drag-to-snap repositioning & wheel scaling
   const resolveCanvasHit = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas || canvas.width <= 0 || canvas.height <= 0) return null;
@@ -829,34 +1060,45 @@ export function ASRStopwatchTool({
 
   const handleMarkStart = useCallback(() => {
     if (!videoUrl) return;
-    const t = currentTime;
+    const t = currentTimeRef.current;
+    liveStartSecRef.current = t;
     setStartSec(t);
     if (stopSec !== null && stopSec <= t + 0.01) {
+      liveStopSecRef.current = null;
       setStopSec(null);
     }
     setExportResult(null);
-  }, [videoUrl, currentTime, stopSec]);
+  }, [videoUrl, stopSec]);
 
   const handleMarkFinish = useCallback(() => {
     if (!videoUrl) return;
-    const t = currentTime;
+    const t = currentTimeRef.current;
     if (startSec === null) {
+      liveStartSecRef.current = 0;
       setStartSec(0);
-      if (t > 0.01) setStopSec(t);
+      if (t > 0.01) {
+        liveStopSecRef.current = t;
+        setStopSec(t);
+      }
     } else if (t > startSec + 0.005) {
+      liveStopSecRef.current = t;
       setStopSec(t);
     } else if (Math.abs(t - startSec) <= 0.005) {
       const frameStep = 1 / Math.max(24, fps);
       const upper = duration > 0 ? duration : startSec + frameStep;
       if (upper > startSec + 0.005) {
-        setStopSec(Math.min(upper, startSec + frameStep));
+        const nextStop = Math.min(upper, startSec + frameStep);
+        liveStopSecRef.current = nextStop;
+        setStopSec(nextStop);
       }
     } else {
+      liveStopSecRef.current = startSec;
+      liveStartSecRef.current = t;
       setStopSec(startSec);
       setStartSec(t);
     }
     setExportResult(null);
-  }, [videoUrl, currentTime, startSec, fps, duration]);
+  }, [videoUrl, startSec, fps, duration]);
 
   // Unified keyboard shortcuts across ASR Video Lab tools: 1=Start, 2=Stop, I=Trim In, O=Trim Out
   useEffect(() => {
@@ -916,6 +1158,16 @@ export function ASRStopwatchTool({
     handleSetTrimOut,
   ]);
 
+  const pauseActivePreview = useCallback(() => {
+    const v = videoRef.current;
+    if (v && !v.paused) {
+      v.pause();
+      v.muted = true;
+      setCurrentTime(v.currentTime);
+    }
+    setIsPlaying(false);
+  }, []);
+
   const handleExport = useCallback(async () => {
     if (!videoUrl || startSec === null || isExporting) return;
     if (!isWebCodecsMp4Supported()) {
@@ -926,6 +1178,7 @@ export function ASRStopwatchTool({
       return;
     }
 
+    pauseActivePreview();
     const abort = new AbortController();
     exportAbortRef.current = abort;
     setIsExporting(true);
@@ -939,6 +1192,10 @@ export function ASRStopwatchTool({
       detail: "Preparing...",
     });
 
+    const releaseWakeLock = await acquireVideoExportWakeLock();
+    // Free live stage <video> hardware VideoToolbox/MediaCodec slot while WebCodecs encodes
+    const hibernated = hibernateHtmlVideoDecoders([videoRef.current]);
+
     try {
       const res = await exportStopwatchMp4({
         videoUrl,
@@ -946,8 +1203,10 @@ export function ASRStopwatchTool({
         startSec,
         stopSec,
         trimPad: "full",
-        trimInSec: resolvedTrim.startSec,
-        trimOutSec: isTrimmed ? resolvedTrim.endSec : null,
+        trimInSec: effectiveExportTrim.startSec,
+        trimOutSec: effectiveExportTrim.isTrimmed
+          ? effectiveExportTrim.endSec
+          : null,
         hudPosition,
         hudScale,
         showWatermark,
@@ -959,16 +1218,20 @@ export function ASRStopwatchTool({
         signal: abort.signal,
         onProgress: setExportProgress,
       });
-      const url = URL.createObjectURL(res.blob);
-      setExportResult({ result: res, url });
       const delivery = await deliverCompletedMp4Export(
         res.blob,
         res.filename,
         "APEX SPEED RUN",
       );
       if (delivery === "needs-manual-save") {
+        const url = URL.createObjectURL(res.blob);
+        setExportResult({ result: res, url });
         setShowExportModal(true);
       } else {
+        if (!isConstrainedMobile) {
+          const url = URL.createObjectURL(res.blob);
+          setExportResult({ result: res, url });
+        }
         setShowExportModal(false);
         setExportToast("Video exported");
       }
@@ -982,6 +1245,8 @@ export function ASRStopwatchTool({
         setShowExportModal(true);
       }
     } finally {
+      await hibernated.restore();
+      await releaseWakeLock();
       setIsExporting(false);
       setExportProgress(null);
       exportAbortRef.current = null;
@@ -991,8 +1256,7 @@ export function ASRStopwatchTool({
     sourceFile,
     startSec,
     stopSec,
-    resolvedTrim,
-    isTrimmed,
+    effectiveExportTrim,
     hudPosition,
     hudScale,
     showWatermark,
@@ -1002,15 +1266,9 @@ export function ASRStopwatchTool({
     includeAudio,
     fps,
     isExporting,
+    isConstrainedMobile,
+    pauseActivePreview,
   ]);
-
-  const pauseActivePreview = useCallback(() => {
-    if (videoRef.current && !videoRef.current.paused) {
-      videoRef.current.pause();
-      videoRef.current.muted = true;
-    }
-    setIsPlaying(false);
-  }, []);
 
   const handleOpenExportSettings = useCallback(() => {
     pauseActivePreview();
@@ -1085,6 +1343,61 @@ export function ASRStopwatchTool({
     };
   }, [onRegisterHeaderConfig]);
 
+  const showScrubPreviewDom = (sec: number | null) => {
+    const bubble = scrubBubbleRef.current;
+    if (!bubble) return;
+    if (sec === null || !(duration > 0)) {
+      bubble.style.display = "none";
+      return;
+    }
+    const pct = Math.max(2, Math.min(98, (sec / duration) * 100));
+    bubble.style.display = "block";
+    bubble.style.left = `${pct}%`;
+    bubble.textContent = formatAnnotatorTimer(sec);
+  };
+
+  const syncRunSpanDom = (nextStart: number | null, nextStop: number | null) => {
+    if (startHandleRef.current && nextStart !== null && duration > 0) {
+      startHandleRef.current.style.left = `${Math.max(0, Math.min(100, (nextStart / duration) * 100))}%`;
+    }
+    if (stopHandleRef.current && nextStop !== null && duration > 0) {
+      stopHandleRef.current.style.left = `${Math.max(0, Math.min(100, (nextStop / duration) * 100))}%`;
+    }
+    if (
+      runSpanBarRef.current &&
+      nextStart !== null &&
+      nextStop !== null &&
+      nextStop > nextStart &&
+      duration > 0
+    ) {
+      const sPct = Math.max(0, Math.min(100, (nextStart / duration) * 100));
+      const ePct = Math.max(0, Math.min(100, (nextStop / duration) * 100));
+      runSpanBarRef.current.style.left = `${sPct}%`;
+      runSpanBarRef.current.style.width = `${Math.max(0, ePct - sPct)}%`;
+    }
+  };
+
+  const syncTrimSpanDom = (nextTrimIn: number, nextTrimOut: number | null) => {
+    if (!(duration > 0)) return;
+    const win = resolveStopwatchCustomTrimWindow(
+      duration,
+      nextTrimIn,
+      nextTrimOut,
+    );
+    const inPct = Math.max(0, Math.min(100, (win.startSec / duration) * 100));
+    const outPct = Math.max(0, Math.min(100, (win.endSec / duration) * 100));
+    if (trimInHandleRef.current) {
+      trimInHandleRef.current.style.left = `${inPct}%`;
+    }
+    if (trimOutHandleRef.current) {
+      trimOutHandleRef.current.style.left = `${outPct}%`;
+    }
+    if (trimSpanBarRef.current) {
+      trimSpanBarRef.current.style.left = `${inPct}%`;
+      trimSpanBarRef.current.style.width = `${Math.max(0, outPct - inPct)}%`;
+    }
+  };
+
   const resolvePctFromClientX = (clientX: number): number | null => {
     const track = scrubberRef.current;
     if (!track || duration <= 0) return null;
@@ -1103,51 +1416,68 @@ export function ASRStopwatchTool({
     const frameStep = 1 / Math.max(24, fps);
 
     if (kind === "start") {
+      const curStop = liveStopSecRef.current;
       const maxStart =
-        stopSec !== null ? Math.max(0, stopSec - frameStep) : duration;
+        curStop !== null ? Math.max(0, curStop - frameStep) : duration;
       const clamped = Math.max(0, Math.min(maxStart, rawSec));
-      setStartSec(clamped);
-      setExportResult(null);
-      setScrubPreviewSec(clamped);
-      seekTo(clamped, true);
+      liveStartSecRef.current = clamped;
+      scrubDirtyHandleRef.current = "start";
+      syncRunSpanDom(clamped, curStop);
+      showScrubPreviewDom(clamped);
+      seekTo(clamped, true, { fast: isMove, skipReactState: isMove });
       return;
     }
     if (kind === "stop") {
+      const curStart = liveStartSecRef.current;
       const minStop =
-        startSec !== null
-          ? Math.min(duration, startSec + frameStep)
+        curStart !== null
+          ? Math.min(duration, curStart + frameStep)
           : frameStep;
       const clamped = Math.max(minStop, Math.min(duration, rawSec));
-      setStopSec(clamped);
-      setExportResult(null);
-      setScrubPreviewSec(clamped);
-      seekTo(clamped, true);
+      liveStopSecRef.current = clamped;
+      scrubDirtyHandleRef.current = "stop";
+      syncRunSpanDom(curStart, clamped);
+      showScrubPreviewDom(clamped);
+      seekTo(clamped, true, { fast: isMove, skipReactState: isMove });
       return;
     }
     if (kind === "trimIn") {
-      const maxIn = Math.max(0, resolvedTrim.endSec - 0.1);
+      const curWin = resolveStopwatchCustomTrimWindow(
+        duration,
+        liveTrimInSecRef.current,
+        liveTrimOutSecRef.current,
+      );
+      const maxIn = Math.max(0, curWin.endSec - 0.1);
       const clamped = Number(Math.max(0, Math.min(maxIn, rawSec)).toFixed(3));
-      setTrimInSec(clamped);
-      setExportResult(null);
-      setScrubPreviewSec(clamped);
-      seekTo(clamped, true);
+      liveTrimInSecRef.current = clamped;
+      scrubDirtyHandleRef.current = "trimIn";
+      syncTrimSpanDom(clamped, liveTrimOutSecRef.current);
+      showScrubPreviewDom(clamped);
+      seekTo(clamped, true, { fast: isMove, skipReactState: isMove });
       return;
     }
     if (kind === "trimOut") {
-      const minOut = Math.min(duration, resolvedTrim.startSec + 0.1);
+      const curWin = resolveStopwatchCustomTrimWindow(
+        duration,
+        liveTrimInSecRef.current,
+        liveTrimOutSecRef.current,
+      );
+      const minOut = Math.min(duration, curWin.startSec + 0.1);
       const clamped = Number(
         Math.max(minOut, Math.min(duration, rawSec)).toFixed(3),
       );
-      setTrimOutSec(clamped < duration - 0.02 ? clamped : null);
-      setExportResult(null);
-      setScrubPreviewSec(clamped);
-      seekTo(clamped, true);
+      const cleanOut = clamped < duration - 0.02 ? clamped : null;
+      liveTrimOutSecRef.current = cleanOut;
+      scrubDirtyHandleRef.current = "trimOut";
+      syncTrimSpanDom(liveTrimInSecRef.current, cleanOut);
+      showScrubPreviewDom(clamped);
+      seekTo(clamped, true, { fast: isMove, skipReactState: isMove });
       return;
     }
 
     const detents = [
-      startSec,
-      stopSec,
+      liveStartSecRef.current,
+      liveStopSecRef.current,
       isTrimmed ? resolvedTrim.startSec : null,
       isTrimmed ? resolvedTrim.endSec : null,
     ];
@@ -1206,28 +1536,51 @@ export function ASRStopwatchTool({
     };
 
     if (snap.snapped || isMove) {
-      setScrubPreviewSec(snap.timeSec);
-      seekTo(snap.timeSec, false);
+      showScrubPreviewDom(snap.timeSec);
+      seekTo(snap.timeSec, false, {
+        fast: isMove && !isFineGear && !snap.snapped,
+        skipReactState: isMove,
+      });
       return;
     }
 
-    setScrubPreviewSec(pct * duration);
+    showScrubPreviewDom(pct * duration);
     seekTo(pct * duration, false);
   };
 
   const finishTimelineDrag = () => {
+    if (!isScrubbingRef.current) return;
     isScrubbingRef.current = false;
     scrubDragKindRef.current = null;
     scrubGestureRef.current = null;
-    setScrubPreviewSec(null);
+    showScrubPreviewDom(null);
+
+    const dirty = scrubDirtyHandleRef.current;
+    scrubDirtyHandleRef.current = null;
+    if (dirty === "start") {
+      setStartSec(liveStartSecRef.current);
+      setExportResult(null);
+    } else if (dirty === "stop") {
+      setStopSec(liveStopSecRef.current);
+      setExportResult(null);
+    } else if (dirty === "trimIn") {
+      setTrimInSec(liveTrimInSecRef.current);
+      setExportResult(null);
+    } else if (dirty === "trimOut") {
+      setTrimOutSec(liveTrimOutSecRef.current);
+      setExportResult(null);
+    }
+
+    const settledSec = currentTimeRef.current;
+    setCurrentTime(settledSec);
+    if (videoRef.current && duration > 0) {
+      // Guarantee frame-exact settle after any keyframe fastSeek glide
+      coalescedSeek.seek(videoRef.current, settledSec, { fast: false });
+    }
   };
 
   const playheadPct =
     duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0;
-  const scrubPreviewPct =
-    duration > 0 && scrubPreviewSec !== null
-      ? Math.max(2, Math.min(98, (scrubPreviewSec / duration) * 100))
-      : null;
   const startPct =
     duration > 0 && startSec !== null
       ? Math.max(0, Math.min(100, (startSec / duration) * 100))
@@ -1280,8 +1633,9 @@ export function ASRStopwatchTool({
         }}
       />
 
-      {/* Full-Bleed Zero-Scroll Video Stage */}
+      {/* Full-Bleed Zero-Scroll Hardware Video Stage */}
       <div
+        ref={stageContainerRef}
         onWheel={handleStageWheel}
         onDragOver={(e) => {
           e.preventDefault();
@@ -1306,29 +1660,93 @@ export function ASRStopwatchTool({
         )}
       >
         {videoUrl ? (
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handleCanvasPointerDown}
-            onPointerMove={handleCanvasPointerMove}
-            onPointerUp={handleCanvasPointerUp}
-            onPointerCancel={(e) => {
-              activeTouchesRef.current.delete(e.pointerId);
-              pinchScaleRef.current = null;
-              hudDragRef.current = null;
-            }}
-            onDoubleClick={(e) => {
-              const hit = resolveCanvasHit(e.clientX, e.clientY);
-              if (hit?.hitHud) {
-                e.stopPropagation();
-                setHudScale(1);
-              }
-            }}
-            onPointerLeave={() => setIsHoveringHud(false)}
+          <div
+            style={fittedStageStyle}
             className={cn(
-              "max-w-full max-h-full w-auto h-auto object-contain touch-none",
-              isHoveringHud ? "cursor-move" : "cursor-pointer",
+              "relative flex items-center justify-center overflow-hidden",
+              !fittedStageStyle && "w-full h-full",
             )}
-          />
+          >
+            <video
+              ref={videoRef}
+              src={videoUrl || undefined}
+              preload="metadata"
+              playsInline
+              muted={isMuted || !isPlaying}
+              controls={false}
+              className="w-full h-full object-contain pointer-events-none"
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                const dur = Number.isFinite(v.duration) ? v.duration : 0;
+                durationRef.current = dur;
+                setDuration(dur);
+                if (v.videoWidth > 0 && v.videoHeight > 0) {
+                  setVideoDims({ width: v.videoWidth, height: v.videoHeight });
+                  setVerticalSafeHud(v.videoHeight > v.videoWidth);
+                  setVideoError(null);
+                  primeVideoFirstFrame(v, liveStartSecRef.current ?? 0, dur);
+                  syncLiveTimeUi(v.currentTime, true);
+                } else {
+                  setVideoError(
+                    "Browser could not decode this video codec. Open in Safari or use standard H.264.",
+                  );
+                }
+              }}
+              onLoadedData={(e) => syncLiveTimeUi(e.currentTarget.currentTime, true)}
+              onCanPlay={(e) => syncLiveTimeUi(e.currentTarget.currentTime, true)}
+              onSeeked={(e) => {
+                const v = e.currentTarget;
+                if (coalescedSeek.flush(v)) return;
+                syncLiveTimeUi(v.currentTime);
+                if (!isScrubbingRef.current && !isPlayingRef.current) {
+                  setCurrentTime(v.currentTime);
+                }
+              }}
+              onEnded={(e) => {
+                allowOutsideTrimEndRef.current = false;
+                if (!isPlayingRef.current || isScrubbingRef.current) {
+                  if (!isPlayingRef.current) setIsPlaying(false);
+                  return;
+                }
+                const v = e.currentTarget;
+                const loopStart = isTrimmed ? resolvedTrim.startSec : 0;
+                v.currentTime = loopStart;
+                syncLiveTimeUi(loopStart);
+                setCurrentTime(loopStart);
+                void v.play().catch(() => setIsPlaying(false));
+              }}
+              onError={() => {
+                if (!videoUrl) return;
+                setVideoError(
+                  "Browser could not decode this video file. Try Safari or another clip.",
+                );
+              }}
+            />
+
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={handleCanvasPointerUp}
+              onPointerCancel={(e) => {
+                activeTouchesRef.current.delete(e.pointerId);
+                pinchScaleRef.current = null;
+                hudDragRef.current = null;
+              }}
+              onDoubleClick={(e) => {
+                const hit = resolveCanvasHit(e.clientX, e.clientY);
+                if (hit?.hitHud) {
+                  e.stopPropagation();
+                  setHudScale(1);
+                }
+              }}
+              onPointerLeave={() => setIsHoveringHud(false)}
+              className={cn(
+                "absolute inset-0 w-full h-full touch-none",
+                isHoveringHud ? "cursor-move" : "cursor-pointer",
+              )}
+            />
+          </div>
         ) : (
           <div className="absolute inset-0 p-2.5 sm:p-4 flex flex-col items-center justify-center gap-2.5">
             <label
@@ -1412,59 +1830,6 @@ export function ASRStopwatchTool({
             </p>
           </div>
         )}
-
-        <video
-          ref={videoRef}
-          src={videoUrl || undefined}
-          preload="auto"
-          playsInline
-          muted={isMuted || !isPlaying}
-          controls={false}
-          className={OFFSCREEN_DECODER_VIDEO_CLASS}
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget;
-            const dur = Number.isFinite(v.duration) ? v.duration : 0;
-            setDuration(dur);
-            if (v.videoWidth > 0 && v.videoHeight > 0) {
-              setVideoDims({ width: v.videoWidth, height: v.videoHeight });
-              setVerticalSafeHud(v.videoHeight > v.videoWidth);
-              setVideoError(null);
-              primeVideoFirstFrame(v, startSec ?? 0, dur);
-              drawCanvasFrame(v.currentTime);
-            } else {
-              setVideoError(
-                "Browser could not decode this video codec. Open in Safari or use standard H.264.",
-              );
-            }
-          }}
-          onLoadedData={() => drawCanvasFrame()}
-          onCanPlay={() => drawCanvasFrame()}
-          onSeeked={(e) => {
-            const v = e.currentTarget;
-            if (coalescedSeek.flush(v)) return;
-            setCurrentTime(v.currentTime);
-            drawCanvasFrame(v.currentTime);
-          }}
-          onEnded={(e) => {
-            allowOutsideTrimEndRef.current = false;
-            if (!isPlayingRef.current || isScrubbingRef.current) {
-              if (!isPlayingRef.current) setIsPlaying(false);
-              return;
-            }
-            const v = e.currentTarget;
-            const loopStart = isTrimmed ? resolvedTrim.startSec : 0;
-            v.currentTime = loopStart;
-            setCurrentTime(loopStart);
-            drawCanvasFrame(loopStart);
-            void v.play().catch(() => setIsPlaying(false));
-          }}
-          onError={() => {
-            if (!videoUrl) return;
-            setVideoError(
-              "Browser could not decode this video file. Try Safari or another clip.",
-            );
-          }}
-        />
       </div>
 
       {/* Unified Compact Bottom Dock: Scrubber + Transport (with inline HUD Settings icon) + Start/Stop */}
@@ -1472,7 +1837,10 @@ export function ASRStopwatchTool({
         <div className="w-full max-w-6xl mx-auto flex flex-col gap-1.5">
           {/* Timeline Scrubber */}
           <div className="flex items-center gap-2">
-            <span className="font-mono tabular-nums text-xs text-zinc-300 w-10 shrink-0">
+            <span
+              ref={timelineClockRef}
+              className="font-mono tabular-nums text-xs text-zinc-300 w-10 shrink-0"
+            >
               {formatAnnotatorTimer(currentTime)}
             </span>
 
@@ -1500,18 +1868,16 @@ export function ASRStopwatchTool({
               onLostPointerCapture={finishTimelineDrag}
               className="relative flex-1 h-8 sm:h-6 flex items-center cursor-pointer touch-none"
             >
-              {scrubPreviewSec !== null && scrubPreviewPct !== null && (
-                <div
-                  className="pointer-events-none absolute -top-6 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 font-mono tabular-nums text-[10px] font-semibold text-white shadow-lg whitespace-nowrap"
-                  style={{ left: `${scrubPreviewPct}%` }}
-                >
-                  {formatAnnotatorTimer(scrubPreviewSec)}
-                </div>
-              )}
+              <div
+                ref={scrubBubbleRef}
+                style={{ display: "none", left: "0%" }}
+                className="pointer-events-none absolute -top-6 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 font-mono tabular-nums text-[10px] font-semibold text-white shadow-lg whitespace-nowrap"
+              />
 
               <div className="relative w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                 {isTrimmed && (
                   <div
+                    ref={trimSpanBarRef}
                     className="absolute top-0 bottom-0 bg-white/30"
                     style={{
                       left: `${trimInPct}%`,
@@ -1521,6 +1887,7 @@ export function ASRStopwatchTool({
                 )}
                 {startPct !== null && stopPct !== null && stopPct > startPct && (
                   <div
+                    ref={runSpanBarRef}
                     className="absolute top-0 bottom-0 bg-emerald-500/45"
                     style={{
                       left: `${startPct}%`,
@@ -1533,6 +1900,7 @@ export function ASRStopwatchTool({
               {isTrimmed && (
                 <>
                   <div
+                    ref={trimInHandleRef}
                     role="slider"
                     aria-label="Trim start handle"
                     aria-valuemin={0}
@@ -1549,6 +1917,7 @@ export function ASRStopwatchTool({
                     style={{ left: `${trimInPct}%` }}
                   />
                   <div
+                    ref={trimOutHandleRef}
                     role="slider"
                     aria-label="Trim end handle"
                     aria-valuemin={0}
@@ -1569,6 +1938,7 @@ export function ASRStopwatchTool({
 
               {startPct !== null && (
                 <div
+                  ref={startHandleRef}
                   role="slider"
                   aria-label="Start mark handle"
                   aria-valuemin={0}
@@ -1587,6 +1957,7 @@ export function ASRStopwatchTool({
               )}
               {stopPct !== null && (
                 <div
+                  ref={stopHandleRef}
                   role="slider"
                   aria-label="Stop mark handle"
                   aria-valuemin={0}
@@ -1605,6 +1976,7 @@ export function ASRStopwatchTool({
               )}
 
               <div
+                ref={playheadBarRef}
                 className="absolute top-0 bottom-0 w-1 rounded-full bg-white shadow -translate-x-1/2 z-30 pointer-events-none"
                 style={{ left: `${playheadPct}%` }}
               />
@@ -1800,6 +2172,7 @@ export function ASRStopwatchTool({
                     aria-label="Clear start mark"
                     title="Clear start mark"
                     onClick={() => {
+                      liveStartSecRef.current = null;
                       setStartSec(null);
                       setExportResult(null);
                     }}
@@ -1867,6 +2240,7 @@ export function ASRStopwatchTool({
                     aria-label="Clear stop mark"
                     title="Clear stop mark"
                     onClick={() => {
+                      liveStopSecRef.current = null;
                       setStopSec(null);
                       setExportResult(null);
                     }}
@@ -2042,16 +2416,24 @@ export function ASRStopwatchTool({
 
       {showExportModal && (
         <VideoLabExportModal
-          subtitle={`${filename} · ${(isTrimmed
-            ? resolvedTrim.endSec - resolvedTrim.startSec
+          subtitle={`${filename} · ${(effectiveExportTrim.isTrimmed
+            ? effectiveExportTrim.endSec - effectiveExportTrim.startSec
             : duration
-          ).toFixed(2)}s${isTrimmed ? " (trimmed)" : ""}`}
+          ).toFixed(2)}s${
+            effectiveExportTrim.mode === "auto-run"
+              ? " (auto-trimmed run)"
+              : effectiveExportTrim.isTrimmed
+                ? " (trimmed)"
+                : ""
+          }`}
           shareTitle="APEX SPEED RUN"
           webCodecsSupported={webCodecsSupported}
           canvasWidth={srcW}
           canvasHeight={srcH}
           outputDurationSec={
-            isTrimmed ? resolvedTrim.endSec - resolvedTrim.startSec : duration
+            effectiveExportTrim.isTrimmed
+              ? effectiveExportTrim.endSec - effectiveExportTrim.startSec
+              : duration
           }
           nativeFps={probedMeta?.snappedFps ?? null}
           maxDimension={maxDimension}
@@ -2064,6 +2446,16 @@ export function ASRStopwatchTool({
             saveVideoLabExportPrefs({ quality: nextQ });
           }}
           toggles={[
+            ...(canOfferAutoTrimToggle
+              ? [
+                  {
+                    id: "stopwatch-autotrim",
+                    label: "Auto-trim run",
+                    checked: autoTrimRun,
+                    onChange: setAutoTrimRun,
+                  },
+                ]
+              : []),
             {
               id: "stopwatch-audio",
               label: "Audio",

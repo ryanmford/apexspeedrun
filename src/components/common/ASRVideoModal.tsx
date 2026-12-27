@@ -31,6 +31,7 @@ import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useShareAction } from "../../hooks/useShareAction";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 import { Z_LAYERS } from "../../lib/z-layers";
+import { useCoalescedVideoSeek } from "../../lib/video-lab-shared";
 import { OverlayBackdrop } from "./OverlayBackdrop";
 import { VideoPinchZoomStage } from "./VideoPinchZoomStage";
 
@@ -100,7 +101,6 @@ export const ASRVideoModal = () => {
     startSec: number;
     endSec: number | null;
   } | null>(null);
-  const [wallNowMs, setWallNowMs] = useState<number>(0);
   const [isAuditOpen, setIsAuditOpen] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 640 : true,
   );
@@ -110,6 +110,8 @@ export const ASRVideoModal = () => {
   const backdropRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const splitReadoutRef = useRef<HTMLSpanElement>(null);
+  const coalescedSeek = useCoalescedVideoSeek();
   const ytHandshakeTimersRef = useRef<number[]>([]);
   const hasYtTelemetryRef = useRef<boolean>(false);
   const ytTimeRef = useRef<number>(0);
@@ -222,10 +224,37 @@ export const ASRVideoModal = () => {
   }, [playingVideoUrl, clearYouTubeHandshakeTimers, resetCopyLink]);
 
   useEffect(() => {
+    if (!playingVideoUrl) {
+      const v = videoRef.current;
+      coalescedSeek.clear(v);
+      if (v) {
+        try {
+          v.pause();
+          v.removeAttribute("src");
+          v.load();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+    }
+  }, [playingVideoUrl, coalescedSeek]);
+
+  useEffect(() => {
+    const v = videoRef.current;
     return () => {
       clearYouTubeHandshakeTimers();
+      coalescedSeek.clear(v);
+      if (v) {
+        try {
+          v.pause();
+          v.removeAttribute("src");
+          v.load();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
     };
-  }, [clearYouTubeHandshakeTimers]);
+  }, [clearYouTubeHandshakeTimers, coalescedSeek]);
 
   // Probe Google Drive lh3 thumbnail dimensions (zero API key, preserves native aspect ratio)
   // so 9:16 portrait Drive clips switch to portrait layout instead of getting crushed into 16:9.
@@ -386,12 +415,16 @@ export const ASRVideoModal = () => {
     return () => window.removeEventListener("message", onMessage);
   }, [isOpen, isYouTubeEmbed, sendYouTubeCommand, clearYouTubeHandshakeTimers]);
 
-  // Tick wall-clock split audit timer while active on non-telemetry embeds
+  // Tick wall-clock split audit timer directly via DOM ref (0 React re-renders/sec while active)
   useEffect(() => {
     if (splitAudit.kind !== "wall" || splitAudit.stopMs !== null) return;
     let rafId = 0;
+    const startMs = splitAudit.startMs;
     const tick = () => {
-      setWallNowMs(performance.now());
+      if (splitReadoutRef.current) {
+        const elapsed = Math.max(0, (performance.now() - startMs) / 1000);
+        splitReadoutRef.current.textContent = elapsed.toFixed(2);
+      }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
@@ -479,11 +512,12 @@ export const ASRVideoModal = () => {
         if (!v) return;
         v.pause();
         const duration = Number.isFinite(v.duration) ? v.duration : Infinity;
+        const base = playheadSec || v.currentTime;
         const next = Math.max(
           0,
-          Math.min(duration, v.currentTime + direction * FRAME_STEP_SECONDS),
+          Math.min(duration, base + direction * FRAME_STEP_SECONDS),
         );
-        v.currentTime = next;
+        coalescedSeek.seek(v, next);
         setPlayheadSec(next);
         return;
       }
@@ -502,7 +536,7 @@ export const ASRVideoModal = () => {
         sendYouTubeCommand("seekTo", [next, true]);
       }
     },
-    [embedSpec?.kind, isYouTubeEmbed, sendYouTubeCommand],
+    [coalescedSeek, embedSpec?.kind, isYouTubeEmbed, playheadSec, sendYouTubeCommand],
   );
 
   const handleSelectRate = useCallback(
@@ -529,7 +563,6 @@ export const ASRVideoModal = () => {
       });
     } else {
       const now = performance.now();
-      setWallNowMs(now);
       setSplitAudit({
         kind: "wall",
         startMs: now,
@@ -740,7 +773,7 @@ export const ASRVideoModal = () => {
     isSplitRunning = splitAudit.stopSec === null;
     isSplitLocked = splitAudit.stopSec !== null;
   } else if (splitAudit.kind === "wall") {
-    const endMs = splitAudit.stopMs ?? wallNowMs;
+    const endMs = splitAudit.stopMs ?? performance.now();
     splitElapsedSec = Math.max(0, (endMs - splitAudit.startMs) / 1000);
     isSplitRunning = splitAudit.stopMs === null;
     isSplitLocked = splitAudit.stopMs !== null;
@@ -999,6 +1032,10 @@ export const ASRVideoModal = () => {
                       e.currentTarget.playbackRate = playbackRate;
                     }}
                     onCanPlay={() => setIsLoading(false)}
+                    onSeeked={(e) => {
+                      if (coalescedSeek.flush(e.currentTarget)) return;
+                      setPlayheadSec(e.currentTarget.currentTime);
+                    }}
                     onTimeUpdate={(e) => {
                       const current = e.currentTarget.currentTime;
                       const activeLoop = loopSegmentRef.current;
@@ -1202,7 +1239,7 @@ export const ASRVideoModal = () => {
                           }
                         >
                           <Timer size={12} className="shrink-0" />
-                          <span>{splitElapsedSec.toFixed(2)}</span>
+                          <span ref={splitReadoutRef}>{splitElapsedSec.toFixed(2)}</span>
                         </div>
 
                         {!isSplitRunning ? (
@@ -1269,7 +1306,7 @@ export const ASRVideoModal = () => {
                         title="Manual real-time stopwatch — tap Start and Stop in real time while video plays"
                       >
                         <Timer size={12} className="shrink-0" />
-                        <span>{splitElapsedSec.toFixed(2)}</span>
+                        <span ref={splitReadoutRef}>{splitElapsedSec.toFixed(2)}</span>
                       </div>
 
                       {!isSplitRunning ? (

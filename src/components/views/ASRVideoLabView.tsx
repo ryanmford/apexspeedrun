@@ -10,6 +10,7 @@ import {
   VideoLabHeader,
   type VideoLabHeaderConfig,
 } from "./video-lab/VideoLabHeader";
+import { InAppBrowserEscapeBanner } from "./video-lab/InAppBrowserEscapeBanner";
 import { VideoLabHubLanding } from "./video-lab/VideoLabHubLanding";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
@@ -348,6 +349,7 @@ export function ASRVideoLabView() {
         secondaryAction={activeHeader?.secondaryAction}
         primaryAction={activeHeader?.primaryAction}
       />
+      <InAppBrowserEscapeBanner />
 
       {activeTool === "hub" && (
         <VideoLabHubLanding

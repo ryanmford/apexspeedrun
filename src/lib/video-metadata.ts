@@ -7,6 +7,10 @@ export interface ExtractedVideoMetadata {
   recordedDate?: string;
   coords?: { lat: number; lng: number };
   fps?: number;
+  rawFps?: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
 }
 
 // QuickTime / ISO BMFF `mvhd` epoch starts 1904-01-01T00:00:00Z
@@ -372,6 +376,8 @@ interface ActiveTrackTimingCtx {
   stszSampleCount: number;
   totalSamples: number;
   totalDeltaTicks: number;
+  displayWidth: number;
+  displayHeight: number;
 }
 
 const CONTAINER_ATOMS = new Set([
@@ -498,6 +504,27 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
             }
           }
         }
+      } else if (type === "tkhd" && trackCtx && bodyStart + 84 <= bodyEnd) {
+        const version = view.getUint8(bodyStart);
+        const matrixOffset = version === 1 ? bodyStart + 48 : bodyStart + 36;
+        const dimOffset = version === 1 ? bodyStart + 88 : bodyStart + 76;
+        if (dimOffset + 8 <= bodyEnd && matrixOffset + 36 <= bodyEnd) {
+          const rawW = view.getUint32(dimOffset, false) / 65536;
+          const rawH = view.getUint32(dimOffset + 4, false) / 65536;
+          if (rawW > 0 && rawH > 0 && rawW <= 16384 && rawH <= 16384) {
+            const matA = view.getInt32(matrixOffset, false);
+            const matB = view.getInt32(matrixOffset + 4, false);
+            const matC = view.getInt32(matrixOffset + 12, false);
+            const matD = view.getInt32(matrixOffset + 16, false);
+            const isRotated90or270 =
+              Math.abs(matA) < 4096 &&
+              Math.abs(matD) < 4096 &&
+              Math.abs(matB) > 16384 &&
+              Math.abs(matC) > 16384;
+            trackCtx.displayWidth = Math.round(isRotated90or270 ? rawH : rawW);
+            trackCtx.displayHeight = Math.round(isRotated90or270 ? rawW : rawH);
+          }
+        }
       } else if (type === "hdlr" && trackCtx && bodyStart + 12 <= bodyEnd) {
         const handlerType = readFourCC(view, bodyStart + 8);
         if (handlerType === "vide") {
@@ -549,6 +576,8 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
             stszSampleCount: 0,
             totalSamples: 0,
             totalDeltaTicks: 0,
+            displayWidth: 0,
+            displayHeight: 0,
           };
           walk(
             bodyStart,
@@ -579,10 +608,29 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
                 (nextTrackCtx.totalSamples * nextTrackCtx.timescale) /
                 nextTrackCtx.totalDeltaTicks;
             }
+            const durationTicks =
+              nextTrackCtx.mdhdDuration > 0
+                ? nextTrackCtx.mdhdDuration
+                : nextTrackCtx.totalDeltaTicks;
+            const durationSec =
+              durationTicks > 0 ? durationTicks / nextTrackCtx.timescale : 0;
             const snapped = rawFps > 0 ? snapDetectedVideoFps(rawFps) : undefined;
-            if (snapped && effectiveSamples >= bestVideoSampleCount) {
-              bestVideoSampleCount = effectiveSamples;
-              result.fps = snapped;
+            if (effectiveSamples >= bestVideoSampleCount) {
+              if (snapped) {
+                bestVideoSampleCount = effectiveSamples;
+                result.fps = snapped;
+                result.rawFps = Number(rawFps.toFixed(3));
+              }
+              if (
+                nextTrackCtx.displayWidth > 0 &&
+                nextTrackCtx.displayHeight > 0
+              ) {
+                result.width = nextTrackCtx.displayWidth;
+                result.height = nextTrackCtx.displayHeight;
+              }
+              if (durationSec > 0 && Number.isFinite(durationSec)) {
+                result.durationSec = durationSec;
+              }
             }
           }
         } else if (type === "meta") {
@@ -770,10 +818,20 @@ export async function extractVideoFileMetadata(
     if (headMeta.recordedDate) merged.recordedDate = headMeta.recordedDate;
     if (headMeta.coords) merged.coords = headMeta.coords;
     if (headMeta.fps) merged.fps = headMeta.fps;
+    if (headMeta.rawFps) merged.rawFps = headMeta.rawFps;
+    if (headMeta.width && headMeta.height) {
+      merged.width = headMeta.width;
+      merged.height = headMeta.height;
+    }
+    if (headMeta.durationSec) merged.durationSec = headMeta.durationSec;
 
     if (
       file.size > HEAD_SLICE &&
-      (!merged.recordedDate || !merged.coords || !merged.fps)
+      (!merged.recordedDate ||
+        !merged.coords ||
+        !merged.fps ||
+        !merged.width ||
+        !merged.durationSec)
     ) {
       const tailStart = Math.max(0, file.size - FALLBACK_TAIL_SLICE);
       const tailBuf = await file.slice(tailStart, file.size).arrayBuffer();
@@ -788,6 +846,16 @@ export async function extractVideoFileMetadata(
       }
       if (!merged.fps && tailMeta.fps) {
         merged.fps = tailMeta.fps;
+      }
+      if (!merged.rawFps && tailMeta.rawFps) {
+        merged.rawFps = tailMeta.rawFps;
+      }
+      if (!merged.width && tailMeta.width && tailMeta.height) {
+        merged.width = tailMeta.width;
+        merged.height = tailMeta.height;
+      }
+      if (!merged.durationSec && tailMeta.durationSec) {
+        merged.durationSec = tailMeta.durationSec;
       }
     }
 

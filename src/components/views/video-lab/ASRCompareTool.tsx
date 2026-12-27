@@ -45,6 +45,7 @@ import {
   type CompareClipSpec,
   type CompareLayoutId,
   computeCompareCellRects,
+  computeCompareCssVideoPlacement,
   computeCompareMasterWindow,
   computeCoverDrawPlacement,
   clampCompareBorderPx,
@@ -62,9 +63,14 @@ import {
 } from "../../../lib/video-lab-export";
 import {
   type VideoLabSpeedRate,
+  VIDEO_LAB_EXPORT_PREFS_KEY,
+  acquireVideoExportWakeLock,
   compactCompareSlotsOnRemove,
   computeDualGearScrubDeltaSec,
   cycleVideoLabSpeedRate,
+  hibernateHtmlVideoDecoders,
+  isConstrainedMobileVideoDevice,
+  isMobilePhoneVideoDevice,
   loadCompareBorderPx,
   loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
@@ -79,6 +85,7 @@ import {
   triggerVideoLabTactileTick,
   useCoalescedVideoSeek,
   usePressHoldRepeat,
+  validateLocalVideoFile,
 } from "../../../lib/video-lab-shared";
 import {
   CompareBorderControl,
@@ -155,6 +162,9 @@ export function ASRCompareTool({
 }: ASRCompareToolProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
+  const timelineClockRef = useRef<HTMLSpanElement>(null);
+  const playheadBarRef = useRef<HTMLDivElement>(null);
+  const scrubBubbleRef = useRef<HTMLDivElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const slotFileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const multiFileInputRef = useRef<HTMLInputElement>(null);
@@ -166,7 +176,7 @@ export function ASRCompareTool({
   ]);
   const exportAbortRef = useRef<AbortController | null>(null);
 
-  // Offscreen per-slot decoded frame cache — eliminates black/Loading flicker during seeks
+  // Offscreen per-slot decoded frame cache — eliminates black/Loading flicker during seeks without copying every playback tick
   const cellFrameCacheRef = useRef<(HTMLCanvasElement | null)[]>([
     null,
     null,
@@ -174,6 +184,8 @@ export function ASRCompareTool({
     null,
   ]);
   const hasDecodedSlotRef = useRef<boolean[]>([false, false, false, false]);
+  const cacheNeedsRefreshRef = useRef<boolean[]>([true, true, true, true]);
+  const lastCompositeTimesRef = useRef<number[]>([-1, -1, -1, -1]);
   const lastSeekWallMsRef = useRef<number[]>([0, 0, 0, 0]);
   const playInFlightRef = useRef<boolean[]>([false, false, false, false]);
   const playbackStartMsRef = useRef<number>(0);
@@ -239,20 +251,64 @@ export function ASRCompareTool({
     lastFrameIndex: number;
   } | null>(null);
   const coalescedSeek = useCoalescedVideoSeek();
-  const [scrubPreviewInfo, setScrubPreviewInfo] = useState<{
-    pct: number;
-    label: string;
-  } | null>(null);
+  const isConstrainedMobile = useMemo(
+    () => isConstrainedMobileVideoDevice(),
+    [],
+  );
+  const isMobilePhone = useMemo(() => isMobilePhoneVideoDevice(), []);
+  const maxCompareSlots: 2 | 4 = isMobilePhone ? 2 : 4;
+  const stageViewportRef = useRef<HTMLDivElement>(null);
+  const [stageViewportSize, setStageViewportSize] = useState<{
+    width: number;
+    height: number;
+  }>({ width: 0, height: 0 });
 
-  // Hydrate saved non-clip-specific export preferences
   useEffect(() => {
+    const el = stageViewportRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      const rect = el.getBoundingClientRect();
+      setStageViewportSize((prev) =>
+        Math.abs(prev.width - rect.width) < 0.5 &&
+        Math.abs(prev.height - rect.height) < 0.5
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    };
+    syncSize();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", syncSize);
+      return () => window.removeEventListener("resize", syncSize);
+    }
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Hydrate saved non-clip-specific export preferences (defaulting constrained mobile devices to fast 1080p Standard)
+  useEffect(() => {
+    const hasExplicitSavedPrefs = (() => {
+      try {
+        return (
+          typeof localStorage !== "undefined" &&
+          localStorage.getItem(VIDEO_LAB_EXPORT_PREFS_KEY) !== null
+        );
+      } catch {
+        return false;
+      }
+    })();
     const prefs = loadVideoLabExportPrefs();
-    setQuality(prefs.quality);
+    setQuality(
+      !hasExplicitSavedPrefs && isConstrainedMobile ? "standard" : prefs.quality,
+    );
+    if (!hasExplicitSavedPrefs && isConstrainedMobile) {
+      setExportMaxDim(1920);
+    }
     setShowWatermark(prefs.showWatermark);
     if (!prefs.includeAudio) {
       setAudioMode("mute");
     }
-  }, []);
+  }, [isConstrainedMobile]);
 
   // Transport mode: "synced" (Race) locks all clips around t_rel = 0.00; "clip" (Edit) scrubs activeSlotIdx
   const [transportMode, setTransportMode] = useState<"clip" | "synced">("clip");
@@ -332,7 +388,7 @@ export function ASRCompareTool({
     }
   }, [masterFps]);
 
-  // Match Compare export canvas to 1080p when all loaded clips are <=1080p (avoids 4K upscaling bloat unless overridden)
+  // Match Compare export canvas to 1080p on constrained mobile or when all loaded clips are <=1080p (avoids 4-stream 4K OOM unless overridden)
   useEffect(() => {
     if (userOverrodeMaxDimRef.current) return;
     const loaded = visibleSlots.filter((s) => Boolean(s.videoUrl));
@@ -341,9 +397,11 @@ export function ASRCompareTool({
       ...loaded.map((s) => Math.max(s.width || 0, s.height || 0)),
     );
     if (maxLoadedEdge > 0) {
-      setExportMaxDim(maxLoadedEdge <= 1920 ? 1920 : 3840);
+      setExportMaxDim(
+        isConstrainedMobile || maxLoadedEdge <= 1920 ? 1920 : 3840,
+      );
     }
-  }, [visibleSlots]);
+  }, [visibleSlots, isConstrainedMobile]);
 
   // Invalidate cached export result whenever layout, HUD, or encoding options change
   useEffect(() => {
@@ -383,12 +441,17 @@ export function ASRCompareTool({
     [fullMasterWindow, masterWindow],
   );
 
-  // Live preview canvas pixel dimensions (720p/960p max edge for smooth 4-stream mobile GPU compositing)
+  // Live preview canvas pixel dimensions (540p/720p on mobile, 720p/960p on desktop for smooth 4-stream GPU compositing)
   const previewCanvasDims = useMemo(() => {
+    if (isConstrainedMobile) {
+      if (aspect === "9:16") return { width: 540, height: 960 };
+      if (aspect === "1:1") return { width: 720, height: 720 };
+      return { width: 960, height: 540 };
+    }
     if (aspect === "9:16") return { width: 720, height: 1280 };
     if (aspect === "1:1") return { width: 960, height: 960 };
     return { width: 1280, height: 720 };
-  }, [aspect]);
+  }, [aspect, isConstrainedMobile]);
 
   const previewGapPx = useMemo(
     () =>
@@ -411,6 +474,28 @@ export function ASRCompareTool({
       ),
     [previewCanvasDims, slotCount, layout, previewGapPx],
   );
+
+  const fittedStageStyle = useMemo<React.CSSProperties>(() => {
+    const targetAspect = previewCanvasDims.width / previewCanvasDims.height;
+    if (stageViewportSize.width > 16 && stageViewportSize.height > 16) {
+      let fitW = stageViewportSize.width;
+      let fitH = fitW / targetAspect;
+      if (fitH > stageViewportSize.height) {
+        fitH = stageViewportSize.height;
+        fitW = fitH * targetAspect;
+      }
+      return {
+        width: `${Math.max(1, Math.floor(fitW))}px`,
+        height: `${Math.max(1, Math.floor(fitH))}px`,
+      };
+    }
+    return {
+      aspectRatio: `${previewCanvasDims.width} / ${previewCanvasDims.height}`,
+      width: "100%",
+      maxWidth: "100%",
+      maxHeight: "100%",
+    };
+  }, [previewCanvasDims, stageViewportSize]);
 
   // Live refs for zero-restart rAF playback loop
   const slotsRef = useRef(slots);
@@ -455,6 +540,10 @@ export function ASRCompareTool({
 
   const handleSelectGridTemplate = useCallback(
     (targetCount: 2 | 3 | 4, targetLayout: CompareLayoutId) => {
+      if (targetCount > maxCompareSlots) {
+        setExportToast("3–4 clip grids require tablet or desktop");
+        return;
+      }
       const occupied = slotsRef.current.map((s) => Boolean(s.videoUrl));
       const plan = planCompareTemplateSwitch(
         occupied,
@@ -487,6 +576,7 @@ export function ASRCompareTool({
         }
         hasDecodedSlotRef.current = nextDecoded;
         cellFrameCacheRef.current = nextCache;
+        cacheNeedsRefreshRef.current = [true, true, true, true];
         lastSeekWallMsRef.current = nextSeekMs;
         playInFlightRef.current = nextPlayFlight;
 
@@ -514,7 +604,7 @@ export function ASRCompareTool({
       setExportResult(null);
       triggerVideoLabTactileTick("frame", false);
     },
-    [],
+    [maxCompareSlots],
   );
 
   const updateSlot = useCallback(
@@ -551,25 +641,60 @@ export function ASRCompareTool({
   );
 
   const pauseAllVideos = useCallback(() => {
-    for (const v of videoRefs.current) {
+    for (let i = 0; i < videoRefs.current.length; i++) {
+      const v = videoRefs.current[i];
       if (v) {
         if (!v.paused) v.pause();
         v.muted = true;
+        cacheNeedsRefreshRef.current[i] = true;
       }
     }
+    setMasterRelSec(masterRelSecRef.current);
+    setClipLocalSec(clipLocalSecRef.current);
     setIsPlaying(false);
   }, []);
 
+  const snapshotSlotFrameBeforeSeek = useCallback((slotIdx: number) => {
+    const vEl = videoRefs.current[slotIdx];
+    const slot = slotsRef.current[slotIdx];
+    if (
+      !vEl ||
+      !slot?.videoUrl ||
+      vEl.readyState < 2 ||
+      vEl.videoWidth <= 0 ||
+      vEl.videoHeight <= 0
+    ) {
+      return;
+    }
+    // Direct <video> cells retain their last hardware-decoded IOSurface frame natively during seeks
+    // with zero 2D canvas GPU readback or texture copy overhead.
+    hasDecodedSlotRef.current[slotIdx] = true;
+    cacheNeedsRefreshRef.current[slotIdx] = false;
+  }, []);
+
   const safeSeekVideo = useCallback(
-    (v: HTMLVideoElement, slotIdx: number, targetSec: number, dur: number) => {
+    (
+      v: HTMLVideoElement,
+      slotIdx: number,
+      targetSec: number,
+      dur: number,
+      fast = false,
+    ) => {
       const safeMax = dur > 0 ? Math.max(0, dur - 0.01) : targetSec;
       const clamped = Math.max(0, Math.min(safeMax, targetSec));
-      if (Math.abs(v.currentTime - clamped) > 0.012 || coalescedSeek.hasPending(v)) {
+      if (
+        !fast ||
+        Math.abs(v.currentTime - clamped) > 0.012 ||
+        coalescedSeek.hasPending(v)
+      ) {
+        if (cacheNeedsRefreshRef.current[slotIdx]) {
+          snapshotSlotFrameBeforeSeek(slotIdx);
+        }
         lastSeekWallMsRef.current[slotIdx] = performance.now();
-        coalescedSeek.seek(v, clamped);
+        coalescedSeek.seek(v, clamped, fast ? { fast: true } : undefined);
       }
     },
-    [coalescedSeek],
+    [coalescedSeek, snapshotSlotFrameBeforeSeek],
   );
 
   const safePlayVideo = useCallback(
@@ -644,6 +769,14 @@ export function ASRCompareTool({
       preset?: Partial<CompareClipSpec>,
       keepActiveSlot = false,
     ) => {
+      const validation = validateLocalVideoFile(file);
+      if (!validation.valid) {
+        setSlotErrors((prev) =>
+          prev.map((e, i) => (i === index ? validation.reason : e)),
+        );
+        return;
+      }
+
       const objectUrl = URL.createObjectURL(file);
       const cleanName = (file.name || "")
         .replace(/\.[^.]+$/, "")
@@ -651,6 +784,12 @@ export function ASRCompareTool({
         .trim();
 
       hasDecodedSlotRef.current[index] = false;
+      cacheNeedsRefreshRef.current[index] = true;
+      const prevCache = cellFrameCacheRef.current[index];
+      if (prevCache) {
+        prevCache.width = 0;
+        prevCache.height = 0;
+      }
       cellFrameCacheRef.current[index] = null;
       lastSeekWallMsRef.current[index] = 0;
       playInFlightRef.current[index] = false;
@@ -728,8 +867,51 @@ export function ASRCompareTool({
 
   const loadBatchFiles = useCallback(
     (files: File[]) => {
-      const batch = files.slice(0, 4);
+      if (files.length > maxCompareSlots) {
+        setExportToast(
+          maxCompareSlots === 2
+            ? "Phone limit: loaded first 2 clips (use tablet/desktop for 3–4)"
+            : "Loaded first 4 clips",
+        );
+      }
+      const batch = files.slice(0, maxCompareSlots);
       if (batch.length === 0) return;
+
+      if (maxCompareSlots === 2) {
+        const occ0 = Boolean(slotsRef.current[0]?.videoUrl);
+        const occ1 = Boolean(slotsRef.current[1]?.videoUrl);
+        let targetSlots: number[];
+        if (!occ0 && !occ1) {
+          targetSlots = batch.length === 1 ? [0] : [0, 1];
+        } else if (batch.length >= 2) {
+          targetSlots = [0, 1];
+        } else if (!occ0) {
+          targetSlots = [0];
+        } else if (!occ1) {
+          targetSlots = [1];
+        } else {
+          targetSlots = [Math.max(0, Math.min(1, activeSlotIdxRef.current))];
+        }
+        if (slotCountRef.current !== 2) {
+          slotCountRef.current = 2;
+          setSlotCount(2);
+          if (!isLayoutValidForCount(layout, 2, aspect)) {
+            setLayout(getDefaultCompareLayout(2, aspect));
+          }
+        }
+        batch.forEach((f, idx) => {
+          const targetSlot = targetSlots[idx];
+          if (typeof targetSlot === "number") {
+            loadFileIntoSlot(targetSlot, f, undefined, idx > 0);
+          }
+        });
+        const nextActive = targetSlots[0] ?? 0;
+        activeSlotIdxRef.current = nextActive;
+        setActiveSlotIdx(nextActive);
+        setClipLocalSec(0);
+        return;
+      }
+
       const occupied = slotsRef.current.map((s) => Boolean(s.videoUrl));
       const plan = planCompareFileInsertion(
         occupied,
@@ -756,7 +938,7 @@ export function ASRCompareTool({
       setActiveSlotIdx(plan.nextActiveSlot);
       setClipLocalSec(0);
     },
-    [aspect, layout, loadFileIntoSlot],
+    [aspect, layout, loadFileIntoSlot, maxCompareSlots],
   );
 
   const handleAddAnotherSlot = useCallback(() => {
@@ -769,7 +951,7 @@ export function ASRCompareTool({
       slotFileInputRefs.current[firstEmptyVisible]?.click();
       return;
     }
-    if (slotCountRef.current < 4) {
+    if (slotCountRef.current < maxCompareSlots) {
       const nextCount = (slotCountRef.current + 1) as 3 | 4;
       const newIdx = nextCount - 1;
       slotCountRef.current = nextCount;
@@ -784,7 +966,7 @@ export function ASRCompareTool({
       return;
     }
     multiFileInputRef.current?.click();
-  }, [aspect, layout, selectSlot]);
+  }, [aspect, layout, maxCompareSlots, selectSlot]);
 
   const handleRemoveSlot = useCallback(
     (removeIdx: number) => {
@@ -824,6 +1006,7 @@ export function ASRCompareTool({
       }
       hasDecodedSlotRef.current = nextDecoded;
       cellFrameCacheRef.current = nextCache;
+      cacheNeedsRefreshRef.current = [true, true, true, true];
       lastSeekWallMsRef.current = nextSeekMs;
       playInFlightRef.current = nextPlayFlight;
 
@@ -866,7 +1049,14 @@ export function ASRCompareTool({
   // Hydrate multi-file selection from ASR Video Lab Hub
   useEffect(() => {
     if (!initialFiles || initialFiles.length === 0) return;
-    const batch = initialFiles.slice(0, 4);
+    if (initialFiles.length > maxCompareSlots) {
+      setExportToast(
+        maxCompareSlots === 2
+          ? "Phone limit: loaded first 2 clips (use tablet/desktop for 3–4)"
+          : "Loaded first 4 clips",
+      );
+    }
+    const batch = initialFiles.slice(0, maxCompareSlots);
     const neededCount: 2 | 3 | 4 =
       batch.length >= 4 ? 4 : batch.length === 3 ? 3 : 2;
     setSlotCount(neededCount);
@@ -876,7 +1066,13 @@ export function ASRCompareTool({
     });
     setActiveSlotIdx(0);
     onConsumeInitialFiles?.();
-  }, [initialFiles, aspect, loadFileIntoSlot, onConsumeInitialFiles]);
+  }, [
+    initialFiles,
+    aspect,
+    loadFileIntoSlot,
+    maxCompareSlots,
+    onConsumeInitialFiles,
+  ]);
 
   // Hydrate promoted clip from Stopwatch or Checkpoints (keeps exact startSec & stopSec!)
   useEffect(() => {
@@ -905,9 +1101,39 @@ export function ASRCompareTool({
     onConsumePromotedClip?.();
   }, [promotedClip, slotCount, loadFileIntoSlot, onConsumePromotedClip]);
 
+  // Deterministically release all hardware video decoders, offscreen frame caches, and ObjectURLs on unmount
   useEffect(() => {
+    const videosSnapshot = videoRefs.current;
     return () => {
       exportAbortRef.current?.abort();
+      for (const v of videosSnapshot) {
+        if (v) {
+          try {
+            v.pause();
+            v.removeAttribute("src");
+            v.load();
+          } catch {
+            // Ignore unmount cleanup errors
+          }
+        }
+      }
+      for (let i = 0; i < cellFrameCacheRef.current.length; i++) {
+        const c = cellFrameCacheRef.current[i];
+        if (c) {
+          c.width = 0;
+          c.height = 0;
+          cellFrameCacheRef.current[i] = null;
+        }
+      }
+      for (const slot of slotsRef.current) {
+        if (slot.videoUrl) {
+          try {
+            URL.revokeObjectURL(slot.videoUrl);
+          } catch {
+            // Ignore
+          }
+        }
+      }
     };
   }, []);
 
@@ -950,7 +1176,7 @@ export function ASRCompareTool({
     onSessionClipChange(buildActiveSharedClip());
   }, [onSessionClipChange, activeSlot, buildActiveSharedClip]);
 
-  // Draw live composite canvas with zero-flicker per-slot frame caching
+  // Draw transparent vector HUD overlay over direct hardware-composited <video> grid cells
   const renderCompositeStage = useCallback(
     (relOverride?: number) => {
       const canvas = canvasRef.current;
@@ -962,11 +1188,10 @@ export function ASRCompareTool({
         canvas.width = previewCanvasDims.width;
         canvas.height = previewCanvasDims.height;
       }
-      const ctx = canvas.getContext("2d", { alpha: false });
+      const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      ctx.fillStyle = "#09090b";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       const curSlots = slotsRef.current;
       const curErrors = slotErrorsRef.current;
@@ -995,27 +1220,23 @@ export function ASRCompareTool({
         const slotErr = curErrors[i];
         if (!slot || !cell) continue;
 
-        let cacheCanvas = cellFrameCacheRef.current[i];
-        const hasValidCache = Boolean(
+        if (
           slot.videoUrl &&
-            !slotErr &&
-            hasDecodedSlotRef.current[i] &&
-            cacheCanvas &&
-            cacheCanvas.width > 0 &&
-            cacheCanvas.height > 0,
+          !slotErr &&
+          vEl &&
+          vEl.readyState >= 2 &&
+          vEl.videoWidth > 0 &&
+          vEl.videoHeight > 0
+        ) {
+          hasDecodedSlotRef.current[i] = true;
+          cacheNeedsRefreshRef.current[i] = false;
+        }
+
+        const hasDecodedVideo = Boolean(
+          slot.videoUrl && !slotErr && hasDecodedSlotRef.current[i],
         );
 
-        const canDrawLiveFrame = Boolean(
-          slot.videoUrl &&
-            !slotErr &&
-            vEl &&
-            vEl.readyState >= 2 &&
-            (!vEl.seeking || !hasValidCache) &&
-            vEl.videoWidth > 0 &&
-            vEl.videoHeight > 0,
-        );
-
-        if (!slot.videoUrl || slotErr || (!canDrawLiveFrame && !hasValidCache)) {
+        if (!slot.videoUrl || slotErr || !hasDecodedVideo) {
           ctx.save();
           ctx.fillStyle = "#111114";
           ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
@@ -1054,63 +1275,6 @@ export function ASRCompareTool({
           );
           ctx.restore();
           continue;
-        }
-
-        if (canDrawLiveFrame && vEl) {
-          const srcW = vEl.videoWidth || slot.width;
-          const srcH = vEl.videoHeight || slot.height;
-          const { dx, dy, drawW, drawH } = computeCoverDrawPlacement(
-            srcW,
-            srcH,
-            cell,
-            slot.panX,
-            slot.panY,
-            slot.zoom,
-          );
-
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(cell.x, cell.y, cell.width, cell.height);
-          ctx.clip();
-          ctx.fillStyle = "#09090b";
-          ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
-          ctx.drawImage(vEl, dx, dy, drawW, drawH);
-          ctx.restore();
-
-          // Refresh per-cell decoded frame buffer so seeks never flash black
-          if (!cacheCanvas) {
-            cacheCanvas = document.createElement("canvas");
-            cellFrameCacheRef.current[i] = cacheCanvas;
-          }
-          if (
-            cacheCanvas.width !== cell.width ||
-            cacheCanvas.height !== cell.height
-          ) {
-            cacheCanvas.width = cell.width;
-            cacheCanvas.height = cell.height;
-          }
-          const cacheCtx = cacheCanvas.getContext("2d", { alpha: false });
-          if (cacheCtx) {
-            cacheCtx.fillStyle = "#09090b";
-            cacheCtx.fillRect(0, 0, cell.width, cell.height);
-            cacheCtx.drawImage(
-              vEl,
-              dx - cell.x,
-              dy - cell.y,
-              drawW,
-              drawH,
-            );
-            hasDecodedSlotRef.current[i] = true;
-          }
-        } else if (cacheCanvas) {
-          // Mid-seek fallback: hold previous decoded frame cleanly with zero flicker
-          ctx.drawImage(
-            cacheCanvas,
-            cell.x,
-            cell.y,
-            cell.width,
-            cell.height,
-          );
         }
 
         if (i === curActiveIdx && transportMode === "clip") {
@@ -1206,15 +1370,66 @@ export function ASRCompareTool({
     slots,
   ]);
 
+  // Imperatively updates timeline timestamp & playhead bar without re-rendering the 4k-line React tree at 60-120Hz
+  const syncCompareTimelineDom = useCallback(
+    (modeOverride?: "clip" | "synced") => {
+      const mode = modeOverride ?? transportMode;
+      if (mode === "synced") {
+        const rel = masterRelSecRef.current;
+        if (timelineClockRef.current) {
+          timelineClockRef.current.textContent = `${rel < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(rel))}`;
+        }
+        if (playheadBarRef.current && fullMasterWindow.totalDurationSec > 0) {
+          const pct = Math.max(
+            0,
+            Math.min(
+              100,
+              ((rel - fullMasterWindow.minRelSec) /
+                fullMasterWindow.totalDurationSec) *
+                100,
+            ),
+          );
+          playheadBarRef.current.style.left = `${pct}%`;
+        }
+      } else {
+        const idx = activeSlotIdxRef.current;
+        const localT = clipLocalSecRef.current;
+        if (timelineClockRef.current) {
+          timelineClockRef.current.textContent = formatAnnotatorTimer(localT);
+        }
+        const dur = getEffectiveDuration(
+          slotsRef.current[idx],
+          videoRefs.current[idx],
+        );
+        if (playheadBarRef.current && dur > 0) {
+          const pct = Math.max(0, Math.min(100, (localT / dur) * 100));
+          playheadBarRef.current.style.left = `${pct}%`;
+        }
+      }
+    },
+    [
+      transportMode,
+      fullMasterWindow.minRelSec,
+      fullMasterWindow.totalDurationSec,
+    ],
+  );
+
   const seekMasterRel = useCallback(
-    (targetRel: number, pause = false) => {
+    (
+      targetRel: number,
+      pause = false,
+      options?: { fast?: boolean; skipReactState?: boolean },
+    ) => {
       if (pause) pauseAllVideos();
       const clampedRel = Math.max(
         fullMasterWindow.minRelSec,
         Math.min(fullMasterWindow.maxRelSec, targetRel),
       );
       masterRelSecRef.current = clampedRel;
-      setMasterRelSec(clampedRel);
+      syncCompareTimelineDom("synced");
+      if (!options?.skipReactState) {
+        setMasterRelSec(clampedRel);
+      }
       seekEpochRef.current += 1;
       playbackStartMsRef.current = performance.now();
       allowOutsideTrimEndRef.current =
@@ -1233,7 +1448,7 @@ export function ASRCompareTool({
           clampedRel,
         );
         lastSeekWallMsRef.current[i] = 0;
-        safeSeekVideo(v, i, targetClipT, dur);
+        safeSeekVideo(v, i, targetClipT, dur, Boolean(options?.fast));
         if (keepRunning) {
           if (desired >= -0.01 && desired < dur - 0.03) {
             safePlayVideo(v, i);
@@ -1252,11 +1467,16 @@ export function ASRCompareTool({
       safeSeekVideo,
       safePlayVideo,
       renderCompositeStage,
+      syncCompareTimelineDom,
     ],
   );
 
   const seekActiveClipLocal = useCallback(
-    (targetLocalSec: number, pause = false) => {
+    (
+      targetLocalSec: number,
+      pause = false,
+      options?: { fast?: boolean; skipReactState?: boolean },
+    ) => {
       if (pause) pauseAllVideos();
       const idx = activeSlotIdxRef.current;
       const v = videoRefs.current[idx];
@@ -1265,9 +1485,12 @@ export function ASRCompareTool({
       const maxDur = getEffectiveDuration(slot, v);
       const clamped = Math.max(0, Math.min(maxDur, targetLocalSec));
       lastSeekWallMsRef.current[idx] = 0;
-      safeSeekVideo(v, idx, clamped, maxDur);
+      safeSeekVideo(v, idx, clamped, maxDur, Boolean(options?.fast));
       clipLocalSecRef.current = clamped;
-      setClipLocalSec(clamped);
+      syncCompareTimelineDom("clip");
+      if (!options?.skipReactState) {
+        setClipLocalSec(clamped);
+      }
       if (
         !pause &&
         isPlayingRef.current &&
@@ -1278,16 +1501,23 @@ export function ASRCompareTool({
       }
       renderCompositeStage();
     },
-    [pauseAllVideos, safeSeekVideo, safePlayVideo, renderCompositeStage],
+    [
+      pauseAllVideos,
+      safeSeekVideo,
+      safePlayVideo,
+      renderCompositeStage,
+      syncCompareTimelineDom,
+    ],
   );
 
-  // Hardware-clock-anchored 60fps loop for Edit ("clip") and Race ("synced") modes
+  // Hardware-clock-anchored playback loop for Edit ("clip") and Race ("synced") modes (0 React re-renders/frame, skips duplicate 120Hz frames)
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
     let lastTs = performance.now();
     let virtualRel = masterRelSecRef.current;
     let seenSeekEpoch = seekEpochRef.current;
+    lastCompositeTimesRef.current = [-1, -1, -1, -1];
 
     const tick = (now: number) => {
       const dt = Math.min(0.08, Math.max(0, (now - lastTs) / 1000));
@@ -1314,6 +1544,7 @@ export function ASRCompareTool({
           lastSeekWallMsRef.current[idx] = 0;
           safeSeekVideo(v, idx, 0, dur);
           clipLocalSecRef.current = 0;
+          syncCompareTimelineDom("clip");
           setClipLocalSec(0);
           safePlayVideo(v, idx, () => setIsPlaying(false));
           renderCompositeStage();
@@ -1326,12 +1557,17 @@ export function ASRCompareTool({
           !v.seeking &&
           !isScrubbingRef.current
         ) {
+          setClipLocalSec(v.currentTime);
           setIsPlaying(false);
           return;
         }
-        clipLocalSecRef.current = v.currentTime;
-        setClipLocalSec(v.currentTime);
-        renderCompositeStage();
+        const curT = v.currentTime;
+        if (Math.abs(curT - (lastCompositeTimesRef.current[idx] ?? -1)) > 0.0005) {
+          lastCompositeTimesRef.current[idx] = curT;
+          clipLocalSecRef.current = curT;
+          syncCompareTimelineDom("clip");
+          renderCompositeStage();
+        }
         rafId = requestAnimationFrame(tick);
         return;
       }
@@ -1501,9 +1737,22 @@ export function ASRCompareTool({
         }
       }
 
+      let anyVideoFrameAdvanced = leaderIdx < 0;
+      for (let i = 0; i < curCount; i++) {
+        const v = videoRefs.current[i];
+        if (!v) continue;
+        const vt = v.currentTime;
+        if (Math.abs(vt - (lastCompositeTimesRef.current[i] ?? -1)) > 0.0005) {
+          lastCompositeTimesRef.current[i] = vt;
+          anyVideoFrameAdvanced = true;
+        }
+      }
+
       masterRelSecRef.current = virtualRel;
-      setMasterRelSec(virtualRel);
-      renderCompositeStage(virtualRel);
+      syncCompareTimelineDom("synced");
+      if (anyVideoFrameAdvanced) {
+        renderCompositeStage(virtualRel);
+      }
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1516,6 +1765,7 @@ export function ASRCompareTool({
     renderCompositeStage,
     safeSeekVideo,
     safePlayVideo,
+    syncCompareTimelineDom,
   ]);
 
   const handlePlayPause = useCallback(() => {
@@ -2084,6 +2334,9 @@ export function ASRCompareTool({
       detail: "Preparing...",
     });
 
+    const releaseWakeLock = await acquireVideoExportWakeLock();
+    const hibernatedStage = hibernateHtmlVideoDecoders(videoRefs.current);
+
     try {
       const titleSlug = visibleSlots
         .filter((s) => Boolean(s.videoUrl))
@@ -2112,16 +2365,20 @@ export function ASRCompareTool({
         signal: abort.signal,
         onProgress: setExportProgress,
       });
-      const url = URL.createObjectURL(res.blob);
-      setExportResult({ result: res, url });
       const delivery = await deliverCompletedMp4Export(
         res.blob,
         res.filename,
         "APEX SPEED RUN Compare",
       );
       if (delivery === "needs-manual-save") {
+        const url = URL.createObjectURL(res.blob);
+        setExportResult({ result: res, url });
         setShowExportModal(true);
       } else {
+        if (!isConstrainedMobile) {
+          const url = URL.createObjectURL(res.blob);
+          setExportResult({ result: res, url });
+        }
         setShowExportModal(false);
         setExportToast("Video exported");
       }
@@ -2135,6 +2392,8 @@ export function ASRCompareTool({
         setShowExportModal(true);
       }
     } finally {
+      await hibernatedStage.restore();
+      await releaseWakeLock();
       setIsExporting(false);
       setExportProgress(null);
       exportAbortRef.current = null;
@@ -2142,6 +2401,7 @@ export function ASRCompareTool({
   }, [
     loadedCount,
     isExporting,
+    isConstrainedMobile,
     pauseAllVideos,
     visibleSlots,
     slots,
@@ -2322,6 +2582,20 @@ export function ASRCompareTool({
     }
   };
 
+  const showCompareScrubBubbleDom = (
+    info: { pct: number; label: string } | null,
+  ) => {
+    const bubble = scrubBubbleRef.current;
+    if (!bubble) return;
+    if (!info) {
+      bubble.style.display = "none";
+      return;
+    }
+    bubble.style.display = "block";
+    bubble.style.left = `${info.pct}%`;
+    bubble.textContent = info.label;
+  };
+
   const applyTimelineDragFromClientX = (clientX: number, isMove = false) => {
     const track = scrubberRef.current;
     if (!track) return;
@@ -2347,22 +2621,28 @@ export function ASRCompareTool({
             : dur;
         const clamped = Math.max(0, Math.min(maxStart, rawSec));
         updateSlot(activeSlotIdx, { syncSec: clamped, startMarked: true });
-        setScrubPreviewInfo({
+        showCompareScrubBubbleDom({
           pct: Math.max(2, Math.min(98, (clamped / dur) * 100)),
           label: formatAnnotatorTimer(clamped),
         });
-        seekActiveClipLocal(clamped, true);
+        seekActiveClipLocal(clamped, true, {
+          fast: isMove,
+          skipReactState: isMove,
+        });
         return;
       }
       if (kind === "stop") {
         const minStop = Math.min(dur, activeSlot.syncSec + frameStep);
         const clamped = Math.max(minStop, Math.min(dur, rawSec));
         updateSlot(activeSlotIdx, { startMarked: true, finishSec: clamped });
-        setScrubPreviewInfo({
+        showCompareScrubBubbleDom({
           pct: Math.max(2, Math.min(98, (clamped / dur) * 100)),
           label: formatAnnotatorTimer(clamped),
         });
-        seekActiveClipLocal(clamped, true);
+        seekActiveClipLocal(clamped, true, {
+          fast: isMove,
+          skipReactState: isMove,
+        });
         return;
       }
 
@@ -2419,15 +2699,18 @@ export function ASRCompareTool({
       };
 
       if (snap.snapped || isMove) {
-        setScrubPreviewInfo({
+        showCompareScrubBubbleDom({
           pct: Math.max(2, Math.min(98, (snap.timeSec / dur) * 100)),
           label: formatAnnotatorTimer(snap.timeSec),
         });
-        seekActiveClipLocal(snap.timeSec, false);
+        seekActiveClipLocal(snap.timeSec, false, {
+          fast: isMove && !isFineGear && !snap.snapped,
+          skipReactState: isMove,
+        });
         return;
       }
 
-      setScrubPreviewInfo({
+      showCompareScrubBubbleDom({
         pct: Math.max(2, Math.min(98, pct * 100)),
         label: formatAnnotatorTimer(rawSec),
       });
@@ -2453,7 +2736,7 @@ export function ASRCompareTool({
         clamped > fullMasterWindow.minRelSec + 0.02 ? clamped : null,
       );
       setExportResult(null);
-      setScrubPreviewInfo({
+      showCompareScrubBubbleDom({
         pct: Math.max(
           2,
           Math.min(
@@ -2465,7 +2748,7 @@ export function ASRCompareTool({
         ),
         label: `${clamped < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(clamped))}`,
       });
-      seekMasterRel(clamped, true);
+      seekMasterRel(clamped, true, { fast: isMove, skipReactState: isMove });
       return;
     }
     if (kind === "trimOut") {
@@ -2483,7 +2766,7 @@ export function ASRCompareTool({
         clamped < fullMasterWindow.maxRelSec - 0.02 ? clamped : null,
       );
       setExportResult(null);
-      setScrubPreviewInfo({
+      showCompareScrubBubbleDom({
         pct: Math.max(
           2,
           Math.min(
@@ -2495,7 +2778,7 @@ export function ASRCompareTool({
         ),
         label: `${clamped < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(clamped))}`,
       });
-      seekMasterRel(clamped, true);
+      seekMasterRel(clamped, true, { fast: isMove, skipReactState: isMove });
       return;
     }
 
@@ -2568,15 +2851,18 @@ export function ASRCompareTool({
 
     if (raceSnap.snapped || isMove) {
       const snappedPct = (raceSnap.timeSec / totalSpan) * 100;
-      setScrubPreviewInfo({
+      showCompareScrubBubbleDom({
         pct: Math.max(2, Math.min(98, snappedPct)),
         label: `${resolvedRel < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(resolvedRel))}`,
       });
-      seekMasterRel(resolvedRel, false);
+      seekMasterRel(resolvedRel, false, {
+        fast: isMove && !isFineRaceGear && !raceSnap.snapped,
+        skipReactState: isMove,
+      });
       return;
     }
 
-    setScrubPreviewInfo({
+    showCompareScrubBubbleDom({
       pct: Math.max(2, Math.min(98, pct * 100)),
       label: `${targetRel < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(targetRel))}`,
     });
@@ -2584,10 +2870,22 @@ export function ASRCompareTool({
   };
 
   const finishCompareTimelineDrag = () => {
+    if (!isScrubbingRef.current) return;
     isScrubbingRef.current = false;
     scrubDragKindRef.current = null;
     compareScrubGestureRef.current = null;
-    setScrubPreviewInfo(null);
+    showCompareScrubBubbleDom(null);
+    if (transportMode === "clip") {
+      seekActiveClipLocal(clipLocalSecRef.current, false, {
+        fast: false,
+        skipReactState: false,
+      });
+    } else {
+      seekMasterRel(masterRelSecRef.current, false, {
+        fast: false,
+        skipReactState: false,
+      });
+    }
   };
 
   const layoutOptions = useMemo(
@@ -2826,7 +3124,9 @@ export function ASRCompareTool({
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-zinc-400">
-                  Grid layout (2–4 frames)
+                  {maxCompareSlots === 2
+                    ? "Grid layout (2 frames)"
+                    : "Grid layout (2–4 frames)"}
                 </span>
                 {totalLoadedCount >= 3 && (
                   <span className="text-[10px] font-mono tabular-nums text-zinc-500">
@@ -2839,6 +3139,7 @@ export function ASRCompareTool({
                 activeCount={slotCount}
                 activeLayout={layout}
                 totalLoadedCount={totalLoadedCount}
+                maxSlots={maxCompareSlots}
                 compact
                 onSelectTemplate={(nextCount, nextLayout) => {
                   handleSelectGridTemplate(nextCount, nextLayout);
@@ -2865,6 +3166,7 @@ export function ASRCompareTool({
       borderPx,
       activeLayoutLabel,
       totalLoadedCount,
+      maxCompareSlots,
       showMobileLayoutMenu,
       handleChangeAspect,
       handleSelectGridTemplate,
@@ -2949,8 +3251,8 @@ export function ASRCompareTool({
   }, [onRegisterHeaderConfig]);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-zinc-950 text-zinc-100 relative">
-      {/* Always-mounted backing <video> decoders & file inputs */}
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-zinc-950 text-zinc-100 relative [color-scheme:dark]">
+      {/* Per-slot file inputs + fallback offscreen <video> mount for any hidden slot >= slotCount */}
       {slots.map((slot, idx) => (
         <React.Fragment key={slot.id}>
           <input
@@ -2966,81 +3268,19 @@ export function ASRCompareTool({
               e.target.value = "";
             }}
           />
-          <video
-            ref={(el) => {
-              videoRefs.current[idx] = el;
-            }}
-            src={slot.videoUrl || undefined}
-            preload="auto"
-            playsInline
-            muted={
-              !isPlaying || isPreviewMuted || audioMode === "mute"
-                ? true
-                : transportMode === "clip"
-                  ? idx !== activeSlotIdx
-                  : audioMode === "mix"
-                    ? idx >= slotCount
-                    : idx !== Number(audioMode.replace("clip-", ""))
-            }
-            controls={false}
-            className={OFFSCREEN_DECODER_VIDEO_CLASS}
-            onLoadedMetadata={(e) => {
-              const v = e.currentTarget;
-              const dur = Number.isFinite(v.duration) ? v.duration : 0;
-              if (v.videoWidth === 0 || v.videoHeight === 0) {
-                setSlotErrors((prev) =>
-                  prev.map((err, eIdx) =>
-                    eIdx === idx
-                      ? "Browser could not decode this video codec. Open in Safari or replace with H.264."
-                      : err,
-                  ),
-                );
-                return;
-              }
-              setSlotErrors((prev) =>
-                prev.map((err, eIdx) => (eIdx === idx ? null : err)),
-              );
-              setSlots((prev) =>
-                prev.map((s, sIdx) =>
-                  sIdx === idx
-                    ? {
-                        ...s,
-                        durationSec: dur > 0 ? dur : s.durationSec,
-                        width: v.videoWidth || s.width,
-                        height: v.videoHeight || s.height,
-                      }
-                    : s,
-                ),
-              );
-              // Smart initial layout: keep 2 portrait phone runs full-height side-by-side
-              if (
-                idx === 0 &&
-                !userPickedLayoutRef.current &&
-                slotCountRef.current === 2 &&
-                v.videoHeight > v.videoWidth
-              ) {
-                setLayout("2-side");
-              }
-              primeVideoFirstFrame(v, slot.syncSec, dur);
-              renderCompositeStage();
-            }}
-            onLoadedData={() => renderCompositeStage()}
-            onCanPlay={() => renderCompositeStage()}
-            onSeeked={(e) => {
-              if (coalescedSeek.flush(e.currentTarget)) return;
-              renderCompositeStage();
-            }}
-            onError={() => {
-              if (!slot.videoUrl) return;
-              setSlotErrors((prev) =>
-                prev.map((err, eIdx) =>
-                  eIdx === idx
-                    ? "Could not decode video stream. Open in Safari or replace clip."
-                    : err,
-                ),
-              );
-            }}
-          />
+          {slot.videoUrl && idx >= slotCount ? (
+            <video
+              ref={(el) => {
+                videoRefs.current[idx] = el;
+              }}
+              src={slot.videoUrl}
+              preload="metadata"
+              playsInline
+              muted
+              controls={false}
+              className={OFFSCREEN_DECODER_VIDEO_CLASS}
+            />
+          ) : null}
         </React.Fragment>
       ))}
 
@@ -3051,14 +3291,15 @@ export function ASRCompareTool({
         accept="video/mp4,video/quicktime,video/webm,video/*"
         className="hidden"
         onChange={(e) => {
-          const files = Array.from(e.target.files || []).slice(0, 4);
+          const files = Array.from(e.target.files || []);
           if (files.length > 0) loadBatchFiles(files);
           e.target.value = "";
         }}
       />
 
-      {/* Full-Width Zero-Scroll Composite Video Stage */}
+      {/* Full-Width Zero-Scroll Direct Hardware <video> Grid + Transparent Vector HUD Stage */}
       <div
+        ref={stageViewportRef}
         onWheel={(e) => {
           if (loadedCount === 0) return;
           if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -3086,7 +3327,7 @@ export function ASRCompareTool({
         onDrop={(e) => {
           e.preventDefault();
           setIsDraggingEmpty(false);
-          const files = Array.from(e.dataTransfer.files || []).slice(0, 4);
+          const files = Array.from(e.dataTransfer.files || []);
           if (files.length === 0) return;
           if (files.length >= 2) {
             loadBatchFiles(files);
@@ -3100,28 +3341,159 @@ export function ASRCompareTool({
           isDraggingEmpty && "ring-2 ring-inset ring-white",
         )}
       >
-        <canvas
-          ref={canvasRef}
-          onPointerDown={handleCanvasPointerDown}
-          onPointerMove={handleCanvasPointerMove}
-          onPointerUp={handleCanvasPointerUp}
-          onPointerCancel={(e) => {
-            activeTouchesRef.current.delete(e.pointerId);
-            pinchZoomRef.current = null;
-            dragPanStateRef.current = null;
-          }}
-          className={cn(
-            "max-w-full max-h-full w-auto h-auto object-contain sm:rounded-lg sm:border sm:border-zinc-800 touch-none",
-            loadedCount === 0
-              ? "cursor-pointer"
-              : "cursor-grab active:cursor-grabbing",
-          )}
-        />
+        <div
+          style={fittedStageStyle}
+          className="relative bg-[#09090b] overflow-hidden sm:rounded-lg sm:border sm:border-zinc-800"
+        >
+          {/* Direct Hardware-Composited <video> Cells (Zero 60fps 2D Canvas Blit) */}
+          {previewCells.map((cell, idx) => {
+            const slot = slots[idx];
+            if (!slot) return null;
+            const leftPct = (cell.x / previewCanvasDims.width) * 100;
+            const topPct = (cell.y / previewCanvasDims.height) * 100;
+            const widthPct = (cell.width / previewCanvasDims.width) * 100;
+            const heightPct = (cell.height / previewCanvasDims.height) * 100;
+            const cssPlacement = computeCompareCssVideoPlacement(
+              slot.width,
+              slot.height,
+              cell,
+              slot.panX,
+              slot.panY,
+              slot.zoom,
+            );
+
+            return (
+              <div
+                key={slot.id}
+                style={{
+                  left: `${leftPct}%`,
+                  top: `${topPct}%`,
+                  width: `${widthPct}%`,
+                  height: `${heightPct}%`,
+                }}
+                className="absolute overflow-hidden bg-[#09090b] pointer-events-none"
+              >
+                {slot.videoUrl ? (
+                  <video
+                    ref={(el) => {
+                      videoRefs.current[idx] = el;
+                    }}
+                    src={slot.videoUrl}
+                    preload="metadata"
+                    playsInline
+                    muted={
+                      !isPlaying || isPreviewMuted || audioMode === "mute"
+                        ? true
+                        : transportMode === "clip"
+                          ? idx !== activeSlotIdx
+                          : audioMode === "mix"
+                            ? idx >= slotCount
+                            : idx !== Number(audioMode.replace("clip-", ""))
+                    }
+                    controls={false}
+                    style={{
+                      left: `${cssPlacement.leftPct}%`,
+                      top: `${cssPlacement.topPct}%`,
+                      width: `${cssPlacement.widthPct}%`,
+                      height: `${cssPlacement.heightPct}%`,
+                    }}
+                    className="absolute max-w-none max-h-none pointer-events-none select-none"
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget;
+                      const dur = Number.isFinite(v.duration) ? v.duration : 0;
+                      if (v.videoWidth === 0 || v.videoHeight === 0) {
+                        setSlotErrors((prev) =>
+                          prev.map((err, eIdx) =>
+                            eIdx === idx
+                              ? "Browser could not decode this video codec. Open in Safari or replace with H.264."
+                              : err,
+                          ),
+                        );
+                        return;
+                      }
+                      setSlotErrors((prev) =>
+                        prev.map((err, eIdx) => (eIdx === idx ? null : err)),
+                      );
+                      setSlots((prev) =>
+                        prev.map((s, sIdx) =>
+                          sIdx === idx
+                            ? {
+                                ...s,
+                                durationSec: dur > 0 ? dur : s.durationSec,
+                                width: v.videoWidth || s.width,
+                                height: v.videoHeight || s.height,
+                              }
+                            : s,
+                        ),
+                      );
+                      // Smart initial layout: keep 2 portrait phone runs full-height side-by-side
+                      if (
+                        idx === 0 &&
+                        !userPickedLayoutRef.current &&
+                        slotCountRef.current === 2 &&
+                        v.videoHeight > v.videoWidth
+                      ) {
+                        setLayout("2-side");
+                      }
+                      cacheNeedsRefreshRef.current[idx] = true;
+                      primeVideoFirstFrame(v, slot.syncSec, dur);
+                      renderCompositeStage();
+                    }}
+                    onLoadedData={() => {
+                      hasDecodedSlotRef.current[idx] = true;
+                      cacheNeedsRefreshRef.current[idx] = false;
+                      renderCompositeStage();
+                    }}
+                    onCanPlay={() => {
+                      hasDecodedSlotRef.current[idx] = true;
+                      renderCompositeStage();
+                    }}
+                    onSeeked={(e) => {
+                      if (coalescedSeek.flush(e.currentTarget)) return;
+                      hasDecodedSlotRef.current[idx] = true;
+                      cacheNeedsRefreshRef.current[idx] = false;
+                      renderCompositeStage();
+                    }}
+                    onError={() => {
+                      if (!slot.videoUrl) return;
+                      setSlotErrors((prev) =>
+                        prev.map((err, eIdx) =>
+                          eIdx === idx
+                            ? "Could not decode video stream. Open in Safari or replace clip."
+                            : err,
+                        ),
+                      );
+                    }}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+
+          <canvas
+            ref={canvasRef}
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={(e) => {
+              activeTouchesRef.current.delete(e.pointerId);
+              pinchZoomRef.current = null;
+              dragPanStateRef.current = null;
+            }}
+            className={cn(
+              "relative z-10 w-full h-full block touch-none",
+              loadedCount === 0
+                ? "cursor-pointer"
+                : "cursor-grab active:cursor-grabbing",
+            )}
+          />
+        </div>
 
         {loadedCount === 0 && (
           <CompareEmptyStagePicker
             aspect={aspect}
             slotCount={slotCount}
+            maxSlots={maxCompareSlots}
             layout={layout}
             borderPx={borderPx}
             minimized={isEmptyGridMinimized}
@@ -3190,7 +3562,10 @@ export function ASRCompareTool({
         <div className="w-full max-w-6xl mx-auto flex flex-col gap-1.5">
           {/* Row 1: Timeline Scrubber */}
           <div className="flex items-center gap-2">
-            <span className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0">
+            <span
+              ref={timelineClockRef}
+              className="font-mono tabular-nums text-xs text-zinc-300 w-11 shrink-0"
+            >
               {transportMode === "synced"
                 ? `${masterRelSec < -0.004 ? "-" : ""}${formatAnnotatorTimer(Math.abs(masterRelSec))}`
                 : formatAnnotatorTimer(clipLocalSec)}
@@ -3222,14 +3597,11 @@ export function ASRCompareTool({
               onLostPointerCapture={finishCompareTimelineDrag}
               className="relative flex-1 h-8 sm:h-6 flex items-center cursor-pointer touch-none"
             >
-              {scrubPreviewInfo && (
-                <div
-                  className="pointer-events-none absolute -top-6 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 font-mono tabular-nums text-[10px] font-semibold text-white shadow-lg whitespace-nowrap"
-                  style={{ left: `${scrubPreviewInfo.pct}%` }}
-                >
-                  {scrubPreviewInfo.label}
-                </div>
-              )}
+              <div
+                ref={scrubBubbleRef}
+                style={{ display: "none", left: "0%" }}
+                className="pointer-events-none absolute -top-6 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 font-mono tabular-nums text-[10px] font-semibold text-white shadow-lg whitespace-nowrap"
+              />
 
               <div className="relative w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                 {transportMode === "synced" && isTrimmed && (
@@ -3347,6 +3719,7 @@ export function ASRCompareTool({
                 />
               )}
               <div
+                ref={playheadBarRef}
                 className="absolute top-0 bottom-0 w-1 rounded-full bg-white shadow -translate-x-1/2 z-30 pointer-events-none"
                 style={{ left: `${playheadPct}%` }}
               />
@@ -3472,12 +3845,16 @@ export function ASRCompareTool({
                 );
               })}
 
-              {(slotCount < 4 || loadedCount < slotCount) && (
+              {(slotCount < maxCompareSlots || loadedCount < slotCount) && (
                 <button
                   type="button"
                   onClick={handleAddAnotherSlot}
                   aria-label="Add another run"
-                  title="Add another run (up to 4)"
+                  title={
+                    maxCompareSlots === 2
+                      ? "Add second run"
+                      : "Add another run (up to 4)"
+                  }
                   className="w-8 h-8 rounded-lg border border-dashed border-zinc-700 hover:border-zinc-500 bg-zinc-900/50 text-zinc-300 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 >
                   <Plus size={14} />

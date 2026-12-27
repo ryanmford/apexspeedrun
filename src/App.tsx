@@ -319,8 +319,14 @@ function MainAppContent({
   }, []);
 
   // Warm interactive modal chunks & direct-upload capabilities during post-LCP browser idle time
+  // (skipped while actively inside Video Lab so mobile WebKit reserves RAM for 4K video decoding)
+  const isBootingInVideoLab =
+    typeof window !== "undefined" &&
+    /^\/(lab|studio|annotator|admin\/annotator)(\/|$)/i.test(
+      window.location.pathname,
+    );
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isBootingInVideoLab) return;
     const cancelCoreWarmup = scheduleIdleCoreChunkWarmup();
     const warm = () => {
       void prefetchSubmitCapabilities();
@@ -345,7 +351,7 @@ function MainAppContent({
       cancelCoreWarmup();
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [isBootingInVideoLab]);
 
   // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
   useEffect(() => {

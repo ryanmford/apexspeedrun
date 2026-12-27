@@ -242,6 +242,7 @@ export interface CompareGridMatrixProps {
   activeCount: 2 | 3 | 4;
   activeLayout: CompareLayoutId;
   totalLoadedCount: number;
+  maxSlots?: 2 | 4;
   compact?: boolean;
   onSelectTemplate: (count: 2 | 3 | 4, layoutId: CompareLayoutId) => void;
 }
@@ -251,6 +252,7 @@ export function CompareGridMatrix({
   activeCount,
   activeLayout,
   totalLoadedCount,
+  maxSlots = 4,
   compact = false,
   onSelectTemplate,
 }: CompareGridMatrixProps) {
@@ -258,6 +260,8 @@ export function CompareGridMatrix({
     <div className="flex flex-col gap-2 w-full">
       {COMPARE_LAYOUT_GROUPS.map((group) => {
         const lockedByLoadedClips = totalLoadedCount > group.count;
+        const lockedByMobileLimit = group.count > maxSlots;
+        const isDisabled = lockedByLoadedClips || lockedByMobileLimit;
         const visibleOptions = getCompareLayoutsForCount(group.count, aspect);
 
         return (
@@ -289,13 +293,15 @@ export function CompareGridMatrix({
                   <button
                     key={opt.id}
                     type="button"
-                    disabled={lockedByLoadedClips}
+                    disabled={isDisabled}
                     aria-pressed={isSelected}
                     aria-label={labelText}
                     title={
-                      lockedByLoadedClips
-                        ? `Remove a clip first to use a ${group.count}-frame layout`
-                        : labelText
+                      lockedByMobileLimit
+                        ? "3–4 clip grids require tablet or desktop (phone decoder limit)"
+                        : lockedByLoadedClips
+                          ? `Remove a clip first to use a ${group.count}-frame layout`
+                          : labelText
                     }
                     onClick={() => onSelectTemplate(group.count, opt.id)}
                     className={cn(
@@ -319,6 +325,11 @@ export function CompareGridMatrix({
           </div>
         );
       })}
+      {maxSlots < 4 && (
+        <p className="text-[11px] text-zinc-400 leading-snug pt-0.5">
+          Phone limit: 2-clip head-to-head. Open on tablet or desktop for 3–4 grids.
+        </p>
+      )}
     </div>
   );
 }
@@ -326,6 +337,7 @@ export function CompareGridMatrix({
 export interface CompareEmptyStagePickerProps {
   aspect: CompareAspectPreset;
   slotCount: 2 | 3 | 4;
+  maxSlots?: 2 | 4;
   layout: CompareLayoutId;
   borderPx: number;
   minimized: boolean;
@@ -341,6 +353,7 @@ export interface CompareEmptyStagePickerProps {
 export function CompareEmptyStagePicker({
   aspect,
   slotCount,
+  maxSlots = 4,
   layout,
   borderPx,
   minimized,
@@ -434,6 +447,7 @@ export function CompareEmptyStagePicker({
           activeCount={slotCount}
           activeLayout={layout}
           totalLoadedCount={0}
+          maxSlots={maxSlots}
           onSelectTemplate={onSelectTemplate}
         />
 

@@ -24,6 +24,10 @@ import {
   triggerBlobDownload,
 } from "../../../lib/annotator-export";
 import {
+  VIDEO_LAB_EXPORT_PREFS_KEY,
+  acquireVideoExportWakeLock,
+  hibernateHtmlVideoDecoders,
+  isConstrainedMobileVideoDevice,
   loadVideoLabExportPrefs,
   triggerVideoLabTactileTick,
 } from "../../../lib/video-lab-shared";
@@ -121,6 +125,7 @@ export function useAnnotatorDraftAndExports(params: {
     setIsPlaying,
     setShowNewVideoFramesPrompt,
     exportMaxDim,
+    setExportMaxDim,
     exportQuality,
     setExportQuality,
     clearFreezeTimer,
@@ -148,14 +153,28 @@ export function useAnnotatorDraftAndExports(params: {
   const exportTargetTag =
     exportMaxDim === 1920 && isSourceAbove1080p ? "1080p" : sourceResTag;
 
-  // Hydrate saved non-clip-specific export preferences
+  // Hydrate saved non-clip-specific export preferences (defaulting constrained mobile to 1080p standard)
   useEffect(() => {
     const prefs = loadVideoLabExportPrefs();
-    setExportQuality(prefs.quality);
+    let hasStoredPrefs: boolean;
+    try {
+      hasStoredPrefs =
+        typeof localStorage !== "undefined" &&
+        Boolean(localStorage.getItem(VIDEO_LAB_EXPORT_PREFS_KEY));
+    } catch {
+      hasStoredPrefs = false;
+    }
+    const constrainedMobile = isConstrainedMobileVideoDevice();
+    if (!hasStoredPrefs && constrainedMobile) {
+      setExportMaxDim(1920);
+      setExportQuality("standard");
+    } else {
+      setExportQuality(prefs.quality);
+    }
     setExportIncludeAudio(prefs.includeAudio);
     setFreezeSfx(prefs.freezeSfx);
     setShowWatermark(prefs.showWatermark);
-  }, [setExportQuality, setFreezeSfx, setShowWatermark]);
+  }, [setExportMaxDim, setExportQuality, setFreezeSfx, setShowWatermark]);
 
   const applyHydratedProject = useCallback(
     (project: AnnotatorProjectV2, preserveExistingCourse = false) => {
@@ -460,6 +479,9 @@ export function useAnnotatorDraftAndExports(params: {
       detail: `Initializing hardware ${exportTargetTag} encoder...`,
     });
 
+    const releaseWakeLock = await acquireVideoExportWakeLock();
+    const hibernatedStage = hibernateHtmlVideoDecoders([videoRef.current]);
+
     try {
       const result = await exportRulesMp4({
         videoUrl: videoSrc,
@@ -480,8 +502,6 @@ export function useAnnotatorDraftAndExports(params: {
         signal: controller.signal,
         onProgress: (p) => setMp4Progress(p),
       });
-      const url = URL.createObjectURL(result.blob);
-      setMp4Result({ result, url });
       setMp4Progress(null);
       const shareTitle = courseName.trim() || "APEX SPEED RUN Course";
       const delivery = await deliverCompletedMp4Export(
@@ -490,21 +510,29 @@ export function useAnnotatorDraftAndExports(params: {
         shareTitle,
       );
       const resTag = formatResolutionTag(result.width, result.height);
+      const constrainedMobile = isConstrainedMobileVideoDevice();
       if (delivery === "needs-manual-save") {
+        const url = URL.createObjectURL(result.blob);
+        setMp4Result({ result, url });
         setShowExportModal(true);
         showToast(
           `Rendered ${resTag} MP4 in ${result.renderTimeSec.toFixed(2)}s. Tap Save Video.`,
         );
-      } else if (delivery === "auto-shared") {
-        setShowExportModal(false);
-        showToast(
-          `Saved ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
-        );
       } else {
+        if (!constrainedMobile) {
+          const url = URL.createObjectURL(result.blob);
+          setMp4Result({ result, url });
+        }
         setShowExportModal(false);
-        showToast(
-          `Downloaded ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
-        );
+        if (delivery === "auto-shared") {
+          showToast(
+            `Saved ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
+          );
+        } else {
+          showToast(
+            `Downloaded ${resTag} MP4 (${(result.blob.size / (1024 * 1024)).toFixed(2)} MB in ${result.renderTimeSec.toFixed(2)}s).`,
+          );
+        }
       }
     } catch (err) {
       setMp4Progress(null);
@@ -516,6 +544,9 @@ export function useAnnotatorDraftAndExports(params: {
         );
         setShowExportModal(true);
       }
+    } finally {
+      await hibernatedStage.restore();
+      await releaseWakeLock();
     }
   }, [
     clearFreezeTimer,
@@ -575,6 +606,11 @@ export function useAnnotatorDraftAndExports(params: {
   const handleExportGuideSheet = useCallback(async () => {
     if (!videoSrc || keyframes.length === 0) return;
     setIsExportingGuide(true);
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+    const hibernatedStage = hibernateHtmlVideoDecoders([videoRef.current]);
     try {
       const { blob, filename } = await exportCheckpointGuideSheetPng({
         videoUrl: videoSrc,
@@ -587,13 +623,27 @@ export function useAnnotatorDraftAndExports(params: {
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Guide export failed.");
     } finally {
+      await hibernatedStage.restore();
       setIsExportingGuide(false);
     }
-  }, [courseName, keyframes, showHudOverlay, showToast, videoSrc]);
+  }, [
+    courseName,
+    keyframes,
+    setIsPlaying,
+    showHudOverlay,
+    showToast,
+    videoRef,
+    videoSrc,
+  ]);
 
   const handleExportCoverPng = useCallback(async () => {
     if (!videoSrc || keyframes.length === 0) return;
     setIsExportingCover(true);
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+    const hibernatedStage = hibernateHtmlVideoDecoders([videoRef.current]);
     try {
       const { blob, filename } = await exportCoverFramePng({
         videoUrl: videoSrc,
@@ -605,13 +655,19 @@ export function useAnnotatorDraftAndExports(params: {
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Cover export failed.");
     } finally {
+      await hibernatedStage.restore();
       setIsExportingCover(false);
     }
-  }, [courseName, keyframes, showToast, videoSrc]);
+  }, [courseName, keyframes, setIsPlaying, showToast, videoRef, videoSrc]);
 
   const handleExportSingleStill = useCallback(
     async (kf: AnnotatorKeyframe) => {
       if (!videoSrc) return;
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+        setIsPlaying(false);
+      }
+      const hibernatedStage = hibernateHtmlVideoDecoders([videoRef.current]);
       try {
         const { blob, filename } = await exportSingleKeyframePng({
           videoUrl: videoSrc,
@@ -625,9 +681,20 @@ export function useAnnotatorDraftAndExports(params: {
         showToast(`Saved ${kf.label || "checkpoint"} still.`);
       } catch {
         showToast("Could not export PNG still.");
+      } finally {
+        await hibernatedStage.restore();
       }
     },
-    [courseName, keyframes, showHudOverlay, showToast, verticalSafeHud, videoSrc],
+    [
+      courseName,
+      keyframes,
+      setIsPlaying,
+      showHudOverlay,
+      showToast,
+      verticalSafeHud,
+      videoRef,
+      videoSrc,
+    ],
   );
 
   return {

@@ -53,7 +53,11 @@ export interface AnnotatorTransportBarProps {
   onScrubStateChange?: (scrubbing: boolean) => void;
   keyframes: AnnotatorKeyframe[];
   selectedKeyframeId: string | null;
-  seekToTime: (time: number, pauseIfPlaying?: boolean) => void;
+  seekToTime: (
+    time: number,
+    pauseIfPlaying?: boolean,
+    options?: { fast?: boolean },
+  ) => void;
   stepFrames: (delta: number) => void;
   handleSetTrimIn: () => void;
   handleSetTrimOut: () => void;
@@ -66,6 +70,8 @@ export interface AnnotatorTransportBarProps {
   setIsMuted: React.Dispatch<React.SetStateAction<boolean>>;
   playbackRate: VideoLabSpeedRate;
   setPlaybackRate: React.Dispatch<React.SetStateAction<VideoLabSpeedRate>>;
+  scrubberClockRef?: React.RefObject<HTMLSpanElement | null>;
+  scrubberInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export const AnnotatorTransportBar = React.memo(
@@ -103,6 +109,8 @@ export const AnnotatorTransportBar = React.memo(
     setIsMuted,
     playbackRate,
     setPlaybackRate,
+    scrubberClockRef,
+    scrubberInputRef,
   }: AnnotatorTransportBarProps) => {
     const { startHoldPointerDown, stopHold, handleClickFallback } =
       usePressHoldRepeat(stepFrames);
@@ -113,6 +121,7 @@ export const AnnotatorTransportBar = React.memo(
       lastClientX: number;
       lastTsMs: number;
       virtualTimeSec: number;
+      lastTargetSec: number;
       totalTravelPx: number;
       lastSnappedDetent: number | null;
       lastFrameBucket: number;
@@ -160,6 +169,7 @@ export const AnnotatorTransportBar = React.memo(
         {/* Single-Line Timeline Scrubber Row (matching Stopwatch & Compare) */}
         <div className="flex items-center gap-2 min-w-0">
           <span
+            ref={scrubberClockRef}
             role="slider"
             tabIndex={0}
             aria-label="Fine-jog 1 frame strip"
@@ -233,6 +243,7 @@ export const AnnotatorTransportBar = React.memo(
               stepFrames(rawDelta > 0 ? step : -step);
             }}
             onPointerMove={(e) => {
+              if (e.pointerType === "touch") return;
               const res = clientXToTimelineSec(e.clientX);
               setScrubberHoverTime(res);
             }}
@@ -360,6 +371,7 @@ export const AnnotatorTransportBar = React.memo(
               })}
 
             <input
+              ref={scrubberInputRef}
               type="range"
               aria-label="Video timeline scrubber"
               disabled={duration <= 0}
@@ -381,6 +393,7 @@ export const AnnotatorTransportBar = React.memo(
                     lastClientX: e.clientX,
                     lastTsMs: performance.now(),
                     virtualTimeSec: currentTime,
+                    lastTargetSec: currentTime,
                     totalTravelPx: 0,
                     lastSnappedDetent: null,
                     lastFrameBucket: Math.round(currentTime * fps),
@@ -440,7 +453,10 @@ export const AnnotatorTransportBar = React.memo(
                   }
                 }
 
-                seekToTime(snapped.timeSec, false);
+                drag.lastTargetSec = snapped.timeSec;
+                seekToTime(snapped.timeSec, false, {
+                  fast: gear !== "fine" && !snapped.snapped,
+                });
               }}
               onPointerUp={(e) => {
                 const drag = dualGearDragRef.current;
@@ -466,14 +482,20 @@ export const AnnotatorTransportBar = React.memo(
                       if (snapped.snapped) {
                         triggerVideoLabTactileTick("snap", !isMuted);
                       }
-                      seekToTime(snapped.timeSec, false);
+                      seekToTime(snapped.timeSec, false, { fast: false });
                     }
+                  } else {
+                    seekToTime(drag.lastTargetSec, false, { fast: false });
                   }
                   dualGearDragRef.current = null;
                 }
                 onScrubStateChange?.(false);
               }}
               onPointerCancel={() => {
+                const drag = dualGearDragRef.current;
+                if (drag) {
+                  seekToTime(drag.lastTargetSec, false, { fast: false });
+                }
                 dualGearDragRef.current = null;
                 onScrubStateChange?.(false);
               }}

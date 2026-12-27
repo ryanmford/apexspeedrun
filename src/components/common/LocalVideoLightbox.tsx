@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
@@ -20,6 +20,7 @@ export const LocalVideoLightbox: React.FC<LocalVideoLightboxProps> = ({
   onClose,
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const active = Boolean(isOpen && src);
 
   useModalBehavior(active, onClose, panelRef, {
@@ -27,13 +28,37 @@ export const LocalVideoLightbox: React.FC<LocalVideoLightboxProps> = ({
     historySlotKind: "lightbox",
   });
 
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!active && vid) {
+      try {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+    return () => {
+      if (vid) {
+        try {
+          vid.pause();
+          vid.removeAttribute("src");
+          vid.load();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+    };
+  }, [active]);
+
   if (!active || !src || typeof document === "undefined") return null;
 
   return createPortal(
     <div
       data-asr-no-page-zoom="true"
       className={cn(
-        "fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-black/85",
+        "fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-black/85 [color-scheme:dark]",
         Z_LAYERS.CONFIRM_OVERLAY,
       )}
       role="dialog"
@@ -65,10 +90,12 @@ export const LocalVideoLightbox: React.FC<LocalVideoLightboxProps> = ({
           className="w-full max-h-[70dvh] bg-black flex items-center justify-center"
         >
           <video
+            ref={videoRef}
             src={src}
             controls
             autoPlay
             playsInline
+            preload="metadata"
             className="w-full max-h-[70dvh] bg-black object-contain"
           />
         </VideoPinchZoomStage>

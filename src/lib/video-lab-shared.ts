@@ -766,6 +766,14 @@ export function triggerVideoLabTactileTick(
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.004);
     osc.connect(gain);
     gain.connect(sharedTickAudioCtx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore post-stop disconnect errors
+      }
+    };
     osc.start(t0);
     osc.stop(t0 + 0.0045);
   } catch {
@@ -773,45 +781,310 @@ export function triggerVideoLabTactileTick(
   }
 }
 
+export const MAX_LOCAL_VIDEO_FILE_BYTES = 4 * 1024 * 1024 * 1024; // 4 GB local ceiling
+const ALLOWED_LOCAL_VIDEO_EXT_RE =
+  /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|ts|mts|m2ts|ogv)$/i;
+const EXPLICIT_NON_VIDEO_MIME_RE =
+  /^(image|audio|text|font)\/|^application\/(pdf|json|zip|x-msdownload|javascript|xml)/i;
+
+export type LocalVideoFileValidation =
+  | { valid: true; reason?: string }
+  | { valid: false; reason: string };
+
+/**
+ * Validates untrusted local File blobs before allocating ObjectURLs, ISO-BMFF parsers,
+ * or hardware decoders. Allows empty/generic MIME types when the filename has a valid
+ * video extension (common for AirDrop / iOS Files `.MOV` clips).
+ */
+export function validateLocalVideoFile(
+  file: File | Blob | null | undefined,
+): LocalVideoFileValidation {
+  if (!file || typeof file.size !== "number") {
+    return { valid: false, reason: "No video file selected." };
+  }
+  if (file.size <= 0) {
+    return { valid: false, reason: "Selected video file is empty (0 bytes)." };
+  }
+  if (file.size > MAX_LOCAL_VIDEO_FILE_BYTES) {
+    return {
+      valid: false,
+      reason:
+        "Video file exceeds the 4 GB local memory safety limit. Trim the clip in Photos first.",
+    };
+  }
+  const mime = (file.type || "").trim().toLowerCase();
+  const name =
+    typeof (file as File).name === "string" ? (file as File).name.trim() : "";
+  if (mime && EXPLICIT_NON_VIDEO_MIME_RE.test(mime)) {
+    return {
+      valid: false,
+      reason: "Selected file is not a supported video format.",
+    };
+  }
+  const hasVideoMime = mime.startsWith("video/");
+  const hasVideoExt = name.length > 0 && ALLOWED_LOCAL_VIDEO_EXT_RE.test(name);
+  if (!hasVideoMime && !hasVideoExt && (mime !== "" || name !== "")) {
+    if (mime !== "application/octet-stream" || !hasVideoExt) {
+      return {
+        valid: false,
+        reason: "Unsupported file format. Choose an MP4, MOV, M4V, or WebM video.",
+      };
+    }
+  }
+  return { valid: true };
+}
+
+/**
+ * Detects memory-constrained mobile / tablet WebKit & Android environments where
+ * multiple 4K IOSurface decoders, deep VideoEncoder queues, or per-frame 2D canvas
+ * blits risk iOS Jetsam tab crashes (`"A problem repeatedly occurred"`).
+ */
+export function isConstrainedMobileVideoDevice(): boolean {
+  if (typeof navigator !== "undefined") {
+    const ua = navigator.userAgent || "";
+    if (/iPad|iPhone|iPod|Android|Mobile/i.test(ua)) return true;
+    if (
+      navigator.platform === "MacIntel" &&
+      typeof navigator.maxTouchPoints === "number" &&
+      navigator.maxTouchPoints > 1
+    ) {
+      return true;
+    }
+    const devMem = (navigator as Navigator & { deviceMemory?: number })
+      .deviceMemory;
+    if (typeof devMem === "number" && devMem > 0 && devMem <= 4) {
+      return true;
+    }
+  }
+  if (typeof window !== "undefined" && window.innerWidth > 0 && window.innerWidth < 768) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Distinguishes handheld mobile phones (`iPhone`, `iPod`, `Android ... Mobile`, or narrow `< 768px`
+ * touch handsets) from tablets (`iPad`, desktop-class iPadOS, Android tablets `>= 768px`) and desktops.
+ * Used to cap live Compare grids to 2-Up on phones (preventing 3–4 simultaneous 4K hardware decoder
+ * contention & iOS Jetsam tab kills) while keeping 3–4 clip grids unlocked on tablets and desktops.
+ */
+export function isMobilePhoneVideoDevice(
+  userAgentOverride?: string,
+  viewportWidthOverride?: number,
+): boolean {
+  const ua =
+    typeof userAgentOverride === "string"
+      ? userAgentOverride
+      : typeof navigator !== "undefined"
+        ? navigator.userAgent || ""
+        : "";
+  const vw =
+    typeof viewportWidthOverride === "number"
+      ? viewportWidthOverride
+      : typeof window !== "undefined"
+        ? window.innerWidth
+        : 0;
+
+  // Explicit iPad / Android tablet exclusion
+  if (/\biPad\b/i.test(ua)) return false;
+  if (
+    userAgentOverride === undefined &&
+    typeof navigator !== "undefined" &&
+    navigator.platform === "MacIntel" &&
+    typeof navigator.maxTouchPoints === "number" &&
+    navigator.maxTouchPoints > 1 &&
+    (vw === 0 || vw >= 768)
+  ) {
+    return false;
+  }
+  if (/Android/i.test(ua) && !/\bMobile\b/i.test(ua) && (vw === 0 || vw >= 768)) {
+    return false;
+  }
+
+  if (/\b(iPhone|iPod|Windows Phone)\b/i.test(ua)) return true;
+  if (/Android/i.test(ua) && /\bMobile\b/i.test(ua)) return true;
+
+  if (
+    vw > 0 &&
+    vw < 768 &&
+    (/\bMobile\b/i.test(ua) ||
+      (userAgentOverride === undefined &&
+        typeof navigator !== "undefined" &&
+        typeof navigator.maxTouchPoints === "number" &&
+        navigator.maxTouchPoints > 0))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Caps in-flight WebCodecs `VideoEncoder` queue depth (`3` on mobile vs `8` on desktop)
+ * so queued 4K `VideoFrame` IOSurfaces cannot exhaust mobile WebKit GPU memory.
+ */
+export function getSafeVideoEncoderQueueLimit(): number {
+  return isConstrainedMobileVideoDevice() ? 3 : 8;
+}
+
+/**
+ * Subscribes to decoded `<video>` frame presentation via `requestVideoFrameCallback`
+ * (firing only when a new video frame actually presents, saving wasted 120Hz ProMotion
+ * ticks on 24/30/60fps clips), with a clean `requestAnimationFrame` fallback.
+ */
+export function subscribeVideoFrames(
+  video: HTMLVideoElement,
+  onFrame: (mediaTimeSec: number, nowMs: number) => void,
+): () => void {
+  type RvfcVideo = HTMLVideoElement & {
+    requestVideoFrameCallback?: (
+      cb: (now: number, metadata: { mediaTime: number }) => void,
+    ) => number;
+    cancelVideoFrameCallback?: (handle: number) => void;
+  };
+  const rvfcVideo = video as RvfcVideo;
+  let cancelled = false;
+
+  if (
+    typeof rvfcVideo.requestVideoFrameCallback === "function" &&
+    typeof rvfcVideo.cancelVideoFrameCallback === "function"
+  ) {
+    let handle = 0;
+    const step = (now: number, meta: { mediaTime: number }) => {
+      if (cancelled) return;
+      const t =
+        Number.isFinite(video.currentTime) && video.currentTime >= 0
+          ? video.currentTime
+          : meta.mediaTime;
+      onFrame(t, now);
+      if (!cancelled) {
+        handle = rvfcVideo.requestVideoFrameCallback!(step);
+      }
+    };
+    handle = rvfcVideo.requestVideoFrameCallback(step);
+    return () => {
+      cancelled = true;
+      rvfcVideo.cancelVideoFrameCallback!(handle);
+    };
+  }
+
+  let rafId = 0;
+  let lastReportedTime = -1;
+  const loop = (now: number) => {
+    if (cancelled) return;
+    const t = video.currentTime;
+    if (t !== lastReportedTime || !video.paused) {
+      lastReportedTime = t;
+      onFrame(t, now);
+    }
+    if (!cancelled) {
+      rafId = window.requestAnimationFrame(loop);
+    }
+  };
+  rafId = window.requestAnimationFrame(loop);
+  return () => {
+    cancelled = true;
+    window.cancelAnimationFrame(rafId);
+  };
+}
+
 export interface SeekableMediaLike {
   currentTime: number;
   readonly seeking: boolean;
+  fastSeek?: (time: number) => void;
+}
+
+export interface CoalescedSeekOptions {
+  /**
+   * When true (coarse/glide slider drags on Long-GOP mobile HEVC/H.264 clips), uses
+   * `media.fastSeek(targetSec)` when available and throttles decoder seeks to `minIntervalMs`
+   * so WebKit jumps to nearest sync keyframes without decoding dozens of intermediate frames.
+   * Follow with an exact `seek(media, finalSec)` (`fast: false`) on `pointerup` / fine gear.
+   */
+  fast?: boolean;
+  minIntervalMs?: number;
 }
 
 export interface CoalescedSeekController {
-  seek: (media: SeekableMediaLike | null | undefined, targetSec: number) => boolean;
+  seek: (
+    media: SeekableMediaLike | null | undefined,
+    targetSec: number,
+    options?: CoalescedSeekOptions,
+  ) => boolean;
   flush: (media: SeekableMediaLike | null | undefined) => boolean;
   clear: (media: SeekableMediaLike | null | undefined) => void;
   hasPending: (media: SeekableMediaLike | null | undefined) => boolean;
 }
 
+interface PendingSeekEntry {
+  time: number;
+  fast: boolean;
+}
+
 /**
  * Coalesces rapid `<video>` seeks while the hardware H.264/H.265 decoder has an in-flight seek
  * (`video.seeking === true`), storing only the latest target timestamp and flushing it immediately
- * on `onSeeked`. Eliminates mobile Safari decoder queue freezes during fast touch scrubbing.
+ * on `onSeeked`. Supports optional `fastSeek` keyframe scrubbing during rapid drags followed by
+ * guaranteed frame-exact `currentTime` snap on settle.
  */
 export function createCoalescedSeekController(): CoalescedSeekController {
-  const pendingTargets = new WeakMap<SeekableMediaLike, number>();
+  const pendingTargets = new WeakMap<SeekableMediaLike, PendingSeekEntry>();
+  const lastFastDispatchMs = new WeakMap<SeekableMediaLike, number>();
+  const lastWasFastSeek = new WeakSet<SeekableMediaLike>();
 
-  const seek = (
-    media: SeekableMediaLike | null | undefined,
+  const applySeekNow = (
+    media: SeekableMediaLike,
     targetSec: number,
+    useFast: boolean,
+    nowMs: number,
   ): boolean => {
-    if (!media || !Number.isFinite(targetSec)) return false;
-    const clamped = Math.max(0, targetSec);
-    if (media.seeking) {
-      pendingTargets.set(media, clamped);
-      return false;
-    }
-    pendingTargets.delete(media);
     try {
-      if (Math.abs(media.currentTime - clamped) > 0.0002) {
-        media.currentTime = clamped;
+      if (useFast && typeof media.fastSeek === "function") {
+        lastFastDispatchMs.set(media, nowMs);
+        lastWasFastSeek.add(media);
+        if (Math.abs(media.currentTime - targetSec) > 0.0002) {
+          media.fastSeek(targetSec);
+        }
+        return true;
+      }
+      const forceExactAfterFast = lastWasFastSeek.has(media);
+      lastWasFastSeek.delete(media);
+      if (forceExactAfterFast || Math.abs(media.currentTime - targetSec) > 0.0002) {
+        media.currentTime = targetSec;
       }
       return true;
     } catch {
       return false;
     }
+  };
+
+  const seek = (
+    media: SeekableMediaLike | null | undefined,
+    targetSec: number,
+    options?: CoalescedSeekOptions,
+  ): boolean => {
+    if (!media || !Number.isFinite(targetSec)) return false;
+    const clamped = Math.max(0, targetSec);
+    const useFast = Boolean(options?.fast);
+    const nowMs =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+
+    if (media.seeking) {
+      pendingTargets.set(media, { time: clamped, fast: useFast });
+      return false;
+    }
+
+    if (useFast) {
+      const minGap = options?.minIntervalMs ?? 28;
+      const prevMs = lastFastDispatchMs.get(media) ?? -Infinity;
+      if (minGap > 0 && nowMs - prevMs < minGap) {
+        pendingTargets.set(media, { time: clamped, fast: true });
+        return false;
+      }
+    }
+
+    pendingTargets.delete(media);
+    return applySeekNow(media, clamped, useFast, nowMs);
   };
 
   const flush = (media: SeekableMediaLike | null | undefined): boolean => {
@@ -820,9 +1093,19 @@ export function createCoalescedSeekController(): CoalescedSeekController {
     if (next === undefined) return false;
     if (media.seeking) return false;
     pendingTargets.delete(media);
+    const nowMs =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
     try {
-      if (Math.abs(media.currentTime - next) > 0.0003) {
-        media.currentTime = next;
+      const forceExact = !next.fast && lastWasFastSeek.has(media);
+      if (forceExact || Math.abs(media.currentTime - next.time) > 0.0003) {
+        if (next.fast && typeof media.fastSeek === "function") {
+          lastFastDispatchMs.set(media, nowMs);
+          lastWasFastSeek.add(media);
+          media.fastSeek(next.time);
+        } else {
+          lastWasFastSeek.delete(media);
+          media.currentTime = next.time;
+        }
         return true;
       }
     } catch {
@@ -834,6 +1117,7 @@ export function createCoalescedSeekController(): CoalescedSeekController {
   const clear = (media: SeekableMediaLike | null | undefined): void => {
     if (!media) return;
     pendingTargets.delete(media);
+    lastWasFastSeek.delete(media);
   };
 
   const hasPending = (media: SeekableMediaLike | null | undefined): boolean => {
@@ -854,5 +1138,410 @@ export function useCoalescedVideoSeek(): CoalescedSeekController {
   }
   return controllerRef.current;
 }
+
+export interface EmbeddedInAppBrowserDetection {
+  isInApp: boolean;
+  hostName: string | null;
+}
+
+const IN_APP_UA_PATTERNS: ReadonlyArray<{ re: RegExp; name: string }> = [
+  { re: /\bInstagram\b/i, name: "Instagram" },
+  { re: /\b(FBAN|FBIOS|FB_IAB|FBAV|Messenger)\b/i, name: "Facebook" },
+  { re: /\b(TikTok|BytedanceWebview|musical_ly)\b/i, name: "TikTok" },
+  { re: /\bSnapchat\b/i, name: "Snapchat" },
+  { re: /\bTwitter\b/i, name: "X" },
+  { re: /\bLine\//i, name: "LINE" },
+  { re: /\bLinkedInApp\b/i, name: "LinkedIn" },
+  { re: /\bMicroMessenger\b/i, name: "WeChat" },
+  { re: /\bDiscord\b/i, name: "Discord" },
+  { re: /\bTelegram\b/i, name: "Telegram" },
+];
+
+/**
+ * Detects embedded host-app WebViews (`Instagram`, `FBAN`, `TikTok`, Android `; wv)`,
+ * or non-standalone iOS `WKWebView` lacking `Safari/`) that impose tighter memory Jetsam
+ * ceilings and block `blob:` / Camera Roll video saves.
+ */
+export function detectEmbeddedInAppBrowser(
+  userAgentOverride?: string,
+): EmbeddedInAppBrowserDetection {
+  const ua =
+    typeof userAgentOverride === "string"
+      ? userAgentOverride
+      : typeof navigator !== "undefined"
+        ? navigator.userAgent || ""
+        : "";
+  if (!ua) return { isInApp: false, hostName: null };
+
+  for (const entry of IN_APP_UA_PATTERNS) {
+    if (entry.re.test(ua)) {
+      return { isInApp: true, hostName: entry.name };
+    }
+  }
+
+  // Android embedded WebView token (`; wv)` or `wv` inside Android Chrome UA)
+  if (/Android/i.test(ua) && (/(;\s*wv\)|\bwv\b)/i.test(ua) || /Version\/\d+\.\d+\s+Chrome\//i.test(ua))) {
+    return { isInApp: true, hostName: "In-App Browser" };
+  }
+
+  // Raw iOS WKWebView (not Safari, not third-party full browser CriOS/FxiOS/EdgiOS/OPiOS, and not home-screen PWA)
+  const isIosDevice = /\b(iPhone|iPad|iPod)\b/i.test(ua);
+  if (
+    isIosDevice &&
+    /AppleWebKit/i.test(ua) &&
+    !/\bSafari\//i.test(ua) &&
+    !/\b(CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo)\b/i.test(ua)
+  ) {
+    const isStandalonePwa =
+      userAgentOverride === undefined &&
+      typeof navigator !== "undefined" &&
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    if (!isStandalonePwa) {
+      return { isInApp: true, hostName: "In-App Browser" };
+    }
+  }
+
+  return { isInApp: false, hostName: null };
+}
+
+interface WakeLockSentinelLike {
+  released?: boolean;
+  release: () => Promise<void>;
+}
+
+/**
+ * Requests a Screen Wake Lock (`navigator.wakeLock.request("screen")`) for the duration
+ * of an active mobile MP4 render so iOS / Android auto-lock never suspends WebCodecs
+ * `VideoEncoder` mid-render. Always resolves safely even if unsupported or denied.
+ */
+export async function acquireVideoExportWakeLock(): Promise<
+  () => Promise<void>
+> {
+  if (typeof navigator === "undefined") {
+    return async () => {};
+  }
+  const wakeLockApi = (
+    navigator as Navigator & {
+      wakeLock?: { request?: (type: "screen") => Promise<WakeLockSentinelLike> };
+    }
+  ).wakeLock;
+  if (!wakeLockApi || typeof wakeLockApi.request !== "function") {
+    return async () => {};
+  }
+
+  let active = true;
+  let sentinel: WakeLockSentinelLike | null = null;
+
+  const requestLock = async () => {
+    if (!active) return;
+    try {
+      sentinel = await wakeLockApi.request!("screen");
+    } catch {
+      sentinel = null;
+    }
+  };
+
+  await requestLock();
+
+  const onVisibilityChange = () => {
+    if (
+      active &&
+      typeof document !== "undefined" &&
+      document.visibilityState === "visible" &&
+      (!sentinel || sentinel.released)
+    ) {
+      void requestLock();
+    }
+  };
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+
+  return async () => {
+    if (!active) return;
+    active = false;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+    const cur = sentinel;
+    sentinel = null;
+    if (cur) {
+      try {
+        await cur.release();
+      } catch {
+        // Ignore already-released wake lock errors
+      }
+    }
+  };
+}
+
+interface HibernatedVideoSnapshot {
+  video: HTMLVideoElement;
+  restoreSrc: string;
+  currentTime: number;
+  playbackRate: number;
+  muted: boolean;
+}
+
+export interface VideoDecoderHibernationHandle {
+  hibernatedCount: number;
+  restore: () => Promise<void>;
+}
+
+/**
+ * Unloads live stage `<video>` `src` attributes prior to spinning up WebCodecs
+ * `VideoSampleSink` / `VideoEncoder` sessions so iOS `VideoToolbox` and Android
+ * `MediaCodec` release their 4K hardware decoder slots and `IOSurface` buffers.
+ * Call `await handle.restore()` in `finally` to seamlessly re-attach and re-seek.
+ */
+export function hibernateHtmlVideoDecoders(
+  videos: ReadonlyArray<HTMLVideoElement | null | undefined>,
+): VideoDecoderHibernationHandle {
+  const snapshots: HibernatedVideoSnapshot[] = [];
+
+  for (const video of videos) {
+    if (!video) continue;
+    const attrSrc =
+      typeof video.getAttribute === "function"
+        ? video.getAttribute("src") || ""
+        : "";
+    const propSrc = video.src || "";
+    const restoreSrc = attrSrc || propSrc;
+    if (!restoreSrc) continue;
+
+    const currentTime =
+      Number.isFinite(video.currentTime) && video.currentTime >= 0
+        ? video.currentTime
+        : 0;
+    const playbackRate =
+      Number.isFinite(video.playbackRate) && video.playbackRate > 0
+        ? video.playbackRate
+        : 1;
+    const muted = Boolean(video.muted);
+
+    snapshots.push({
+      video,
+      restoreSrc,
+      currentTime,
+      playbackRate,
+      muted,
+    });
+
+    try {
+      video.pause();
+      if (typeof video.removeAttribute === "function") {
+        video.removeAttribute("src");
+      } else {
+        video.src = "";
+      }
+      video.load();
+    } catch {
+      // Ignore transient DOM media detach errors
+    }
+  }
+
+  let restored = false;
+  const restore = async (): Promise<void> => {
+    if (restored) return;
+    restored = true;
+
+    await Promise.all(
+      snapshots.map(
+        (snap) =>
+          new Promise<void>((resolve) => {
+            const { video, restoreSrc, currentTime, playbackRate, muted } = snap;
+            if (video.isConnected === false) {
+              resolve();
+              return;
+            }
+            // If user already loaded a different clip or unmounted, never clobber new src
+            const existingAttr =
+              typeof video.getAttribute === "function"
+                ? video.getAttribute("src") || ""
+                : "";
+            if (existingAttr && existingAttr !== restoreSrc) {
+              resolve();
+              return;
+            }
+
+            let settled = false;
+            let timerId = 0;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              if (typeof window !== "undefined" && timerId) {
+                window.clearTimeout(timerId);
+              }
+              if (typeof video.removeEventListener === "function") {
+                video.removeEventListener("loadedmetadata", onMeta);
+                video.removeEventListener("seeked", finish);
+                video.removeEventListener("error", finish);
+              }
+              try {
+                video.muted = muted;
+                video.playbackRate = playbackRate;
+              } catch {
+                // Ignore
+              }
+              resolve();
+            };
+
+            const onMeta = () => {
+              if (typeof video.removeEventListener === "function") {
+                video.removeEventListener("loadedmetadata", onMeta);
+              }
+              try {
+                video.playbackRate = playbackRate;
+                const dur =
+                  Number.isFinite(video.duration) && video.duration > 0
+                    ? video.duration
+                    : 0;
+                const target =
+                  currentTime > 0.001
+                    ? dur > 0
+                      ? Math.min(currentTime, Math.max(0, dur - 0.01))
+                      : currentTime
+                    : dur > 0
+                      ? Math.min(0.001, dur * 0.5)
+                      : 0.001;
+                if (typeof video.addEventListener === "function") {
+                  video.addEventListener("seeked", finish, { once: true });
+                }
+                video.currentTime = target;
+              } catch {
+                finish();
+              }
+            };
+
+            if (typeof window !== "undefined") {
+              timerId = window.setTimeout(finish, 900);
+            }
+
+            try {
+              // Keep muted during initial frame-0 decode on iOS WebKit
+              video.muted = true;
+              if (typeof video.addEventListener === "function") {
+                video.addEventListener("loadedmetadata", onMeta, { once: true });
+                video.addEventListener("error", finish, { once: true });
+              }
+              video.src = restoreSrc;
+              video.load();
+              if (typeof video.addEventListener !== "function") {
+                onMeta();
+                finish();
+              }
+            } catch {
+              finish();
+            }
+          }),
+      ),
+    );
+  };
+
+  return {
+    hibernatedCount: snapshots.length,
+    restore,
+  };
+}
+
+export interface StopwatchEffectiveExportTrimParams {
+  durationSec: number;
+  startSec: number | null;
+  stopSec: number | null;
+  trimInSec: number;
+  trimOutSec: number | null;
+  autoTrimRun: boolean;
+  padSec?: number;
+  minSavingsSec?: number;
+}
+
+export interface StopwatchEffectiveExportTrimResult {
+  startSec: number;
+  endSec: number;
+  isTrimmed: boolean;
+  mode: "custom" | "auto-run" | "full";
+}
+
+/**
+ * Resolves the effective Stopwatch MP4 export window:
+ * 1. Explicit user Trim In / Trim Out handles always win (`mode: "custom"`).
+ * 2. When `autoTrimRun` is true and both `Start` + `Stop` are marked on a long camera-roll
+ *    clip (`durationSec > runSec + minSavingsSec`), bounds export to `[startSec - padSec, stopSec + padSec]`
+ *    (`mode: "auto-run"`, default `±1.50s`), preventing accidental multi-minute 4K encodes.
+ * 3. Otherwise exports full clip (`mode: "full"`).
+ */
+export function resolveStopwatchEffectiveExportTrim(
+  params: StopwatchEffectiveExportTrimParams,
+): StopwatchEffectiveExportTrimResult {
+  const dur =
+    Number.isFinite(params.durationSec) && params.durationSec > 0
+      ? params.durationSec
+      : 0;
+  if (dur <= 0) {
+    return { startSec: 0, endSec: 0, isTrimmed: false, mode: "full" };
+  }
+
+  const cleanIn =
+    Number.isFinite(params.trimInSec) && params.trimInSec > 0
+      ? Math.min(params.trimInSec, Math.max(0, dur - 0.05))
+      : 0;
+  const cleanOut =
+    params.trimOutSec !== null &&
+    Number.isFinite(params.trimOutSec) &&
+    params.trimOutSec > cleanIn + 0.05
+      ? Math.min(dur, params.trimOutSec)
+      : dur;
+
+  const hasCustomTrim = cleanIn > 0.04 || cleanOut < dur - 0.04;
+  if (hasCustomTrim) {
+    return {
+      startSec: Number(cleanIn.toFixed(3)),
+      endSec: Number(cleanOut.toFixed(3)),
+      isTrimmed: true,
+      mode: "custom",
+    };
+  }
+
+  const pad =
+    typeof params.padSec === "number" && Number.isFinite(params.padSec) && params.padSec >= 0
+      ? params.padSec
+      : 1.5;
+  const minSavings =
+    typeof params.minSavingsSec === "number" &&
+    Number.isFinite(params.minSavingsSec) &&
+    params.minSavingsSec >= 0
+      ? params.minSavingsSec
+      : 6;
+
+  if (
+    params.autoTrimRun &&
+    params.startSec !== null &&
+    params.stopSec !== null &&
+    Number.isFinite(params.startSec) &&
+    Number.isFinite(params.stopSec) &&
+    params.stopSec > params.startSec
+  ) {
+    const runSpan = params.stopSec - params.startSec;
+    const autoStart = Math.max(0, params.startSec - pad);
+    const autoEnd = Math.min(dur, params.stopSec + pad);
+    if (
+      dur - runSpan >= minSavings &&
+      dur - (autoEnd - autoStart) > 1.0 &&
+      autoEnd > autoStart + 0.1
+    ) {
+      return {
+        startSec: Number(autoStart.toFixed(3)),
+        endSec: Number(autoEnd.toFixed(3)),
+        isTrimmed: true,
+        mode: "auto-run",
+      };
+    }
+  }
+
+  return { startSec: 0, endSec: dur, isTrimmed: false, mode: "full" };
+}
+
+
 
 

@@ -1,4 +1,3 @@
-import type { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import {
   type AnnotatorKeyframe,
   computeFreezeAnimState,
@@ -10,7 +9,16 @@ import {
   slugifyFilenamePart,
   sortKeyframes,
 } from "./annotator-utils";
-import { renderVideoLabAttributionWatermark } from "./video-lab-shared";
+import {
+  createStreamingMp4Muxer,
+  type Mp4ChunkMuxerLike,
+} from "./mp4-stream-sink";
+import {
+  getSafeVideoEncoderQueueLimit,
+  isConstrainedMobileVideoDevice,
+  renderVideoLabAttributionWatermark,
+} from "./video-lab-shared";
+import { extractVideoFileMetadata } from "./video-metadata";
 
 export interface Mp4ExportProgress {
   phase: "preparing" | "audio" | "encoding" | "finalizing";
@@ -303,12 +311,36 @@ async function resolveAvcEncoderConfig(
 }
 
 /**
- * Probes an uploaded video File via Mediabunny to auto-detect exact display
- * resolution (handling iPhone vertical rotation) and true frame rate.
+ * Probes an uploaded video File to auto-detect exact display resolution
+ * (handling iPhone vertical rotation) and true frame rate.
+ * Fast-paths MP4/MOV clips via 16-byte ISO-BMFF box hops (<512 KB RAM, zero mediabunny load),
+ * falling back to Mediabunny demuxing only for non-ISO-BMFF containers (e.g. WebM/MKV).
  */
 export async function probeVideoFile(
   file: File,
 ): Promise<ProbedVideoMeta | null> {
+  const fastMeta = await extractVideoFileMetadata(file).catch(() => null);
+  if (
+    fastMeta &&
+    fastMeta.width &&
+    fastMeta.width > 0 &&
+    fastMeta.height &&
+    fastMeta.height > 0 &&
+    fastMeta.fps &&
+    fastMeta.fps > 0
+  ) {
+    const rawFps = fastMeta.rawFps ?? fastMeta.fps;
+    return {
+      width: fastMeta.width,
+      height: fastMeta.height,
+      rawFps,
+      snappedFps: snapToStandardFps(rawFps),
+      durationSec: fastMeta.durationSec ?? 0,
+      canHardwareDecode: true,
+      resolutionTag: formatResolutionTag(fastMeta.width, fastMeta.height),
+    };
+  }
+
   const { ALL_FORMATS, BlobSource, Input } = await import("mediabunny");
   const input = new Input({
     source: new BlobSource(file),
@@ -323,7 +355,7 @@ export async function probeVideoFile(
       videoTrack.getDisplayHeight(),
       videoTrack.computeDuration().catch(() => 0),
       videoTrack
-        .computeFrameRateMetrics({ targetPacketCount: 120 })
+        .computeFrameRateMetrics({ targetPacketCount: 60 })
         .catch(() => null),
     ]);
 
@@ -332,7 +364,7 @@ export async function probeVideoFile(
       Number.isFinite(fpsMetrics.bestGuessFrameRate) &&
       fpsMetrics.bestGuessFrameRate > 0
         ? fpsMetrics.bestGuessFrameRate
-        : 60;
+        : fastMeta?.fps ?? 60;
 
     return {
       width,
@@ -506,22 +538,50 @@ function loadOffscreenVideo(videoUrl: string): Promise<HTMLVideoElement> {
     v.src = videoUrl;
     v.muted = true;
     v.playsInline = true;
-    v.preload = "auto";
+    v.preload = "metadata";
     v.crossOrigin = "anonymous";
 
+    let settled = false;
     const cleanup = () => {
       v.removeEventListener("loadeddata", onReady);
+      v.removeEventListener("loadedmetadata", onMeta);
       v.removeEventListener("error", onError);
+      window.clearTimeout(timeoutId);
     };
     const onReady = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(v);
     };
-    const onError = () => {
-      cleanup();
-      reject(new Error("Could not load video for MP4 export."));
+    const onMeta = () => {
+      // Nudge Frame 0 on iOS WebKit where preload="metadata" halts before loadeddata
+      if (v.readyState >= 2) {
+        onReady();
+        return;
+      }
+      try {
+        v.currentTime = 0.001;
+      } catch {
+        // Wait for loadeddata
+      }
     };
+    const fail = (msg: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      v.removeAttribute("src");
+      v.src = "";
+      v.load();
+      reject(new Error(msg));
+    };
+    const onError = () => fail("Could not load video for MP4 export.");
+    const timeoutId = window.setTimeout(
+      () => fail("Timed out initializing video decoder for export."),
+      15_000,
+    );
     v.addEventListener("loadeddata", onReady, { once: true });
+    v.addEventListener("loadedmetadata", onMeta, { once: true });
     v.addEventListener("error", onError, { once: true });
     v.load();
   });
@@ -588,37 +648,25 @@ function buildTimelineSlices(
   return slices;
 }
 
-interface DecodedSourceAudio {
+export interface DecodedWindowedAudioPcm {
   sampleRate: number;
   numberOfChannels: number;
   channels: Float32Array[];
   bitrate: number;
+  /** Source timestamp (seconds) corresponding to sample index 0 in `channels` */
+  baseStartSec: number;
 }
 
-async function decodeSourceAudioTrack(
-  sourceFile: File | null,
-  includeAudio: boolean,
-  freezeSfx: boolean,
-): Promise<{
-  decoded: DecodedSourceAudio | null;
-  sampleRate: number;
-  numberOfChannels: number;
-  bitrate: number;
-} | null> {
-  if (!includeAudio && !freezeSfx) return null;
-  if (
-    typeof AudioContext === "undefined" ||
-    typeof AudioEncoder === "undefined" ||
-    typeof AudioData === "undefined"
-  ) {
-    return null;
-  }
+const MAX_EXPORT_AUDIO_DURATION_SEC = 20 * 60; // 20-minute hard safety cap on PCM allocations
+const MAX_WEBAUDIO_FALLBACK_FILE_BYTES = 24 * 1024 * 1024; // Never `file.arrayBuffer()` large 4K clips
 
-  const pickSupportedAacBitrate = async (
-    sampleRate: number,
-    numberOfChannels: number,
-  ): Promise<number | null> => {
-    for (const bitrate of [192_000, 128_000]) {
+async function pickSupportedAacBitrate(
+  sampleRate: number,
+  numberOfChannels: number,
+): Promise<number | null> {
+  if (typeof AudioEncoder === "undefined") return null;
+  for (const bitrate of [192_000, 128_000]) {
+    try {
       const support = await AudioEncoder.isConfigSupported({
         codec: "mp4a.40.2",
         sampleRate,
@@ -626,34 +674,237 @@ async function decodeSourceAudioTrack(
         bitrate,
       });
       if (support.supported) return bitrate;
+    } catch {
+      // Try next bitrate
     }
-    return null;
-  };
+  }
+  return null;
+}
 
-  if (includeAudio && sourceFile) {
+/**
+ * Streams and decodes ONLY the requested `[startSec, endSec]` audio packet window
+ * via Mediabunny's chunked `BlobSource` + `AudioSampleSink` (zero `file.arrayBuffer()`
+ * and zero `buf.slice(0)` full-file copies — eliminating 700+ MB iOS Jetsam OOM crashes
+ * when exporting trimmed 4K `.MOV` clips).
+ */
+export async function decodeWindowedAudioTrackPcm(
+  file: File | null,
+  windowRange?: { startSec: number; endSec: number },
+): Promise<DecodedWindowedAudioPcm | null> {
+  if (
+    !file ||
+    typeof AudioEncoder === "undefined" ||
+    typeof AudioData === "undefined"
+  ) {
+    return null;
+  }
+
+  try {
+    const { ALL_FORMATS, AudioSampleSink, BlobSource, Input } =
+      await import("mediabunny");
+    const input = new Input({
+      source: new BlobSource(file),
+      formats: ALL_FORMATS,
+    });
+    try {
+      const audioTrack = await input.getPrimaryAudioTrack();
+      if (!audioTrack) return null;
+      if (await audioTrack.canDecode()) {
+        const trackDur = await audioTrack.computeDuration().catch(() => 0);
+        const baseStartSec = Math.max(
+          0,
+          windowRange && Number.isFinite(windowRange.startSec)
+            ? Math.max(0, windowRange.startSec - 0.08)
+            : 0,
+        );
+        const requestedEnd =
+          windowRange && Number.isFinite(windowRange.endSec)
+            ? Math.max(baseStartSec, windowRange.endSec + 0.08)
+            : trackDur > 0
+              ? trackDur
+              : MAX_EXPORT_AUDIO_DURATION_SEC;
+        const boundedEndSec = Math.min(
+          baseStartSec + MAX_EXPORT_AUDIO_DURATION_SEC,
+          trackDur > 0 ? Math.min(requestedEnd, trackDur + 0.25) : requestedEnd,
+        );
+
+        if (boundedEndSec <= baseStartSec + 0.001) {
+          return null;
+        }
+
+        const sink = new AudioSampleSink(audioTrack);
+        let sampleRate = 0;
+        let numberOfChannels = 0;
+        let channels: Float32Array[] | null = null;
+        let totalAllocated = 0;
+        let scratch = new Float32Array(4096);
+        let wroteSamples = false;
+
+        for await (const sample of sink.samples(baseStartSec, boundedEndSec)) {
+          try {
+            if (!channels) {
+              sampleRate = sample.sampleRate;
+              numberOfChannels = Math.min(
+                2,
+                Math.max(1, sample.numberOfChannels),
+              );
+              totalAllocated = Math.max(
+                1,
+                Math.ceil((boundedEndSec - baseStartSec) * sampleRate) + 4096,
+              );
+              channels = Array.from(
+                { length: numberOfChannels },
+                () => new Float32Array(totalAllocated),
+              );
+            }
+
+            const relOffset = Math.round(
+              (sample.timestamp - baseStartSec) * sampleRate,
+            );
+            const frameOffset =
+              relOffset < 0
+                ? Math.min(sample.numberOfFrames, -relOffset)
+                : 0;
+            const dstPos = Math.max(0, relOffset);
+            const copyFrames = Math.min(
+              sample.numberOfFrames - frameOffset,
+              Math.max(0, totalAllocated - dstPos),
+            );
+
+            if (copyFrames > 0) {
+              if (scratch.length < copyFrames) {
+                scratch = new Float32Array(copyFrames);
+              }
+              const view = scratch.subarray(0, copyFrames);
+              for (let ch = 0; ch < numberOfChannels; ch++) {
+                const planeIndex = Math.min(ch, sample.numberOfChannels - 1);
+                sample.copyTo(view, {
+                  planeIndex,
+                  format: "f32-planar",
+                  frameOffset,
+                  frameCount: copyFrames,
+                });
+                channels[ch].set(view, dstPos);
+              }
+              wroteSamples = true;
+            }
+          } finally {
+            sample.close();
+          }
+        }
+
+        if (wroteSamples && channels && sampleRate > 0) {
+          const bitrate = await pickSupportedAacBitrate(
+            sampleRate,
+            numberOfChannels,
+          );
+          if (bitrate) {
+            return {
+              sampleRate,
+              numberOfChannels,
+              channels,
+              bitrate,
+              baseStartSec,
+            };
+          }
+        }
+      }
+    } finally {
+      input.dispose();
+    }
+  } catch {
+    // Fall through to bounded small-file AudioContext fallback
+  }
+
+  if (
+    file.size <= MAX_WEBAUDIO_FALLBACK_FILE_BYTES &&
+    typeof AudioContext !== "undefined"
+  ) {
     const audioCtx = new AudioContext();
     try {
-      const buf = await sourceFile.arrayBuffer();
-      const decoded = await audioCtx.decodeAudioData(buf.slice(0));
+      const buf = await file.arrayBuffer();
+      const decoded = await audioCtx.decodeAudioData(buf);
       const sampleRate = decoded.sampleRate;
-      const numberOfChannels = Math.min(2, decoded.numberOfChannels);
-      const bitrate = await pickSupportedAacBitrate(sampleRate, numberOfChannels);
+      const numberOfChannels = Math.min(2, Math.max(1, decoded.numberOfChannels));
+      const bitrate = await pickSupportedAacBitrate(
+        sampleRate,
+        numberOfChannels,
+      );
       if (bitrate) {
-        const channels: Float32Array[] = [];
-        for (let ch = 0; ch < numberOfChannels; ch++) {
-          channels.push(new Float32Array(decoded.getChannelData(ch)));
+        const baseStartSec = Math.max(
+          0,
+          windowRange && Number.isFinite(windowRange.startSec)
+            ? Math.max(0, windowRange.startSec - 0.08)
+            : 0,
+        );
+        const startSample = Math.min(
+          decoded.length,
+          Math.max(0, Math.floor(baseStartSec * sampleRate)),
+        );
+        const maxSpanSamples = Math.round(
+          MAX_EXPORT_AUDIO_DURATION_SEC * sampleRate,
+        );
+        const endSample = Math.min(
+          decoded.length,
+          windowRange && Number.isFinite(windowRange.endSec)
+            ? Math.ceil((windowRange.endSec + 0.08) * sampleRate)
+            : startSample + maxSpanSamples,
+          startSample + maxSpanSamples,
+        );
+        const sliceLen = Math.max(0, endSample - startSample);
+        if (sliceLen > 0) {
+          const channels: Float32Array[] = [];
+          for (let ch = 0; ch < numberOfChannels; ch++) {
+            channels.push(
+              new Float32Array(
+                decoded.getChannelData(ch).subarray(startSample, endSample),
+              ),
+            );
+          }
+          return {
+            sampleRate,
+            numberOfChannels,
+            channels,
+            bitrate,
+            baseStartSec: startSample / sampleRate,
+          };
         }
-        return {
-          decoded: { sampleRate, numberOfChannels, channels, bitrate },
-          sampleRate,
-          numberOfChannels,
-          bitrate,
-        };
       }
     } catch {
-      // Source clip may have no audio track; fall through to SFX-only if requested
+      // Source clip may have no audio track
     } finally {
       await audioCtx.close().catch(() => {});
+    }
+  }
+
+  return null;
+}
+
+async function decodeSourceAudioTrack(
+  sourceFile: File | null,
+  includeAudio: boolean,
+  freezeSfx: boolean,
+  windowRange?: { startSec: number; endSec: number },
+): Promise<{
+  decoded: DecodedWindowedAudioPcm | null;
+  sampleRate: number;
+  numberOfChannels: number;
+  bitrate: number;
+} | null> {
+  if (!includeAudio && !freezeSfx) return null;
+  if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") {
+    return null;
+  }
+
+  if (includeAudio && sourceFile) {
+    const decoded = await decodeWindowedAudioTrackPcm(sourceFile, windowRange);
+    if (decoded) {
+      return {
+        decoded,
+        sampleRate: decoded.sampleRate,
+        numberOfChannels: decoded.numberOfChannels,
+        bitrate: decoded.bitrate,
+      };
     }
   }
 
@@ -703,7 +954,10 @@ function buildSplicedPcmFromSegments(
     if (segSamples <= 0) continue;
 
     if (seg.kind === "video" && decoded) {
-      const readStart = Math.max(0, Math.round(seg.sourceStartSec * sampleRate));
+      const readStart = Math.max(
+        0,
+        Math.round((seg.sourceStartSec - decoded.baseStartSec) * sampleRate),
+      );
       for (let ch = 0; ch < numberOfChannels; ch++) {
         const src = decoded.channels[Math.min(ch, decoded.channels.length - 1)];
         const dst = channelData[ch];
@@ -742,7 +996,7 @@ function buildSplicedPcmFromSegments(
 
 async function encodeSplicedAudioToMuxer(
   splicedAudio: NonNullable<ReturnType<typeof buildSplicedPcmFromSegments>>,
-  muxer: Muxer<ArrayBufferTarget>,
+  muxer: Mp4ChunkMuxerLike,
   signal: AbortSignal | undefined,
   onError: (err: Error) => void,
 ): Promise<void> {
@@ -832,8 +1086,8 @@ async function exportWithSequentialDecoder(
     throw new Error("SEQUENTIAL_UNAVAILABLE");
   }
 
-  const [{ ALL_FORMATS, BlobSource, Input, VideoSampleSink }, { ArrayBufferTarget, Muxer }] =
-    await Promise.all([import("mediabunny"), import("mp4-muxer")]);
+  const { ALL_FORMATS, BlobSource, Input, VideoSampleSink } =
+    await import("mediabunny");
 
   const input = new Input({
     source: new BlobSource(sourceFile),
@@ -912,33 +1166,28 @@ async function exportWithSequentialDecoder(
         totalFrames: estTotalFrames,
         detail: "Decoding audio stream for VFR-locked splicing...",
       });
-      audioSetup = await decodeSourceAudioTrack(sourceFile, includeAudio, freezeSfx);
+      audioSetup = await decodeSourceAudioTrack(sourceFile, includeAudio, freezeSfx, {
+        startSec,
+        endSec,
+      });
     }
 
     if (signal?.aborted) {
       throw new DOMException("Export canceled", "AbortError");
     }
 
-    const target = new ArrayBufferTarget();
-    const muxer = new Muxer({
-      target,
-      fastStart: "in-memory",
-      firstTimestampBehavior: "offset",
-      video: {
-        codec: "avc",
-        width,
-        height,
-        frameRate: freezeFps,
-      },
-      ...(audioSetup
+    const muxer = await createStreamingMp4Muxer({
+      width,
+      height,
+      frameRate: freezeFps,
+      estimatedVideoFrames: estTotalFrames,
+      estimatedDurationSec: Math.max(1, estTotalFrames / freezeFps),
+      audio: audioSetup
         ? {
-            audio: {
-              codec: "aac",
-              numberOfChannels: audioSetup.numberOfChannels,
-              sampleRate: audioSetup.sampleRate,
-            },
+            numberOfChannels: audioSetup.numberOfChannels,
+            sampleRate: audioSetup.sampleRate,
           }
-        : {}),
+        : null,
     });
 
     let encoderError: Error | null = null;
@@ -1091,7 +1340,8 @@ async function exportWithSequentialDecoder(
           outputTimeUs += freezeStepUs;
           outFrameIndex++;
 
-          while (videoEncoder.encodeQueueSize > 8) {
+          const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+          while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
             await new Promise((r) => window.setTimeout(r, 4));
           }
 
@@ -1181,7 +1431,8 @@ async function exportWithSequentialDecoder(
           outputTimeUs += sampleDurUs;
           outFrameIndex++;
 
-          while (videoEncoder.encodeQueueSize > 8) {
+          const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+          while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
             await new Promise((r) => window.setTimeout(r, 4));
           }
 
@@ -1252,8 +1503,7 @@ async function exportWithSequentialDecoder(
         detail: `Finalizing ${resLabel} MP4...`,
       });
 
-      muxer.finalize();
-      const blob = new Blob([target.buffer], { type: "video/mp4" });
+      const blob = await muxer.finalizeToBlob();
       const baseName = slugifyFilenamePart(courseName, "asr-course");
       const resSuffix = resLabel.toLowerCase();
 
@@ -1278,6 +1528,7 @@ async function exportWithSequentialDecoder(
         didFallbackTo1080p,
       };
     } catch (err) {
+      await muxer.abortCleanup();
       try {
         if (videoEncoder.state !== "closed") videoEncoder.close();
       } catch {
@@ -1356,32 +1607,29 @@ async function exportWithSeekFallback(
       totalFrames,
       detail: "Preparing audio & freeze SFX...",
     });
-    audioSetup = await decodeSourceAudioTrack(sourceFile, includeAudio, freezeSfx);
+    const trimWindow = resolveTrimBounds(duration, trimStart, trimEnd);
+    audioSetup = await decodeSourceAudioTrack(
+      sourceFile,
+      includeAudio,
+      freezeSfx,
+      trimWindow,
+    );
   }
 
   if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
 
-  const { ArrayBufferTarget, Muxer } = await import("mp4-muxer");
-  const target = new ArrayBufferTarget();
-  const muxer = new Muxer({
-    target,
-    fastStart: "in-memory",
-    firstTimestampBehavior: "offset",
-    video: {
-      codec: "avc",
-      width,
-      height,
-      frameRate: fps,
-    },
-    ...(audioSetup
+  const muxer = await createStreamingMp4Muxer({
+    width,
+    height,
+    frameRate: fps,
+    estimatedVideoFrames: totalFrames,
+    estimatedDurationSec: Math.max(1, totalFrames / fps),
+    audio: audioSetup
       ? {
-          audio: {
-            codec: "aac",
-            numberOfChannels: audioSetup.numberOfChannels,
-            sampleRate: audioSetup.sampleRate,
-          },
+          numberOfChannels: audioSetup.numberOfChannels,
+          sampleRate: audioSetup.sampleRate,
         }
-      : {}),
+      : null,
   });
 
   let encoderError: Error | null = null;
@@ -1532,7 +1780,8 @@ async function exportWithSeekFallback(
             frame.close();
             outFrameIndex++;
 
-            while (videoEncoder.encodeQueueSize > 8) {
+            const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+            while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
               await new Promise((r) => window.setTimeout(r, 4));
             }
 
@@ -1575,7 +1824,8 @@ async function exportWithSeekFallback(
           frame.close();
           outFrameIndex++;
 
-          while (videoEncoder.encodeQueueSize > 8) {
+          const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+          while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
             await new Promise((r) => window.setTimeout(r, 4));
           }
 
@@ -1607,8 +1857,7 @@ async function exportWithSeekFallback(
     videoEncoder.close();
     if (encoderError) throw encoderError;
 
-    muxer.finalize();
-    const blob = new Blob([target.buffer], { type: "video/mp4" });
+    const blob = await muxer.finalizeToBlob();
     const baseName = slugifyFilenamePart(courseName, "asr-course");
     const resSuffix = resLabel.toLowerCase();
 
@@ -1633,6 +1882,7 @@ async function exportWithSeekFallback(
       didFallbackTo1080p,
     };
   } catch (err) {
+    await muxer.abortCleanup();
     try {
       if (videoEncoder.state !== "closed") videoEncoder.close();
     } catch {
@@ -1677,8 +1927,18 @@ export async function exportRulesMp4(
   return exportWithSeekFallback(options, startedAtMs);
 }
 
+export function resolveSafeStillPngDimensions(
+  srcW: number,
+  srcH: number,
+  isMobile = isConstrainedMobileVideoDevice(),
+): { width: number; height: number } {
+  const maxEdge: ExportMaxDimension = isMobile ? 1920 : 3840;
+  return computeTargetDimensions(srcW, srcH, maxEdge);
+}
+
 /**
  * Exports a single annotated keyframe as a crisp PNG Blob.
+ * Caps mobile dimensions to 1080p (`1920px` max edge) to prevent 4K RGBA + PNG zlib memory spikes.
  */
 export async function exportSingleKeyframePng(options: {
   videoUrl: string;
@@ -1691,8 +1951,10 @@ export async function exportSingleKeyframePng(options: {
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
     await seekVideo(video, options.keyframe.time);
-    const w = video.videoWidth;
-    const h = video.videoHeight;
+    const { width: w, height: h } = resolveSafeStillPngDimensions(
+      video.videoWidth,
+      video.videoHeight,
+    );
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
@@ -1720,6 +1982,7 @@ export async function exportSingleKeyframePng(options: {
     const labelPart = slugifyFilenamePart(options.keyframe.label, "cp");
     return { blob, filename: `${coursePart}_${labelPart}.png` };
   } finally {
+    video.removeAttribute("src");
     video.src = "";
     video.load();
   }
@@ -1751,8 +2014,10 @@ export async function exportCoverFramePng(options: {
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
     await seekVideo(video, targetKf.time);
-    const w = video.videoWidth;
-    const h = video.videoHeight;
+    const { width: w, height: h } = resolveSafeStillPngDimensions(
+      video.videoWidth,
+      video.videoHeight,
+    );
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
@@ -1799,6 +2064,7 @@ export async function exportCoverFramePng(options: {
     const baseName = slugifyFilenamePart(options.courseName, "asr-course");
     return { blob, filename: `${baseName}_cover.png` };
   } finally {
+    video.removeAttribute("src");
     video.src = "";
     video.load();
   }
@@ -1828,6 +2094,7 @@ export async function exportCheckpointGuideSheetPng(options: {
     const srcW = video.videoWidth;
     const srcH = video.videoHeight;
     const isPortrait = srcH > srcW;
+    const isMobile = isConstrainedMobileVideoDevice();
     const cols =
       sorted.length === 1
         ? 1
@@ -1836,7 +2103,7 @@ export async function exportCheckpointGuideSheetPng(options: {
           : Math.min(2, sorted.length);
     const rows = Math.ceil(sorted.length / cols);
 
-    const tileMaxW = isPortrait ? 540 : 960;
+    const tileMaxW = isMobile ? (isPortrait ? 420 : 720) : isPortrait ? 540 : 960;
     const scale = Math.min(1, tileMaxW / srcW);
     const tileW = Math.round(srcW * scale);
     const tileH = Math.round(srcH * scale);

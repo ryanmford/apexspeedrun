@@ -1,6 +1,13 @@
-import type { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import type { VideoSample } from "mediabunny";
-import { renderVideoLabAttributionWatermark } from "./video-lab-shared";
+import {
+  createStreamingMp4Muxer,
+  type Mp4ChunkMuxerLike,
+} from "./mp4-stream-sink";
+import {
+  getSafeVideoEncoderQueueLimit,
+  isConstrainedMobileVideoDevice,
+  renderVideoLabAttributionWatermark,
+} from "./video-lab-shared";
 export { renderVideoLabAttributionWatermark } from "./video-lab-shared";
 import {
   formatAnnotatorTimer,
@@ -9,6 +16,8 @@ import {
 import {
   buildAvcCodecCandidates,
   computeTargetDimensions,
+  type DecodedWindowedAudioPcm,
+  decodeWindowedAudioTrackPcm,
   type ExportMaxDimension,
   type ExportQualityPreset,
   formatResolutionTag,
@@ -483,60 +492,13 @@ async function resolveVideoLabAvcConfig(
   };
 }
 
-interface DecodedPcmTrack {
-  sampleRate: number;
-  numberOfChannels: number;
-  channels: Float32Array[];
-  bitrate: number;
-}
+type DecodedPcmTrack = DecodedWindowedAudioPcm;
 
-async function decodeFileAudioPcm(file: File | null): Promise<DecodedPcmTrack | null> {
-  if (
-    !file ||
-    typeof AudioContext === "undefined" ||
-    typeof AudioEncoder === "undefined" ||
-    typeof AudioData === "undefined"
-  ) {
-    return null;
-  }
-
-  const audioCtx = new AudioContext();
-  try {
-    const buf = await file.arrayBuffer();
-    const decoded = await audioCtx.decodeAudioData(buf.slice(0));
-    const sampleRate = decoded.sampleRate;
-    const numberOfChannels = Math.min(2, Math.max(1, decoded.numberOfChannels));
-
-    let supportedBitrate: number | null = null;
-    for (const bitrate of [192_000, 128_000]) {
-      const sup = await AudioEncoder.isConfigSupported({
-        codec: "mp4a.40.2",
-        sampleRate,
-        numberOfChannels,
-        bitrate,
-      });
-      if (sup.supported) {
-        supportedBitrate = bitrate;
-        break;
-      }
-    }
-    if (!supportedBitrate) return null;
-
-    const channels: Float32Array[] = [];
-    for (let ch = 0; ch < numberOfChannels; ch++) {
-      channels.push(new Float32Array(decoded.getChannelData(ch)));
-    }
-    return {
-      sampleRate,
-      numberOfChannels,
-      channels,
-      bitrate: supportedBitrate,
-    };
-  } catch {
-    return null;
-  } finally {
-    await audioCtx.close().catch(() => {});
-  }
+async function decodeFileAudioPcm(
+  file: File | null,
+  windowRange?: { startSec: number; endSec: number },
+): Promise<DecodedPcmTrack | null> {
+  return decodeWindowedAudioTrackPcm(file, windowRange);
 }
 
 function sliceAndFadePcm(
@@ -562,14 +524,29 @@ function sliceAndFadePcm(
   );
 
   // Supports negative sourceStartSec (leads with silence before t=0 of the clip)
-  const srcOffsetSamples = Math.round(sourceStartSec * pcm.sampleRate);
+  // while accounting for windowed PCM baseStartSec offset
+  const baseStartSec = pcm.baseStartSec ?? 0;
+  const srcOffsetSamples =
+    sourceStartSec < 0
+      ? Math.round(sourceStartSec * pcm.sampleRate)
+      : Math.round((sourceStartSec - baseStartSec) * pcm.sampleRate);
 
   for (let ch = 0; ch < pcm.numberOfChannels; ch++) {
     const src = pcm.channels[Math.min(ch, pcm.channels.length - 1)];
     const dst = channelData[ch];
 
-    const dstStart = srcOffsetSamples < 0 ? Math.min(totalSamples, -srcOffsetSamples) : 0;
-    const readStart = Math.max(0, srcOffsetSamples);
+    const dstStart =
+      sourceStartSec < 0
+        ? Math.min(totalSamples, Math.max(0, -Math.round(sourceStartSec * pcm.sampleRate)))
+        : srcOffsetSamples < 0
+          ? Math.min(totalSamples, -srcOffsetSamples)
+          : 0;
+    const readStart = Math.max(
+      0,
+      sourceStartSec < 0
+        ? Math.round((0 - baseStartSec) * pcm.sampleRate)
+        : srcOffsetSamples,
+    );
     const copyLen = Math.min(
       totalSamples - dstStart,
       Math.max(0, src.length - readStart),
@@ -596,7 +573,7 @@ function sliceAndFadePcm(
 
 async function encodePcmToMuxer(
   audio: NonNullable<ReturnType<typeof sliceAndFadePcm>>,
-  muxer: Muxer<ArrayBufferTarget>,
+  muxer: Mp4ChunkMuxerLike,
   signal: AbortSignal | undefined,
   onError: (err: Error) => void,
 ): Promise<void> {
@@ -659,23 +636,50 @@ async function encodePcmToMuxer(
 async function loadOffscreenHtmlVideo(url: string): Promise<HTMLVideoElement> {
   return new Promise((resolve, reject) => {
     const v = document.createElement("video");
-    v.preload = "auto";
+    v.preload = "metadata";
     v.muted = true;
     v.playsInline = true;
     v.src = url;
+    let settled = false;
+    const cleanup = () => {
+      v.removeEventListener("loadeddata", onReady);
+      v.removeEventListener("loadedmetadata", onMeta);
+      v.removeEventListener("error", onError);
+      window.clearTimeout(timeoutId);
+    };
     const onReady = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(v);
     };
-    const onError = () => {
+    const onMeta = () => {
+      if (v.readyState >= 2) {
+        onReady();
+        return;
+      }
+      try {
+        v.currentTime = 0.001;
+      } catch {
+        // Wait for loadeddata
+      }
+    };
+    const fail = (msg: string) => {
+      if (settled) return;
+      settled = true;
       cleanup();
-      reject(new Error("Could not decode video stream in browser."));
+      v.removeAttribute("src");
+      v.src = "";
+      v.load();
+      reject(new Error(msg));
     };
-    const cleanup = () => {
-      v.removeEventListener("loadeddata", onReady);
-      v.removeEventListener("error", onError);
-    };
+    const onError = () => fail("Could not decode video stream in browser.");
+    const timeoutId = window.setTimeout(
+      () => fail("Timed out initializing browser video decoder."),
+      15_000,
+    );
     v.addEventListener("loadeddata", onReady);
+    v.addEventListener("loadedmetadata", onMeta);
     v.addEventListener("error", onError);
     v.load();
   });
@@ -691,20 +695,30 @@ async function seekHtmlVideo(video: HTMLVideoElement, timeSec: number): Promise<
       timeSec,
     ),
   );
-  if (Math.abs(video.currentTime - clamped) < 0.0005 && video.readyState >= 2) {
+  if (
+    !video.seeking &&
+    Math.abs(video.currentTime - clamped) < 0.0005 &&
+    video.readyState >= 2
+  ) {
     return;
   }
+  const timeoutMs = isConstrainedMobileVideoDevice() ? 1600 : 900;
   return new Promise((resolve) => {
     let settled = false;
     const finish = () => {
       if (settled) return;
       settled = true;
-      video.removeEventListener("seeked", finish);
+      video.removeEventListener("seeked", onSeeked);
       window.clearTimeout(timer);
       resolve();
     };
-    const timer = window.setTimeout(finish, 400);
-    video.addEventListener("seeked", finish);
+    const onSeeked = () => {
+      if (!video.seeking && video.readyState >= 2) {
+        finish();
+      }
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    video.addEventListener("seeked", onSeeked);
     video.currentTime = clamped;
   });
 }
@@ -775,8 +789,8 @@ async function exportStopwatchSequential(
 
   if (!sourceFile) throw new Error("NO_SOURCE_FILE");
 
-  const [{ ALL_FORMATS, BlobSource, Input, VideoSampleSink }, { ArrayBufferTarget, Muxer }] =
-    await Promise.all([import("mediabunny"), import("mp4-muxer")]);
+  const { ALL_FORMATS, BlobSource, Input, VideoSampleSink } =
+    await import("mediabunny");
 
   const input = new Input({
     source: new BlobSource(sourceFile),
@@ -850,31 +864,26 @@ async function exportStopwatchSequential(
         totalFrames: estTotalFrames,
         detail: "Preparing audio stream...",
       });
-      decodedAudio = await decodeFileAudioPcm(sourceFile);
+      decodedAudio = await decodeFileAudioPcm(sourceFile, {
+        startSec: trim.startSec,
+        endSec: trim.endSec,
+      });
     }
 
     if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
 
-    const target = new ArrayBufferTarget();
-    const muxer = new Muxer({
-      target,
-      fastStart: "in-memory",
-      firstTimestampBehavior: "offset",
-      video: {
-        codec: "avc",
-        width: targetDims.width,
-        height: targetDims.height,
-        frameRate: targetFps,
-      },
-      ...(decodedAudio
+    const muxer = await createStreamingMp4Muxer({
+      width: targetDims.width,
+      height: targetDims.height,
+      frameRate: targetFps,
+      estimatedVideoFrames: estTotalFrames,
+      estimatedDurationSec: Math.max(0.5, trim.endSec - trim.startSec),
+      audio: decodedAudio
         ? {
-            audio: {
-              codec: "aac",
-              numberOfChannels: decodedAudio.numberOfChannels,
-              sampleRate: decodedAudio.sampleRate,
-            },
+            numberOfChannels: decodedAudio.numberOfChannels,
+            sampleRate: decodedAudio.sampleRate,
           }
-        : {}),
+        : null,
     });
 
     let encoderError: Error | null = null;
@@ -975,7 +984,8 @@ async function exportStopwatchSequential(
           outputTimeUs += sampleDurUs;
           outFrameIndex++;
 
-          while (videoEncoder.encodeQueueSize > 8) {
+          const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+          while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
             await new Promise((r) => window.setTimeout(r, 4));
           }
 
@@ -1025,8 +1035,7 @@ async function exportStopwatchSequential(
         }
       }
 
-      muxer.finalize();
-      const blob = new Blob([target.buffer], { type: "video/mp4" });
+      const blob = await muxer.finalizeToBlob();
       const baseSlug = slugifyFilenamePart(label || "asr-run", "asr-run");
       const finalRunTime =
         stopSec !== null && stopSec > startSec
@@ -1054,6 +1063,7 @@ async function exportStopwatchSequential(
         didFallbackTo1080p,
       };
     } catch (err) {
+      await muxer.abortCleanup();
       try {
         if (videoEncoder.state !== "closed") videoEncoder.close();
       } catch {
@@ -1089,185 +1099,186 @@ async function exportStopwatchSeekFallback(
   } = options;
 
   const video = await loadOffscreenHtmlVideo(videoUrl);
-  const srcW = video.videoWidth;
-  const srcH = video.videoHeight;
-  const duration = video.duration;
-  if (!srcW || !srcH || !Number.isFinite(duration) || duration <= 0) {
-    throw new Error("Unable to read source video dimensions.");
-  }
+  try {
+    const srcW = video.videoWidth;
+    const srcH = video.videoHeight;
+    const duration = video.duration;
+    if (!srcW || !srcH || !Number.isFinite(duration) || duration <= 0) {
+      throw new Error("Unable to read source video dimensions.");
+    }
 
-  const trim =
-    options.trimInSec !== undefined || options.trimOutSec !== undefined
-      ? resolveStopwatchCustomTrimWindow(
-          duration,
-          options.trimInSec,
-          options.trimOutSec,
-        )
-      : computeStopwatchTrimWindow(
-          duration,
-          startSec,
-          stopSec,
-          trimPad ?? "full",
-        );
-  const targetDims = computeTargetDimensions(srcW, srcH, maxDimension);
-  const videoConfig = await resolveVideoLabAvcConfig(
-    targetDims.width,
-    targetDims.height,
-    fps,
-    quality,
-  );
-  const totalFrames = Math.max(
-    1,
-    Math.round((trim.endSec - trim.startSec) * fps),
-  );
-  const resLabel = formatResolutionTag(targetDims.width, targetDims.height);
+    const trim =
+      options.trimInSec !== undefined || options.trimOutSec !== undefined
+        ? resolveStopwatchCustomTrimWindow(
+            duration,
+            options.trimInSec,
+            options.trimOutSec,
+          )
+        : computeStopwatchTrimWindow(
+            duration,
+            startSec,
+            stopSec,
+            trimPad ?? "full",
+          );
+    const targetDims = computeTargetDimensions(srcW, srcH, maxDimension);
+    const videoConfig = await resolveVideoLabAvcConfig(
+      targetDims.width,
+      targetDims.height,
+      fps,
+      quality,
+    );
+    const totalFrames = Math.max(
+      1,
+      Math.round((trim.endSec - trim.startSec) * fps),
+    );
+    const resLabel = formatResolutionTag(targetDims.width, targetDims.height);
 
-  let decodedAudio: DecodedPcmTrack | null = null;
-  if (includeAudio) {
-    decodedAudio = await decodeFileAudioPcm(sourceFile);
-  }
+    let decodedAudio: DecodedPcmTrack | null = null;
+    if (includeAudio) {
+      decodedAudio = await decodeFileAudioPcm(sourceFile, {
+        startSec: trim.startSec,
+        endSec: trim.endSec,
+      });
+    }
 
-  const { ArrayBufferTarget, Muxer } = await import("mp4-muxer");
-  const target = new ArrayBufferTarget();
-  const muxer = new Muxer({
-    target,
-    fastStart: "in-memory",
-    firstTimestampBehavior: "offset",
-    video: {
-      codec: "avc",
+    const muxer = await createStreamingMp4Muxer({
       width: targetDims.width,
       height: targetDims.height,
       frameRate: fps,
-    },
-    ...(decodedAudio
-      ? {
-          audio: {
-            codec: "aac",
+      estimatedVideoFrames: totalFrames,
+      estimatedDurationSec: Math.max(0.5, totalFrames / fps),
+      audio: decodedAudio
+        ? {
             numberOfChannels: decodedAudio.numberOfChannels,
             sampleRate: decodedAudio.sampleRate,
-          },
+          }
+        : null,
+    });
+
+    let encoderError: Error | null = null;
+    const videoEncoder = new VideoEncoder({
+      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      error: (err) => {
+        encoderError = err instanceof Error ? err : new Error(String(err));
+      },
+    });
+    videoEncoder.configure(videoConfig);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetDims.width;
+    canvas.height = targetDims.height;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) {
+      videoEncoder.close();
+      throw new Error("Could not create export canvas.");
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    const frameDurationUs = Math.round(1_000_000 / fps);
+    const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+
+    try {
+      for (let i = 0; i < totalFrames; i++) {
+        if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
+        if (encoderError) throw encoderError;
+
+        const t = Math.min(trim.endSec, trim.startSec + i / fps);
+        await seekHtmlVideo(video, t);
+        ctx.drawImage(video, 0, 0, targetDims.width, targetDims.height);
+
+        const clock = computeStopwatchClock(t, startSec, stopSec);
+        renderStopwatchHudToCanvas(ctx, targetDims.width, targetDims.height, {
+          elapsedSec: clock.elapsedSec,
+          state: clock.state,
+          position: hudPosition,
+          scale: hudScale,
+          label,
+          verticalSafeHud,
+        });
+        if (options.showWatermark !== false) {
+          renderVideoLabAttributionWatermark(
+            ctx,
+            targetDims.width,
+            targetDims.height,
+            {
+              courseName: label,
+              avoidCorner:
+                hudPosition === "bottom-right" ? "bottom-right" : undefined,
+            },
+          );
         }
-      : {}),
-  });
 
-  let encoderError: Error | null = null;
-  const videoEncoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (err) => {
-      encoderError = err instanceof Error ? err : new Error(String(err));
-    },
-  });
-  videoEncoder.configure(videoConfig);
+        const vf = new VideoFrame(canvas, {
+          timestamp: i * frameDurationUs,
+          duration: frameDurationUs,
+        });
+        videoEncoder.encode(vf, { keyFrame: i === 0 || i % (fps * 2) === 0 });
+        vf.close();
 
-  const canvas = document.createElement("canvas");
-  canvas.width = targetDims.width;
-  canvas.height = targetDims.height;
-  const ctx = canvas.getContext("2d", { alpha: false });
-  if (!ctx) {
-    videoEncoder.close();
-    throw new Error("Could not create export canvas.");
-  }
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
+        while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
+          await new Promise((r) => window.setTimeout(r, 4));
+        }
 
-  const frameDurationUs = Math.round(1_000_000 / fps);
+        if (i % 8 === 0) {
+          onProgress?.({
+            phase: "encoding",
+            percent: Math.min(92, 8 + Math.round((i / totalFrames) * 84)),
+            currentFrame: i + 1,
+            totalFrames,
+            detail: `Encoding ${resLabel} · frame ${i + 1} / ${totalFrames}...`,
+          });
+        }
+      }
 
-  try {
-    for (let i = 0; i < totalFrames; i++) {
-      if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
+      await videoEncoder.flush();
+      videoEncoder.close();
       if (encoderError) throw encoderError;
 
-      const t = Math.min(trim.endSec, trim.startSec + i / fps);
-      await seekHtmlVideo(video, t);
-      ctx.drawImage(video, 0, 0, targetDims.width, targetDims.height);
-
-      const clock = computeStopwatchClock(t, startSec, stopSec);
-      renderStopwatchHudToCanvas(ctx, targetDims.width, targetDims.height, {
-        elapsedSec: clock.elapsedSec,
-        state: clock.state,
-        position: hudPosition,
-        scale: hudScale,
-        label,
-        verticalSafeHud,
-      });
-      if (options.showWatermark !== false) {
-        renderVideoLabAttributionWatermark(
-          ctx,
-          targetDims.width,
-          targetDims.height,
-          {
-            courseName: label,
-            avoidCorner:
-              hudPosition === "bottom-right" ? "bottom-right" : undefined,
-          },
+      let hasMuxedAudio = false;
+      if (decodedAudio) {
+        const sliced = sliceAndFadePcm(
+          decodedAudio,
+          trim.startSec,
+          totalFrames / fps,
         );
+        if (sliced) {
+          await encodePcmToMuxer(sliced, muxer, signal, (err) => {
+            encoderError = err;
+          });
+          if (encoderError) throw encoderError;
+          hasMuxedAudio = true;
+        }
       }
 
-      const vf = new VideoFrame(canvas, {
-        timestamp: i * frameDurationUs,
-        duration: frameDurationUs,
-      });
-      videoEncoder.encode(vf, { keyFrame: i === 0 || i % (fps * 2) === 0 });
-      vf.close();
+      const blob = await muxer.finalizeToBlob();
+      const baseSlug = slugifyFilenamePart(label || "asr-run", "asr-run");
 
-      while (videoEncoder.encodeQueueSize > 8) {
-        await new Promise((r) => window.setTimeout(r, 4));
+      return {
+        blob,
+        filename: `${baseSlug}_timer_${resLabel.toLowerCase()}.mp4`,
+        width: targetDims.width,
+        height: targetDims.height,
+        fps,
+        durationSec: totalFrames / fps,
+        hasAudio: hasMuxedAudio,
+        renderTimeSec: (performance.now() - startedAtMs) / 1000,
+        engine: "seek-fallback",
+        didFallbackTo1080p: false,
+      };
+    } catch (err) {
+      await muxer.abortCleanup();
+      try {
+        if (videoEncoder.state !== "closed") videoEncoder.close();
+      } catch {
+        // Ignore cleanup
       }
-
-      if (i % 8 === 0) {
-        onProgress?.({
-          phase: "encoding",
-          percent: Math.min(92, 8 + Math.round((i / totalFrames) * 84)),
-          currentFrame: i + 1,
-          totalFrames,
-          detail: `Encoding ${resLabel} · frame ${i + 1} / ${totalFrames}...`,
-        });
-      }
+      throw err;
     }
-
-    await videoEncoder.flush();
-    videoEncoder.close();
-    if (encoderError) throw encoderError;
-
-    let hasMuxedAudio = false;
-    if (decodedAudio) {
-      const sliced = sliceAndFadePcm(
-        decodedAudio,
-        trim.startSec,
-        totalFrames / fps,
-      );
-      if (sliced) {
-        await encodePcmToMuxer(sliced, muxer, signal, (err) => {
-          encoderError = err;
-        });
-        if (encoderError) throw encoderError;
-        hasMuxedAudio = true;
-      }
-    }
-
-    muxer.finalize();
-    const blob = new Blob([target.buffer], { type: "video/mp4" });
-    const baseSlug = slugifyFilenamePart(label || "asr-run", "asr-run");
-
-    return {
-      blob,
-      filename: `${baseSlug}_timer_${resLabel.toLowerCase()}.mp4`,
-      width: targetDims.width,
-      height: targetDims.height,
-      fps,
-      durationSec: totalFrames / fps,
-      hasAudio: hasMuxedAudio,
-      renderTimeSec: (performance.now() - startedAtMs) / 1000,
-      engine: "seek-fallback",
-      didFallbackTo1080p: false,
-    };
-  } catch (err) {
-    try {
-      if (videoEncoder.state !== "closed") videoEncoder.close();
-    } catch {
-      // Ignore cleanup
-    }
-    throw err;
+  } finally {
+    video.removeAttribute("src");
+    video.src = "";
+    video.load();
   }
 }
 
@@ -1653,6 +1664,42 @@ export function computeCoverDrawPlacement(
   return { dx, dy, drawW, drawH, overflowX, overflowY };
 }
 
+/**
+ * Computes CSS percentage placement inside a clipped Compare cell `div` matching
+ * `computeCoverDrawPlacement` 1:1 so live hardware `<video>` cells and exported MP4
+ * frames share pixel-identical crop, pan, and zoom geometry.
+ */
+export function computeCompareCssVideoPlacement(
+  srcW: number,
+  srcH: number,
+  cell: CompareCellRect,
+  panX: number,
+  panY: number,
+  zoom: number,
+): {
+  leftPct: number;
+  topPct: number;
+  widthPct: number;
+  heightPct: number;
+} {
+  const safeCellW = Math.max(1, cell.width);
+  const safeCellH = Math.max(1, cell.height);
+  const { dx, dy, drawW, drawH } = computeCoverDrawPlacement(
+    srcW,
+    srcH,
+    cell,
+    panX,
+    panY,
+    zoom,
+  );
+  return {
+    leftPct: ((dx - cell.x) / safeCellW) * 100,
+    topPct: ((dy - cell.y) / safeCellH) * 100,
+    widthPct: (drawW / safeCellW) * 100,
+    heightPct: (drawH / safeCellH) * 100,
+  };
+}
+
 export function renderCompareCellHud(
   ctx: CanvasRenderingContext2D,
   cell: CompareCellRect,
@@ -1989,16 +2036,24 @@ async function buildCompareAudioTrack(
     const idx = Number(audioMode.replace("clip-", ""));
     const targetClip = clips[idx];
     if (!targetClip?.file) return null;
-    const pcm = await decodeFileAudioPcm(targetClip.file);
+    const clipStart = targetClip.syncSec + minRelSec;
+    const pcm = await decodeFileAudioPcm(targetClip.file, {
+      startSec: Math.max(0, clipStart),
+      endSec: Math.max(0, clipStart + totalDurationSec),
+    });
     if (!pcm) return null;
-    return sliceAndFadePcm(pcm, targetClip.syncSec + minRelSec, totalDurationSec);
+    return sliceAndFadePcm(pcm, clipStart, totalDurationSec);
   }
 
   // Mix all available clip audio streams aligned to t_rel = 0.00
   const decodedEntries = await Promise.all(
     clips.map(async (c) => {
       if (!c.file) return null;
-      const pcm = await decodeFileAudioPcm(c.file);
+      const clipStart = c.syncSec + minRelSec;
+      const pcm = await decodeFileAudioPcm(c.file, {
+        startSec: Math.max(0, clipStart),
+        endSec: Math.max(0, clipStart + totalDurationSec),
+      });
       return pcm ? { clip: c, pcm } : null;
     }),
   );
@@ -2111,14 +2166,15 @@ export async function exportCompareMp4(
     Math.min(master.maxRelSec, master.minRelSec + i / fps),
   );
 
-  const providers = await Promise.all(
-    activeSlots.map((clip) => {
-      const clipTs = relTimestamps.map((rel) => mapRelTimeToClipTime(clip, rel));
-      return createClipFrameProvider(clip, clipTs);
-    }),
-  );
-
+  // Initialize clip frame providers sequentially so canDecode() probes don't spike N simultaneous hardware decoders
+  const providers: ClipFrameProvider[] = [];
   try {
+    for (const clip of activeSlots) {
+      if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
+      const clipTs = relTimestamps.map((rel) => mapRelTimeToClipTime(clip, rel));
+      providers.push(await createClipFrameProvider(clip, clipTs));
+    }
+
     let audioData: Awaited<ReturnType<typeof buildCompareAudioTrack>> = null;
     if (audioMode !== "mute") {
       onProgress?.({
@@ -2138,27 +2194,18 @@ export async function exportCompareMp4(
 
     if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
 
-    const { ArrayBufferTarget, Muxer } = await import("mp4-muxer");
-    const target = new ArrayBufferTarget();
-    const muxer = new Muxer({
-      target,
-      fastStart: "in-memory",
-      firstTimestampBehavior: "offset",
-      video: {
-        codec: "avc",
-        width,
-        height,
-        frameRate: fps,
-      },
-      ...(audioData
+    const muxer = await createStreamingMp4Muxer({
+      width,
+      height,
+      frameRate: fps,
+      estimatedVideoFrames: totalFrames,
+      estimatedDurationSec: Math.max(0.5, totalFrames / fps),
+      audio: audioData
         ? {
-            audio: {
-              codec: "aac",
-              numberOfChannels: audioData.numberOfChannels,
-              sampleRate: audioData.sampleRate,
-            },
+            numberOfChannels: audioData.numberOfChannels,
+            sampleRate: audioData.sampleRate,
           }
-        : {}),
+        : null,
     });
 
     let encoderError: Error | null = null;
@@ -2244,7 +2291,8 @@ export async function exportCompareMp4(
         });
         vf.close();
 
-        while (videoEncoder.encodeQueueSize > 8) {
+        const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+        while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
           await new Promise((r) => window.setTimeout(r, 4));
         }
 
@@ -2279,8 +2327,7 @@ export async function exportCompareMp4(
         hasMuxedAudio = true;
       }
 
-      muxer.finalize();
-      const blob = new Blob([target.buffer], { type: "video/mp4" });
+      const blob = await muxer.finalizeToBlob();
       const slug = slugifyFilenamePart(titleSlug || "asr-compare", "asr-compare");
 
       onProgress?.({
@@ -2304,6 +2351,7 @@ export async function exportCompareMp4(
         didFallbackTo1080p: false,
       };
     } catch (err) {
+      await muxer.abortCleanup();
       try {
         if (videoEncoder.state !== "closed") videoEncoder.close();
       } catch {

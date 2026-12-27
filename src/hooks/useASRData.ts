@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import { idbGet, idbRemove, idbSet } from "../lib/idb-cache";
 import { CONFIG, createSlug, normalizeName, trackEvent } from "../lib/asr-utils";
 import {
@@ -13,6 +14,7 @@ import {
   type PlayerDetailPayload,
   type CourseDetailPayload,
 } from "../lib/asr-snapshot";
+import { useAppStore } from "../store/useAppStore";
 import { useDataStore, type ASRDataState } from "../store/useDataStore";
 import type { ComputedASRState } from "../types";
 
@@ -288,6 +290,40 @@ function getNormalizedBaseUrl(): string {
 }
 
 let primedDirectoryPromise: Promise<DirectorySnapshotWire | null> | null = null;
+
+/**
+ * Returns true when the active route is a standalone local Video Lab session
+ * (`/lab`, `/lab?tool=timer`, `/lab?tool=compare`) that requires zero leaderboard
+ * data, saving 40-90 MB of mobile JS heap & Worker RAM during 4K video editing.
+ */
+export function shouldDeferMasterDataOnVideoLabRoute(
+  pathname: string,
+  search = "",
+  baseUrl = "/",
+): boolean {
+  const normBase =
+    baseUrl && baseUrl !== "/" ? baseUrl.replace(/\/+$/, "") : "";
+  let cleanPath = (pathname || "/").trim();
+  if (normBase && cleanPath.startsWith(normBase)) {
+    cleanPath = cleanPath.slice(normBase.length) || "/";
+  }
+  cleanPath = cleanPath.replace(/\/+$/, "").toLowerCase() || "/";
+  if (cleanPath !== "/lab" && cleanPath !== "/studio") {
+    return false;
+  }
+  const params = new URLSearchParams(search || "");
+  const rawTool = (params.get("tool") || "").trim().toLowerCase();
+  if (
+    rawTool === "checkpoints" ||
+    rawTool === "rules" ||
+    rawTool === "annotator" ||
+    (params.get("course") || "").trim().length > 0 ||
+    (params.get("draft") || "").trim().length > 0
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /**
  * Starts the lean directory snapshot network request before React mounts on cold boot
@@ -803,11 +839,24 @@ export function promoteToFullSnapshot(): Promise<boolean> {
 }
 
 export const useFetchASRData = () => {
+  const location = useLocation();
+  const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+  const isSubmitModalOpen = useAppStore((s) => Boolean(s.isSubmitModalOpen));
   const setData = useDataStore((s) => s.setData);
   const setFetchStatus = useDataStore((s) => s.setFetchStatus);
   const refreshTrigger = useDataStore((s) => s.refreshTrigger);
   const lastSyncAtRef = useRef<number>(0);
   const inFlightRef = useRef<boolean>(false);
+  const hasStartedInitialFetchRef = useRef<boolean>(false);
+
+  const shouldDeferMasterData =
+    shouldDeferMasterDataOnVideoLabRoute(
+      location.pathname,
+      location.search,
+      import.meta.env.BASE_URL,
+    ) &&
+    !isSearchOpen &&
+    !isSubmitModalOpen;
 
   const fetchData = useCallback(
     async (isInitialFetch: boolean = true, forceLiveSync: boolean = false) => {
@@ -1269,7 +1318,19 @@ export const useFetchASRData = () => {
   );
 
   useEffect(() => {
-    fetchData(true);
+    if (shouldDeferMasterData && !hasStartedInitialFetchRef.current) {
+      return;
+    }
+    const isFirstBootFetch = !hasStartedInitialFetchRef.current;
+    if (isFirstBootFetch) {
+      hasStartedInitialFetchRef.current = true;
+      void fetchData(true);
+    }
+
+    if (shouldDeferMasterData) {
+      return;
+    }
+
     const intervalMs = CONFIG.REFRESH_INTERVAL || 300000;
 
     const interval = setInterval(() => {
@@ -1279,7 +1340,7 @@ export const useFetchASRData = () => {
       ) {
         return;
       }
-      fetchData(false);
+      void fetchData(false);
     }, intervalMs);
 
     const handleVisibilityChange = () => {
@@ -1288,7 +1349,7 @@ export const useFetchASRData = () => {
         Date.now() - lastSyncAtRef.current >=
           Math.min(intervalMs, VISIBILITY_THROTTLE_MS)
       ) {
-        fetchData(false);
+        void fetchData(false);
       }
     };
 
@@ -1305,11 +1366,12 @@ export const useFetchASRData = () => {
         );
       }
     };
-  }, [fetchData]);
+  }, [fetchData, shouldDeferMasterData]);
 
   useEffect(() => {
     if (refreshTrigger > 0) {
-      fetchData(false, true);
+      hasStartedInitialFetchRef.current = true;
+      void fetchData(false, true);
     }
   }, [refreshTrigger, fetchData]);
 };

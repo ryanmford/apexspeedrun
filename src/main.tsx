@@ -18,6 +18,7 @@ import {
 import {
   primeInitialEntityDetailFetch,
   primeInitialSnapshotFetch,
+  shouldDeferMasterDataOnVideoLabRoute,
 } from "./hooks/useASRData";
 
 // Tag iOS standalone Home Screen PWAs & kick off parallel route + snapshot + deep-link entity requests before first paint
@@ -30,7 +31,15 @@ if (typeof window !== "undefined") {
     )) {
       preloadRouteChunk(key, { force: true });
     }
-    primeInitialSnapshotFetch();
+    if (
+      !shouldDeferMasterDataOnVideoLabRoute(
+        window.location.pathname,
+        window.location.search,
+        import.meta.env.BASE_URL,
+      )
+    ) {
+      primeInitialSnapshotFetch();
+    }
     primeInitialEntityDetailFetch(
       resolveInitialEntityTarget(window.location.pathname, import.meta.env.BASE_URL),
     );
