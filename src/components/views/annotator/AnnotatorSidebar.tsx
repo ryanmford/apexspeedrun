@@ -389,6 +389,7 @@ export const AnnotatorSidebar = React.memo(
                   className="h-full"
                 >
                   <ASRDecimalInput
+                    autoFocus
                     ariaLabel="Checkpoint time in seconds"
                     value={kf.time}
                     min={0}
@@ -452,6 +453,7 @@ export const AnnotatorSidebar = React.memo(
                   className="h-full"
                 >
                   <ASRDecimalInput
+                    autoFocus
                     ariaLabel="Pause duration in seconds"
                     value={kf.freezeDuration}
                     min={0}

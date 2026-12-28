@@ -12,11 +12,13 @@ import {
 import {
   createStreamingMp4Muxer,
   type Mp4ChunkMuxerLike,
+  type StreamingMp4MuxerSession,
 } from "./mp4-stream-sink";
 import {
   getSafeVideoEncoderQueueLimit,
   isConstrainedMobileVideoDevice,
   renderVideoLabAttributionWatermark,
+  resolveDisplayVideoDimensions,
 } from "./video-lab-shared";
 import { extractVideoFileMetadata } from "./video-metadata";
 
@@ -49,6 +51,7 @@ export interface Mp4ExportOptions {
   showWatermark?: boolean;
   freezeSfx?: boolean;
   verticalSafeHud?: boolean;
+  sourceMeta?: Pick<ProbedVideoMeta, "width" | "height" | "rotationDeg"> | null;
   signal?: AbortSignal;
   onProgress?: (p: Mp4ExportProgress) => void;
 }
@@ -69,6 +72,7 @@ export interface Mp4ExportResult {
 export interface ProbedVideoMeta {
   width: number;
   height: number;
+  rotationDeg?: 0 | 90 | 180 | 270;
   rawFps: number;
   snappedFps: 24 | 30 | 60;
   durationSec: number;
@@ -249,7 +253,34 @@ async function trySupportedAvcConfig(
   return null;
 }
 
-async function resolveAvcEncoderConfig(
+function computePixelBudgetDimensions(
+  srcW: number,
+  srcH: number,
+  maxLongEdge: number,
+  maxPixels: number,
+): { width: number; height: number } {
+  const initial = computeTargetDimensions(srcW, srcH, maxLongEdge);
+  const pixels = initial.width * initial.height;
+  if (pixels <= maxPixels) return initial;
+  if (Math.abs(srcW - srcH) <= 2) {
+    const squareSide = makeEven(Math.floor(Math.sqrt(maxPixels)));
+    // Snap common 1080p / 720p square presets cleanly (1080x1080, 720x720)
+    const cleanSide =
+      maxLongEdge >= 1920 && squareSide >= 1080
+        ? 1080
+        : maxLongEdge >= 1280 && squareSide >= 720
+          ? 720
+          : squareSide;
+    return { width: cleanSide, height: cleanSide };
+  }
+  const scale = Math.sqrt(maxPixels / pixels);
+  return {
+    width: makeEven(initial.width * scale),
+    height: makeEven(initial.height * scale),
+  };
+}
+
+export async function resolveAvcEncoderConfig(
   srcW: number,
   srcH: number,
   requestedMaxDimension: ExportMaxDimension,
@@ -277,9 +308,18 @@ async function resolveAvcEncoderConfig(
     };
   }
 
-  // Graceful fallback to 1080p only if the browser/GPU rejects 4K H.264 L5.1/5.2
-  if (requestedMaxDimension > 1920 && Math.max(srcW, srcH) > 1920) {
-    const fallbackDims = computeTargetDimensions(srcW, srcH, 1920);
+  const exceeds1080pBudget =
+    Math.max(target.width, target.height) > 1920 ||
+    target.width * target.height > 1920 * 1080;
+
+  // Graceful fallback to 1080p (<= Level 4.0/4.2 macroblock budget) when browser/GPU rejects 4K H.264 L5.1/5.2
+  if (requestedMaxDimension > 1920 && exceeds1080pBudget) {
+    const fallbackDims = computePixelBudgetDimensions(
+      srcW,
+      srcH,
+      1920,
+      1920 * 1080,
+    );
     const fallbackConfig = await trySupportedAvcConfig(
       fallbackDims.width,
       fallbackDims.height,
@@ -296,43 +336,126 @@ async function resolveAvcEncoderConfig(
     }
   }
 
+  // Last-resort Level 3.1 safe 720p dimensions (never pairs avc1.42001f with > 3,600 macroblocks)
+  const safe720Dims = computePixelBudgetDimensions(
+    srcW,
+    srcH,
+    1280,
+    1280 * 720,
+  );
+  const safe720Fps = Math.min(30, Math.max(24, Math.round(fps)));
+  const probed720 = await trySupportedAvcConfig(
+    safe720Dims.width,
+    safe720Dims.height,
+    safe720Fps,
+    "standard",
+  );
+  if (probed720) {
+    return {
+      config: probed720,
+      width: safe720Dims.width,
+      height: safe720Dims.height,
+      didFallbackTo1080p: requestedMaxDimension > 1920 && exceeds1080pBudget,
+    };
+  }
+
   return {
     config: {
       codec: "avc1.42001f",
-      width: target.width,
-      height: target.height,
-      bitrate: 10_000_000,
-      framerate: fps,
+      width: safe720Dims.width,
+      height: safe720Dims.height,
+      bitrate: 5_000_000,
+      framerate: safe720Fps,
     },
-    width: target.width,
-    height: target.height,
-    didFallbackTo1080p: false,
+    width: safe720Dims.width,
+    height: safe720Dims.height,
+    didFallbackTo1080p: requestedMaxDimension > 1920 && exceeds1080pBudget,
   };
 }
 
 /**
  * Probes an uploaded video File to auto-detect exact display resolution
- * (handling iPhone vertical rotation) and true frame rate.
- * Fast-paths MP4/MOV clips via 16-byte ISO-BMFF box hops (<512 KB RAM, zero mediabunny load),
- * falling back to Mediabunny demuxing only for non-ISO-BMFF containers (e.g. WebM/MKV).
+ * (handling iPhone Camera Roll QuickTime `.MOV` rotation matrices, `stsd` + `pasp`, and auxiliary tracks)
+ * using the exact same `mediabunny` demuxer track logic as MP4 export—with a 1 MiB `BlobSource` cache cap
+ * and zero competing hardware `VideoDecoder` allocations.
  */
 export async function probeVideoFile(
   file: File,
 ): Promise<ProbedVideoMeta | null> {
-  const fastMeta = await extractVideoFileMetadata(file).catch(() => null);
+  const fastMetaPromise = extractVideoFileMetadata(file).catch(() => null);
+
+  try {
+    const { ALL_FORMATS, BlobSource, Input } = await import("mediabunny");
+    const input = new Input({
+      source: new BlobSource(file, { maxCacheSize: 1024 * 1024 }),
+      formats: ALL_FORMATS,
+    });
+    try {
+      const [videoTrack, fastMeta] = await Promise.all([
+        input.getPrimaryVideoTrack(),
+        fastMetaPromise,
+      ]);
+      if (videoTrack) {
+        const fastRawFps = fastMeta?.rawFps ?? fastMeta?.fps ?? 0;
+        const [width, height, rawRot, trackDur, fpsMetrics] = await Promise.all([
+          videoTrack.getDisplayWidth(),
+          videoTrack.getDisplayHeight(),
+          videoTrack.getRotation().catch(() => 0),
+          fastMeta?.durationSec && fastMeta.durationSec > 0
+            ? Promise.resolve(fastMeta.durationSec)
+            : videoTrack.computeDuration().catch(() => 0),
+          fastRawFps > 0
+            ? Promise.resolve(null)
+            : videoTrack
+                .computeFrameRateMetrics({ targetPacketCount: 60 })
+                .catch(() => null),
+        ]);
+
+        if (width > 0 && height > 0) {
+          const rotationDeg: 0 | 90 | 180 | 270 =
+            rawRot === 90 || rawRot === 180 || rawRot === 270
+              ? rawRot
+              : (fastMeta?.rotationDeg ?? 0);
+          const rawFps =
+            fastRawFps > 0
+              ? fastRawFps
+              : fpsMetrics &&
+                  Number.isFinite(fpsMetrics.bestGuessFrameRate) &&
+                  fpsMetrics.bestGuessFrameRate > 0
+                ? fpsMetrics.bestGuessFrameRate
+                : 60;
+          return {
+            width,
+            height,
+            rotationDeg,
+            rawFps,
+            snappedFps: snapToStandardFps(rawFps),
+            durationSec: trackDur > 0 ? trackDur : (fastMeta?.durationSec ?? 0),
+            canHardwareDecode: true,
+            resolutionTag: formatResolutionTag(width, height),
+          };
+        }
+      }
+    } finally {
+      input.dispose();
+    }
+  } catch {
+    // Fall back to fast ISO-BMFF header scan below
+  }
+
+  const fastMeta = await fastMetaPromise;
   if (
     fastMeta &&
     fastMeta.width &&
     fastMeta.width > 0 &&
     fastMeta.height &&
-    fastMeta.height > 0 &&
-    fastMeta.fps &&
-    fastMeta.fps > 0
+    fastMeta.height > 0
   ) {
-    const rawFps = fastMeta.rawFps ?? fastMeta.fps;
+    const rawFps = fastMeta.rawFps ?? fastMeta.fps ?? 60;
     return {
       width: fastMeta.width,
       height: fastMeta.height,
+      rotationDeg: fastMeta.rotationDeg ?? 0,
       rawFps,
       snappedFps: snapToStandardFps(rawFps),
       durationSec: fastMeta.durationSec ?? 0,
@@ -341,45 +464,7 @@ export async function probeVideoFile(
     };
   }
 
-  const { ALL_FORMATS, BlobSource, Input } = await import("mediabunny");
-  const input = new Input({
-    source: new BlobSource(file),
-    formats: ALL_FORMATS,
-  });
-  try {
-    const videoTrack = await input.getPrimaryVideoTrack();
-    if (!videoTrack) return null;
-
-    const [width, height, durationSec, fpsMetrics] = await Promise.all([
-      videoTrack.getDisplayWidth(),
-      videoTrack.getDisplayHeight(),
-      videoTrack.computeDuration().catch(() => 0),
-      videoTrack
-        .computeFrameRateMetrics({ targetPacketCount: 60 })
-        .catch(() => null),
-    ]);
-
-    const rawFps =
-      fpsMetrics &&
-      Number.isFinite(fpsMetrics.bestGuessFrameRate) &&
-      fpsMetrics.bestGuessFrameRate > 0
-        ? fpsMetrics.bestGuessFrameRate
-        : fastMeta?.fps ?? 60;
-
-    return {
-      width,
-      height,
-      rawFps,
-      snappedFps: snapToStandardFps(rawFps),
-      durationSec,
-      canHardwareDecode: true,
-      resolutionTag: formatResolutionTag(width, height),
-    };
-  } catch {
-    return null;
-  } finally {
-    input.dispose();
-  }
+  return null;
 }
 
 function classifyKeyframeCueKind(
@@ -1176,45 +1261,50 @@ async function exportWithSequentialDecoder(
       throw new DOMException("Export canceled", "AbortError");
     }
 
-    const muxer = await createStreamingMp4Muxer({
-      width,
-      height,
-      frameRate: freezeFps,
-      estimatedVideoFrames: estTotalFrames,
-      estimatedDurationSec: Math.max(1, estTotalFrames / freezeFps),
-      audio: audioSetup
-        ? {
-            numberOfChannels: audioSetup.numberOfChannels,
-            sampleRate: audioSetup.sampleRate,
-          }
-        : null,
-    });
+    let muxer: StreamingMp4MuxerSession | null = null;
+    let videoEncoder: VideoEncoder | null = null;
 
-    let encoderError: Error | null = null;
-    const videoEncoder = new VideoEncoder({
-      output: (chunk, meta) => {
-        muxer.addVideoChunk(chunk, meta);
-      },
-      error: (err) => {
-        encoderError = err instanceof Error ? err : new Error(String(err));
-      },
-    });
-    videoEncoder.configure(videoConfig);
+    try {
+      muxer = await createStreamingMp4Muxer({
+        width,
+        height,
+        frameRate: freezeFps,
+        estimatedVideoFrames: estTotalFrames,
+        estimatedDurationSec: Math.max(1, estTotalFrames / freezeFps),
+        audio: audioSetup
+          ? {
+              numberOfChannels: audioSetup.numberOfChannels,
+              sampleRate: audioSetup.sampleRate,
+            }
+          : null,
+      });
 
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) {
-      videoEncoder.close();
-      throw new Error("Could not acquire 2D canvas context for export.");
-    }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
+      const activeMuxer = muxer;
+      let encoderError: Error | null = null;
+      videoEncoder = new VideoEncoder({
+        output: (chunk, meta) => {
+          activeMuxer.addVideoChunk(chunk, meta);
+        },
+        error: (err) => {
+          encoderError = err instanceof Error ? err : new Error(String(err));
+        },
+      });
+      videoEncoder.configure(videoConfig);
+      const activeEncoder = videoEncoder;
 
-    const sink = new VideoSampleSink(videoTrack, {
-      hardwareAcceleration: "prefer-hardware",
-    });
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d", { alpha: false });
+      if (!ctx) {
+        throw new Error("Could not acquire 2D canvas context for export.");
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      const sink = new VideoSampleSink(videoTrack, {
+        hardwareAcceleration: "prefer-hardware",
+      });
 
     const resLabel = formatResolutionTag(width, height);
     let outputTimeUs = 0;
@@ -1334,16 +1424,17 @@ async function exportWithSequentialDecoder(
             timestamp: outputTimeUs,
             duration: freezeStepUs,
           });
-          videoEncoder.encode(vf, { keyFrame: isKey });
+          activeEncoder.encode(vf, { keyFrame: isKey });
           vf.close();
           if (isKey) lastKeyFrameUs = outputTimeUs;
           outputTimeUs += freezeStepUs;
           outFrameIndex++;
 
           const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
-          while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
+          while (activeEncoder.encodeQueueSize > maxEncoderQueue) {
             await new Promise((r) => window.setTimeout(r, 4));
           }
+          await activeMuxer.waitForDrain();
 
           if (i === 0 || i % 10 === 0 || i === freezeFrames - 1) {
             onProgress?.({
@@ -1371,8 +1462,10 @@ async function exportWithSequentialDecoder(
       }
     };
 
-    try {
-      for await (const sample of sink.samples()) {
+      for await (const sample of sink.samples(
+        Math.max(0, startSec - 0.05),
+        endSec + 0.05,
+      )) {
         try {
           if (signal?.aborted) {
             throw new DOMException("Export canceled", "AbortError");
@@ -1425,16 +1518,17 @@ async function exportWithSequentialDecoder(
             timestamp: outputTimeUs,
             duration: sampleDurUs,
           });
-          videoEncoder.encode(vf, { keyFrame: isKey });
+          activeEncoder.encode(vf, { keyFrame: isKey });
           vf.close();
           if (isKey) lastKeyFrameUs = outputTimeUs;
           outputTimeUs += sampleDurUs;
           outFrameIndex++;
 
           const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
-          while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
+          while (activeEncoder.encodeQueueSize > maxEncoderQueue) {
             await new Promise((r) => window.setTimeout(r, 4));
           }
+          await activeMuxer.waitForDrain();
 
           if (outFrameIndex % 8 === 0) {
             onProgress?.({
@@ -1465,8 +1559,8 @@ async function exportWithSequentialDecoder(
         throw new Error("SEQUENTIAL_UNAVAILABLE");
       }
 
-      await videoEncoder.flush();
-      videoEncoder.close();
+      await activeEncoder.flush();
+      activeEncoder.close();
       if (encoderError) throw encoderError;
 
       // Splice & encode VFR-locked audio track + Freeze SFX
@@ -1487,7 +1581,7 @@ async function exportWithSequentialDecoder(
           freezeSfx,
         );
         if (splicedPcm) {
-          await encodeSplicedAudioToMuxer(splicedPcm, muxer, signal, (err) => {
+          await encodeSplicedAudioToMuxer(splicedPcm, activeMuxer, signal, (err) => {
             encoderError = err;
           });
           if (encoderError) throw encoderError;
@@ -1503,7 +1597,7 @@ async function exportWithSequentialDecoder(
         detail: `Finalizing ${resLabel} MP4...`,
       });
 
-      const blob = await muxer.finalizeToBlob();
+      const blob = await activeMuxer.finalizeToBlob();
       const baseName = slugifyFilenamePart(courseName, "asr-course");
       const resSuffix = resLabel.toLowerCase();
 
@@ -1528,9 +1622,11 @@ async function exportWithSequentialDecoder(
         didFallbackTo1080p,
       };
     } catch (err) {
-      await muxer.abortCleanup();
+      await muxer?.abortCleanup();
       try {
-        if (videoEncoder.state !== "closed") videoEncoder.close();
+        if (videoEncoder && videoEncoder.state !== "closed") {
+          videoEncoder.close();
+        }
       } catch {
         // Ignore cleanup errors
       }
@@ -1567,146 +1663,163 @@ async function exportWithSeekFallback(
     onProgress,
   } = options;
 
-  const video = await loadOffscreenVideo(videoUrl);
-  const srcW = video.videoWidth;
-  const srcH = video.videoHeight;
-  const duration = video.duration;
+  const [video, probedMeta] = await Promise.all([
+    loadOffscreenVideo(videoUrl),
+    options.sourceMeta
+      ? Promise.resolve(options.sourceMeta)
+      : sourceFile
+        ? probeVideoFile(sourceFile).catch(() => null)
+        : Promise.resolve(null),
+  ]);
 
-  if (!srcW || !srcH || !Number.isFinite(duration) || duration <= 0) {
-    throw new Error("Source video dimensions or duration could not be read.");
-  }
-
-  const { config: videoConfig, width, height, didFallbackTo1080p } =
-    await resolveAvcEncoderConfig(
-      srcW,
-      srcH,
-      maxDimension,
-      fps,
-      options.quality ?? "master",
-    );
-  const resLabel = formatResolutionTag(width, height);
-
-  const slices = buildTimelineSlices(duration, keyframes, fps, trimStart, trimEnd);
-  const totalFrames = slices.reduce((sum, s) => sum + s.frameCount, 0);
-  if (totalFrames <= 0) {
-    throw new Error("Video timeline has zero encodable frames.");
-  }
-
-  const sortedKfs = sortKeyframes(keyframes).filter(
-    (kf) => kf.shapes.length > 0 || kf.note.trim().length > 0,
-  );
-
-  if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
-
-  let audioSetup: Awaited<ReturnType<typeof decodeSourceAudioTrack>> = null;
-  if (includeAudio || freezeSfx) {
-    onProgress?.({
-      phase: "audio",
-      percent: 6,
-      currentFrame: 0,
-      totalFrames,
-      detail: "Preparing audio & freeze SFX...",
-    });
-    const trimWindow = resolveTrimBounds(duration, trimStart, trimEnd);
-    audioSetup = await decodeSourceAudioTrack(
-      sourceFile,
-      includeAudio,
-      freezeSfx,
-      trimWindow,
-    );
-  }
-
-  if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
-
-  const muxer = await createStreamingMp4Muxer({
-    width,
-    height,
-    frameRate: fps,
-    estimatedVideoFrames: totalFrames,
-    estimatedDurationSec: Math.max(1, totalFrames / fps),
-    audio: audioSetup
-      ? {
-          numberOfChannels: audioSetup.numberOfChannels,
-          sampleRate: audioSetup.sampleRate,
-        }
-      : null,
-  });
-
-  let encoderError: Error | null = null;
-  const videoEncoder = new VideoEncoder({
-    output: (chunk, meta) => {
-      muxer.addVideoChunk(chunk, meta);
-    },
-    error: (err) => {
-      encoderError = err instanceof Error ? err : new Error(String(err));
-    },
-  });
-  videoEncoder.configure(videoConfig);
-
-  let hasMuxedAudio = false;
-  if (audioSetup) {
-    const audioSegs: ActualAudioSegment[] = slices.map((s) => ({
-      kind: s.kind,
-      sourceStartSec: s.startSec,
-      outputDurationSec: s.frameCount / fps,
-      keyframe: s.keyframe,
-    }));
-    const splicedPcm = buildSplicedPcmFromSegments(
-      audioSetup,
-      audioSegs,
-      freezeSfx,
-    );
-    if (splicedPcm) {
-      await encodeSplicedAudioToMuxer(splicedPcm, muxer, signal, (err) => {
-        encoderError = err;
-      });
-      hasMuxedAudio = true;
-    }
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d", { alpha: false });
-  if (!ctx) {
-    videoEncoder.close();
-    throw new Error("Could not acquire 2D canvas context for export.");
-  }
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-
-  const drawPersistentTopOverlays = (
-    sourceTimeSec: number,
-    isFrozen: boolean,
-  ) => {
-    if (options.showWatermark !== false) {
-      renderVideoLabAttributionWatermark(ctx, width, height, { courseName });
-    }
-    if (showLiveTimer) {
-      const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
-      if (clock.visible) {
-        renderLiveRunTimerToCanvas(ctx, width, height, {
-          courseName,
-          elapsedSec: clock.elapsedSec,
-          state: clock.state,
-          verticalSafeHud,
-        });
-        return;
-      }
-    }
-    if (showHudOverlay && courseName.trim()) {
-      renderTopCourseBadgeToCanvas(ctx, width, height, courseName, {
-        verticalSafeHud,
-      });
-    }
-  };
-
-  const frameDurationUs = Math.round(1_000_000 / fps);
-  let outFrameIndex = 0;
-  let freezeCounter = 0;
-  const totalFreezes = slices.filter((s) => s.kind === "freeze").length;
+  let muxer: StreamingMp4MuxerSession | null = null;
+  let videoEncoder: VideoEncoder | null = null;
 
   try {
+    const resolvedDims = resolveDisplayVideoDimensions(
+      { width: video.videoWidth, height: video.videoHeight },
+      probedMeta,
+    );
+    const srcW = resolvedDims.width;
+    const srcH = resolvedDims.height;
+    const duration = video.duration;
+
+    if (!srcW || !srcH || !Number.isFinite(duration) || duration <= 0) {
+      throw new Error("Source video dimensions or duration could not be read.");
+    }
+
+    const { config: videoConfig, width, height, didFallbackTo1080p } =
+      await resolveAvcEncoderConfig(
+        srcW,
+        srcH,
+        maxDimension,
+        fps,
+        options.quality ?? "master",
+      );
+    const resLabel = formatResolutionTag(width, height);
+
+    const slices = buildTimelineSlices(duration, keyframes, fps, trimStart, trimEnd);
+    const totalFrames = slices.reduce((sum, s) => sum + s.frameCount, 0);
+    if (totalFrames <= 0) {
+      throw new Error("Video timeline has zero encodable frames.");
+    }
+
+    const sortedKfs = sortKeyframes(keyframes).filter(
+      (kf) => kf.shapes.length > 0 || kf.note.trim().length > 0,
+    );
+
+    if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
+
+    let audioSetup: Awaited<ReturnType<typeof decodeSourceAudioTrack>> = null;
+    if (includeAudio || freezeSfx) {
+      onProgress?.({
+        phase: "audio",
+        percent: 6,
+        currentFrame: 0,
+        totalFrames,
+        detail: "Preparing audio & freeze SFX...",
+      });
+      const trimWindow = resolveTrimBounds(duration, trimStart, trimEnd);
+      audioSetup = await decodeSourceAudioTrack(
+        sourceFile,
+        includeAudio,
+        freezeSfx,
+        trimWindow,
+      );
+    }
+
+    if (signal?.aborted) throw new DOMException("Export canceled", "AbortError");
+
+    muxer = await createStreamingMp4Muxer({
+      width,
+      height,
+      frameRate: fps,
+      estimatedVideoFrames: totalFrames,
+      estimatedDurationSec: Math.max(1, totalFrames / fps),
+      audio: audioSetup
+        ? {
+            numberOfChannels: audioSetup.numberOfChannels,
+            sampleRate: audioSetup.sampleRate,
+          }
+        : null,
+    });
+    const activeMuxer = muxer;
+
+    let encoderError: Error | null = null;
+    videoEncoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        activeMuxer.addVideoChunk(chunk, meta);
+      },
+      error: (err) => {
+        encoderError = err instanceof Error ? err : new Error(String(err));
+      },
+    });
+    videoEncoder.configure(videoConfig);
+    const activeEncoder = videoEncoder;
+
+    let hasMuxedAudio = false;
+    if (audioSetup) {
+      const audioSegs: ActualAudioSegment[] = slices.map((s) => ({
+        kind: s.kind,
+        sourceStartSec: s.startSec,
+        outputDurationSec: s.frameCount / fps,
+        keyframe: s.keyframe,
+      }));
+      const splicedPcm = buildSplicedPcmFromSegments(
+        audioSetup,
+        audioSegs,
+        freezeSfx,
+      );
+      if (splicedPcm) {
+        await encodeSplicedAudioToMuxer(splicedPcm, activeMuxer, signal, (err) => {
+          encoderError = err;
+        });
+        if (encoderError) throw encoderError;
+        hasMuxedAudio = true;
+      }
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) {
+      throw new Error("Could not acquire 2D canvas context for export.");
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    const drawPersistentTopOverlays = (
+      sourceTimeSec: number,
+      isFrozen: boolean,
+    ) => {
+      if (options.showWatermark !== false) {
+        renderVideoLabAttributionWatermark(ctx, width, height, { courseName });
+      }
+      if (showLiveTimer) {
+        const clock = computeLiveRunClock(sourceTimeSec, sortedKfs, isFrozen);
+        if (clock.visible) {
+          renderLiveRunTimerToCanvas(ctx, width, height, {
+            courseName,
+            elapsedSec: clock.elapsedSec,
+            state: clock.state,
+            verticalSafeHud,
+          });
+          return;
+        }
+      }
+      if (showHudOverlay && courseName.trim()) {
+        renderTopCourseBadgeToCanvas(ctx, width, height, courseName, {
+          verticalSafeHud,
+        });
+      }
+    };
+
+    const frameDurationUs = Math.round(1_000_000 / fps);
+    let outFrameIndex = 0;
+    let freezeCounter = 0;
+    const totalFreezes = slices.filter((s) => s.kind === "freeze").length;
+
     for (const slice of slices) {
       if (signal?.aborted) {
         throw new DOMException("Export canceled", "AbortError");
@@ -1774,16 +1887,17 @@ async function exportWithSeekFallback(
               timestamp: outFrameIndex * frameDurationUs,
               duration: frameDurationUs,
             });
-            videoEncoder.encode(frame, {
+            activeEncoder.encode(frame, {
               keyFrame: i === 0 || outFrameIndex % (fps * 2) === 0,
             });
             frame.close();
             outFrameIndex++;
 
             const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
-            while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
+            while (activeEncoder.encodeQueueSize > maxEncoderQueue) {
               await new Promise((r) => window.setTimeout(r, 4));
             }
+            await activeMuxer.waitForDrain();
 
             if (i === 0 || i % 10 === 0 || i === slice.frameCount - 1) {
               onProgress?.({
@@ -1818,16 +1932,17 @@ async function exportWithSeekFallback(
             timestamp: outFrameIndex * frameDurationUs,
             duration: frameDurationUs,
           });
-          videoEncoder.encode(frame, {
+          activeEncoder.encode(frame, {
             keyFrame: outFrameIndex % (fps * 2) === 0,
           });
           frame.close();
           outFrameIndex++;
 
           const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
-          while (videoEncoder.encodeQueueSize > maxEncoderQueue) {
+          while (activeEncoder.encodeQueueSize > maxEncoderQueue) {
             await new Promise((r) => window.setTimeout(r, 4));
           }
+          await activeMuxer.waitForDrain();
 
           if (i % 6 === 0 || i === slice.frameCount - 1) {
             onProgress?.({
@@ -1853,11 +1968,11 @@ async function exportWithSeekFallback(
       detail: `Finalizing ${resLabel} MP4...`,
     });
 
-    await videoEncoder.flush();
-    videoEncoder.close();
+    await activeEncoder.flush();
+    activeEncoder.close();
     if (encoderError) throw encoderError;
 
-    const blob = await muxer.finalizeToBlob();
+    const blob = await activeMuxer.finalizeToBlob();
     const baseName = slugifyFilenamePart(courseName, "asr-course");
     const resSuffix = resLabel.toLowerCase();
 
@@ -1882,14 +1997,17 @@ async function exportWithSeekFallback(
       didFallbackTo1080p,
     };
   } catch (err) {
-    await muxer.abortCleanup();
+    await muxer?.abortCleanup();
     try {
-      if (videoEncoder.state !== "closed") videoEncoder.close();
+      if (videoEncoder && videoEncoder.state !== "closed") {
+        videoEncoder.close();
+      }
     } catch {
       // Ignore cleanup errors
     }
     throw err;
   } finally {
+    video.removeAttribute("src");
     video.src = "";
     video.load();
   }
@@ -1947,13 +2065,18 @@ export async function exportSingleKeyframePng(options: {
   showHudOverlay: boolean;
   courseName: string;
   verticalSafeHud?: boolean;
+  sourceMeta?: Pick<ProbedVideoMeta, "width" | "height" | "rotationDeg"> | null;
 }): Promise<{ blob: Blob; filename: string }> {
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
     await seekVideo(video, options.keyframe.time);
+    const resolved = resolveDisplayVideoDimensions(
+      { width: video.videoWidth, height: video.videoHeight },
+      options.sourceMeta,
+    );
     const { width: w, height: h } = resolveSafeStillPngDimensions(
-      video.videoWidth,
-      video.videoHeight,
+      resolved.width || video.videoWidth,
+      resolved.height || video.videoHeight,
     );
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -1996,6 +2119,7 @@ export async function exportCoverFramePng(options: {
   videoUrl: string;
   keyframes: AnnotatorKeyframe[];
   courseName: string;
+  sourceMeta?: Pick<ProbedVideoMeta, "width" | "height" | "rotationDeg"> | null;
 }): Promise<{ blob: Blob; filename: string }> {
   const sorted = sortKeyframes(options.keyframes).filter(
     (kf) => kf.shapes.length > 0 || kf.note.trim().length > 0,
@@ -2014,9 +2138,13 @@ export async function exportCoverFramePng(options: {
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
     await seekVideo(video, targetKf.time);
+    const resolved = resolveDisplayVideoDimensions(
+      { width: video.videoWidth, height: video.videoHeight },
+      options.sourceMeta,
+    );
     const { width: w, height: h } = resolveSafeStillPngDimensions(
-      video.videoWidth,
-      video.videoHeight,
+      resolved.width || video.videoWidth,
+      resolved.height || video.videoHeight,
     );
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -2079,6 +2207,7 @@ export async function exportCheckpointGuideSheetPng(options: {
   keyframes: AnnotatorKeyframe[];
   showHudOverlay: boolean;
   courseName: string;
+  sourceMeta?: Pick<ProbedVideoMeta, "width" | "height" | "rotationDeg"> | null;
 }): Promise<{ blob: Blob; filename: string }> {
   const sorted = sortKeyframes(options.keyframes).filter(
     (kf) => kf.shapes.length > 0 || kf.note.trim().length > 0,
@@ -2091,8 +2220,12 @@ export async function exportCheckpointGuideSheetPng(options: {
 
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
-    const srcW = video.videoWidth;
-    const srcH = video.videoHeight;
+    const resolved = resolveDisplayVideoDimensions(
+      { width: video.videoWidth, height: video.videoHeight },
+      options.sourceMeta,
+    );
+    const srcW = Math.max(2, resolved.width || video.videoWidth);
+    const srcH = Math.max(2, resolved.height || video.videoHeight);
     const isPortrait = srcH > srcW;
     const isMobile = isConstrainedMobileVideoDevice();
     const cols =

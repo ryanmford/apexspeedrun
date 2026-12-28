@@ -59,6 +59,61 @@ export function primeVideoFirstFrame(
   }
 }
 
+/**
+ * Reconciles `HTMLVideoElement.videoWidth / videoHeight` with demuxed container display dimensions (`probedMeta`).
+ * On iOS Safari / WebKit, Camera Roll QuickTime `.MOV` `blob:` streams recorded on a landscape sensor (`3840x2160`
+ * or `1920x1080`) with a `90°`/`270°` `tkhd` rotation matrix frequently report untransformed coded `naturalSize`
+ * on `video.videoWidth × video.videoHeight` (at `loadedmetadata` or permanently) even while CoreAnimation's
+ * `AVPlayerLayer` renders the `<video>` rotated upright (`9:16` portrait).
+ */
+export function resolveDisplayVideoDimensions(
+  videoDims: { width: number; height: number } | null | undefined,
+  probedMeta:
+    | { width: number; height: number; rotationDeg?: number }
+    | null
+    | undefined,
+): { width: number; height: number } {
+  const vW =
+    videoDims && Number.isFinite(videoDims.width) && videoDims.width > 0
+      ? Math.round(videoDims.width)
+      : 0;
+  const vH =
+    videoDims && Number.isFinite(videoDims.height) && videoDims.height > 0
+      ? Math.round(videoDims.height)
+      : 0;
+  const pW =
+    probedMeta && Number.isFinite(probedMeta.width) && probedMeta.width > 0
+      ? Math.round(probedMeta.width)
+      : 0;
+  const pH =
+    probedMeta && Number.isFinite(probedMeta.height) && probedMeta.height > 0
+      ? Math.round(probedMeta.height)
+      : 0;
+
+  if (vW > 0 && vH > 0 && pW > 0 && pH > 0) {
+    const videoIsPortrait = vH > vW;
+    const probeIsPortrait = pH > pW;
+    if (videoIsPortrait === probeIsPortrait) {
+      return { width: vW, height: vH };
+    }
+    const isRotatedContainer =
+      probedMeta?.rotationDeg === 90 || probedMeta?.rotationDeg === 270;
+    const isExactTransposedPair = Math.abs(vW / vH - pH / pW) < 0.08;
+    if (isRotatedContainer || (probeIsPortrait && isExactTransposedPair)) {
+      return { width: pW, height: pH };
+    }
+    return { width: vW, height: vH };
+  }
+
+  if (pW > 0 && pH > 0) {
+    return { width: pW, height: pH };
+  }
+  if (vW > 0 && vH > 0) {
+    return { width: vW, height: vH };
+  }
+  return { width: 0, height: 0 };
+}
+
 export interface CompareFileInsertionPlan {
   nextSlotCount: 2 | 3 | 4;
   targetSlots: number[];
@@ -1290,6 +1345,44 @@ export interface VideoDecoderHibernationHandle {
 }
 
 /**
+ * Returns true while `hibernateHtmlVideoDecoders` is detaching or re-attaching a stage `<video>`,
+ * allowing `<video onLoadedMetadata>` handlers to preserve user HUD settings and skip redundant `0.001s` seeks.
+ */
+export function isVideoHibernationRestoring(
+  video: HTMLVideoElement | null | undefined,
+): boolean {
+  if (!video) return false;
+  if (typeof video.getAttribute === "function") {
+    return video.getAttribute("data-asr-hibernating") === "1";
+  }
+  return Boolean(
+    (video as HTMLVideoElement & { dataset?: Record<string, string> }).dataset
+      ?.asrHibernating === "1",
+  );
+}
+
+function setVideoHibernatingFlag(
+  video: HTMLVideoElement,
+  active: boolean,
+): void {
+  try {
+    if (active) {
+      if (typeof video.setAttribute === "function") {
+        video.setAttribute("data-asr-hibernating", "1");
+      } else if (video.dataset) {
+        video.dataset.asrHibernating = "1";
+      }
+    } else if (typeof video.removeAttribute === "function") {
+      video.removeAttribute("data-asr-hibernating");
+    } else if (video.dataset) {
+      delete video.dataset.asrHibernating;
+    }
+  } catch {
+    // Ignore read-only stub elements in unit tests
+  }
+}
+
+/**
  * Unloads live stage `<video>` `src` attributes prior to spinning up WebCodecs
  * `VideoSampleSink` / `VideoEncoder` sessions so iOS `VideoToolbox` and Android
  * `MediaCodec` release their 4K hardware decoder slots and `IOSurface` buffers.
@@ -1329,6 +1422,7 @@ export function hibernateHtmlVideoDecoders(
     });
 
     try {
+      setVideoHibernatingFlag(video, true);
       video.pause();
       if (typeof video.removeAttribute === "function") {
         video.removeAttribute("src");
@@ -1352,6 +1446,7 @@ export function hibernateHtmlVideoDecoders(
           new Promise<void>((resolve) => {
             const { video, restoreSrc, currentTime, playbackRate, muted } = snap;
             if (video.isConnected === false) {
+              setVideoHibernatingFlag(video, false);
               resolve();
               return;
             }
@@ -1361,6 +1456,7 @@ export function hibernateHtmlVideoDecoders(
                 ? video.getAttribute("src") || ""
                 : "";
             if (existingAttr && existingAttr !== restoreSrc) {
+              setVideoHibernatingFlag(video, false);
               resolve();
               return;
             }
@@ -1378,6 +1474,7 @@ export function hibernateHtmlVideoDecoders(
                 video.removeEventListener("seeked", finish);
                 video.removeEventListener("error", finish);
               }
+              setVideoHibernatingFlag(video, false);
               try {
                 video.muted = muted;
                 video.playbackRate = playbackRate;

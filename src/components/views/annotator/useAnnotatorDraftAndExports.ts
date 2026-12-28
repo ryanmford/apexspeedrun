@@ -14,6 +14,7 @@ import {
   type ExportQualityPreset,
   type Mp4ExportProgress,
   type Mp4ExportResult,
+  type ProbedVideoMeta,
   deliverCompletedMp4Export,
   exportCheckpointGuideSheetPng,
   exportCoverFramePng,
@@ -39,6 +40,7 @@ export function useAnnotatorDraftAndExports(params: {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   videoSrc: string | null;
   sourceFile: File | null;
+  sourceMeta: ProbedVideoMeta | null;
   videoFilename: string;
   courseName: string;
   setCourseName: React.Dispatch<React.SetStateAction<string>>;
@@ -83,11 +85,13 @@ export function useAnnotatorDraftAndExports(params: {
   pushHistory: () => void;
   showToast: (msg: string) => void;
   clearToast: () => void;
+  onHydrateExplicitVerticalSafe?: (explicit: boolean) => void;
 }) {
   const {
     videoRef,
     videoSrc,
     sourceFile,
+    sourceMeta,
     videoFilename,
     courseName,
     setCourseName,
@@ -132,6 +136,7 @@ export function useAnnotatorDraftAndExports(params: {
     pushHistory,
     showToast,
     clearToast,
+    onHydrateExplicitVerticalSafe,
   } = params;
 
   const [savedDraftAvailable, setSavedDraftAvailable] =
@@ -192,12 +197,16 @@ export function useAnnotatorDraftAndExports(params: {
       if (project.freezeSfx !== undefined) setFreezeSfx(project.freezeSfx);
       if (project.verticalSafeHud !== undefined) {
         setVerticalSafeHud(project.verticalSafeHud);
+        onHydrateExplicitVerticalSafe?.(true);
+      } else {
+        onHydrateExplicitVerticalSafe?.(false);
       }
       setSelectedKeyframeId(project.keyframes[0]?.id ?? null);
       setSavedDraftAvailable(null);
     },
     [
       courseName,
+      onHydrateExplicitVerticalSafe,
       setAutoCaptions,
       setCourseName,
       setDefaultFreezeDuration,
@@ -486,6 +495,7 @@ export function useAnnotatorDraftAndExports(params: {
       const result = await exportRulesMp4({
         videoUrl: videoSrc,
         sourceFile,
+        sourceMeta,
         keyframes: sortKeyframes(keyframes),
         fps,
         maxDimension: exportMaxDim,
@@ -565,6 +575,7 @@ export function useAnnotatorDraftAndExports(params: {
     showToast,
     showWatermark,
     sourceFile,
+    sourceMeta,
     trimEnd,
     verticalSafeHud,
     videoRef,
@@ -614,6 +625,7 @@ export function useAnnotatorDraftAndExports(params: {
     try {
       const { blob, filename } = await exportCheckpointGuideSheetPng({
         videoUrl: videoSrc,
+        sourceMeta,
         keyframes,
         showHudOverlay,
         courseName,
@@ -632,6 +644,7 @@ export function useAnnotatorDraftAndExports(params: {
     setIsPlaying,
     showHudOverlay,
     showToast,
+    sourceMeta,
     videoRef,
     videoSrc,
   ]);
@@ -647,6 +660,7 @@ export function useAnnotatorDraftAndExports(params: {
     try {
       const { blob, filename } = await exportCoverFramePng({
         videoUrl: videoSrc,
+        sourceMeta,
         keyframes,
         courseName,
       });
@@ -658,7 +672,15 @@ export function useAnnotatorDraftAndExports(params: {
       await hibernatedStage.restore();
       setIsExportingCover(false);
     }
-  }, [courseName, keyframes, setIsPlaying, showToast, videoRef, videoSrc]);
+  }, [
+    courseName,
+    keyframes,
+    setIsPlaying,
+    showToast,
+    sourceMeta,
+    videoRef,
+    videoSrc,
+  ]);
 
   const handleExportSingleStill = useCallback(
     async (kf: AnnotatorKeyframe) => {
@@ -671,6 +693,7 @@ export function useAnnotatorDraftAndExports(params: {
       try {
         const { blob, filename } = await exportSingleKeyframePng({
           videoUrl: videoSrc,
+          sourceMeta,
           keyframe: kf,
           allKeyframes: keyframes,
           showHudOverlay,
@@ -691,6 +714,7 @@ export function useAnnotatorDraftAndExports(params: {
       setIsPlaying,
       showHudOverlay,
       showToast,
+      sourceMeta,
       verticalSafeHud,
       videoRef,
       videoSrc,

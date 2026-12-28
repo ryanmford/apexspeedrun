@@ -56,9 +56,11 @@ import {
   cycleVideoLabSpeedRate,
   hibernateHtmlVideoDecoders,
   isConstrainedMobileVideoDevice,
+  isVideoHibernationRestoring,
   loadVideoLabExportPrefs,
   primeVideoFirstFrame,
   renderVideoLabAttributionWatermark,
+  resolveDisplayVideoDimensions,
   resolveStopwatchEffectiveExportTrim,
   saveVideoLabExportPrefs,
   snapTimelineTimeToDetents,
@@ -321,11 +323,37 @@ export function ASRStopwatchTool({
     return () => ro.disconnect();
   }, []);
 
-  // Browser hardware decoder (`videoDims` from `videoWidth` x `videoHeight`) is always authoritative
-  // over container header probes once metadata decodes (honoring tkhd/mvhd/HEVC irot/pasp/clap).
-  const srcW = videoDims?.width ?? probedMeta?.width ?? 0;
-  const srcH = videoDims?.height ?? probedMeta?.height ?? 0;
+  // Reconcile HTMLVideoElement dimensions with demuxed QuickTime/ISO-BMFF rotation metadata
+  // so iOS Safari Camera Roll `.MOV` streams (which often report unrotated coded naturalSize on videoWidth)
+  // always fit a true 9:16 upright stage and 1:1 square-pixel HUD canvas.
+  const { width: srcW, height: srcH } = useMemo(
+    () => resolveDisplayVideoDimensions(videoDims, probedMeta),
+    [videoDims, probedMeta],
+  );
   const isPortrait = srcH > srcW && srcW > 0;
+  const syncElementVideoDims = useCallback((v: HTMLVideoElement | null) => {
+    if (!v || !(v.videoWidth > 0 && v.videoHeight > 0)) return;
+    const w = v.videoWidth;
+    const h = v.videoHeight;
+    setVideoDims((prev) =>
+      prev && prev.width === w && prev.height === h ? prev : { width: w, height: h },
+    );
+  }, []);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !videoUrl) return;
+    const onNativeResize = () => syncElementVideoDims(v);
+    v.addEventListener("resize", onNativeResize);
+    return () => v.removeEventListener("resize", onNativeResize);
+  }, [videoUrl, syncElementVideoDims]);
+
+  useEffect(() => {
+    if (srcW > 0 && srcH > 0) {
+      setVerticalSafeHud(srcH > srcW);
+    }
+  }, [srcW, srcH]);
+
   const fittedStageStyle = useMemo<React.CSSProperties | undefined>(() => {
     if (!(srcW > 0 && srcH > 0)) {
       return undefined;
@@ -447,6 +475,7 @@ export function ASRStopwatchTool({
     includeAudio,
     showWatermark,
     autoTrimRun,
+    activeCourseName,
   ]);
 
   const loadFile = useCallback(
@@ -513,10 +542,6 @@ export function ASRStopwatchTool({
         if (probeReqRef.current !== reqId || !meta) return;
         setProbedMeta(meta);
         setFps(meta.snappedFps);
-        const liveVid = videoRef.current;
-        if (!liveVid || liveVid.videoWidth === 0 || liveVid.videoHeight === 0) {
-          setVerticalSafeHud(meta.height > meta.width);
-        }
       });
     },
     [searchParams],
@@ -585,8 +610,13 @@ export function ASRStopwatchTool({
     (overrideTime?: number, force = false) => {
       const canvas = canvasRef.current;
       const video = videoRef.current;
-      const rawW = (video && video.videoWidth > 0 ? video.videoWidth : srcW) || 0;
-      const rawH = (video && video.videoHeight > 0 ? video.videoHeight : srcH) || 0;
+      const liveDims =
+        video && video.videoWidth > 0 && video.videoHeight > 0
+          ? { width: video.videoWidth, height: video.videoHeight }
+          : null;
+      const reconciled = resolveDisplayVideoDimensions(liveDims, probedMeta);
+      const rawW = reconciled.width || srcW || 0;
+      const rawH = reconciled.height || srcH || 0;
       if (!canvas || rawW <= 0 || rawH <= 0) return;
 
       const previewDims = computePreviewCanvasDimensions(
@@ -609,7 +639,7 @@ export function ASRStopwatchTool({
       const activeStop = liveStopSecRef.current;
       const clock = computeStopwatchClock(t, activeStart, activeStop);
       const timeText = formatAnnotatorTimer(clock.elapsedSec);
-      const sig = `${previewDims.width}x${previewDims.height}|${clock.state}|${timeText}|${hudPosition}|${hudScale}|${verticalSafeHud ? 1 : 0}|${showWatermark ? 1 : 0}`;
+      const sig = `${previewDims.width}x${previewDims.height}|${clock.state}|${timeText}|${hudPosition}|${hudScale}|${verticalSafeHud ? 1 : 0}|${showWatermark ? 1 : 0}|${activeCourseName}`;
       if (!force && !resized && lastHudSignatureRef.current === sig) {
         return;
       }
@@ -634,6 +664,7 @@ export function ASRStopwatchTool({
 
       if (showWatermark) {
         renderVideoLabAttributionWatermark(ctx, canvas.width, canvas.height, {
+          courseName: activeCourseName || undefined,
           avoidCorner:
             hudPosition === "bottom-right" ? "bottom-right" : undefined,
         });
@@ -642,11 +673,13 @@ export function ASRStopwatchTool({
     [
       srcW,
       srcH,
+      probedMeta,
       isConstrainedMobile,
       hudPosition,
       hudScale,
       verticalSafeHud,
       showWatermark,
+      activeCourseName,
     ],
   );
 
@@ -1202,11 +1235,17 @@ export function ASRStopwatchTool({
     const hibernated = hibernateHtmlVideoDecoders([videoRef.current]);
 
     try {
+      const resolvedCourse =
+        activeCourseName ||
+        inheritedMetaRef.current.courseName ||
+        inheritedMetaRef.current.label ||
+        undefined;
       const res = await exportStopwatchMp4({
         videoUrl,
         sourceFile,
         startSec,
         stopSec,
+        courseName: resolvedCourse,
         trimPad: "full",
         trimInSec: effectiveExportTrim.startSec,
         trimOutSec: effectiveExportTrim.isTrimmed
@@ -1226,7 +1265,9 @@ export function ASRStopwatchTool({
       const delivery = await deliverCompletedMp4Export(
         res.blob,
         res.filename,
-        "APEX SPEED RUN",
+        resolvedCourse
+          ? `APEX SPEED RUN · ${resolvedCourse}`
+          : "APEX SPEED RUN",
       );
       if (delivery === "needs-manual-save") {
         const url = URL.createObjectURL(res.blob);
@@ -1261,6 +1302,7 @@ export function ASRStopwatchTool({
     sourceFile,
     startSec,
     stopSec,
+    activeCourseName,
     effectiveExportTrim,
     hudPosition,
     hudScale,
@@ -1686,10 +1728,11 @@ export function ASRStopwatchTool({
                 durationRef.current = dur;
                 setDuration(dur);
                 if (v.videoWidth > 0 && v.videoHeight > 0) {
-                  setVideoDims({ width: v.videoWidth, height: v.videoHeight });
-                  setVerticalSafeHud(v.videoHeight > v.videoWidth);
+                  syncElementVideoDims(v);
                   setVideoError(null);
-                  primeVideoFirstFrame(v, liveStartSecRef.current ?? 0, dur);
+                  if (!isVideoHibernationRestoring(v)) {
+                    primeVideoFirstFrame(v, liveStartSecRef.current ?? 0, dur);
+                  }
                   syncLiveTimeUi(v.currentTime, true);
                 } else {
                   setVideoError(
@@ -1697,10 +1740,17 @@ export function ASRStopwatchTool({
                   );
                 }
               }}
-              onLoadedData={(e) => syncLiveTimeUi(e.currentTarget.currentTime, true)}
-              onCanPlay={(e) => syncLiveTimeUi(e.currentTarget.currentTime, true)}
+              onLoadedData={(e) => {
+                syncElementVideoDims(e.currentTarget);
+                syncLiveTimeUi(e.currentTarget.currentTime, true);
+              }}
+              onCanPlay={(e) => {
+                syncElementVideoDims(e.currentTarget);
+                syncLiveTimeUi(e.currentTarget.currentTime, true);
+              }}
               onSeeked={(e) => {
                 const v = e.currentTarget;
+                syncElementVideoDims(v);
                 if (coalescedSeek.flush(v)) return;
                 syncLiveTimeUi(v.currentTime);
                 if (!isScrubbingRef.current && !isPlayingRef.current) {

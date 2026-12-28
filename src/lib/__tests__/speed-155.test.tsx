@@ -296,6 +296,10 @@ describe("SPEED-155 4-App Audit Convergence", () => {
     // Mount App in Light Mode on /lab and verify root surface + theme-color meta lock to #030303,
     // then restore cleanly to #FAFAFA when navigating back to /
     const { default: App } = await import("../../App");
+    await Promise.all([
+      import("../../components/views/ASRVideoLabView"),
+      import("../../components/views/NotFoundView"),
+    ]);
     const prevPrefs = localStorage.getItem("asr_user_prefs_v1");
     localStorage.setItem("asr_user_prefs_v1", JSON.stringify({ theme: "light" }));
     let themeMeta = document.getElementById("asr-theme-color");
@@ -319,6 +323,7 @@ describe("SPEED-155 4-App Audit Convergence", () => {
             <App />
           </MemoryRouter>,
         );
+        await new Promise((resolve) => setTimeout(resolve, 25));
       });
 
       expect(document.documentElement.classList.contains("dark")).toBe(true);
@@ -337,6 +342,7 @@ describe("SPEED-155 4-App Audit Convergence", () => {
             <App />
           </MemoryRouter>,
         );
+        await new Promise((resolve) => setTimeout(resolve, 25));
       });
 
       expect(document.documentElement.classList.contains("dark")).toBe(false);

@@ -10,6 +10,7 @@ export interface ExtractedVideoMetadata {
   rawFps?: number;
   width?: number;
   height?: number;
+  rotationDeg?: 0 | 90 | 180 | 270;
   durationSec?: number;
 }
 
@@ -371,13 +372,17 @@ function resolveMetaChildrenAndKeys(
 
 interface ActiveTrackTimingCtx {
   isVideoTrack: boolean;
+  isEnabled: boolean;
   timescale: number;
   mdhdDuration: number;
   stszSampleCount: number;
   totalSamples: number;
   totalDeltaTicks: number;
-  displayWidth: number;
-  displayHeight: number;
+  tkhdWidth: number;
+  tkhdHeight: number;
+  stsdWidth: number;
+  stsdHeight: number;
+  trackRotationDeg: 0 | 90 | 180 | 270;
 }
 
 const CONTAINER_ATOMS = new Set([
@@ -393,29 +398,77 @@ const CONTAINER_ATOMS = new Set([
 
 const MAX_SCANNED_ATOMS = 4096;
 
-function isIsoMatrixRotated90Or270(
+function extractIsoMatrixRotationDeg(
   view: DataView,
   matrixOffset: number,
   bodyEnd: number,
-): boolean {
-  if (matrixOffset + 36 > bodyEnd) return false;
-  const matA = view.getInt32(matrixOffset, false);
-  const matB = view.getInt32(matrixOffset + 4, false);
-  const matC = view.getInt32(matrixOffset + 12, false);
-  const matD = view.getInt32(matrixOffset + 16, false);
-  return (
-    Math.abs(matA) < 4096 &&
-    Math.abs(matD) < 4096 &&
-    Math.abs(matB) > 16384 &&
-    Math.abs(matC) > 16384
-  );
+): 0 | 90 | 180 | 270 {
+  if (matrixOffset + 36 > bodyEnd) return 0;
+  const a = view.getInt32(matrixOffset, false) / 65536;
+  const b = view.getInt32(matrixOffset + 4, false) / 65536;
+  const c = view.getInt32(matrixOffset + 12, false) / 65536;
+  const d = view.getInt32(matrixOffset + 16, false) / 65536;
+  if (!Number.isFinite(a) || !Number.isFinite(b) || (Math.abs(a) < 1e-6 && Math.abs(b) < 1e-6)) {
+    return 0;
+  }
+  const det = a * d - b * c;
+  const effA = det < 0 ? -a : a;
+  const deg = (Math.atan2(b, effA) * 180) / Math.PI;
+  const snapped = ((Math.round(deg / 90) * 90) % 360 + 360) % 360;
+  return snapped === 90 || snapped === 180 || snapped === 270 ? snapped : 0;
+}
+
+function parseVisualSampleEntryDimensions(
+  view: DataView,
+  bodyStart: number,
+  bodyEnd: number,
+): { width: number; height: number } | null {
+  // stsd FullBox: 4B version/flags + 4B entry_count, followed by SampleEntry box(es)
+  if (bodyStart + 16 > bodyEnd) return null;
+  const entryCount = view.getUint32(bodyStart + 4, false);
+  if (entryCount < 1) return null;
+  const entryStart = bodyStart + 8;
+  const entrySize = view.getUint32(entryStart, false);
+  if (entrySize < 86 || entryStart + 40 > bodyEnd) return null;
+  const entryEnd = Math.min(bodyEnd, entryStart + entrySize);
+  // VisualSampleEntry body starts at entryStart + 8; coded width/height sit at +24 and +26 (entryStart + 32 / +34)
+  const codedW = view.getUint16(entryStart + 32, false);
+  const codedH = view.getUint16(entryStart + 34, false);
+  if (!(codedW > 0 && codedH > 0 && codedW <= 16384 && codedH <= 16384)) {
+    return null;
+  }
+  let squareW = codedW;
+  let squareH = codedH;
+  // Scan optional child boxes inside VisualSampleEntry (starting after 78-byte VisualSampleEntry header) for `pasp`
+  let childPos = entryStart + 86;
+  let guard = 0;
+  while (childPos + 8 <= entryEnd && guard < 32) {
+    guard++;
+    const cSize = view.getUint32(childPos, false);
+    if (cSize < 8 || childPos + cSize > entryEnd) break;
+    const cType = readFourCC(view, childPos + 4);
+    if (cType === "pasp" && childPos + 16 <= entryEnd) {
+      const hSpacing = view.getUint32(childPos + 8, false);
+      const vSpacing = view.getUint32(childPos + 12, false);
+      if (hSpacing > 0 && vSpacing > 0 && hSpacing !== vSpacing) {
+        if (hSpacing > vSpacing) {
+          squareW = Math.round((codedW * hSpacing) / vSpacing);
+        } else {
+          squareH = Math.round((codedH * vSpacing) / hSpacing);
+        }
+      }
+      break;
+    }
+    childPos += cSize;
+  }
+  return { width: squareW, height: squareH };
 }
 
 /**
  * Safely scans a bounded MP4/MOV buffer for:
  * - `mvhd` creation_time -> local YYYY-MM-DD recordedDate (+ movie-level rotation matrix)
  * - QuickTime `©xyz` / 3GPP `loci` / `meta -> keys -> ilst` (UTF-8 & UTF-16) -> GPS coords
- * - Video `trak` (`tkhd` display dimensions/rotation + `mdhd` duration/timescale + `stsz`/`stts`) -> native FPS & aspect
+ * - Video `trak` (`stsd`/`tkhd` display dimensions/rotation + `mdhd` duration/timescale + `stsz`/`stts`) -> native FPS & aspect
  */
 export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMetadata {
   const view = new DataView(buffer);
@@ -424,7 +477,9 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
   const maxAllowedMs = Date.now() + 24 * 60 * 60 * 1000;
   let scannedAtoms = 0;
   let bestVideoSampleCount = 0;
-  let movieRotated90or270 = false;
+  let bestVideoEnabled = false;
+  let bestVideoPixelArea = 0;
+  let movieRotationDeg: 0 | 90 | 180 | 270 = 0;
 
   const walk = (
     start: number,
@@ -484,8 +539,9 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
           }
         }
         const mvhdMatrixOffset = version === 1 ? bodyStart + 48 : bodyStart + 36;
-        if (isIsoMatrixRotated90Or270(view, mvhdMatrixOffset, bodyEnd)) {
-          movieRotated90or270 = true;
+        const mRot = extractIsoMatrixRotationDeg(view, mvhdMatrixOffset, bodyEnd);
+        if (mRot !== 0) {
+          movieRotationDeg = mRot;
         }
       } else if (type === "keys" && parentType === "meta") {
         const parsedKeys = parseQuickTimeKeysBox(view, bytes, bodyStart, bodyEnd);
@@ -531,28 +587,46 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
         }
       } else if (type === "tkhd" && trackCtx && bodyStart + 84 <= bodyEnd) {
         const version = view.getUint8(bodyStart);
+        const flags24 =
+          (view.getUint8(bodyStart + 1) << 16) |
+          (view.getUint8(bodyStart + 2) << 8) |
+          view.getUint8(bodyStart + 3);
+        // Treat explicit flags=0 as disabled only when another enabled video track exists;
+        // synthetic minimal boxes often leave flags=0, whereas real enabled MP4/MOV tracks set bit 0 (0x01).
+        trackCtx.isEnabled = (flags24 & 1) !== 0;
         // ISO/IEC 14496-12 TrackHeaderBox: 36-byte transformation matrix starts at byte 40 (v0) or 52 (v1),
         // immediately followed by 16.16 fixed-point width & height at byte 76 (v0) or 88 (v1).
         const matrixOffset = version === 1 ? bodyStart + 52 : bodyStart + 40;
         const dimOffset = version === 1 ? bodyStart + 88 : bodyStart + 76;
-        if (dimOffset + 8 <= bodyEnd && matrixOffset + 36 <= bodyEnd) {
+        if (matrixOffset + 36 <= bodyEnd) {
+          trackCtx.trackRotationDeg = extractIsoMatrixRotationDeg(
+            view,
+            matrixOffset,
+            bodyEnd,
+          );
+        }
+        if (dimOffset + 8 <= bodyEnd) {
           const rawW = view.getUint32(dimOffset, false) / 65536;
           const rawH = view.getUint32(dimOffset + 4, false) / 65536;
           if (rawW > 0 && rawH > 0 && rawW <= 16384 && rawH <= 16384) {
-            const trackRotated = isIsoMatrixRotated90Or270(
-              view,
-              matrixOffset,
-              bodyEnd,
-            );
-            const isRotated90or270 = trackRotated !== movieRotated90or270;
-            trackCtx.displayWidth = Math.round(isRotated90or270 ? rawH : rawW);
-            trackCtx.displayHeight = Math.round(isRotated90or270 ? rawW : rawH);
+            trackCtx.tkhdWidth = Math.round(rawW);
+            trackCtx.tkhdHeight = Math.round(rawH);
           }
         }
       } else if (type === "hdlr" && trackCtx && bodyStart + 12 <= bodyEnd) {
         const handlerType = readFourCC(view, bodyStart + 8);
         if (handlerType === "vide") {
           trackCtx.isVideoTrack = true;
+        }
+      } else if (type === "stsd" && trackCtx && trackCtx.isVideoTrack) {
+        const codedDims = parseVisualSampleEntryDimensions(
+          view,
+          bodyStart,
+          bodyEnd,
+        );
+        if (codedDims) {
+          trackCtx.stsdWidth = codedDims.width;
+          trackCtx.stsdHeight = codedDims.height;
         }
       } else if (type === "stsz" && trackCtx && bodyStart + 12 <= bodyEnd) {
         const sampleCount = view.getUint32(bodyStart + 8, false);
@@ -595,13 +669,17 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
         if (type === "trak") {
           const nextTrackCtx: ActiveTrackTimingCtx = {
             isVideoTrack: false,
+            isEnabled: false,
             timescale: 0,
             mdhdDuration: 0,
             stszSampleCount: 0,
             totalSamples: 0,
             totalDeltaTicks: 0,
-            displayWidth: 0,
-            displayHeight: 0,
+            tkhdWidth: 0,
+            tkhdHeight: 0,
+            stsdWidth: 0,
+            stsdHeight: 0,
+            trackRotationDeg: 0,
           };
           walk(
             bodyStart,
@@ -639,18 +717,60 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
             const durationSec =
               durationTicks > 0 ? durationTicks / nextTrackCtx.timescale : 0;
             const snapped = rawFps > 0 ? snapDetectedVideoFps(rawFps) : undefined;
-            if (effectiveSamples >= bestVideoSampleCount) {
-              if (snapped) {
+
+            // Prefer `stsd` VisualSampleEntry coded dimensions over `tkhd` presentation hints so
+            // QuickTime .MOV files with pre-rotated tkhd width/height + 90-deg matrix are never double-swapped.
+            const baseW =
+              nextTrackCtx.stsdWidth > 0 && nextTrackCtx.stsdHeight > 0
+                ? nextTrackCtx.stsdWidth
+                : nextTrackCtx.tkhdWidth;
+            const baseH =
+              nextTrackCtx.stsdWidth > 0 && nextTrackCtx.stsdHeight > 0
+                ? nextTrackCtx.stsdHeight
+                : nextTrackCtx.tkhdHeight;
+            const composedRot = (((nextTrackCtx.trackRotationDeg +
+              movieRotationDeg) %
+              360) +
+              360) %
+              360;
+            const rotationDeg: 0 | 90 | 180 | 270 =
+              composedRot === 90 || composedRot === 180 || composedRot === 270
+                ? composedRot
+                : 0;
+            const isRotated90or270 = rotationDeg === 90 || rotationDeg === 270;
+            const displayW = isRotated90or270 ? baseH : baseW;
+            const displayH = isRotated90or270 ? baseW : baseH;
+            const pixelArea = displayW > 0 && displayH > 0 ? displayW * displayH : 0;
+
+            const isFirstCandidate = bestVideoSampleCount === 0 && bestVideoPixelArea === 0;
+            const beatsEnabledState = nextTrackCtx.isEnabled && !bestVideoEnabled;
+            const sameEnabledState = nextTrackCtx.isEnabled === bestVideoEnabled;
+            const beatsSamples =
+              sameEnabledState && effectiveSamples > bestVideoSampleCount;
+            const beatsTieByResolution =
+              sameEnabledState &&
+              effectiveSamples === bestVideoSampleCount &&
+              pixelArea > bestVideoPixelArea;
+
+            if (
+              isFirstCandidate ||
+              beatsEnabledState ||
+              beatsSamples ||
+              beatsTieByResolution
+            ) {
+              bestVideoEnabled = nextTrackCtx.isEnabled;
+              bestVideoPixelArea = Math.max(bestVideoPixelArea, pixelArea);
+              if (effectiveSamples > 0) {
                 bestVideoSampleCount = effectiveSamples;
+              }
+              if (snapped) {
                 result.fps = snapped;
                 result.rawFps = Number(rawFps.toFixed(3));
               }
-              if (
-                nextTrackCtx.displayWidth > 0 &&
-                nextTrackCtx.displayHeight > 0
-              ) {
-                result.width = nextTrackCtx.displayWidth;
-                result.height = nextTrackCtx.displayHeight;
+              if (displayW > 0 && displayH > 0) {
+                result.width = displayW;
+                result.height = displayH;
+                result.rotationDeg = rotationDeg;
               }
               if (durationSec > 0 && Number.isFinite(durationSec)) {
                 result.durationSec = durationSec;
@@ -847,6 +967,9 @@ export async function extractVideoFileMetadata(
       merged.width = headMeta.width;
       merged.height = headMeta.height;
     }
+    if (headMeta.rotationDeg !== undefined) {
+      merged.rotationDeg = headMeta.rotationDeg;
+    }
     if (headMeta.durationSec) merged.durationSec = headMeta.durationSec;
 
     if (
@@ -877,6 +1000,9 @@ export async function extractVideoFileMetadata(
       if (!merged.width && tailMeta.width && tailMeta.height) {
         merged.width = tailMeta.width;
         merged.height = tailMeta.height;
+      }
+      if (merged.rotationDeg === undefined && tailMeta.rotationDeg !== undefined) {
+        merged.rotationDeg = tailMeta.rotationDeg;
       }
       if (!merged.durationSec && tailMeta.durationSec) {
         merged.durationSec = tailMeta.durationSec;

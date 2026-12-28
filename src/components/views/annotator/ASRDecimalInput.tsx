@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { cn } from "../../../lib/asr-utils";
 
 export interface DecimalInputProps {
@@ -9,6 +9,7 @@ export interface DecimalInputProps {
   onBeforeCommit?: () => void;
   className?: string;
   ariaLabel?: string;
+  autoFocus?: boolean;
 }
 
 export const ASRDecimalInput = ({
@@ -19,9 +20,11 @@ export const ASRDecimalInput = ({
   onBeforeCommit,
   className,
   ariaLabel,
+  autoFocus,
 }: DecimalInputProps) => {
   const [localVal, setLocalVal] = useState(value.toFixed(2));
   const [isFocused, setIsFocused] = useState(false);
+  const skipNextBlurCommitRef = useRef(false);
 
   useEffect(() => {
     if (!isFocused) {
@@ -47,6 +50,10 @@ export const ASRDecimalInput = ({
 
   const handleBlur = () => {
     setIsFocused(false);
+    if (skipNextBlurCommitRef.current) {
+      skipNextBlurCommitRef.current = false;
+      return;
+    }
     commitValue();
   };
 
@@ -56,6 +63,7 @@ export const ASRDecimalInput = ({
       e.currentTarget.blur();
     } else if (e.key === "Escape") {
       e.preventDefault();
+      skipNextBlurCommitRef.current = true;
       setLocalVal(value.toFixed(2));
       setIsFocused(false);
       e.currentTarget.blur();
@@ -67,9 +75,13 @@ export const ASRDecimalInput = ({
       type="text"
       inputMode="decimal"
       aria-label={ariaLabel}
+      autoFocus={autoFocus}
       value={localVal}
       onChange={(e) => setLocalVal(e.target.value)}
-      onFocus={() => setIsFocused(true)}
+      onFocus={() => {
+        skipNextBlurCommitRef.current = false;
+        setIsFocused(true);
+      }}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
       className={cn("text-base font-mono tabular-nums", className)}

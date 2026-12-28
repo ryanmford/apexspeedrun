@@ -27,12 +27,15 @@ export interface StreamingMp4MuxerSession extends Mp4ChunkMuxerLike {
   readonly mode: "opfs-stream" | "reserved-memory";
   readonly expectedVideoChunks: number;
   readonly expectedAudioChunks: number | undefined;
+  /** Backpressures encoding when >= 2 x 4 MiB OPFS disk chunks are in flight, capping RAM under slow mobile flash I/O */
+  waitForDrain: () => Promise<void>;
   finalizeToBlob: () => Promise<Blob>;
   abortCleanup: () => Promise<void>;
 }
 
 const OPFS_EXPORT_CACHE_DIR = "asr-mp4-export-cache";
 const MAX_RETAINED_OPFS_EXPORTS = 2;
+const MAX_IN_FLIGHT_OPFS_CHUNKS = 2;
 let hasSweptPreviousSessionOpfs = false;
 const activeSessionOpfsFiles: string[] = [];
 
@@ -158,6 +161,7 @@ export async function createStreamingMp4Muxer(
   const opfs = await openOpfsExportWritable();
   if (opfs) {
     let writeChain: Promise<void> = Promise.resolve();
+    let pendingWrites = 0;
     let writeError: Error | null = null;
     let closed = false;
 
@@ -166,6 +170,7 @@ export async function createStreamingMp4Muxer(
       chunkSize: 4 * 1024 * 1024,
       onData: (data, position) => {
         if (closed || writeError) return;
+        pendingWrites++;
         const payload = data.slice();
         writeChain = writeChain
           .then(() =>
@@ -180,6 +185,9 @@ export async function createStreamingMp4Muxer(
               writeError =
                 err instanceof Error ? err : new Error(String(err));
             }
+          })
+          .finally(() => {
+            pendingWrites = Math.max(0, pendingWrites - 1);
           });
       },
     });
@@ -224,6 +232,13 @@ export async function createStreamingMp4Muxer(
       addAudioChunk: (chunk, meta) => {
         if (writeError) throw writeError;
         muxer.addAudioChunk(chunk, meta);
+      },
+      waitForDrain: async () => {
+        if (writeError) throw writeError;
+        if (pendingWrites >= MAX_IN_FLIGHT_OPFS_CHUNKS) {
+          await writeChain;
+          if (writeError) throw writeError;
+        }
       },
       finalizeToBlob: async () => {
         try {
@@ -273,6 +288,7 @@ export async function createStreamingMp4Muxer(
     expectedAudioChunks: fastStartBounds.expectedAudioChunks,
     addVideoChunk: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
     addAudioChunk: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+    waitForDrain: async () => {},
     finalizeToBlob: async () => {
       muxer.finalize();
       return new Blob([memTarget.buffer], { type: "video/mp4" });

@@ -37,6 +37,7 @@ import {
   isWebCodecsMp4Supported,
   type Mp4ExportProgress,
   type Mp4ExportResult,
+  type ProbedVideoMeta,
   probeVideoFile,
 } from "../../../lib/annotator-export";
 import {
@@ -71,6 +72,7 @@ import {
   hibernateHtmlVideoDecoders,
   isConstrainedMobileVideoDevice,
   isMobilePhoneVideoDevice,
+  isVideoHibernationRestoring,
   loadCompareBorderPx,
   loadVideoLabExportPrefs,
   OFFSCREEN_DECODER_VIDEO_CLASS,
@@ -78,6 +80,7 @@ import {
   planCompareTemplateSwitch,
   primeVideoFirstFrame,
   renderVideoLabAttributionWatermark,
+  resolveDisplayVideoDimensions,
   saveCompareBorderPx,
   saveVideoLabExportPrefs,
   shouldAutoSwitchCompareToRace,
@@ -169,6 +172,12 @@ export function ASRCompareTool({
   const slotFileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const multiFileInputRef = useRef<HTMLInputElement>(null);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([
+    null,
+    null,
+    null,
+    null,
+  ]);
+  const slotProbedMetaRef = useRef<(ProbedVideoMeta | null)[]>([
     null,
     null,
     null,
@@ -566,6 +575,12 @@ export function ASRCompareTool({
         ];
         const nextSeekMs: number[] = [0, 0, 0, 0];
         const nextPlayFlight: boolean[] = [false, false, false, false];
+        const nextProbedMeta: (ProbedVideoMeta | null)[] = [
+          null,
+          null,
+          null,
+          null,
+        ];
 
         for (let newIdx = 0; newIdx < 4; newIdx++) {
           const origIdx = plan.slotOrder[newIdx];
@@ -573,12 +588,14 @@ export function ASRCompareTool({
           nextCache[newIdx] = cellFrameCacheRef.current[origIdx] ?? null;
           nextSeekMs[newIdx] = lastSeekWallMsRef.current[origIdx] ?? 0;
           nextPlayFlight[newIdx] = playInFlightRef.current[origIdx] ?? false;
+          nextProbedMeta[newIdx] = slotProbedMetaRef.current[origIdx] ?? null;
         }
         hasDecodedSlotRef.current = nextDecoded;
         cellFrameCacheRef.current = nextCache;
         cacheNeedsRefreshRef.current = [true, true, true, true];
         lastSeekWallMsRef.current = nextSeekMs;
         playInFlightRef.current = nextPlayFlight;
+        slotProbedMetaRef.current = nextProbedMeta;
 
         setSlotErrors((prevErrs) =>
           plan.slotOrder.map((origIdx) => prevErrs[origIdx] ?? null),
@@ -844,20 +861,24 @@ export function ASRCompareTool({
       setIsPlaying(false);
       setExportResult(null);
 
+      slotProbedMetaRef.current[index] = null;
       void probeVideoFile(file).then((meta) => {
         if (!meta) return;
+        if (slotsRef.current[index]?.file !== file) return;
+        slotProbedMetaRef.current[index] = meta;
         const liveVid = videoRefs.current[index];
-        const decodedW =
-          liveVid && liveVid.videoWidth > 0 ? liveVid.videoWidth : 0;
-        const decodedH =
-          liveVid && liveVid.videoHeight > 0 ? liveVid.videoHeight : 0;
+        const liveDims =
+          liveVid && liveVid.videoWidth > 0 && liveVid.videoHeight > 0
+            ? { width: liveVid.videoWidth, height: liveVid.videoHeight }
+            : null;
+        const resolved = resolveDisplayVideoDimensions(liveDims, meta);
         setSlots((prev) =>
           prev.map((slot, i) =>
             i === index && slot.file === file
               ? {
                   ...slot,
-                  width: decodedW || meta.width || slot.width,
-                  height: decodedH || meta.height || slot.height,
+                  width: resolved.width || slot.width,
+                  height: resolved.height || slot.height,
                   fps: meta.snappedFps,
                   durationSec:
                     meta.durationSec > 0 ? meta.durationSec : slot.durationSec,
@@ -865,6 +886,14 @@ export function ASRCompareTool({
               : slot,
           ),
         );
+        if (
+          index === 0 &&
+          !userPickedLayoutRef.current &&
+          slotCountRef.current === 2 &&
+          resolved.height > resolved.width
+        ) {
+          setLayout("2-side");
+        }
       });
     },
     [],
@@ -999,6 +1028,12 @@ export function ASRCompareTool({
       const nextCache: (HTMLCanvasElement | null)[] = [null, null, null, null];
       const nextSeekMs: number[] = [0, 0, 0, 0];
       const nextPlayFlight: boolean[] = [false, false, false, false];
+      const nextProbedMeta: (ProbedVideoMeta | null)[] = [
+        null,
+        null,
+        null,
+        null,
+      ];
 
       for (let newIdx = 0; newIdx < 4; newIdx++) {
         const origIdx = plan.slotOrder[newIdx];
@@ -1007,6 +1042,7 @@ export function ASRCompareTool({
           nextCache[newIdx] = cellFrameCacheRef.current[origIdx] ?? null;
           nextSeekMs[newIdx] = lastSeekWallMsRef.current[origIdx] ?? 0;
           nextPlayFlight[newIdx] = playInFlightRef.current[origIdx] ?? false;
+          nextProbedMeta[newIdx] = slotProbedMetaRef.current[origIdx] ?? null;
         }
       }
       hasDecodedSlotRef.current = nextDecoded;
@@ -1014,6 +1050,7 @@ export function ASRCompareTool({
       cacheNeedsRefreshRef.current = [true, true, true, true];
       lastSeekWallMsRef.current = nextSeekMs;
       playInFlightRef.current = nextPlayFlight;
+      slotProbedMetaRef.current = nextProbedMeta;
 
       setSlotErrors((prevErrs) =>
         plan.slotOrder.map((origIdx) =>
@@ -1105,6 +1142,37 @@ export function ASRCompareTool({
     });
     onConsumePromotedClip?.();
   }, [promotedClip, slotCount, loadFileIntoSlot, onConsumePromotedClip]);
+
+  // Listen to native non-bubbling HTMLVideoElement "resize" events so delayed iOS WebKit presentationSize updates sync immediately
+  const slotUrlsSig = slots.map((s) => s.videoUrl || "").join("|");
+  useEffect(() => {
+    const cleanups: (() => void)[] = [];
+    for (let idx = 0; idx < slotCount; idx++) {
+      const v = videoRefs.current[idx];
+      if (!v) continue;
+      const onResize = () => {
+        if (!(v.videoWidth > 0 && v.videoHeight > 0)) return;
+        const resolved = resolveDisplayVideoDimensions(
+          { width: v.videoWidth, height: v.videoHeight },
+          slotProbedMetaRef.current[idx],
+        );
+        if (!(resolved.width > 0 && resolved.height > 0)) return;
+        setSlots((prev) =>
+          prev.map((s, sIdx) =>
+            sIdx === idx &&
+            (s.width !== resolved.width || s.height !== resolved.height)
+              ? { ...s, width: resolved.width, height: resolved.height }
+              : s,
+          ),
+        );
+      };
+      v.addEventListener("resize", onResize);
+      cleanups.push(() => v.removeEventListener("resize", onResize));
+    }
+    return () => {
+      for (const fn of cleanups) fn();
+    };
+  }, [slotUrlsSig, slotCount]);
 
   // Deterministically release all hardware video decoders, offscreen frame caches, and ObjectURLs on unmount
   useEffect(() => {
@@ -2243,8 +2311,17 @@ export function ASRCompareTool({
     const cell = previewCells[activeSlotIdx];
     const vEl = videoRefs.current[activeSlotIdx];
     if (!activeSlot || !cell) return 1;
-    const srcW = Math.max(1, vEl?.videoWidth || activeSlot.width);
-    const srcH = Math.max(1, vEl?.videoHeight || activeSlot.height);
+    const resolved = resolveDisplayVideoDimensions(
+      vEl && vEl.videoWidth > 0 && vEl.videoHeight > 0
+        ? { width: vEl.videoWidth, height: vEl.videoHeight }
+        : null,
+      slotProbedMetaRef.current[activeSlotIdx] ??
+        (activeSlot.width > 0 && activeSlot.height > 0
+          ? { width: activeSlot.width, height: activeSlot.height }
+          : null),
+    );
+    const srcW = Math.max(1, resolved.width || activeSlot.width);
+    const srcH = Math.max(1, resolved.height || activeSlot.height);
     const containScale = Math.min(cell.width / srcW, cell.height / srcH);
     const coverScale = Math.max(cell.width / srcW, cell.height / srcH);
     if (coverScale <= 0) return 1;
@@ -2532,8 +2609,17 @@ export function ASRCompareTool({
     const vEl = videoRefs.current[drag.slotIdx];
     if (!slot || !cell) return;
 
-    const srcW = vEl?.videoWidth || slot.width;
-    const srcH = vEl?.videoHeight || slot.height;
+    const resolved = resolveDisplayVideoDimensions(
+      vEl && vEl.videoWidth > 0 && vEl.videoHeight > 0
+        ? { width: vEl.videoWidth, height: vEl.videoHeight }
+        : null,
+      slotProbedMetaRef.current[drag.slotIdx] ??
+        (slot.width > 0 && slot.height > 0
+          ? { width: slot.width, height: slot.height }
+          : null),
+    );
+    const srcW = resolved.width || slot.width;
+    const srcH = resolved.height || slot.height;
     const { overflowX, overflowY } = computeCoverDrawPlacement(
       srcW,
       srcH,
@@ -3419,14 +3505,18 @@ export function ASRCompareTool({
                       setSlotErrors((prev) =>
                         prev.map((err, eIdx) => (eIdx === idx ? null : err)),
                       );
+                      const resolved = resolveDisplayVideoDimensions(
+                        { width: v.videoWidth, height: v.videoHeight },
+                        slotProbedMetaRef.current[idx],
+                      );
                       setSlots((prev) =>
                         prev.map((s, sIdx) =>
                           sIdx === idx
                             ? {
                                 ...s,
                                 durationSec: dur > 0 ? dur : s.durationSec,
-                                width: v.videoWidth || s.width,
-                                height: v.videoHeight || s.height,
+                                width: resolved.width || s.width,
+                                height: resolved.height || s.height,
                               }
                             : s,
                         ),
@@ -3436,15 +3526,33 @@ export function ASRCompareTool({
                         idx === 0 &&
                         !userPickedLayoutRef.current &&
                         slotCountRef.current === 2 &&
-                        v.videoHeight > v.videoWidth
+                        resolved.height > resolved.width
                       ) {
                         setLayout("2-side");
                       }
                       cacheNeedsRefreshRef.current[idx] = true;
-                      primeVideoFirstFrame(v, slot.syncSec, dur);
+                      if (!isVideoHibernationRestoring(v)) {
+                        primeVideoFirstFrame(v, slot.syncSec, dur);
+                      }
                       renderCompositeStage();
                     }}
-                    onLoadedData={() => {
+                    onLoadedData={(e) => {
+                      const v = e.currentTarget;
+                      if (v.videoWidth > 0 && v.videoHeight > 0) {
+                        const resolved = resolveDisplayVideoDimensions(
+                          { width: v.videoWidth, height: v.videoHeight },
+                          slotProbedMetaRef.current[idx],
+                        );
+                        setSlots((prev) =>
+                          prev.map((s, sIdx) =>
+                            sIdx === idx &&
+                            (s.width !== resolved.width ||
+                              s.height !== resolved.height)
+                              ? { ...s, width: resolved.width, height: resolved.height }
+                              : s,
+                          ),
+                        );
+                      }
                       hasDecodedSlotRef.current[idx] = true;
                       cacheNeedsRefreshRef.current[idx] = false;
                       renderCompositeStage();

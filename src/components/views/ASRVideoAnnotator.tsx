@@ -48,8 +48,11 @@ import {
   type VideoLabSpeedRate,
   getRecommendedPreviewMaxEdge,
   isConstrainedMobileVideoDevice,
+  isVideoHibernationRestoring,
   primeVideoFirstFrame,
-  renderVideoLabAttributionWatermark, triggerVideoLabTactileTick,
+  renderVideoLabAttributionWatermark,
+  resolveDisplayVideoDimensions,
+  triggerVideoLabTactileTick,
   useCoalescedVideoSeek,
   validateLocalVideoFile,
 } from "../../lib/video-lab-shared";
@@ -281,8 +284,6 @@ export function ASRVideoAnnotator(props: {
   const [exportQuality, setExportQuality] =
     useState<ExportQualityPreset>("master");
 
-
-
   // Build admin course picker list sorted with courses missing demoVideo first
   const courseOptions = useMemo(() => {
     const entries = Object.values(cMet || {});
@@ -383,8 +384,10 @@ export function ASRVideoAnnotator(props: {
     [nearbyKeyframe, selectedShapeId],
   );
 
-  const sourceWidth = videoDims?.width ?? sourceMeta?.width ?? 0;
-  const sourceHeight = videoDims?.height ?? sourceMeta?.height ?? 0;
+  const { width: sourceWidth, height: sourceHeight } = useMemo(
+    () => resolveDisplayVideoDimensions(videoDims, sourceMeta),
+    [videoDims, sourceMeta],
+  );
   const isPortraitVideo = sourceHeight > sourceWidth && sourceWidth > 0;
   const sourceResTag =
     sourceWidth > 0 && sourceHeight > 0
@@ -459,24 +462,15 @@ export function ASRVideoAnnotator(props: {
   const captureKeyframeThumbnail = useCallback((kfId: string) => {
     const video = videoRef.current;
     const srcCanvas = canvasRef.current;
-    if (
-      !video ||
-      video.videoWidth === 0 ||
-      video.videoHeight === 0 ||
-      video.readyState < 2
-    ) {
-      return;
-    }
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0 || video.readyState < 2) return;
     try {
-      if (!thumbCanvasRef.current) {
-        thumbCanvasRef.current = document.createElement("canvas");
-      }
+      if (!thumbCanvasRef.current) thumbCanvasRef.current = document.createElement("canvas");
       const tc = thumbCanvasRef.current;
+      const disp = resolveDisplayVideoDimensions({ width: video.videoWidth, height: video.videoHeight }, sourceMeta);
+      const dispW = disp.width || video.videoWidth;
+      const dispH = disp.height || video.videoHeight;
       const tw = 128;
-      const th = Math.max(
-        48,
-        Math.round((video.videoHeight / video.videoWidth) * tw),
-      );
+      const th = Math.max(48, Math.round((dispH / dispW) * tw));
       if (tc.width !== tw || tc.height !== th) {
         tc.width = tw;
         tc.height = th;
@@ -484,15 +478,13 @@ export function ASRVideoAnnotator(props: {
       const tctx = tc.getContext("2d");
       if (!tctx) return;
       tctx.drawImage(video, 0, 0, tw, th);
-      if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
-        tctx.drawImage(srcCanvas, 0, 0, tw, th);
-      }
+      if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) tctx.drawImage(srcCanvas, 0, 0, tw, th);
       const url = tc.toDataURL("image/jpeg", 0.72);
       setThumbnails((prev) => (prev[kfId] === url ? prev : { ...prev, [kfId]: url }));
     } catch {
       // Ignore canvas taint/quota errors
     }
-  }, []);
+  }, [sourceMeta]);
 
   // Track Alt modifier for Restore-mask visual feedback
   useEffect(() => {
@@ -570,83 +562,44 @@ export function ASRVideoAnnotator(props: {
 
   const clearToast = useCallback(() => setToastMessage(null), []);
 
+  const preserveHydratedVerticalSafeRef = useRef<boolean>(false);
+  const handleHydrateExplicitVerticalSafe = useCallback((explicit: boolean) => {
+    preserveHydratedVerticalSafeRef.current = explicit;
+  }, []);
+
   const {
-    savedDraftAvailable,
-    applyHydratedProject,
-    showExportModal,
-    setShowExportModal,
-    exportIncludeAudio,
-    setExportIncludeAudio,
-    showMoreExportOptions,
-    setShowMoreExportOptions,
-    mp4Progress,
-    mp4Error,
-    setMp4Error,
-    mp4Result,
-    setMp4Result,
-    isExportingGuide,
-    isExportingCover,
-    webCodecsSupported,
-    exportTargetTag,
-    handleImportJsonFile,
-    handleRestoreDraft,
-    handleDismissDraft,
-    handleExportProjectJson,
-    handleCopyDraftLink,
-    handleStartMp4Export,
-    handleCancelMp4Export,
-    handleSetCourseFromAnnotator,
-    handleExportGuideSheet,
-    handleExportCoverPng,
-    handleExportSingleStill,
+    savedDraftAvailable, applyHydratedProject,
+    showExportModal, setShowExportModal,
+    exportIncludeAudio, setExportIncludeAudio,
+    showMoreExportOptions, setShowMoreExportOptions,
+    mp4Progress, mp4Error, setMp4Error, mp4Result, setMp4Result,
+    isExportingGuide, isExportingCover, webCodecsSupported, exportTargetTag,
+    handleImportJsonFile, handleRestoreDraft, handleDismissDraft,
+    handleExportProjectJson, handleCopyDraftLink,
+    handleStartMp4Export, handleCancelMp4Export, handleSetCourseFromAnnotator,
+    handleExportGuideSheet, handleExportCoverPng, handleExportSingleStill,
   } = useAnnotatorDraftAndExports({
-    videoRef,
-    videoSrc,
-    sourceFile,
-    videoFilename,
-    courseName,
-    setCourseName,
+    videoRef, videoSrc, sourceFile, sourceMeta, videoFilename,
+    courseName, setCourseName,
     initialCourseOverride: props.initialCourseOverride,
     draftQueryParam: searchParams.get("draft"),
-    fps,
-    setFps,
-    defaultFreezeDuration,
-    setDefaultFreezeDuration,
-    showHudOverlay,
-    setShowHudOverlay,
-    autoCaptions,
-    setAutoCaptions,
-    showLiveTimer,
-    setShowLiveTimer,
-    freezeSfx,
-    setFreezeSfx,
-    showWatermark,
-    setShowWatermark,
-    verticalSafeHud,
-    setVerticalSafeHud,
-    keyframes,
-    keyframesRef,
-    setKeyframes,
-    setSelectedKeyframeId,
-    trimStart,
-    setTrimStart,
-    trimEnd,
-    setTrimEnd,
+    fps, setFps,
+    defaultFreezeDuration, setDefaultFreezeDuration,
+    showHudOverlay, setShowHudOverlay,
+    autoCaptions, setAutoCaptions,
+    showLiveTimer, setShowLiveTimer,
+    freezeSfx, setFreezeSfx,
+    showWatermark, setShowWatermark,
+    verticalSafeHud, setVerticalSafeHud,
+    keyframes, keyframesRef, setKeyframes, setSelectedKeyframeId,
+    trimStart, setTrimStart, trimEnd, setTrimEnd,
     resolvedTrimStartSec: resolvedTrim.startSec,
-    isSourceAbove1080p,
-    sourceResTag,
+    isSourceAbove1080p, sourceResTag,
     checkpointCount: qa.checkpointCount,
-    isMuted,
-    setIsPlaying,
-    setShowNewVideoFramesPrompt,
-    exportMaxDim,
-    setExportMaxDim,
-    exportQuality,
-    setExportQuality,
-    clearFreezeTimer,
-    pushHistory,
-    showToast,
-    clearToast,
+    isMuted, setIsPlaying, setShowNewVideoFramesPrompt,
+    exportMaxDim, setExportMaxDim, exportQuality, setExportQuality,
+    clearFreezeTimer, pushHistory, showToast, clearToast,
+    onHydrateExplicitVerticalSafe: handleHydrateExplicitVerticalSafe,
   });
 
   useEffect(() => {
@@ -708,13 +661,26 @@ export function ASRVideoAnnotator(props: {
     };
   }, [coalescedSeek]);
 
-  // Keep video playback rate & mute synced (always muted while paused so iOS WebKit decodes frame 0)
+  // Keep video playback rate & mute synced + listen to native non-bubbling <video> resize events on iOS WebKit
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.playbackRate = playbackRate;
-      videoRef.current.muted = isMuted || !isPlaying;
-    }
+    const v = videoRef.current;
+    if (!v) return;
+    v.playbackRate = playbackRate;
+    v.muted = isMuted || !isPlaying;
   }, [playbackRate, isMuted, isPlaying, videoSrc]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !videoSrc) return;
+    const onResize = () => {
+      if (!(v.videoWidth > 0 && v.videoHeight > 0)) return;
+      const w = v.videoWidth;
+      const h = v.videoHeight;
+      setVideoDims((prev) => (prev && prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    v.addEventListener("resize", onResize);
+    return () => v.removeEventListener("resize", onResize);
+  }, [videoSrc]);
 
   const loadVideoFile = useCallback(
     (file: File) => {
@@ -765,9 +731,10 @@ export function ASRVideoAnnotator(props: {
         );
       } else {
         if (!hadPreviousVideo && keyframesRef.current.length > 0) {
-          // User pre-restored a draft or JSON before loading the video — keep trim & frames intact!
+          // User pre-restored a draft or JSON before loading the video — keep trim, verticalSafeHud & frames intact!
           setShowNewVideoFramesPrompt(false);
         } else {
+          preserveHydratedVerticalSafeRef.current = false;
           setTrimStart(0);
           setTrimEnd(null);
           if (hadPreviousVideo && keyframesRef.current.length > 0) {
@@ -793,9 +760,16 @@ export function ASRVideoAnnotator(props: {
         setSourceMeta(meta);
         if (!matchingDraft) {
           setFps(meta.snappedFps);
-          const liveVid = videoRef.current;
-          if (!liveVid || liveVid.videoWidth === 0 || liveVid.videoHeight === 0) {
-            setVerticalSafeHud(meta.height > meta.width);
+          if (!preserveHydratedVerticalSafeRef.current) {
+            const liveVid = videoRef.current;
+            const liveDims =
+              liveVid && liveVid.videoWidth > 0 && liveVid.videoHeight > 0
+                ? { width: liveVid.videoWidth, height: liveVid.videoHeight }
+                : null;
+            const resolved = resolveDisplayVideoDimensions(liveDims, meta);
+            if (resolved.width > 0 && resolved.height > 0) {
+              setVerticalSafeHud(resolved.height > resolved.width);
+            }
           }
         }
       });
@@ -858,8 +832,8 @@ export function ASRVideoAnnotator(props: {
       filename: videoFilename,
       meta: sourceMeta,
       durationSec: duration,
-      width: videoDims?.width ?? sourceMeta?.width ?? 1920,
-      height: videoDims?.height ?? sourceMeta?.height ?? 1080,
+      width: sourceWidth || 1920,
+      height: sourceHeight || 1080,
       fps,
       startSec: startKf ? startKf.time : referenceMarks.startSec,
       stopSec: stopKf ? stopKf.time : referenceMarks.stopSec,
@@ -873,14 +847,13 @@ export function ASRVideoAnnotator(props: {
     videoFilename,
     sourceMeta,
     duration,
-    videoDims,
+    sourceWidth,
+    sourceHeight,
     fps,
     keyframes,
     referenceMarks,
     courseName,
   ]);
-
-
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -936,12 +909,15 @@ export function ASRVideoAnnotator(props: {
     const maxEdge = isConstrainedMobileVideoDevice()
       ? 854
       : getRecommendedPreviewMaxEdge();
-    const scale = Math.min(
-      1,
-      maxEdge / Math.max(video.videoWidth, video.videoHeight),
+    const dispDims = resolveDisplayVideoDimensions(
+      { width: video.videoWidth, height: video.videoHeight },
+      sourceMeta,
     );
-    const targetW = Math.max(2, Math.round(video.videoWidth * scale));
-    const targetH = Math.max(2, Math.round(video.videoHeight * scale));
+    const dispW = dispDims.width || video.videoWidth;
+    const dispH = dispDims.height || video.videoHeight;
+    const scale = Math.min(1, maxEdge / Math.max(dispW, dispH));
+    const targetW = Math.max(2, Math.round(dispW * scale));
+    const targetH = Math.max(2, Math.round(dispH * scale));
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
@@ -1103,6 +1079,7 @@ export function ASRVideoAnnotator(props: {
     resolvedTrim.startSec,
     resolvedTrim.endSec,
     duration,
+    sourceMeta,
     clearFreezeTimer,
     syncScrubberDom,
   ]);
@@ -3232,9 +3209,16 @@ export function ASRVideoAnnotator(props: {
                       setVideoError(
                         "Your browser cannot decode this video codec (likely HEVC/H.265). Try Safari or convert to H.264 MP4.",
                       );
+                    } else if (isVideoHibernationRestoring(v)) {
+                      // Post-export decoder restore already restores exact currentTime — keep user verticalSafeHud & playhead intact
+                      renderFrame();
                     } else {
-                      setVideoDims({ width: v.videoWidth, height: v.videoHeight });
-                      setVerticalSafeHud(v.videoHeight > v.videoWidth);
+                      const nextDims = { width: v.videoWidth, height: v.videoHeight };
+                      setVideoDims(nextDims);
+                      if (!preserveHydratedVerticalSafeRef.current) {
+                        const resolved = resolveDisplayVideoDimensions(nextDims, sourceMeta);
+                        setVerticalSafeHud(resolved.height > resolved.width);
+                      }
                       const pendingSeek = pendingInitialSeekRef.current;
                       pendingInitialSeekRef.current = null;
                       const targetInitialTime =
@@ -3255,6 +3239,13 @@ export function ASRVideoAnnotator(props: {
                   onLoadedData={(e) => {
                     const v = e.currentTarget;
                     if (v.videoWidth > 0 && v.videoHeight > 0) {
+                      const w = v.videoWidth;
+                      const h = v.videoHeight;
+                      setVideoDims((prev) =>
+                        prev && prev.width === w && prev.height === h
+                          ? prev
+                          : { width: w, height: h },
+                      );
                       setVideoError(null);
                       renderFrame();
                     }
