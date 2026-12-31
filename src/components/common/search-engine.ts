@@ -182,13 +182,18 @@ export function filterAndRankSearchSetters(
   const matchesPrefix = createSingleCharPrefixMatcher(normalizedQuery);
   return settersList
     .filter((s) => {
-      if (isSingleChar) return matchesPrefix(s.name);
-      const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
+      if (isSingleChar) return matchesPrefix(s.name, s.igHandle);
+      const baseKey =
+        s.searchKey || normalizeForSearch(`${s.name} ${s.location || ""}`);
+      const igKey = s.igHandle ? normalizeForSearch(s.igHandle) : "";
+      const key = igKey ? `${baseKey} ${igKey}` : baseKey;
       return searchTerms.every((term) => key.includes(term));
     })
     .sort((a, b) => {
-      const ra = rankSearchMatch(normalizedQuery, a.name, a.location);
-      const rb = rankSearchMatch(normalizedQuery, b.name, b.location);
+      const altA = [a.igHandle, a.location].filter(Boolean).join(" ");
+      const altB = [b.igHandle, b.location].filter(Boolean).join(" ");
+      const ra = rankSearchMatch(normalizedQuery, a.name, altA);
+      const rb = rankSearchMatch(normalizedQuery, b.name, altB);
       if (rb !== ra) return rb - ra;
       return Number(b.impact || 0) - Number(a.impact || 0);
     });

@@ -26,6 +26,7 @@ import {
   getOrCompressEntity,
   getSsrHtmlCacheStats,
   gzipAsync,
+  recordEntityDetailNotFound,
   sendCompressedPayload,
 } from "../compression.ts";
 
@@ -156,6 +157,7 @@ export function registerDataRoutes(
         Promise.resolve(getSnapshotHealth()),
       ]);
       if (!detail) {
+        recordEntityDetailNotFound();
         return res.status(404).json({ error: "Player not found" });
       }
       const snapTag = (health.etag || "v1").replace(/"/g, "");
@@ -198,6 +200,7 @@ export function registerDataRoutes(
         Promise.resolve(getSnapshotHealth()),
       ]);
       if (!detail) {
+        recordEntityDetailNotFound();
         return res.status(404).json({ error: "Course not found" });
       }
       const snapTag = (health.etag || "v1").replace(/"/g, "");

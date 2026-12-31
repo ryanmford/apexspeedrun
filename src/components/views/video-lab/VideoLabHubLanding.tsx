@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, CircleHelp, X } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import {
   type AnnotatorProjectV2,
@@ -277,6 +277,7 @@ export interface VideoLabHubLandingProps {
     clip: VideoLabSharedClip,
   ) => void;
   onClearSessionClip?: () => void;
+  onOpenGuide?: () => void;
 }
 
 export function VideoLabHubLanding({
@@ -286,6 +287,7 @@ export function VideoLabHubLanding({
   onQuickLoadCheckpointFile,
   sessionClip,
   onClearSessionClip,
+  onOpenGuide,
 }: VideoLabHubLandingProps) {
   const [dragTarget, setDragTarget] = useState<VideoLabToolId | null>(null);
 
@@ -365,6 +367,18 @@ export function VideoLabHubLanding({
           <p className="text-xs sm:text-base text-zinc-400 leading-snug sm:leading-relaxed max-w-xl">
             Time a run, compare players, or mark official course rules.
           </p>
+          {onOpenGuide && (
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-zinc-300 hover:text-white underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <CircleHelp size={14} className="text-zinc-400 shrink-0" />
+                <span>Checkpoint color code &amp; setter tips</span>
+              </button>
+            </div>
+          )}
           {sessionClip && (
             <div
               aria-label="Loaded clip"

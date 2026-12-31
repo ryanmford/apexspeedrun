@@ -166,19 +166,19 @@ export const TOOL_PRESETS: Record<AnnotatorToolId, ToolPreset> = {
     ...SHAPE_PRESETS.laser,
     id: "laser-yellow",
     shortLabel: "ON YOUR LEFT",
-    fullLabel: "ON YOUR LEFT (Yellow Line)",
+    fullLabel: "ON YOUR LEFT (Yellow Line — Runner POV)",
     color: "#facc15",
     hotkey: "3",
-    hint: "Yellow line — keep ON YOUR LEFT. Click 1 corner or base point — extends straight up to the sky.",
+    hint: "Yellow line — runner keeps landmark ON YOUR LEFT (runner's 1st-person POV; 50%+ hips & torso clear). Click base point — shoots straight up.",
   },
   "laser-red": {
     ...SHAPE_PRESETS.laser,
     id: "laser-red",
     shortLabel: "ON YOUR RIGHT",
-    fullLabel: "ON YOUR RIGHT (Red Line)",
+    fullLabel: "ON YOUR RIGHT (Red Line — Runner POV)",
     color: "#ef4444",
     hotkey: "4",
-    hint: "Red line — keep ON YOUR RIGHT. Click 1 corner or base point — extends straight up to the sky.",
+    hint: "Red line — runner keeps landmark ON YOUR RIGHT (runner's 1st-person POV; 50%+ hips & torso clear). Click base point — shoots straight up.",
   },
   arrow: {
     ...SHAPE_PRESETS.arrow,
@@ -725,7 +725,12 @@ export function getShapeDisplayName(shape: AnnotatorShape): string {
 }
 
 export function getKeyframeAccentColor(kf: AnnotatorKeyframe): string {
-  if (kf.shapes.length === 0) return "#ffffff";
+  if (kf.shapes.length === 0) {
+    const clean = kf.label.trim().toUpperCase();
+    if (clean === "TIME START") return TOOL_PRESETS["start-block"].color;
+    if (clean === "TIME STOP") return TOOL_PRESETS["stop-block"].color;
+    return "#ffffff";
+  }
   if (isGateKeyframe(kf)) return "#ffffff";
   const priority: AnnotatorShapeType[] = [
     "start-block",
@@ -857,6 +862,90 @@ export function evaluateRulesQa(
   };
 }
 
+export function computeUntrimmedDeadAirSec(
+  keyframes: AnnotatorKeyframe[],
+  duration: number,
+  isTrimmed: boolean,
+  referenceMarks?: { startSec: number | null; stopSec: number | null },
+): number {
+  if (isTrimmed || duration <= 0) return 0;
+  const startKf = keyframes.find((k) => k.label === "TIME START");
+  const stopKf = keyframes.find((k) => k.label === "TIME STOP");
+  const anchorStart = startKf ? startKf.time : (referenceMarks?.startSec ?? null);
+  const anchorStop = stopKf ? stopKf.time : (referenceMarks?.stopSec ?? null);
+  if (anchorStart === null || anchorStop === null || anchorStop <= anchorStart) {
+    return 0;
+  }
+  const leadDead = Math.max(0, anchorStart - 1);
+  const tailDead = Math.max(0, duration - (anchorStop + 1));
+  return Number((leadDead + tailDead).toFixed(2));
+}
+
+export function buildSeededKeyframesFromTimingMarks(
+  marks: { startSec: number | null; stopSec: number | null } | null | undefined,
+  freezeDuration: number = DEFAULT_FREEZE_DURATION,
+): AnnotatorKeyframe[] {
+  if (!marks) return [];
+  const seeded: AnnotatorKeyframe[] = [];
+  const validStart =
+    typeof marks.startSec === "number" &&
+    Number.isFinite(marks.startSec) &&
+    marks.startSec >= 0
+      ? Number(marks.startSec.toFixed(4))
+      : null;
+  const validStop =
+    typeof marks.stopSec === "number" &&
+    Number.isFinite(marks.stopSec) &&
+    marks.stopSec >= 0
+      ? Number(marks.stopSec.toFixed(4))
+      : null;
+
+  if (validStart !== null) {
+    seeded.push({
+      id: makeId("kf"),
+      time: validStart,
+      freezeDuration,
+      label: "TIME START",
+      note: "TIME START",
+      shapes: [],
+    });
+  }
+  if (
+    validStop !== null &&
+    (validStart === null || Math.abs(validStop - validStart) >= 0.02)
+  ) {
+    seeded.push({
+      id: makeId("kf"),
+      time: validStop,
+      freezeDuration,
+      label: "TIME STOP",
+      note: "TIME STOP",
+      shapes: [],
+    });
+  }
+  return renumberCheckpointLabels(seeded);
+}
+
+export function shouldInterceptDirectExportForGuardrails(params: {
+  courseName: string;
+  isTrimmed: boolean;
+  untrimmedDeadAirSec: number;
+  showLiveTimer: boolean;
+  qa: Pick<
+    RulesQaSummary,
+    "hasStartBlock" | "hasStopBlock" | "checkpointMismatch" | "outsideTrimCount"
+  >;
+  hasCachedResult: boolean;
+}): boolean {
+  if (params.hasCachedResult) return false;
+  if (!params.courseName.trim()) return true;
+  if (!params.isTrimmed && params.untrimmedDeadAirSec >= 2.5) return true;
+  if (params.showLiveTimer) return true;
+  if (!params.qa.hasStartBlock || !params.qa.hasStopBlock) return true;
+  if (params.qa.outsideTrimCount > 0) return true;
+  return false;
+}
+
 export function computeLiveRunClock(
   sourceTimeSec: number,
   keyframes: AnnotatorKeyframe[],
@@ -931,6 +1020,35 @@ export function clientToNormalizedPoint(
 
   if (x < 0 || x > 1 || y < 0 || y > 1) return null;
   return { x, y };
+}
+
+export function clientToClampedPoint(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  videoWidth: number,
+  videoHeight: number,
+): Point2D {
+  if (rect.width <= 0 || rect.height <= 0 || videoWidth <= 0 || videoHeight <= 0) {
+    return { x: 0.5, y: 0.5 };
+  }
+  const videoAsp = videoWidth / videoHeight;
+  const rectAsp = rect.width / rect.height;
+  let renderedW = rect.width;
+  let renderedH = rect.height;
+  let offsetX = 0;
+  let offsetY = 0;
+  if (videoAsp > rectAsp) {
+    renderedH = rect.width / videoAsp;
+    offsetY = (rect.height - renderedH) / 2;
+  } else {
+    renderedW = rect.height * videoAsp;
+    offsetX = (rect.width - renderedW) / 2;
+  }
+  return clampPoint({
+    x: (clientX - rect.left - offsetX) / renderedW,
+    y: (clientY - rect.top - offsetY) / renderedH,
+  });
 }
 
 export function snapPointToAngle(

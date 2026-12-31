@@ -42,11 +42,16 @@ let entityCacheSnapTag = "";
 let entityCacheBytes = 0;
 let entityCacheHits = 0;
 let entityCacheMisses = 0;
+let entityCacheNotFound = 0;
 const entityCompressedCache = new Map<string, CompressedEntityEntry>();
 
 function clearEntityCache() {
   entityCompressedCache.clear();
   entityCacheBytes = 0;
+}
+
+export function recordEntityDetailNotFound() {
+  entityCacheNotFound++;
 }
 
 export function getEntityCacheStats() {
@@ -57,6 +62,7 @@ export function getEntityCacheStats() {
     maxBytes: entityMaxBytesLimit,
     hits: entityCacheHits,
     misses: entityCacheMisses,
+    notFound: entityCacheNotFound,
   };
 }
 
@@ -146,6 +152,7 @@ export function __resetServerCompressionCachesForTests(limits?: {
   ssrHtmlCacheSnapTag = "";
   entityCacheHits = 0;
   entityCacheMisses = 0;
+  entityCacheNotFound = 0;
   ssrHtmlCacheHits = 0;
   ssrHtmlCacheMisses = 0;
   entityMaxBytesLimit = limits?.entityMaxBytes ?? ENTITY_LRU_MAX_BYTES;
@@ -260,6 +267,20 @@ export async function sendCompressedPayload(
   return res.status(status).send(opts.raw);
 }
 
+interface DynamicStaticCacheEntry {
+  mtimeMs: number;
+  size: number;
+  raw: Buffer;
+  gzip: Buffer;
+  brotli: Buffer;
+  etag: string;
+  byteSize: number;
+}
+
+const STATIC_MEM_LRU_MAX = 64;
+const STATIC_MEM_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const STATIC_MEM_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
+
 export function createCompressedStaticMiddleware(distPath: string) {
   const resolvedBase = path.resolve(distPath);
   const contentTypes: Record<string, string> = {
@@ -270,6 +291,32 @@ export function createCompressedStaticMiddleware(distPath: string) {
     ".html": "text/html; charset=utf-8",
     ".xml": "application/xml; charset=utf-8",
     ".woff2": "font/woff2",
+  };
+  const compressibleWithoutSidecar = new Set([
+    ".js",
+    ".css",
+    ".json",
+    ".svg",
+    ".xml",
+  ]);
+  const dynamicStaticCache = new Map<string, DynamicStaticCacheEntry>();
+  let dynamicStaticBytes = 0;
+
+  const resolveStaticCacheControl = (reqPath: string, ext: string): string => {
+    if (
+      reqPath.endsWith("service-worker.js") ||
+      reqPath.endsWith("sw.js") ||
+      reqPath.endsWith("manifest.json")
+    ) {
+      return "no-store";
+    }
+    if (reqPath.startsWith("/assets/") || reqPath.startsWith("/fonts/")) {
+      return "public, max-age=31536000, immutable";
+    }
+    if (ext === ".json") {
+      return "public, max-age=300, stale-while-revalidate=600";
+    }
+    return "public, max-age=3600";
   };
 
   return async (
@@ -297,6 +344,8 @@ export function createCompressedStaticMiddleware(distPath: string) {
       candidates.push({ suffix: ".gz", encoding: "gzip" });
     }
 
+    const cacheControl = resolveStaticCacheControl(req.path, ext);
+
     for (const candidate of candidates) {
       const encodedPath = `${resolvedFile}${candidate.suffix}`;
       if (!encodedPath.startsWith(resolvedBase + path.sep)) continue;
@@ -305,28 +354,79 @@ export function createCompressedStaticMiddleware(distPath: string) {
         res.setHeader("Content-Encoding", candidate.encoding);
         res.setHeader("Content-Type", mime);
         res.setHeader("Vary", "Accept-Encoding");
-        if (
-          req.path.endsWith("service-worker.js") ||
-          req.path.endsWith("sw.js") ||
-          req.path.endsWith("manifest.json")
-        ) {
-          res.setHeader("Cache-Control", "no-store");
-        } else if (
-          req.path.startsWith("/assets/") ||
-          req.path.startsWith("/fonts/")
-        ) {
-          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-        } else if (ext === ".json") {
-          res.setHeader(
-            "Cache-Control",
-            "public, max-age=300, stale-while-revalidate=600",
-          );
-        } else {
-          res.setHeader("Cache-Control", "public, max-age=3600");
-        }
+        res.setHeader("Cache-Control", cacheControl);
         return res.sendFile(encodedPath);
       } catch {
         // precompressed sidecar not present
+      }
+    }
+
+    if (candidates.length > 0 && compressibleWithoutSidecar.has(ext)) {
+      try {
+        const stat = await fs.stat(resolvedFile);
+        if (stat.isFile() && stat.size > 0 && stat.size <= STATIC_MEM_MAX_FILE_BYTES) {
+          let cached = dynamicStaticCache.get(resolvedFile);
+          if (
+            !cached ||
+            cached.mtimeMs !== stat.mtimeMs ||
+            cached.size !== stat.size
+          ) {
+            if (cached) {
+              dynamicStaticCache.delete(resolvedFile);
+              dynamicStaticBytes = Math.max(0, dynamicStaticBytes - cached.byteSize);
+            }
+            const raw = await fs.readFile(resolvedFile);
+            const [gzip, brotli] = await Promise.all([
+              gzipAsync(raw, 6),
+              brotliAsync(raw, 4),
+            ]);
+            const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+            const byteSize = raw.byteLength + gzip.byteLength + brotli.byteLength;
+            cached = {
+              mtimeMs: stat.mtimeMs,
+              size: stat.size,
+              raw,
+              gzip,
+              brotli,
+              etag,
+              byteSize,
+            };
+            if (byteSize <= STATIC_MEM_MAX_TOTAL_BYTES) {
+              while (
+                dynamicStaticCache.size >= STATIC_MEM_LRU_MAX ||
+                (dynamicStaticCache.size > 0 &&
+                  dynamicStaticBytes + byteSize > STATIC_MEM_MAX_TOTAL_BYTES)
+              ) {
+                const oldestKey = dynamicStaticCache.keys().next().value;
+                if (!oldestKey) break;
+                const evicted = dynamicStaticCache.get(oldestKey);
+                dynamicStaticCache.delete(oldestKey);
+                if (evicted) {
+                  dynamicStaticBytes = Math.max(
+                    0,
+                    dynamicStaticBytes - evicted.byteSize,
+                  );
+                }
+              }
+              dynamicStaticCache.set(resolvedFile, cached);
+              dynamicStaticBytes += byteSize;
+            }
+          } else {
+            dynamicStaticCache.delete(resolvedFile);
+            dynamicStaticCache.set(resolvedFile, cached);
+          }
+
+          return await sendCompressedPayload(req, res, {
+            raw: cached.raw,
+            gzip: cached.gzip,
+            brotli: cached.brotli,
+            contentType: mime,
+            etag: cached.etag,
+            cacheControl,
+          });
+        }
+      } catch {
+        // file missing or unreadable; fall through to express.static / 404
       }
     }
 

@@ -511,7 +511,7 @@ export function SubmitConfirmation({
 
           {/* Actions Block */}
           <div className="space-y-1.5">
-            {localVideoFile && onOpenInVideoLab && (
+            {onOpenInVideoLab && (isCourse || Boolean(localVideoFile)) && (
               <button
                 type="button"
                 onClick={() =>

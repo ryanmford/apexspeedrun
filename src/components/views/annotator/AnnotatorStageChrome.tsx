@@ -147,6 +147,7 @@ export function AnnotatorStageHudBadges(props: {
   changeZoom: (nextZoom: ZoomLevel) => void;
   toastMessage: string | null;
   hasMp4Result: boolean;
+  isAlreadySubmittedCourse?: boolean;
   onSetCourseFromAnnotator: () => void;
 }) {
   const {
@@ -165,6 +166,7 @@ export function AnnotatorStageHudBadges(props: {
     changeZoom,
     toastMessage,
     hasMp4Result,
+    isAlreadySubmittedCourse = false,
     onSetCourseFromAnnotator,
   } = props;
 
@@ -255,7 +257,7 @@ export function AnnotatorStageHudBadges(props: {
       {toastMessage && (
         <div className="absolute top-3 left-3 z-30 px-3 py-2 rounded-lg bg-zinc-950/95 border border-zinc-700 text-zinc-100 text-xs font-medium shadow-lg inline-flex items-center gap-2">
           <span className="pointer-events-none">{toastMessage}</span>
-          {hasMp4Result && (
+          {hasMp4Result && !isAlreadySubmittedCourse && (
             <button
               type="button"
               onClick={onSetCourseFromAnnotator}

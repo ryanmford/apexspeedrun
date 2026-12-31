@@ -58,9 +58,10 @@
     "vitest": "^5.1.1"
   },
   "overrides": {
+    "@isaacs/nonrecursive-glob-match": "^1.1.14",
     "cross-spawn": "^7.0.6",
-    "glob": "^15.0.2",
-    "minimatch": "^11.0.10",
+    "glob": "^15.0.20",
+    "minimatch": "^11.0.31",
     "serialize-javascript": "^7.1.5",
     "tsx": {
       "esbuild": "^0.28.2"

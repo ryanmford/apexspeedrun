@@ -485,17 +485,15 @@ export function useModalBehavior(
     };
 
     // Focus containment: keep programmatic/assistive focus inside the top-most modal,
-    // while allowing portaled popouts (`data-asr-stat-popout`) and nested portaled dialogs (`role="dialog"`).
+    // while allowing portaled stat popouts (`data-asr-stat-popout`) and tooltips (`role="tooltip"`).
     const handleFocusIn = (e: FocusEvent) => {
       if (!isTopModal(id)) return;
       const container = containerRef?.current;
-      const target = e.target as HTMLElement | null;
-      if (!container || !target) return;
+      const target = e.target;
+      if (!container || !(target instanceof Element)) return;
       if (container.contains(target)) return;
       if (
-        target.closest(
-          '[data-asr-stat-popout="true"], [role="tooltip"], [role="dialog"], [role="alertdialog"]',
-        )
+        target.closest('[data-asr-stat-popout="true"], [role="tooltip"]')
       ) {
         return;
       }

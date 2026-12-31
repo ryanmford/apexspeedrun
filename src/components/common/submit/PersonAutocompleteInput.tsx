@@ -340,9 +340,6 @@ export function PersonAutocompleteInput({
               if (pending.length >= 2) {
                 commitPersonOrName(pending);
               } else if (isSingleEditing) {
-                if (pending.length === 0) {
-                  onChange("");
-                }
                 setIsSingleEditing(false);
                 draftRef.current = "";
                 setDraft("");

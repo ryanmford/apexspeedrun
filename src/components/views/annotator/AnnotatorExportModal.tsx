@@ -6,9 +6,10 @@ import {
   FileJson,
   Image as ImageIcon,
   Link2,
+  Scissors,
   Upload,
 } from "lucide-react";
-import { cn } from "../../../lib/asr-utils";
+import { CONFIG, cn } from "../../../lib/asr-utils";
 import type { RulesQaSummary } from "../../../lib/annotator-utils";
 import type {
   ExportMaxDimension,
@@ -47,6 +48,7 @@ export function openCourseSubmitFromAnnotator(params: {
 export interface AnnotatorExportModalProps {
   exportTargetTag: string;
   courseName: string;
+  setCourseName?: (name: string) => void;
   videoFilename: string;
   keyframesCount: number;
   qa: RulesQaSummary;
@@ -76,6 +78,7 @@ export interface AnnotatorExportModalProps {
   missingCoursesCount: number;
   onNextMissingAfterExport: () => void;
   canSubmitCourse?: boolean;
+  isAlreadySubmittedCourse?: boolean;
   onSubmitAsCourse?: () => void;
   showMoreExportOptions: boolean;
   setShowMoreExportOptions: React.Dispatch<React.SetStateAction<boolean>>;
@@ -89,11 +92,16 @@ export interface AnnotatorExportModalProps {
   onExportProjectJson: () => void;
   onTriggerLoadJson: () => void;
   onCopyDraftLink?: () => void;
+  untrimmedDeadAirSec?: number;
+  onAutoPadTrim?: () => void;
+  showLiveTimer?: boolean;
+  onDisableLiveTimer?: () => void;
 }
 
 export const AnnotatorExportModal = React.memo(
   ({
     courseName,
+    setCourseName,
     videoFilename,
     keyframesCount,
     qa,
@@ -121,6 +129,7 @@ export const AnnotatorExportModal = React.memo(
     missingCoursesCount,
     onNextMissingAfterExport,
     canSubmitCourse,
+    isAlreadySubmittedCourse = false,
     onSubmitAsCourse,
     showMoreExportOptions,
     setShowMoreExportOptions,
@@ -134,6 +143,10 @@ export const AnnotatorExportModal = React.memo(
     onExportProjectJson,
     onTriggerLoadJson,
     onCopyDraftLink,
+    untrimmedDeadAirSec = 0,
+    onAutoPadTrim,
+    showLiveTimer = false,
+    onDisableLiveTimer,
   }: AnnotatorExportModalProps) => {
     const qaWarnings = [
       !qa.hasStartBlock ? "No TIME START" : null,
@@ -143,6 +156,28 @@ export const AnnotatorExportModal = React.memo(
         : null,
       qa.outsideTrimCount > 0 ? `${qa.outsideTrimCount} outside trim` : null,
     ].filter(Boolean);
+
+    const showDeadAirPrompt =
+      !isTrimmed &&
+      untrimmedDeadAirSec >= 2.5 &&
+      Boolean(onAutoPadTrim) &&
+      !mp4Progress &&
+      !mp4Result;
+    const showMissingCourseInput =
+      !courseName.trim() &&
+      Boolean(setCourseName) &&
+      !mp4Progress &&
+      !mp4Result;
+    const showTimerWarning =
+      showLiveTimer &&
+      Boolean(onDisableLiveTimer) &&
+      !mp4Progress &&
+      !mp4Result;
+    const hasNoticeContent =
+      qaWarnings.length > 0 ||
+      showDeadAirPrompt ||
+      showMissingCourseInput ||
+      showTimerWarning;
 
     const subtitle = `${courseName.trim() || videoFilename} · ${keyframesCount} CP · ${qa.outputDurationSec.toFixed(2)}s${
       isTrimmed ? " (trimmed)" : ""
@@ -196,10 +231,67 @@ export const AnnotatorExportModal = React.memo(
           },
         ]}
         noticeBanner={
-          qaWarnings.length > 0 ? (
-            <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 leading-relaxed">
-              <span className="font-semibold text-amber-300">Note: </span>
-              {qaWarnings.join(" · ")}
+          hasNoticeContent ? (
+            <div className="flex flex-col gap-2">
+              {showMissingCourseInput && setCourseName && (
+                <div className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900/90 flex flex-col gap-1.5">
+                  <label
+                    htmlFor="asr-export-course-title-input"
+                    className="text-xs text-zinc-300 font-medium"
+                  >
+                    Course title (burns top-left onto video)
+                  </label>
+                  <input
+                    id="asr-export-course-title-input"
+                    type="text"
+                    value={courseName}
+                    onChange={(e) => setCourseName(e.target.value)}
+                    placeholder="Type course name..."
+                    className="w-full h-9 px-2.5 rounded-lg border border-zinc-800 bg-zinc-950 text-base text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 outline-none"
+                  />
+                </div>
+              )}
+
+              {showDeadAirPrompt && onAutoPadTrim && (
+                <div className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900/90 flex items-center justify-between gap-2.5 text-xs">
+                  <span className="text-zinc-300 leading-snug">
+                    <span className="font-mono tabular-nums font-semibold text-amber-300">
+                      {untrimmedDeadAirSec.toFixed(2)}s
+                    </span>{" "}
+                    of extra intro/outro outside your run.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onAutoPadTrim}
+                    className="h-8 px-2.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap transition-colors"
+                  >
+                    <Scissors size={12} />
+                    <span>Auto-Trim</span>
+                  </button>
+                </div>
+              )}
+
+              {showTimerWarning && onDisableLiveTimer && (
+                <div className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900/90 flex items-center justify-between gap-2.5 text-xs">
+                  <span className="text-zinc-300 leading-snug">
+                    Run timer is <span className="text-white font-semibold">On</span> (turn Off for slower walkthrough clips).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onDisableLiveTimer}
+                    className="h-8 px-2.5 rounded-lg border border-zinc-700 bg-zinc-950 hover:border-zinc-500 text-zinc-100 font-medium shrink-0 cursor-pointer whitespace-nowrap transition-colors"
+                  >
+                    Turn Off
+                  </button>
+                </div>
+              )}
+
+              {qaWarnings.length > 0 && (
+                <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900 text-xs text-zinc-300 leading-relaxed">
+                  <span className="font-semibold text-amber-300">Note: </span>
+                  {qaWarnings.join(" · ")}
+                </div>
+              )}
             </div>
           ) : null
         }
@@ -211,17 +303,39 @@ export const AnnotatorExportModal = React.memo(
         onCancelExport={onCancelMp4Export}
         onClose={onClose}
         extraFinishedAction={
-          onSubmitAsCourse || missingCoursesCount > 0 ? (
-            <>
-              {onSubmitAsCourse && (
-                <button
-                  type="button"
-                  onClick={onSubmitAsCourse}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>Set Course</span>
-                  <ArrowUpRight size={13} />
-                </button>
+          isAlreadySubmittedCourse || onSubmitAsCourse || missingCoursesCount > 0 ? (
+            <div className="flex flex-col gap-2 w-full">
+              {isAlreadySubmittedCourse ? (
+                <>
+                  <a
+                    href={CONFIG.LINKS.SKOOL_AUDIT}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-zinc-100 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Share Rules MP4 in Skool Audit</span>
+                    <ArrowUpRight size={13} />
+                  </a>
+                  <p className="text-[11px] text-zinc-500 text-center leading-snug">
+                    This course is already submitted—save or share the rules MP4 above without re-submitting the course.
+                  </p>
+                </>
+              ) : (
+                onSubmitAsCourse && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onSubmitAsCourse}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Set New Course</span>
+                      <ArrowUpRight size={13} />
+                    </button>
+                    <p className="text-[11px] text-zinc-500 text-center leading-snug">
+                      Already submitted this course? Save the MP4 above for course review—no need to submit twice.
+                    </p>
+                  </>
+                )
               )}
               {missingCoursesCount > 0 && (
                 <button
@@ -233,7 +347,7 @@ export const AnnotatorExportModal = React.memo(
                   <ArrowRight size={13} />
                 </button>
               )}
-            </>
+            </div>
           ) : null
         }
         footerSlot={
@@ -250,16 +364,20 @@ export const AnnotatorExportModal = React.memo(
               </button>
             )}
 
-            {!mp4Result && !mp4Progress && canSubmitCourse && onSubmitAsCourse && (
-              <button
-                type="button"
-                onClick={onSubmitAsCourse}
-                className="w-full min-h-[40px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>Set Course with Source Clip</span>
-                <ArrowUpRight size={13} />
-              </button>
-            )}
+            {!mp4Result &&
+              !mp4Progress &&
+              !isAlreadySubmittedCourse &&
+              canSubmitCourse &&
+              onSubmitAsCourse && (
+                <button
+                  type="button"
+                  onClick={onSubmitAsCourse}
+                  className="w-full min-h-[40px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>Set Course with Source Clip</span>
+                  <ArrowUpRight size={13} />
+                </button>
+              )}
 
             <button
               type="button"

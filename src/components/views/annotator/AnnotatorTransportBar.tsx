@@ -507,12 +507,14 @@ export const AnnotatorTransportBar = React.memo(
           <span
             title={
               isTrimmed
-                ? `Trimmed: ${formatAnnotatorTimer(resolvedTrim.startSec)}–${formatAnnotatorTimer(resolvedTrim.endSec)}`
-                : undefined
+                ? `Trimmed ${formatAnnotatorTimer(resolvedTrim.startSec)}–${formatAnnotatorTimer(resolvedTrim.endSec)} · Export with pauses: ${formatAnnotatorTimer(qa.outputDurationSec)}s`
+                : qa.outputDurationSec > duration + 0.05
+                  ? `Source clip ${formatAnnotatorTimer(duration)}s · Export with pauses: ${formatAnnotatorTimer(qa.outputDurationSec)}s`
+                  : undefined
             }
             className="font-mono tabular-nums text-xs text-zinc-500 w-11 text-right shrink-0"
           >
-            {formatAnnotatorTimer(qa.outputDurationSec)}
+            {formatAnnotatorTimer(duration)}
           </span>
         </div>
 
@@ -600,10 +602,10 @@ export const AnnotatorTransportBar = React.memo(
                 <button
                   type="button"
                   onClick={onAutoPadTrim}
-                  title="Auto-trim 1.00s before TIME START and after TIME STOP"
+                  title="Auto-trim to 1.00s before TIME START and 1.00s after TIME STOP"
                   className="px-2 h-full border-l border-zinc-800 text-zinc-300 hover:text-white cursor-pointer whitespace-nowrap"
                 >
-                  Auto
+                  Auto-Trim
                 </button>
               )}
               {isTrimmed && (

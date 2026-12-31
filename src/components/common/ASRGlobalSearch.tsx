@@ -32,7 +32,10 @@ import {
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, type RecentSearchItem } from "../../store/useAppStore";
-import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import {
+  MAX_SESSION_QUEUE_COURSES,
+  useSessionQueueStore,
+} from "../../store/useSessionQueueStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import {
   prefetchPlayerDetail,
@@ -131,6 +134,7 @@ export const ASRGlobalSearch = React.memo(
     const userLocation = useAppStore((s) => s.userLocation);
     const queuedCourses = useSessionQueueStore((s) => s.queuedCourses);
     const toggleCourseInQueue = useSessionQueueStore((s) => s.toggleCourse);
+    const lastCapRejectedAt = useSessionQueueStore((s) => s.lastCapRejectedAt);
     const queuedCourseSet = useMemo(
       () => new Set(queuedCourses.map((n) => String(n || "").trim().toUpperCase())),
       [queuedCourses],
@@ -156,6 +160,8 @@ export const ASRGlobalSearch = React.memo(
     const [query, setQuery] = useState("");
     const deferredQuery = useDeferredValue(query);
     const [activeIndex, setActiveIndex] = useState(0);
+    const [showCapNotice, setShowCapNotice] = useState(false);
+    const prevCapRejectedRef = useRef(lastCapRejectedAt);
 
     const dialogRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -165,7 +171,27 @@ export const ASRGlobalSearch = React.memo(
       setIsSearchOpen(false);
       setQuery("");
       setActiveIndex(0);
+      setShowCapNotice(false);
     }, [setIsSearchOpen]);
+
+    useEffect(() => {
+      if (!isSearchOpen) {
+        prevCapRejectedRef.current = lastCapRejectedAt;
+        setShowCapNotice(false);
+        return;
+      }
+      if (
+        lastCapRejectedAt > 0 &&
+        lastCapRejectedAt !== prevCapRejectedRef.current
+      ) {
+        prevCapRejectedRef.current = lastCapRejectedAt;
+        setShowCapNotice(true);
+        const timer = window.setTimeout(() => {
+          setShowCapNotice(false);
+        }, 3500);
+        return () => window.clearTimeout(timer);
+      }
+    }, [isSearchOpen, lastCapRejectedAt]);
 
     useModalBehavior(isSearchOpen, handleClose, dialogRef, {
       enableBackClose: true,
@@ -295,12 +321,19 @@ export const ASRGlobalSearch = React.memo(
         setActiveCourseId(c.name);
         if (c.parsedCoords) {
           setPendingMapFocus({ coords: c.parsedCoords });
-          navigateFromSearch("/courses");
+          navigateFromSearch(
+            activeSeason === "2026" ? "/courses?eventType=2026" : "/courses",
+          );
         } else {
-          navigateFromSearch(`/courses?q=${encodeURIComponent(c.name)}`);
+          const seasonSuffix =
+            activeSeason === "2026" ? "&eventType=2026" : "";
+          navigateFromSearch(
+            `/courses?q=${encodeURIComponent(c.name)}${seasonSuffix}`,
+          );
         }
       },
       [
+        activeSeason,
         addRecentSearchItem,
         setActiveCourseId,
         setPendingMapFocus,
@@ -582,7 +615,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-courses",
             section: "Quick jumps",
-            label: "Course map",
+            label: "Map",
             meta: `${courseCount} outdoor speed courses`,
             icon: <MapIcon size={15} className="opacity-65" />,
             prefetchRouteKey: "courses",
@@ -604,7 +637,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-setters",
             section: "Quick jumps",
-            label: "Course setters",
+            label: "Setters",
             meta: `${settersList.length} verified course setters`,
             icon: <Waypoints size={15} className="text-amber-500" />,
             prefetchRouteKey: "rankings",
@@ -626,7 +659,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-hof",
             section: "Quick jumps",
-            label: "Hall of Fame (HOF)",
+            label: "HOF",
             meta: "All-time milestones, streaks, & country medals",
             icon: <Trophy size={15} className="text-orange-500" />,
             prefetchRouteKey: "hof",
@@ -648,7 +681,7 @@ export const ASRGlobalSearch = React.memo(
           {
             id: "jump-submit",
             section: "Quick jumps",
-            label: "Submit a run or course",
+            label: "Submit",
             meta: "Upload raw video proof or set a new course",
             icon: <Plus size={15} className="text-zinc-800 dark:text-white" />,
             prefetchRouteKey: "submit",
@@ -778,6 +811,7 @@ export const ASRGlobalSearch = React.memo(
               if (l.city) params.set("city", l.city);
               if (l.country) params.set("country", l.country);
               if (!l.city && !l.country) params.set("q", l.name);
+              if (activeSeason === "2026") params.set("eventType", "2026");
               navigateFromSearch(`/courses?${params.toString()}`);
             },
             secondaryAction: {
@@ -793,6 +827,7 @@ export const ASRGlobalSearch = React.memo(
                 if (l.city) params.set("city", l.city);
                 if (l.country) params.set("country", l.country);
                 if (!l.city && !l.country) params.set("q", l.name);
+                if (activeSeason === "2026") params.set("eventType", "2026");
                 navigateFromSearch(`/courses?${params.toString()}`);
               },
             },
@@ -840,6 +875,7 @@ export const ASRGlobalSearch = React.memo(
       });
 
       if (matchedCourses.length > 10) {
+        const seasonSuffix = activeSeason === "2026" ? "&eventType=2026" : "";
         out.push({
           id: `course-overflow-${q}`,
           section: "Courses",
@@ -847,7 +883,9 @@ export const ASRGlobalSearch = React.memo(
           meta: `Filter map by "${trimmed}"`,
           icon: <MapIcon size={15} className="text-orange-500" />,
           onSelect: () => {
-            navigateFromSearch(`/courses?q=${encodeURIComponent(trimmed)}`);
+            navigateFromSearch(
+              `/courses?q=${encodeURIComponent(trimmed)}${seasonSuffix}`,
+            );
           },
         });
       }
@@ -935,6 +973,7 @@ export const ASRGlobalSearch = React.memo(
       });
 
       if (matchedPlayers.length > 10) {
+        const seasonSuffix = activeSeason === "2026" ? "&eventType=2026" : "";
         out.push({
           id: `player-overflow-${q}`,
           section: "Players",
@@ -942,7 +981,9 @@ export const ASRGlobalSearch = React.memo(
           meta: `Filter stats by "${trimmed}"`,
           icon: <Users size={15} className="text-orange-400" />,
           onSelect: () => {
-            navigateFromSearch(`/rankings?q=${encodeURIComponent(trimmed)}`);
+            navigateFromSearch(
+              `/rankings?q=${encodeURIComponent(trimmed)}${seasonSuffix}`,
+            );
           },
         });
       }
@@ -1119,6 +1160,11 @@ export const ASRGlobalSearch = React.memo(
         } else {
           chosen.onSelect();
         }
+      } else if (e.key === "Escape" && query.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        setQuery("");
+        setActiveIndex(0);
       }
     };
 
@@ -1216,6 +1262,32 @@ export const ASRGlobalSearch = React.memo(
               </button>
             )}
           </div>
+
+          {showCapNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={cn(
+                "px-4 sm:px-5 py-2 border-b text-xs font-mono font-bold flex items-center justify-between gap-2 shrink-0",
+                theme === "dark"
+                  ? "bg-amber-500/15 border-amber-500/25 text-amber-300"
+                  : "bg-amber-50 border-amber-200 text-amber-800",
+              )}
+            >
+              <span>
+                Session circuit full ({MAX_SESSION_QUEUE_COURSES}/
+                {MAX_SESSION_QUEUE_COURSES} courses). Remove a stop first.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCapNotice(false)}
+                aria-label="Dismiss circuit limit notice"
+                className="min-w-[32px] min-h-[32px] -my-1 -mr-1.5 rounded-lg flex items-center justify-center opacity-75 hover:opacity-100 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
           {/* Results Body */}
           <div

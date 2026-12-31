@@ -12,6 +12,7 @@ import {
 } from "./video-lab/VideoLabHeader";
 import { InAppBrowserEscapeBanner } from "./video-lab/InAppBrowserEscapeBanner";
 import { VideoLabHubLanding } from "./video-lab/VideoLabHubLanding";
+import { VideoLabGuideModal } from "./video-lab/VideoLabGuideModal";
 import { lazyWithRetry } from "../../lib/lazy-with-retry";
 
 const ASRVideoAnnotator = lazyWithRetry(() =>
@@ -124,6 +125,7 @@ export function ASRVideoLabView() {
   // Contextual header controls registered by active tool (Load/Replace, center layout switcher, Export)
   const [headerConfig, setHeaderConfig] =
     useState<VideoLabHeaderConfig | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const handleRegisterHeaderConfig = useCallback(
     (next: VideoLabHeaderConfig | null) => {
@@ -348,6 +350,7 @@ export function ASRVideoLabView() {
         centerContent={activeHeader?.centerContent}
         secondaryAction={activeHeader?.secondaryAction}
         primaryAction={activeHeader?.primaryAction}
+        onOpenGuide={() => setGuideOpen(true)}
       />
       <InAppBrowserEscapeBanner />
 
@@ -357,6 +360,7 @@ export function ASRVideoLabView() {
           sessionClip={sessionClip}
           onOpenSessionClipInTool={handleOpenClipInTool}
           onClearSessionClip={handleClearSessionClip}
+          onOpenGuide={() => setGuideOpen(true)}
           onQuickLoadStopwatchFile={(file) => {
             setPendingTimerFile(file);
             navigateToTool("timer");
@@ -399,6 +403,12 @@ export function ASRVideoLabView() {
           />
         </React.Suspense>
       )}
+
+      <VideoLabGuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onStartCheckpoints={() => handleSelectTool("checkpoints")}
+      />
     </div>
   );
 }

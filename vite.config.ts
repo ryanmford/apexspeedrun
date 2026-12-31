@@ -80,7 +80,7 @@ function disableHmrClientWsPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const reqPath = (req.url || '').split('?')[0];
-        if (reqPath === '/@vite/client') {
+        if (reqPath === '/@vite/client' || reqPath.endsWith('/@vite/client')) {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
           res.setHeader('Cache-Control', 'no-cache');
@@ -92,7 +92,7 @@ function disableHmrClientWsPlugin(): Plugin {
     },
     transformIndexHtml(html) {
       return html.replace(
-        /<script type="module" src="\/@vite\/client"><\/script>/g,
+        /<script\s+type="module"\s+src="(?:[^"]*\/)?@vite\/client"><\/script>/g,
         '',
       );
     },
@@ -158,6 +158,11 @@ export default defineConfig(({ mode }) => {
             '**/*mediabunny*.js',
             '**/*mp4-muxer*.js',
             '**/ASRSubmitModal-*.js',
+            '**/SubmitCourseForm-*.js',
+            '**/CoursePinPicker-*.js',
+            '**/SubmitConfirmation-*.js',
+            '**/SubmitReceiptsSection-*.js',
+            '**/QuickFrameTimerModal-*.js',
             '**/CourseDetails-*.js',
             '**/PlayerDetails-*.js',
             '**/TeamDetails-*.js',
@@ -166,6 +171,7 @@ export default defineConfig(({ mode }) => {
             '**/ASRMap-*.js',
             '**/ASROnboarding-*.js',
             '**/ASRRivalryDrawer-*.js',
+            '**/NotFoundView-*.js',
             '**/asr-story-card-*.js',
             '**/fonts/*-latin-ext-*.woff2',
             '**/404.html',
@@ -222,7 +228,9 @@ export default defineConfig(({ mode }) => {
             },
             {
               urlPattern: ({ url }) =>
-                url.hostname === 'api.mapbox.com' &&
+                (url.hostname === 'api.mapbox.com' ||
+                  /^(?:[a-z0-9-]+\.)?tiles\.mapbox\.com$/i.test(url.hostname) ||
+                  /^[a-d]\.basemaps\.cartocdn\.com$/i.test(url.hostname)) &&
                 !url.pathname.includes('/geocoding/'),
               handler: 'CacheFirst',
               options: {

@@ -5,21 +5,15 @@ import {
   type AnnotatorKeyframe, type AnnotatorMask,
   type AnnotatorShape, type AnnotatorShapeType, type AnnotatorToolId,
   type Point2D, type VertexHit, DEFAULT_FREEZE_DURATION,
-  SHAPE_PRESETS, TOOL_PRESETS, applyDraggedShapeVertex,
-  applyTranslatedShapePoints, buildAxisAlignedQuad,
-  buildDefaultStampedShapePoints, buildSkyLaserPoints, buildVerticalSkyLaserPoints, clampPoint,
-  clientToNormalizedPoint,
-  computeTouchOffsetNormalizedPoint,
-  evaluateRulesQa, findCrossedKeyframe, findNearbyKeyframe,
+  SHAPE_PRESETS, TOOL_PRESETS,
+  buildDefaultStampedShapePoints, buildSeededKeyframesFromTimingMarks,
+  computeUntrimmedDeadAirSec, evaluateRulesQa, findCrossedKeyframe, findNearbyKeyframe,
   flipLaserShapeAndNote, formatAnnotatorTimer, getDefaultCaptionForTool,
-  hitTestArrowCurveMidpoint, hitTestKeyframeShapeBody, hitTestKeyframeVertex,
-  hitTestPolygonEdgeForInsert, inferKeyframeLabel, insertShapeVertex,
-  isBlueLaserColor, isNearFirstPoint, isOrangeLaserColor, isSkyLaserShape,
-  isVerticalSkyLaserTool, makeId,
+  inferKeyframeLabel, isBlueLaserColor, isOrangeLaserColor, makeId,
   matchCourseNameFromFilename, mergeRuleCaption,
   parseExpectedCheckpointCount, removeOrphanedLaserCaption,
-  renumberCheckpointLabels, resolveShapeHandleNormalizedPoint, resolveTrimBounds,
-  snapPointToAngle, sortKeyframes, stepFrameTime,
+  renumberCheckpointLabels, resolveTrimBounds,
+  shouldInterceptDirectExportForGuardrails, sortKeyframes, stepFrameTime,
 } from "../../lib/annotator-utils";
 import {
   type ExportMaxDimension,
@@ -29,6 +23,8 @@ import {
   formatResolutionTag,
   playFreezeCuePreview, probeVideoFile,
 } from "../../lib/annotator-export";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
+import { matchesCourseReceipt } from "../../lib/submission-utils";
 import { useDataStore } from "../../store/useDataStore";
 import { AnnotatorStageToolbar, ZOOM_LEVELS, type ZoomLevel, type AnnotatorDrawingState } from "./annotator/AnnotatorStageToolbar";
 import { AnnotatorTransportBar } from "./annotator/AnnotatorTransportBar";
@@ -36,10 +32,12 @@ import { AnnotatorSidebar } from "./annotator/AnnotatorSidebar";
 import { AnnotatorExportModal } from "./annotator/AnnotatorExportModal";
 import { AnnotatorTopBar } from "./annotator/AnnotatorTopBar";
 import { InAppBrowserEscapeBanner } from "./video-lab/InAppBrowserEscapeBanner";
+import { VideoLabGuideModal } from "./video-lab/VideoLabGuideModal";
 import {
   AnnotatorEmptyStageOverlay,
   AnnotatorStageHudBadges,
 } from "./annotator/AnnotatorStageChrome";
+import { useAnnotatorCanvasInteractions } from "./annotator/useAnnotatorCanvasInteractions";
 import { useAnnotatorDraftAndExports } from "./annotator/useAnnotatorDraftAndExports";
 import { useAnnotatorHotkeys } from "./annotator/useAnnotatorHotkeys";
 import { renderAnnotatorVectorOverlay } from "./annotator/renderAnnotatorStageOverlay";
@@ -83,6 +81,8 @@ export function ASRVideoAnnotator(props: {
   onSessionClipChange?: (clip: VideoLabSharedClip | null) => void;
 }) {
   const cMet = useDataStore((s) => s.cMet);
+  const submissionStatuses = useDataStore((s) => s.submissionStatuses);
+  const { receipts: localReceipts } = useLocalReceiptsSummary();
   const [searchParams] = useSearchParams();
   const initialCourseParam =
     props.initialCourseOverride?.trim() ||
@@ -126,6 +126,12 @@ export function ASRVideoAnnotator(props: {
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<VideoLabSpeedRate>(1);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [isTouchInput, setIsTouchInput] = useState<boolean>(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(pointer: coarse)").matches
+      : false,
+  );
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [trimStart, setTrimStart] = useState(0);
@@ -235,37 +241,9 @@ export function ASRVideoAnnotator(props: {
     keyframeId: string;
     stroke: AnnotatorMask;
   } | null>(null);
-  const panningRef = useRef<{
-    startClientX: number;
-    startClientY: number;
-    startScrollLeft: number;
-    startScrollTop: number;
-  } | null>(null);
   const draggingMarkerKfIdRef = useRef<string | null>(null);
   const draggingTrimHandleRef = useRef<"in" | "out" | null>(null);
-  const emptyCanvasClickRef = useRef<{
-    pointerId: number;
-    clientX: number;
-    clientY: number;
-    startTimeSec: number;
-    isScrubbingFrames: boolean;
-  } | null>(null);
-  const stageTouchesRef = useRef<Map<number, { x: number; y: number }>>(
-    new Map(),
-  );
-  const stagePinchRef = useRef<{
-    startDist: number;
-    startZoomIdx: number;
-  } | null>(null);
   const lastPointerTypeRef = useRef<string>("mouse");
-  const touchAimRef = useRef<{
-    pointerId: number;
-    mode: "draw" | "mask-poly";
-  } | null>(null);
-  const draggingVertexOffsetRef = useRef<{
-    dxNorm: number;
-    dyNorm: number;
-  } | null>(null);
 
   // Playback animated freeze control refs
   const lastFrozenIdRef = useRef<string | null>(null);
@@ -308,6 +286,17 @@ export function ASRVideoAnnotator(props: {
     const key = courseName.trim().toUpperCase();
     return key && cMet ? cMet[key] : undefined;
   }, [courseName, cMet]);
+
+  const isAlreadySubmittedCourse = useMemo(() => {
+    const trimmed = courseName.trim();
+    if (!trimmed) return false;
+    if (selectedCourseMeta) return true;
+    return localReceipts.some(
+      (r) =>
+        r.kind === "course" &&
+        matchesCourseReceipt(r, trimmed, submissionStatuses),
+    );
+  }, [courseName, selectedCourseMeta, localReceipts, submissionStatuses]);
 
   // Upgrade ?course=<slug-or-lowercase> query param to canonical course name when cMet loads
   useEffect(() => {
@@ -369,6 +358,11 @@ export function ASRVideoAnnotator(props: {
         trimEnd: trimEnd,
       }),
     [keyframes, duration, expectedCheckpoints, resolvedTrim.startSec, trimEnd],
+  );
+
+  const untrimmedDeadAirSec = useMemo(
+    () => computeUntrimmedDeadAirSec(keyframes, duration, isTrimmed, referenceMarks),
+    [isTrimmed, duration, keyframes, referenceMarks],
   );
 
   const nearbyKeyframe = useMemo(
@@ -683,7 +677,13 @@ export function ASRVideoAnnotator(props: {
   }, [videoSrc]);
 
   const loadVideoFile = useCallback(
-    (file: File) => {
+    (
+      file: File,
+      timingMarksToSeed?: {
+        startSec: number | null;
+        stopSec: number | null;
+      } | null,
+    ) => {
       const validation = validateLocalVideoFile(file);
       if (!validation.valid) {
         setVideoError(validation.reason);
@@ -739,6 +739,33 @@ export function ASRVideoAnnotator(props: {
           setTrimEnd(null);
           if (hadPreviousVideo && keyframesRef.current.length > 0) {
             setShowNewVideoFramesPrompt(true);
+          } else if (keyframesRef.current.length === 0 && timingMarksToSeed) {
+            const seeded = buildSeededKeyframesFromTimingMarks(
+              timingMarksToSeed,
+              defaultFreezeDuration,
+            );
+            if (seeded.length > 0) {
+              const firstKf = seeded[0];
+              const initialTool: AnnotatorToolId =
+                firstKf.label === "TIME STOP" ? "stop-block" : "start-block";
+              const preset = TOOL_PRESETS[initialTool];
+              setKeyframes(seeded);
+              setSelectedKeyframeId(firstKf.id);
+              setDrawingState((prev) => ({
+                active: true,
+                toolId: initialTool,
+                shapeType: preset.type,
+                points: [],
+                color: preset.color,
+                strokeScale: prev.strokeScale,
+                targetKeyframeId: firstKf.id,
+              }));
+              showToast(
+                seeded.length === 2
+                  ? "Seeded TIME START & TIME STOP from your timing marks — outline Start block."
+                  : `Seeded ${firstKf.label} from your timing mark.`,
+              );
+            }
           }
         }
 
@@ -785,6 +812,7 @@ export function ASRVideoAnnotator(props: {
       clearFreezeTimer,
       courseName,
       courseOptions,
+      defaultFreezeDuration,
       showToast,
     ],
   );
@@ -811,7 +839,7 @@ export function ASRVideoAnnotator(props: {
       setReferenceMarks({ startSec: null, stopSec: null });
       pendingInitialSeekRef.current = null;
     }
-    loadVideoFile(initialFile);
+    loadVideoFile(initialFile, initialTimingMarks);
     onConsumeInitialFile?.();
   }, [
     initialFile,
@@ -1536,7 +1564,7 @@ export function ASRVideoAnnotator(props: {
       color: string,
       strokeScale: number,
       targetKeyframeId: string | null,
-      selectCommittedShape = false,
+      selectCommittedShape = true,
     ) => {
       const preset = SHAPE_PRESETS[shapeType];
       if (points.length < preset.minPoints) return;
@@ -1691,32 +1719,46 @@ export function ASRVideoAnnotator(props: {
     [autoCaptions, pushHistory],
   );
 
+  const handleFlipKeyframeLaser = useCallback(
+    (kfId: string, explicitShapeId?: string) => {
+      const targetKf = keyframesRef.current.find((k) => k.id === kfId);
+      if (!targetKf) return;
+      const targetShape =
+        (explicitShapeId
+          ? targetKf.shapes.find(
+              (s) => s.id === explicitShapeId && s.type === "laser",
+            )
+          : undefined) || targetKf.shapes.find((s) => s.type === "laser");
+      if (!targetShape) return;
+      const isOverUnder =
+        isOrangeLaserColor(targetShape.color) ||
+        isBlueLaserColor(targetShape.color);
+      pushHistory();
+      setKeyframes((prev) =>
+        prev.map((kf) =>
+          kf.id === targetKf.id
+            ? flipLaserShapeAndNote(kf, targetShape.id)
+            : kf,
+        ),
+      );
+      setSelectedKeyframeId(targetKf.id);
+      setSelectedShapeId(targetShape.id);
+      if (Math.abs(currentTime - targetKf.time) > 0.05) {
+        seekToTime(targetKf.time, true);
+      }
+      showToast(
+        isOverUnder
+          ? "Flipped line (GO OVER ↔ GO UNDER)."
+          : "Flipped line (ON YOUR LEFT ↔ ON YOUR RIGHT).",
+      );
+    },
+    [currentTime, pushHistory, seekToTime, showToast],
+  );
+
   const handleFlipSelectedLaser = useCallback(() => {
     if (!nearbyKeyframe) return;
-    const targetShape =
-      (selectedShapeId
-        ? nearbyKeyframe.shapes.find(
-            (s) => s.id === selectedShapeId && s.type === "laser",
-          )
-        : undefined) || nearbyKeyframe.shapes.find((s) => s.type === "laser");
-    if (!targetShape) return;
-    const isOverUnder =
-      isOrangeLaserColor(targetShape.color) ||
-      isBlueLaserColor(targetShape.color);
-    pushHistory();
-    setKeyframes((prev) =>
-      prev.map((kf) =>
-        kf.id === nearbyKeyframe.id
-          ? flipLaserShapeAndNote(kf, targetShape.id)
-          : kf,
-      ),
-    );
-    showToast(
-      isOverUnder
-        ? "Flipped line (GO OVER ↔ GO UNDER)."
-        : "Flipped line (ON YOUR LEFT ↔ ON YOUR RIGHT).",
-    );
-  }, [nearbyKeyframe, selectedShapeId, pushHistory, showToast]);
+    handleFlipKeyframeLaser(nearbyKeyframe.id, selectedShapeId ?? undefined);
+  }, [nearbyKeyframe, selectedShapeId, handleFlipKeyframeLaser]);
 
   // Custom Trim actions (no trimming by default)
   const handleSetTrimIn = useCallback(() => {
@@ -1838,1116 +1880,70 @@ export function ASRVideoAnnotator(props: {
     }
   }, [zoom, panMode]);
 
-  // Pointer helpers for drawing, occlusion erasing, vertex/curve/whole-shape dragging, and zoomed panning
-  const getNormalizedPointer = (
-    e:
-      | React.PointerEvent<HTMLCanvasElement>
-      | React.MouseEvent<HTMLCanvasElement>,
-  ): Point2D | null => {
-    const canvas = canvasRef.current;
-    if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
-    const rect = canvas.getBoundingClientRect();
-    return clientToNormalizedPoint(
-      e.clientX,
-      e.clientY,
-      rect,
-      canvas.width,
-      canvas.height,
-    );
-  };
-
-  const getClampedPointer = (
-    e: React.PointerEvent<HTMLCanvasElement>,
-    canvas: HTMLCanvasElement,
-  ): Point2D => {
-    const rect = canvas.getBoundingClientRect();
-    const videoAsp = canvas.width / canvas.height;
-    const rectAsp = rect.width / rect.height;
-    let renderedW = rect.width;
-    let renderedH = rect.height;
-    let offsetX = 0;
-    let offsetY = 0;
-    if (videoAsp > rectAsp) {
-      renderedH = rect.width / videoAsp;
-      offsetY = (rect.height - renderedH) / 2;
-    } else {
-      renderedW = rect.height * videoAsp;
-      offsetX = (rect.width - renderedW) / 2;
-    }
-    return clampPoint({
-      x: (e.clientX - rect.left - offsetX) / renderedW,
-      y: (e.clientY - rect.top - offsetY) / renderedH,
-    });
-  };
-
-  const maybeSnapPoint = (
-    pt: Point2D,
-    shiftKey: boolean,
-    canvas: HTMLCanvasElement,
-    anchorOverride?: Point2D,
-  ): Point2D => {
-    if (!shiftKey) return pt;
-    const anchor =
-      anchorOverride ||
-      (drawingState.points.length > 0
-        ? drawingState.points[drawingState.points.length - 1]
-        : null);
-    if (!anchor) return pt;
-    return snapPointToAngle(anchor, pt, canvas.width, canvas.height);
-  };
-
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video || !videoSrc) return;
-
-    lastPointerTypeRef.current = e.pointerType || "mouse";
-
-    if (e.pointerType === "touch") {
-      stageTouchesRef.current.set(e.pointerId, {
-        x: e.clientX,
-        y: e.clientY,
-      });
-      if (stageTouchesRef.current.size === 2) {
-        dragDrawAnchorRef.current = null;
-        touchAimRef.current = null;
-        panningRef.current = null;
-        draggingVertexRef.current = null;
-        draggingVertexOffsetRef.current = null;
-        draggingShapeRef.current = null;
-        emptyCanvasClickRef.current = null;
-        const pts = Array.from(stageTouchesRef.current.values());
-        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        if (dist > 8) {
-          stagePinchRef.current = {
-            startDist: dist,
-            startZoomIdx: Math.max(0, ZOOM_LEVELS.indexOf(zoom)),
-          };
-        }
-        return;
-      }
-    }
-
-    // Mode 0: Hand-pan while zoomed (Pan toggle, Alt+Drag when not erasing, or Middle Mouse)
-    if (
-      zoom > 1 &&
-      (panMode || (!eraserActive && e.altKey) || e.button === 1)
-    ) {
-      const scroller = stageScrollRef.current;
-      if (scroller) {
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        panningRef.current = {
-          startClientX: e.clientX,
-          startClientY: e.clientY,
-          startScrollLeft: scroller.scrollLeft,
-          startScrollTop: scroller.scrollTop,
-        };
-      }
-      return;
-    }
-
-    if (e.button !== 0 && e.pointerType === "mouse") return;
-
-    const rawPt =
-      e.pointerType === "touch" &&
-      (drawingState.active || (eraserActive && eraserMode === "polygon"))
-        ? computeTouchOffsetNormalizedPoint(
-            e.clientX,
-            e.clientY,
-            canvas.getBoundingClientRect(),
-            canvas.width,
-            canvas.height,
-            -38,
-            true,
-          )
-        : getNormalizedPointer(e);
-    if (!rawPt) return;
-
-    // Mode A: Non-destructive Occlusion Eraser (Brush OR Polygon Cutout; Alt restores)
-    if (eraserActive) {
-      if (!nearbyKeyframe) {
-        showToast("Jump to a freeze frame first to paint an occlusion mask.");
-        return;
-      }
-      if (!video.paused) {
-        clearFreezeTimer();
-        video.pause();
-        setIsPlaying(false);
-      }
-
-      if (eraserMode === "polygon") {
-        if (e.pointerType === "touch") {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          touchAimRef.current = { pointerId: e.pointerId, mode: "mask-poly" };
-          setCursorPoint(rawPt);
-          return;
-        }
-        const snapRadiusPx = Math.max(
-          14,
-          Math.min(canvas.width, canvas.height) * 0.025,
-        );
-        if (
-          isNearFirstPoint(
-            rawPt,
-            draftMaskPolyPoints,
-            canvas.width,
-            canvas.height,
-            snapRadiusPx,
-          )
-        ) {
-          commitPolygonMask(nearbyKeyframe.id, draftMaskPolyPoints, e.altKey);
-          return;
-        }
-        setDraftMaskPolyPoints((prev) => [...prev, rawPt]);
-        return;
-      }
-
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const stroke: AnnotatorMask = {
-        id: makeId("mk"),
-        points: [rawPt],
-        radiusScale: eraserRadiusScale,
-        mode: "brush",
-        ...(e.altKey ? { restore: true } : {}),
-      };
-      activeEraserRef.current = {
-        keyframeId: nearbyKeyframe.id,
-        stroke,
-      };
-      setActiveEraserStroke(stroke);
-      return;
-    }
-
-    // Mode B: Active shape drawing (Hold-Slide-Release reticle on touch; Click-Click & Press-Drag-Release on mouse)
-    if (drawingState.active) {
-      if (!video.paused) {
-        clearFreezeTimer();
-        video.pause();
-        setIsPlaying(false);
-      }
-
-      const pt = maybeSnapPoint(rawPt, e.shiftKey, canvas);
-
-      if (e.pointerType === "touch") {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        touchAimRef.current = { pointerId: e.pointerId, mode: "draw" };
-        setCursorPoint(pt);
-        return;
-      }
-
-      const preset = SHAPE_PRESETS[drawingState.shapeType];
-      const snapRadiusPx = Math.max(
-        14,
-        Math.min(canvas.width, canvas.height) * 0.025,
-      );
-
-      // Click near first vertex to auto-close polygon
-      if (
-        preset.isPolygon &&
-        isNearFirstPoint(
-          pt,
-          drawingState.points,
-          canvas.width,
-          canvas.height,
-          snapRadiusPx,
-        )
-      ) {
-        commitShapePoints(
-          drawingState.points,
-          drawingState.toolId,
-          drawingState.shapeType,
-          drawingState.color,
-          drawingState.strokeScale,
-          drawingState.targetKeyframeId,
-        );
-        return;
-      }
-
-      const supportsFirstGestureDrag =
-        drawingState.shapeType === "arrow" ||
-        (fastTwoPointLaser && drawingState.shapeType === "laser") ||
-        preset.isPolygon;
-
-      // Start press-drag-release tracking on 1st point (2-pt line/arrow OR 1-drag rectangular block)
-      if (supportsFirstGestureDrag && drawingState.points.length === 0) {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        dragDrawAnchorRef.current = {
-          clientX: e.clientX,
-          clientY: e.clientY,
-          point: pt,
-          hasDragged: false,
-        };
-        setDrawingState((prev) => ({ ...prev, points: [pt] }));
-        setCursorPoint(pt);
-        return;
-      }
-
-      const nextPoints = [...drawingState.points, pt];
-      const autoFinishFastLaser =
-        fastTwoPointLaser &&
-        drawingState.shapeType === "laser" &&
-        nextPoints.length >= 2;
-      const autoFinishQuad =
-        fastFourPointQuad && preset.isPolygon && nextPoints.length >= 4;
-
-      if (
-        (preset.maxPoints && nextPoints.length >= preset.maxPoints) ||
-        autoFinishFastLaser ||
-        autoFinishQuad
-      ) {
-        commitShapePoints(
-          nextPoints,
-          drawingState.toolId,
-          drawingState.shapeType,
-          drawingState.color,
-          drawingState.strokeScale,
-          drawingState.targetKeyframeId,
-        );
-        return;
-      }
-
-      setDrawingState((prev) => ({ ...prev, points: nextPoints }));
-      return;
-    }
-
-    // Clicking anywhere on the video while playing pauses immediately on that exact frame
-    if (!video.paused || isPlaying) {
-      clearFreezeTimer();
-      video.pause();
-      setCurrentTime(video.currentTime);
-      setIsPlaying(false);
-      return;
-    }
-
-    // Mode C: Drag existing vertices, bend straight arrow midpoint, drag whole shapes, or click empty video to play
-    if (nearbyKeyframe) {
-      const rect = canvas.getBoundingClientRect();
-      const cssToCanvas = rect.width > 0 ? canvas.width / rect.width : 1;
-      const minHitCanvasPx =
-        e.pointerType === "touch" ? Math.max(28, 28 * cssToCanvas) : 16;
-      const hitRadiusPx = Math.max(
-        minHitCanvasPx,
-        Math.min(canvas.width, canvas.height) * 0.028,
-      );
-
-      // C1. Existing vertex handle
-      const hit = hitTestKeyframeVertex(
-        rawPt,
-        nearbyKeyframe,
-        canvas.width,
-        canvas.height,
-        hitRadiusPx,
-      );
-      if (hit) {
-        pushHistory();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const hitShape = nearbyKeyframe.shapes.find((s) => s.id === hit.shapeId);
-        const hitVertexPt = hitShape
-          ? resolveShapeHandleNormalizedPoint(
-              hitShape,
-              hit.pointIndex,
-              canvas.width,
-              canvas.height,
-            )
-          : undefined;
-        if (e.pointerType === "touch" && hitVertexPt) {
-          const startClamped = getClampedPointer(e, canvas);
-          draggingVertexOffsetRef.current = {
-            dxNorm: hitVertexPt.x - startClamped.x,
-            dyNorm: hitVertexPt.y - startClamped.y,
-          };
-          setCursorPoint(hitVertexPt);
-        } else {
-          draggingVertexOffsetRef.current = null;
-        }
-        draggingVertexRef.current = {
-          keyframeId: nearbyKeyframe.id,
-          shapeId: hit.shapeId,
-          pointIndex: hit.pointIndex,
-        };
-        setSelectedKeyframeId(nearbyKeyframe.id);
-        setSelectedShapeId(hit.shapeId);
-        setHoveredVertex(hit);
-        return;
-      }
-
-      // C2. Virtual midpoint diamond on 2-pt straight arrow -> upgrades to 3-pt curved Bezier arrow
-      const arrowMid = hitTestArrowCurveMidpoint(
-        rawPt,
-        nearbyKeyframe,
-        canvas.width,
-        canvas.height,
-        hitRadiusPx,
-      );
-      if (arrowMid) {
-        pushHistory();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        if (e.pointerType === "touch") {
-          const startClamped = getClampedPointer(e, canvas);
-          draggingVertexOffsetRef.current = {
-            dxNorm: arrowMid.midpoint.x - startClamped.x,
-            dyNorm: arrowMid.midpoint.y - startClamped.y,
-          };
-          setCursorPoint(arrowMid.midpoint);
-        } else {
-          draggingVertexOffsetRef.current = null;
-        }
-        setKeyframes((prev) =>
-          prev.map((kf) =>
-            kf.id !== nearbyKeyframe.id
-              ? kf
-              : {
-                  ...kf,
-                  shapes: kf.shapes.map((sh) =>
-                    sh.id === arrowMid.shapeId && sh.points.length === 2
-                      ? {
-                          ...sh,
-                          points: [
-                            sh.points[0],
-                            arrowMid.midpoint,
-                            sh.points[1],
-                          ],
-                        }
-                      : sh,
-                  ),
-                },
-          ),
-        );
-        draggingVertexRef.current = {
-          keyframeId: nearbyKeyframe.id,
-          shapeId: arrowMid.shapeId,
-          pointIndex: 1,
-        };
-        setSelectedKeyframeId(nearbyKeyframe.id);
-        setSelectedShapeId(arrowMid.shapeId);
-        return;
-      }
-
-      // C3. Whole-shape body drag
-      const bodyHitId = hitTestKeyframeShapeBody(
-        rawPt,
-        nearbyKeyframe,
-        canvas.width,
-        canvas.height,
-        hitRadiusPx * 0.85,
-      );
-      if (bodyHitId) {
-        const shape = nearbyKeyframe.shapes.find((s) => s.id === bodyHitId);
-        if (shape) {
-          pushHistory();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          draggingShapeRef.current = {
-            keyframeId: nearbyKeyframe.id,
-            shapeId: shape.id,
-            startPt: rawPt,
-            origPoints: shape.points.map((p) => ({ ...p })),
-          };
-          setSelectedKeyframeId(nearbyKeyframe.id);
-          setSelectedShapeId(shape.id);
-          setHoveredShapeId(shape.id);
-          return;
-        }
-      }
-    }
-
-    if (selectedShapeId) {
-      setSelectedShapeId(null);
-    }
-    e.currentTarget.setPointerCapture(e.pointerId);
-    emptyCanvasClickRef.current = {
-      pointerId: e.pointerId,
-      clientX: e.clientX,
-      clientY: e.clientY,
-      startTimeSec: video.currentTime,
-      isScrubbingFrames: false,
-    };
-  };
-
-  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas || canvas.width === 0 || canvas.height === 0) return;
-
-    if (e.pointerType) {
-      lastPointerTypeRef.current = e.pointerType;
-    }
-
-    if (e.pointerType === "touch" && stageTouchesRef.current.has(e.pointerId)) {
-      stageTouchesRef.current.set(e.pointerId, {
-        x: e.clientX,
-        y: e.clientY,
-      });
-      if (stageTouchesRef.current.size >= 2 && stagePinchRef.current) {
-        const pts = Array.from(stageTouchesRef.current.values());
-        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        if (dist > 8 && stagePinchRef.current.startDist > 8) {
-          const ratio = dist / stagePinchRef.current.startDist;
-          const stepDelta = Math.round(Math.log(ratio) / Math.log(1.32));
-          const nextIdx = Math.max(
-            0,
-            Math.min(
-              ZOOM_LEVELS.length - 1,
-              stagePinchRef.current.startZoomIdx + stepDelta,
-            ),
-          );
-          const nextZoom = ZOOM_LEVELS[nextIdx];
-          if (nextZoom !== zoom) {
-            changeZoom(nextZoom);
-          }
-        }
-        return;
-      }
-    }
-
-    // Active touch Hold-Slide-Release reticle aiming (-38px finger clearance)
-    if (
-      touchAimRef.current &&
-      touchAimRef.current.pointerId === e.pointerId
-    ) {
-      const aimed =
-        computeTouchOffsetNormalizedPoint(
-          e.clientX,
-          e.clientY,
-          canvas.getBoundingClientRect(),
-          canvas.width,
-          canvas.height,
-          -38,
-          true,
-        ) ?? getClampedPointer(e, canvas);
-      setCursorPoint(
-        touchAimRef.current.mode === "draw"
-          ? maybeSnapPoint(aimed, e.shiftKey, canvas)
-          : aimed,
-      );
-      return;
-    }
-
-    // Active zoomed panning
-    if (panningRef.current && stageScrollRef.current) {
-      const p = panningRef.current;
-      stageScrollRef.current.scrollLeft =
-        p.startScrollLeft - (e.clientX - p.startClientX);
-      stageScrollRef.current.scrollTop =
-        p.startScrollTop - (e.clientY - p.startClientY);
-      return;
-    }
-
-    // Paused empty-canvas horizontal drag frame-scrubbing (1 frame per 12px)
-    if (
-      emptyCanvasClickRef.current &&
-      emptyCanvasClickRef.current.pointerId === e.pointerId &&
-      stageTouchesRef.current.size < 2
-    ) {
-      const scrub = emptyCanvasClickRef.current;
-      const dx = e.clientX - scrub.clientX;
-      const dy = e.clientY - scrub.clientY;
-      if (
-        !scrub.isScrubbingFrames &&
-        Math.abs(dx) >= 8 &&
-        Math.abs(dx) > Math.abs(dy)
-      ) {
-        scrub.isScrubbingFrames = true;
-      }
-      if (scrub.isScrubbingFrames) {
-        const frameDelta = Math.trunc(dx / 12);
-        const target = stepFrameTime(
-          scrub.startTimeSec,
-          frameDelta,
-          fps,
-          duration || videoRef.current?.duration || 0,
-        );
-        if (Math.abs(target - currentTime) > 0.0005) {
-          triggerVideoLabTactileTick("frame", !isMuted);
-          seekToTime(target, true);
-        }
-        return;
-      }
-    }
-
-    const rawPt = getNormalizedPointer(e);
-
-    // Press-drag-release live preview for Sky Laser (click=0°, drag=tilt), 2-pt laser/arrow, or 1-drag polygon box
-    if (dragDrawAnchorRef.current && drawingState.active) {
-      const clamped = getClampedPointer(e, canvas);
-      const anchor = dragDrawAnchorRef.current;
-      const isPoly = SHAPE_PRESETS[drawingState.shapeType].isPolygon;
-      const isSkyDraw =
-        fastTwoPointLaser && isVerticalSkyLaserTool(drawingState.toolId);
-      const dragThresh = isSkyDraw ? 8 : (isPoly ? 16 : 12);
-      if (
-        Math.hypot(e.clientX - anchor.clientX, e.clientY - anchor.clientY) >
-        dragThresh
-      ) {
-        anchor.hasDragged = true;
-      }
-      setCursorPoint(
-        isPoly || isSkyDraw
-          ? clamped
-          : maybeSnapPoint(clamped, e.shiftKey, canvas, anchor.point),
-      );
-      return;
-    }
-
-    // Active occlusion eraser painting
-    if (activeEraserRef.current) {
-      const clamped = getClampedPointer(e, canvas);
-      setCursorPoint(clamped);
-      const current = activeEraserRef.current;
-      const last = current.stroke.points[current.stroke.points.length - 1];
-      const distPx = Math.hypot(
-        (clamped.x - last.x) * canvas.width,
-        (clamped.y - last.y) * canvas.height,
-      );
-      if (distPx >= 2.5) {
-        const nextStroke: AnnotatorMask = {
-          ...current.stroke,
-          points: [...current.stroke.points, clamped],
-        };
-        current.stroke = nextStroke;
-        setActiveEraserStroke(nextStroke);
-      }
-      return;
-    }
-
-    // Active single-vertex drag (Shift snaps 45° on standard shapes or bypasses 0° magnet on sky lasers; touch preserves grab delta)
-    if (draggingVertexRef.current) {
-      const rawClamped = getClampedPointer(e, canvas);
-      const off = draggingVertexOffsetRef.current;
-      const clamped = off
-        ? clampPoint({
-            x: rawClamped.x + off.dxNorm,
-            y: rawClamped.y + off.dyNorm,
-          })
-        : rawClamped;
-      setCursorPoint(clamped);
-      const drag = draggingVertexRef.current;
-      setKeyframes((prev) =>
-        prev.map((kf) =>
-          kf.id !== drag.keyframeId
-            ? kf
-            : {
-                ...kf,
-                shapes: kf.shapes.map((sh) => {
-                  if (sh.id !== drag.shapeId) return sh;
-                  let nextPt = clamped;
-                  const skyShape = isSkyLaserShape(sh);
-                  if (e.shiftKey && sh.points.length >= 2 && !skyShape) {
-                    const anchorIdx =
-                      drag.pointIndex > 0 ? drag.pointIndex - 1 : 1;
-                    nextPt = snapPointToAngle(
-                      sh.points[anchorIdx],
-                      clamped,
-                      canvas.width,
-                      canvas.height,
-                    );
-                  }
-                  return {
-                    ...sh,
-                    points: applyDraggedShapeVertex(
-                      sh,
-                      drag.pointIndex,
-                      nextPt,
-                      canvas.width,
-                      canvas.height,
-                      e.shiftKey,
-                    ),
-                  };
-                }),
-              },
-        ),
-      );
-      return;
-    }
-
-    // Active whole-shape drag
-    if (draggingShapeRef.current) {
-      const clamped = getClampedPointer(e, canvas);
-      const drag = draggingShapeRef.current;
-
-      setKeyframes((prev) =>
-        prev.map((kf) =>
-          kf.id !== drag.keyframeId
-            ? kf
-            : {
-                ...kf,
-                shapes: kf.shapes.map((sh) =>
-                  sh.id !== drag.shapeId
-                    ? sh
-                    : {
-                        ...sh,
-                        points: applyTranslatedShapePoints(
-                          drag.origPoints,
-                          drag.startPt,
-                          clamped,
-                          sh.type,
-                        ),
-                      },
-                ),
-              },
-        ),
-      );
-      return;
-    }
-
-    if (eraserActive) {
-      setCursorPoint(rawPt);
-      return;
-    }
-
-    if (drawingState.active) {
-      setCursorPoint(rawPt ? maybeSnapPoint(rawPt, e.shiftKey, canvas) : null);
-      return;
-    }
-
-    if (!isPlaying && nearbyKeyframe && rawPt) {
-      const hitRadiusPx = Math.max(
-        16,
-        Math.min(canvas.width, canvas.height) * 0.028,
-      );
-      const hit = hitTestKeyframeVertex(
-        rawPt,
-        nearbyKeyframe,
-        canvas.width,
-        canvas.height,
-        hitRadiusPx,
-      );
-      setHoveredVertex(hit);
-      if (hit) {
-        setHoveredArrowMidId(null);
-        setHoveredShapeId(null);
-      } else {
-        const midHit = hitTestArrowCurveMidpoint(
-          rawPt,
-          nearbyKeyframe,
-          canvas.width,
-          canvas.height,
-          hitRadiusPx,
-        );
-        setHoveredArrowMidId(midHit?.shapeId ?? null);
-        if (midHit) {
-          setHoveredShapeId(null);
-        } else {
-          const bodyId = hitTestKeyframeShapeBody(
-            rawPt,
-            nearbyKeyframe,
-            canvas.width,
-            canvas.height,
-            hitRadiusPx * 0.85,
-          );
-          setHoveredShapeId(bodyId);
-        }
-      }
-    } else {
-      if (hoveredVertex) setHoveredVertex(null);
-      if (hoveredArrowMidId) setHoveredArrowMidId(null);
-      if (hoveredShapeId) setHoveredShapeId(null);
-    }
-  };
-
-  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const releaseCapture = () => {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore
-      }
-    };
-
-    if (e.pointerType === "touch") {
-      stageTouchesRef.current.delete(e.pointerId);
-      if (stageTouchesRef.current.size < 2 && stagePinchRef.current) {
-        releaseCapture();
-        stagePinchRef.current = null;
-        return;
-      }
-    }
-
-    // Complete touch Hold-Slide-Release vertex placement (-38px offset reticle)
-    if (
-      touchAimRef.current &&
-      touchAimRef.current.pointerId === e.pointerId
-    ) {
-      releaseCapture();
-      const aimMode = touchAimRef.current.mode;
-      touchAimRef.current = null;
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const aimed =
-        computeTouchOffsetNormalizedPoint(
-          e.clientX,
-          e.clientY,
-          canvas.getBoundingClientRect(),
-          canvas.width,
-          canvas.height,
-          -38,
-          true,
-        ) ?? getClampedPointer(e, canvas);
-
-      if (aimMode === "mask-poly" && eraserActive && nearbyKeyframe) {
-        const snapRadiusPx = Math.max(
-          18,
-          Math.min(canvas.width, canvas.height) * 0.032,
-        );
-        if (
-          isNearFirstPoint(
-            aimed,
-            draftMaskPolyPoints,
-            canvas.width,
-            canvas.height,
-            snapRadiusPx,
-          )
-        ) {
-          triggerVideoLabTactileTick("snap", !isMuted);
-          commitPolygonMask(nearbyKeyframe.id, draftMaskPolyPoints, e.altKey);
-          setCursorPoint(null);
-        } else {
-          triggerVideoLabTactileTick("frame", !isMuted);
-          setDraftMaskPolyPoints((prev) => [...prev, aimed]);
-          setCursorPoint(aimed);
-        }
-        return;
-      }
-
-      if (aimMode === "draw" && drawingState.active) {
-        const pt = maybeSnapPoint(aimed, e.shiftKey, canvas);
-
-        if (
-          fastTwoPointLaser &&
-          isVerticalSkyLaserTool(drawingState.toolId) &&
-          drawingState.points.length === 0
-        ) {
-          triggerVideoLabTactileTick("snap", !isMuted);
-          commitShapePoints(
-            buildVerticalSkyLaserPoints(pt),
-            drawingState.toolId,
-            drawingState.shapeType,
-            drawingState.color,
-            drawingState.strokeScale,
-            drawingState.targetKeyframeId,
-            true,
-          );
-          return;
-        }
-
-        const preset = SHAPE_PRESETS[drawingState.shapeType];
-        const snapRadiusPx = Math.max(
-          18,
-          Math.min(canvas.width, canvas.height) * 0.032,
-        );
-
-        if (
-          preset.isPolygon &&
-          isNearFirstPoint(
-            pt,
-            drawingState.points,
-            canvas.width,
-            canvas.height,
-            snapRadiusPx,
-          )
-        ) {
-          triggerVideoLabTactileTick("snap", !isMuted);
-          commitShapePoints(
-            drawingState.points,
-            drawingState.toolId,
-            drawingState.shapeType,
-            drawingState.color,
-            drawingState.strokeScale,
-            drawingState.targetKeyframeId,
-            true,
-          );
-          return;
-        }
-
-        const nextPoints = [...drawingState.points, pt];
-        const autoFinishFastLaser =
-          fastTwoPointLaser &&
-          drawingState.shapeType === "laser" &&
-          nextPoints.length >= 2;
-        const autoFinishQuad =
-          fastFourPointQuad && preset.isPolygon && nextPoints.length >= 4;
-
-        if (
-          (preset.maxPoints && nextPoints.length >= preset.maxPoints) ||
-          autoFinishFastLaser ||
-          autoFinishQuad
-        ) {
-          triggerVideoLabTactileTick("snap", !isMuted);
-          commitShapePoints(
-            nextPoints,
-            drawingState.toolId,
-            drawingState.shapeType,
-            drawingState.color,
-            drawingState.strokeScale,
-            drawingState.targetKeyframeId,
-            true,
-          );
-        } else {
-          triggerVideoLabTactileTick("frame", !isMuted);
-          setDrawingState((prev) => ({ ...prev, points: nextPoints }));
-          setCursorPoint(pt);
-        }
-      }
-      return;
-    }
-
-    if (panningRef.current) {
-      releaseCapture();
-      panningRef.current = null;
-      return;
-    }
-
-    // Complete Press-Drag-Release on Sky Laser (1-click=0°, drag=tilted ray), 2-pt laser/arrow, OR 1-drag polygon block
-    if (dragDrawAnchorRef.current) {
-      releaseCapture();
-      const anchor = dragDrawAnchorRef.current;
-      dragDrawAnchorRef.current = null;
-      const canvas = canvasRef.current;
-      if (canvas && drawingState.active) {
-        const isSkyDraw =
-          fastTwoPointLaser && isVerticalSkyLaserTool(drawingState.toolId);
-        if (isSkyDraw) {
-          triggerVideoLabTactileTick("snap", !isMuted);
-          const clampedEnd = getClampedPointer(e, canvas);
-          const skyPts = anchor.hasDragged
-            ? buildSkyLaserPoints(anchor.point, clampedEnd, {
-                canvasW: canvas.width,
-                canvasH: canvas.height,
-                snapVerticalDeg: e.shiftKey ? 0 : 1.4,
-                allowInvertAnchor: true,
-              })
-            : buildVerticalSkyLaserPoints(anchor.point);
-          commitShapePoints(
-            skyPts,
-            drawingState.toolId,
-            drawingState.shapeType,
-            drawingState.color,
-            drawingState.strokeScale,
-            drawingState.targetKeyframeId,
-            true,
-          );
-          return;
-        }
-        if (anchor.hasDragged) {
-          const isPoly = SHAPE_PRESETS[drawingState.shapeType].isPolygon;
-          const clampedEnd = getClampedPointer(e, canvas);
-          const endPt = isPoly
-            ? clampedEnd
-            : maybeSnapPoint(clampedEnd, e.shiftKey, canvas, anchor.point);
-          const pointsToCommit = isPoly
-            ? buildAxisAlignedQuad(anchor.point, endPt)
-            : [anchor.point, endPt];
-          commitShapePoints(
-            pointsToCommit,
-            drawingState.toolId,
-            drawingState.shapeType,
-            drawingState.color,
-            drawingState.strokeScale,
-            drawingState.targetKeyframeId,
-          );
-        }
-      }
-      return;
-    }
-
-    if (activeEraserRef.current) {
-      releaseCapture();
-      const finished = activeEraserRef.current;
-      activeEraserRef.current = null;
-      setActiveEraserStroke(null);
-      pushHistory();
-      setKeyframes((prev) =>
-        prev.map((kf) =>
-          kf.id === finished.keyframeId
-            ? { ...kf, masks: [...(kf.masks || []), finished.stroke] }
-            : kf,
-        ),
-      );
-      return;
-    }
-
-    if (draggingVertexRef.current) {
-      releaseCapture();
-      draggingVertexRef.current = null;
-      draggingVertexOffsetRef.current = null;
-      setCursorPoint(null);
-      return;
-    }
-
-    if (draggingShapeRef.current) {
-      releaseCapture();
-      draggingShapeRef.current = null;
-      return;
-    }
-
-    if (emptyCanvasClickRef.current) {
-      releaseCapture();
-      const click = emptyCanvasClickRef.current;
-      emptyCanvasClickRef.current = null;
-      if (
-        !click.isScrubbingFrames &&
-        Math.hypot(e.clientX - click.clientX, e.clientY - click.clientY) < 8
-      ) {
-        handlePlayPause();
-      }
-    }
-  };
-
-  // Right-click vertex to remove corner (or flatten a curved arrow back to straight)
-  const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video || !video.paused || drawingState.active || eraserActive) {
-      return;
-    }
-    if (!nearbyKeyframe) return;
-
-    const rawPt = getNormalizedPointer(e);
-    if (!rawPt) return;
-
-    const hitRadiusPx = Math.max(
-      16,
-      Math.min(canvas.width, canvas.height) * 0.028,
-    );
-    const hit = hitTestKeyframeVertex(
-      rawPt,
-      nearbyKeyframe,
-      canvas.width,
-      canvas.height,
-      hitRadiusPx,
-    );
-    if (!hit) return;
-
-    const targetShape = nearbyKeyframe.shapes.find((s) => s.id === hit.shapeId);
-    if (!targetShape) return;
-
-    // Right-clicking control point (index 1) of a curved arrow straightens it; on a tilted Sky Laser it resets to 0° vertical
-    if (
-      (targetShape.type === "arrow" &&
-        targetShape.points.length === 3 &&
-        hit.pointIndex === 1) ||
-      (isSkyLaserShape(targetShape) && hit.pointIndex === 1)
-    ) {
-      e.preventDefault();
-      pushHistory();
-      setKeyframes((prev) =>
-        prev.map((kf) =>
-          kf.id !== nearbyKeyframe.id
-            ? kf
-            : {
-                ...kf,
-                shapes: kf.shapes.map((sh) =>
-                  sh.id === hit.shapeId
-                    ? {
-                        ...sh,
-                        points:
-                          sh.type === "arrow"
-                            ? [sh.points[0], sh.points[2]]
-                            : buildVerticalSkyLaserPoints(sh.points[0]),
-                      }
-                    : sh,
-                ),
-              },
-        ),
-      );
-      setHoveredVertex(null);
-      showToast("Straightened arrow.");
-      return;
-    }
-
-    const minPts = SHAPE_PRESETS[targetShape.type].minPoints;
-    if (targetShape.points.length <= minPts) return;
-
-    e.preventDefault();
-    pushHistory();
-    setKeyframes((prev) =>
-      prev.map((kf) =>
-        kf.id !== nearbyKeyframe.id
-          ? kf
-          : {
-              ...kf,
-              shapes: kf.shapes.map((sh) =>
-                sh.id !== hit.shapeId
-                  ? sh
-                  : {
-                      ...sh,
-                      points: sh.points.filter((_, idx) => idx !== hit.pointIndex),
-                    },
-              ),
-            },
-      ),
-    );
-    setHoveredVertex(null);
-    showToast("Removed corner vertex.");
-  };
-
-  // Double-click finishes draft shape/mask OR inserts a new corner vertex on an existing polygon/laser edge
-  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    emptyCanvasClickRef.current = null;
-    if (drawingState.active) {
-      const minPts = SHAPE_PRESETS[drawingState.shapeType].minPoints;
-      if (drawingState.points.length >= minPts) {
-        finalizeDraftShape();
-      }
-      return;
-    }
-
-    if (
-      eraserActive &&
-      eraserMode === "polygon" &&
-      nearbyKeyframe &&
-      draftMaskPolyPoints.length >= 3
-    ) {
-      commitPolygonMask(nearbyKeyframe.id, draftMaskPolyPoints, e.altKey);
-      return;
-    }
-
-    const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video || !video.paused || !nearbyKeyframe) return;
-
-    const rawPt = getNormalizedPointer(e);
-    if (!rawPt) return;
-
-    const edgeHit = hitTestPolygonEdgeForInsert(
-      rawPt,
-      nearbyKeyframe,
-      canvas.width,
-      canvas.height,
-      Math.max(14, Math.min(canvas.width, canvas.height) * 0.022),
-    );
-    if (!edgeHit) return;
-
-    pushHistory();
-    setKeyframes((prev) =>
-      prev.map((kf) =>
-        kf.id !== nearbyKeyframe.id
-          ? kf
-          : {
-              ...kf,
-              shapes: kf.shapes.map((sh) =>
-                sh.id === edgeHit.shapeId
-                  ? insertShapeVertex(sh, edgeHit.insertIndex, edgeHit.point)
-                  : sh,
-              ),
-            },
-      ),
-    );
-    setSelectedShapeId(edgeHit.shapeId);
-    showToast("Inserted new corner vertex.");
-  };
-
-  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!videoSrc) return;
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      stepZoom(e.deltaY < 0 ? 1 : -1);
-    } else if (eraserActive && eraserMode === "brush") {
-      e.preventDefault();
-      setEraserRadiusScale((r) =>
-        Math.max(1, Math.min(14, r + (e.deltaY < 0 ? 1 : -1))),
-      );
-    }
-  };
+  const {
+    handleCanvasPointerDown,
+    handleCanvasPointerMove,
+    handleCanvasPointerUp,
+    handleCanvasPointerCancel,
+    handleCanvasPointerLeave,
+    handleCanvasContextMenu,
+    handleCanvasDoubleClick,
+    handleStageWheel,
+  } = useAnnotatorCanvasInteractions({
+    canvasRef,
+    videoRef,
+    stageScrollRef,
+    videoSrc,
+    isPlaying,
+    setIsPlaying,
+    isMuted,
+    isTouchInput,
+    setIsTouchInput,
+    currentTime,
+    setCurrentTime,
+    duration,
+    fps,
+    zoom,
+    changeZoom,
+    stepZoom,
+    panMode,
+    drawingState,
+    setDrawingState,
+    fastTwoPointLaser,
+    fastFourPointQuad,
+    eraserActive,
+    eraserMode,
+    eraserRadiusScale,
+    setEraserRadiusScale,
+    setActiveEraserStroke,
+    draftMaskPolyPoints,
+    setDraftMaskPolyPoints,
+    nearbyKeyframe,
+    selectedShapeId,
+    setSelectedKeyframeId,
+    setSelectedShapeId,
+    setCursorPoint,
+    hoveredVertex,
+    setHoveredVertex,
+    hoveredArrowMidId,
+    setHoveredArrowMidId,
+    hoveredShapeId,
+    setHoveredShapeId,
+    setKeyframes,
+    clearFreezeTimer,
+    pushHistory,
+    showToast,
+    seekToTime,
+    handlePlayPause,
+    finalizeDraftShape,
+    commitPolygonMask,
+    commitShapePoints,
+    draggingVertexRef,
+    draggingShapeRef,
+    dragDrawAnchorRef,
+    activeEraserRef,
+    lastPointerTypeRef,
+  });
 
   // Scrubber track pointer helpers (hover tooltip + draggable trim handles + draggable CP markers)
   const clientXToTimelineSec = useCallback(
@@ -3116,6 +2112,19 @@ export function ASRVideoAnnotator(props: {
             });
             return;
           }
+          if (
+            shouldInterceptDirectExportForGuardrails({
+              courseName,
+              isTrimmed,
+              untrimmedDeadAirSec,
+              showLiveTimer,
+              qa,
+              hasCachedResult: Boolean(mp4Result),
+            })
+          ) {
+            setShowExportModal(true);
+            return;
+          }
           void handleStartMp4Export();
         }}
         exportProgressPercent={mp4Progress ? mp4Progress.percent : null} onCancelDirectExport={handleCancelMp4Export}
@@ -3134,6 +2143,7 @@ export function ASRVideoAnnotator(props: {
         onChangeStrokeScale={(scale) => setDrawingState((prev) => ({ ...prev, strokeScale: scale }))}
         shortcutsOpen={shortcutsOpen} setShortcutsOpen={setShortcutsOpen}
         onCopyDraftLink={handleCopyDraftLink}
+        onOpenGuide={() => setGuideOpen(true)}
       />
       <InAppBrowserEscapeBanner />
 
@@ -3166,12 +2176,13 @@ export function ASRVideoAnnotator(props: {
                 if (props.sessionClip.courseName && !courseName.trim()) {
                   setCourseName(props.sessionClip.courseName);
                 }
-                setReferenceMarks({
+                const sessionMarks = {
                   startSec: props.sessionClip.startSec,
                   stopSec: props.sessionClip.stopSec,
-                });
+                };
+                setReferenceMarks(sessionMarks);
                 pendingInitialSeekRef.current = props.sessionClip.startSec;
-                loadVideoFile(props.sessionClip.file);
+                loadVideoFile(props.sessionClip.file, sessionMarks);
               }}
               keyframesCount={keyframes.length}
               courseName={courseName}
@@ -3297,17 +2308,8 @@ export function ASRVideoAnnotator(props: {
                     onPointerDown={handleCanvasPointerDown}
                     onPointerMove={handleCanvasPointerMove}
                     onPointerUp={handleCanvasPointerUp}
-                    onPointerCancel={(e) => {
-                      stageTouchesRef.current.delete(e.pointerId);
-                      stagePinchRef.current = null;
-                      touchAimRef.current = null;
-                      draggingVertexOffsetRef.current = null;
-                      emptyCanvasClickRef.current = null;
-                    }}
-                    onPointerLeave={() => {
-                      setCursorPoint(null); setHoveredVertex(null);
-                      setHoveredArrowMidId(null); setHoveredShapeId(null);
-                    }}
+                    onPointerCancel={handleCanvasPointerCancel}
+                    onPointerLeave={handleCanvasPointerLeave}
                     onDoubleClick={handleCanvasDoubleClick}
                     onContextMenu={handleCanvasContextMenu}
                     className={cn(
@@ -3338,6 +2340,7 @@ export function ASRVideoAnnotator(props: {
               changeZoom={changeZoom}
               toastMessage={toastMessage}
               hasMp4Result={Boolean(mp4Result)}
+              isAlreadySubmittedCourse={isAlreadySubmittedCourse}
               onSetCourseFromAnnotator={handleSetCourseFromAnnotator}
             />
 
@@ -3365,6 +2368,7 @@ export function ASRVideoAnnotator(props: {
                       selectedCanvasShape={selectedCanvasShape} setSelectedShapeId={setSelectedShapeId}
                       updateShape={updateShape} handleFlipSelectedLaser={handleFlipSelectedLaser}
                       startEraser={startEraser} deleteShape={deleteShape}
+                      isTouchInput={isTouchInput}
                     />
                   </div>
                 </div>
@@ -3415,14 +2419,17 @@ export function ASRVideoAnnotator(props: {
           thumbnails={thumbnails} seekToTime={seekToTime} pushHistory={pushHistory}
           updateKeyframe={updateKeyframe} deleteKeyframe={deleteKeyframe} deleteShape={deleteShape}
           clearKeyframeMasks={clearKeyframeMasks} slipKeyframeFrames={slipKeyframeFrames}
-          handleExportSingleStill={handleExportSingleStill} onPlayFullPreview={handlePlayFullPreview} qa={qa}
+          handleExportSingleStill={handleExportSingleStill} onPlayFullPreview={handlePlayFullPreview}
+          onFlipKeyframeLaser={handleFlipKeyframeLaser}
+          onOpenGuide={() => setGuideOpen(true)}
+          qa={qa}
         />
       </div>
 
       {/* Export Modal */}
       {showExportModal && (
         <AnnotatorExportModal
-          exportTargetTag={exportTargetTag} courseName={courseName} videoFilename={videoFilename}
+          exportTargetTag={exportTargetTag} courseName={courseName} setCourseName={setCourseName} videoFilename={videoFilename}
           keyframesCount={keyframes.length} qa={qa} isTrimmed={isTrimmed} webCodecsSupported={webCodecsSupported}
           isSourceAbove1080p={isSourceAbove1080p} sourceResTag={sourceResTag}
           sourceWidth={sourceWidth} sourceHeight={sourceHeight}
@@ -3440,6 +2447,7 @@ export function ASRVideoAnnotator(props: {
             handleAdvanceNextMissingCourse();
           }}
           canSubmitCourse={Boolean(mp4Result || sourceFile)}
+          isAlreadySubmittedCourse={isAlreadySubmittedCourse}
           onSubmitAsCourse={handleSetCourseFromAnnotator}
           showMoreExportOptions={showMoreExportOptions} setShowMoreExportOptions={setShowMoreExportOptions}
           isExportingCover={isExportingCover} isExportingGuide={isExportingGuide}
@@ -3448,8 +2456,17 @@ export function ASRVideoAnnotator(props: {
           onExportCoverPng={handleExportCoverPng} onExportGuideSheet={handleExportGuideSheet}
           onExportProjectJson={handleExportProjectJson} onTriggerLoadJson={() => jsonInputRef.current?.click()}
           onCopyDraftLink={handleCopyDraftLink}
+          untrimmedDeadAirSec={untrimmedDeadAirSec}
+          onAutoPadTrim={handleAutoPadTrim}
+          showLiveTimer={showLiveTimer}
+          onDisableLiveTimer={() => setShowLiveTimer(false)}
         />
       )}
+
+      <VideoLabGuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   );
 }

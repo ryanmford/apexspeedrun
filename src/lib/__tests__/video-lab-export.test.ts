@@ -1076,10 +1076,19 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       path.join(root, "src/components/views/video-lab/ASRStopwatchTool.tsx"),
       "utf8",
     );
-    const annotatorSrc = fs.readFileSync(
-      path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
-      "utf8",
-    );
+    const annotatorSrc = [
+      fs.readFileSync(
+        path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
+        "utf8",
+      ),
+      fs.readFileSync(
+        path.join(
+          root,
+          "src/components/views/annotator/useAnnotatorCanvasInteractions.ts",
+        ),
+        "utf8",
+      ),
+    ].join("\n");
     const stageToolbarSrc = fs.readFileSync(
       path.join(
         root,
@@ -1158,10 +1167,19 @@ describe("ASR Video Lab — Multi-Tool Routing, Stopwatch & Side-by-Side Compare
       path.join(root, "src/components/views/video-lab/ASRCompareTool.tsx"),
       "utf8",
     );
-    const annotatorSrc = fs.readFileSync(
-      path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
-      "utf8",
-    );
+    const annotatorSrc = [
+      fs.readFileSync(
+        path.join(root, "src/components/views/ASRVideoAnnotator.tsx"),
+        "utf8",
+      ),
+      fs.readFileSync(
+        path.join(
+          root,
+          "src/components/views/annotator/useAnnotatorCanvasInteractions.ts",
+        ),
+        "utf8",
+      ),
+    ].join("\n");
     const annotatorTopBarSrc = fs.readFileSync(
       path.join(root, "src/components/views/annotator/AnnotatorTopBar.tsx"),
       "utf8",

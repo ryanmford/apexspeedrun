@@ -1467,7 +1467,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       path.join(root, "src", "components", "inspector", "CourseDetails.tsx"),
       "utf-8",
     );
-    expect(courseDetailsSrc).not.toContain("/lab");
+    expect(courseDetailsSrc).toContain("/lab?tool=checkpoints&course=");
     expect(courseDetailsSrc).not.toContain("/studio");
     expect(courseDetailsSrc).not.toContain("/admin/annotator");
   });
@@ -1771,7 +1771,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(headerUtilitySlice).not.toContain("<span>H2H</span>");
     expect(headerSrc).toContain('aria-label="Submit run or course"');
     expect(headerSrc).toContain(
-      "w-11 h-11 flex items-center justify-center rounded-xl border relative",
+      "hidden md:flex w-11 h-11 items-center justify-center rounded-xl border relative",
     );
     expect(headerSrc).not.toContain("<span>Submit</span>");
     expect(headerSrc).not.toContain("hover:text-orange-300");
@@ -1905,12 +1905,12 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
     expect(searchSrc).not.toContain('aria-label="Search scope"');
     expect(searchSrc).not.toContain("All Search");
     expect(searchSrc).toContain('placeholder="search Apex Speed Run..."');
-    expect(searchSrc).toContain('label: "Course map"');
-    expect(searchSrc).toContain('label: "Course setters"');
-    expect(searchSrc).toContain('label: "Hall of Fame (HOF)"');
+    expect(searchSrc).toContain('label: "Map"');
+    expect(searchSrc).toContain('label: "Setters"');
+    expect(searchSrc).toContain('label: "HOF"');
     expect(searchSrc).toContain('label: "ASR Video Lab"');
     expect(searchSrc).toContain('navigateFromSearch("/lab")');
-    expect(searchSrc).toContain('label: "Submit a run or course"');
+    expect(searchSrc).toContain('label: "Submit"');
     expect(searchSrc).toContain("formatLocation(foundRecentCourse)");
     expect(searchSrc).toContain("if (isSingleChar) return matchesSingleCharPrefix(t.name);");
     expect(searchSrc).toContain("sm:[@media(pointer:fine)]:hidden");

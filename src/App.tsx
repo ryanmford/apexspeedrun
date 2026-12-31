@@ -433,6 +433,15 @@ function MainAppContent({
     bgPathClean === "/admin/annotator";
   const effectiveSurfaceDark = theme === "dark" || isVideoLabView;
 
+  const [isAnyModalActive, setIsAnyModalActive] = useState(() =>
+    hasActiveModal(),
+  );
+  useEffect(() => {
+    return subscribeModalStack(() => {
+      setIsAnyModalActive(hasActiveModal());
+    });
+  }, []);
+
   const prevSurfaceDarkRef = useRef(effectiveSurfaceDark);
   useLayoutEffect(() => {
     const isSurfaceSwitch = prevSurfaceDarkRef.current !== effectiveSurfaceDark;
@@ -451,7 +460,7 @@ function MainAppContent({
     document.body.style.color = fg;
 
     const effectiveTopChromeBg =
-      theme === "dark" || isVideoLabView || isPlayingVideoOpen
+      theme === "dark" || isVideoLabView || isPlayingVideoOpen || isAnyModalActive
         ? "#030303"
         : "#FAFAFA";
     const themeColorMeta =
@@ -472,7 +481,13 @@ function MainAppContent({
         root.removeAttribute("data-theme-switching");
       };
     }
-  }, [theme, isVideoLabView, isPlayingVideoOpen, effectiveSurfaceDark]);
+  }, [
+    theme,
+    isVideoLabView,
+    isPlayingVideoOpen,
+    isAnyModalActive,
+    effectiveSurfaceDark,
+  ]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -1113,6 +1128,7 @@ function MainAppContent({
       {(isSearchOpen || hasOpenedSearch) && (
         <ModalChunkErrorBoundary
           title="Global Search"
+          isOpen={isSearchOpen}
           onDismiss={() => setIsSearchOpen(false)}
         >
           <React.Suspense
@@ -1233,6 +1249,7 @@ function LazyGlobalModals({ theme }: { theme: "light" | "dark" }) {
       {(isSubmitModalOpen || isSubmitMinimized) && (
         <ModalChunkErrorBoundary
           title="Submit Run or Course"
+          isOpen={isSubmitModalOpen && !isSubmitMinimized}
           onDismiss={closeSubmitModal}
         >
           <React.Suspense

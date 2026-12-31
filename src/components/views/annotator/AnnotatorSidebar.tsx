@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
+  CircleHelp,
   ChevronLeft,
   ChevronRight,
   Eraser,
@@ -22,6 +24,8 @@ import {
   canonicalizeRuleToken,
   getKeyframeAccentColor,
   getShapeDisplayName,
+  isBlueLaserColor,
+  isOrangeLaserColor,
   splitRuleCaptionTokens,
 } from "../../../lib/annotator-utils";
 import { ASRDecimalInput } from "./ASRDecimalInput";
@@ -59,18 +63,20 @@ export interface AnnotatorSidebarProps {
   slipKeyframeFrames: (kfId: string, deltaFrames: number) => void;
   handleExportSingleStill: (kf: AnnotatorKeyframe) => Promise<void>;
   onPlayFullPreview: () => void;
+  onFlipKeyframeLaser?: (kfId: string, shapeId?: string) => void;
+  onOpenGuide?: () => void;
   qa: RulesQaSummary;
 }
 
-const COMPACT_TOOL_LABELS: Record<AnnotatorToolId, string> = {
+export const COMPACT_TOOL_LABELS: Record<AnnotatorToolId, string> = {
   "start-block": "START",
   "stop-block": "STOP",
-  "laser-yellow": "LEFT",
-  "laser-red": "RIGHT",
+  "laser-yellow": "ON LEFT",
+  "laser-red": "ON RIGHT",
   arrow: "ARROW",
   "no-go": "NO-GO",
-  "laser-orange": "OVER",
-  "laser-blue": "UNDER",
+  "laser-orange": "GO OVER",
+  "laser-blue": "GO UNDER",
 };
 
 export const AnnotatorSidebar = React.memo(
@@ -100,6 +106,8 @@ export const AnnotatorSidebar = React.memo(
     slipKeyframeFrames,
     handleExportSingleStill,
     onPlayFullPreview,
+    onFlipKeyframeLaser,
+    onOpenGuide,
     qa,
   }: AnnotatorSidebarProps) => {
     const [openNoteIds, setOpenNoteIds] = useState<Record<string, boolean>>({});
@@ -193,6 +201,17 @@ export const AnnotatorSidebar = React.memo(
       const showNoteInput = Boolean(openNoteIds[kf.id] || hasBespokeNote);
       const showShapesRow =
         kf.shapes.length > 1 || (kf.masks?.length ?? 0) > 0;
+      const primaryLaserShape =
+        (selectedShapeId
+          ? kf.shapes.find(
+              (s) => s.id === selectedShapeId && s.type === "laser",
+            )
+          : undefined) || kf.shapes.find((s) => s.type === "laser");
+      const isOverUnderLaser = Boolean(
+        primaryLaserShape &&
+          (isOrangeLaserColor(primaryLaserShape.color) ||
+            isBlueLaserColor(primaryLaserShape.color)),
+      );
       const inlineNotePreview =
         !showNoteInput &&
         kf.note.trim() &&
@@ -427,6 +446,47 @@ export const AnnotatorSidebar = React.memo(
               </button>
             </div>
 
+            {primaryLaserShape && onFlipKeyframeLaser ? (
+              <button
+                type="button"
+                title={
+                  isOverUnderLaser
+                    ? "Swap GO OVER ↔ GO UNDER color and label (Key X)"
+                    : "Swap ON YOUR LEFT ↔ ON YOUR RIGHT color and label (Key X)"
+                }
+                onClick={() =>
+                  onFlipKeyframeLaser(kf.id, primaryLaserShape.id)
+                }
+                className="px-2 h-7 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-zinc-600 text-zinc-200 hover:text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeftRight size={11} />
+                <span>{isOverUnderLaser ? "Flip O/U" : "Flip L/R"}</span>
+              </button>
+            ) : kf.shapes.length === 0 &&
+              (kf.label.trim().toUpperCase() === "TIME START" ||
+                kf.label.trim().toUpperCase() === "TIME STOP") ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const isStop = kf.label.trim().toUpperCase() === "TIME STOP";
+                  seekToTime(kf.time, true);
+                  startTool(isStop ? "stop-block" : "start-block", kf.id);
+                }}
+                className={cn(
+                  "px-2 h-7 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0",
+                  kf.label.trim().toUpperCase() === "TIME STOP"
+                    ? "border-red-500/40 bg-red-500/15 text-red-200 hover:bg-red-500/25"
+                    : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25",
+                )}
+              >
+                <span>
+                  {kf.label.trim().toUpperCase() === "TIME STOP"
+                    ? "Outline Stop"
+                    : "Outline Start"}
+                </span>
+              </button>
+            ) : null}
+
             <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 overflow-hidden h-7">
               <button
                 type="button"
@@ -587,7 +647,7 @@ export const AnnotatorSidebar = React.memo(
                   onClick={() => startTool(toolId)}
                   title={`${preset.fullLabel} (Key ${preset.hotkey})`}
                   className={cn(
-                    "px-1.5 h-10 lg:h-8 rounded-lg border text-[11px] font-semibold tracking-tight transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-35 cursor-pointer min-w-0",
+                    "px-1 sm:px-1.5 h-10 lg:h-8 rounded-lg border text-[10.5px] sm:text-[11px] font-semibold tracking-tight transition-colors flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap disabled:opacity-35 cursor-pointer min-w-0",
                     isActive
                       ? "bg-zinc-800 border-white text-white"
                       : isSuggestedNext
@@ -774,11 +834,49 @@ export const AnnotatorSidebar = React.memo(
             </div>
           )}
 
+          {keyframes.length === 0 && (
+            <div className="lg:hidden px-2.5 pb-[max(0.5rem,var(--safe-bottom))] flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+              <span className="truncate">
+                {videoSrc
+                  ? "Pause on 1st touch → tap START, rules, then STOP."
+                  : "Load a clip, then mark START, rules, and STOP."}
+              </span>
+              {onOpenGuide && (
+                <button
+                  type="button"
+                  onClick={onOpenGuide}
+                  className="inline-flex items-center gap-1 text-zinc-300 hover:text-white font-medium shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  <CircleHelp size={12} />
+                  <span>Guide</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Desktop (lg+): Full Scrollable Vertical Checkpoint List */}
           <div className="hidden lg:block lg:flex-1 overflow-y-auto divide-y divide-zinc-800/70 lg:pb-[max(0.625rem,var(--safe-bottom))]">
             {keyframes.length === 0 ? (
-              <div className="px-3.5 py-3 text-left text-xs text-zinc-500 leading-relaxed">
-                Pause on contact, then pick START, mid-course rules, and STOP.
+              <div className="px-3.5 py-3 text-left text-xs text-zinc-400 leading-relaxed space-y-2">
+                <p>
+                  Pause on first contact, then mark{" "}
+                  <span className="text-zinc-200 font-medium">START</span>,
+                  mid-course rules (
+                  <span className="text-zinc-200 font-medium">ON LEFT</span> /{" "}
+                  <span className="text-zinc-200 font-medium">ON RIGHT</span>{" "}
+                  from the runner&apos;s POV), and{" "}
+                  <span className="text-zinc-200 font-medium">STOP</span>.
+                </p>
+                {onOpenGuide && (
+                  <button
+                    type="button"
+                    onClick={onOpenGuide}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 hover:text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <CircleHelp size={12} />
+                    <span>Checkpoint guide &amp; tips</span>
+                  </button>
+                )}
               </div>
             ) : (
               keyframes.map((kf) => {

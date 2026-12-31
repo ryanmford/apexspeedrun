@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  CircleHelp,
   Download,
   Loader2,
   Video,
@@ -40,6 +41,7 @@ export interface VideoLabHeaderProps {
   centerContent?: React.ReactNode;
   secondaryAction?: VideoLabHeaderAction | null;
   primaryAction?: VideoLabHeaderAction | null;
+  onOpenGuide?: () => void;
 }
 
 export function VideoLabHeader({
@@ -49,6 +51,7 @@ export function VideoLabHeader({
   centerContent,
   secondaryAction,
   primaryAction,
+  onOpenGuide,
 }: VideoLabHeaderProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
@@ -193,6 +196,21 @@ export function VideoLabHeader({
 
         {/* Zone 3: Compact Load/Replace + Top-Right 1-Tap Export Split CTA (or inline progress pill) */}
         <div className="flex items-center justify-end gap-1.5 shrink-0">
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              aria-label="Checkpoint guide"
+              title="Checkpoint guide & color code"
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-200 hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <CircleHelp size={13} />
+              <span className={activeTool === "hub" ? "inline" : "hidden lg:inline"}>
+                Guide
+              </span>
+            </button>
+          )}
+
           {secondaryAction ? (
             <button
               type="button"

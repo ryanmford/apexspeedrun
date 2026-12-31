@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  CircleHelp,
   Download,
   Keyboard,
   Link2,
@@ -69,6 +70,7 @@ export interface AnnotatorTopBarProps {
   shortcutsOpen: boolean;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onCopyDraftLink?: () => void;
+  onOpenGuide?: () => void;
 }
 
 const THICKNESS_OPTIONS = [
@@ -119,6 +121,7 @@ export function AnnotatorTopBar({
   shortcutsOpen,
   setShortcutsOpen,
   onCopyDraftLink,
+  onOpenGuide,
 }: AnnotatorTopBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
@@ -429,7 +432,7 @@ export function AnnotatorTopBar({
                     onBackToVideoLabHub();
                   }
                 }}
-                className="inline-flex items-center gap-1 font-display text-xs sm:text-base font-bold tracking-tight text-white min-w-0 overflow-hidden max-w-[96px] sm:max-w-none cursor-pointer hover:text-zinc-200 transition-colors"
+                className="inline-flex items-center gap-1 font-display text-xs sm:text-base font-bold tracking-tight text-white min-w-0 overflow-hidden max-w-[78px] min-[390px]:max-w-[96px] sm:max-w-none cursor-pointer hover:text-zinc-200 transition-colors"
               >
                 <span className="truncate">
                   {onSelectVideoLabTool ? "Checkpoints" : "ASR Video Lab"}
@@ -533,10 +536,7 @@ export function AnnotatorTopBar({
                 onClick={handleGlobalRedo}
                 title="Redo (Cmd/Ctrl+Shift+Z)"
                 aria-label="Redo"
-                className={cn(
-                  "w-8 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer items-center justify-center border-l border-zinc-800 transition-colors",
-                  canRedo ? "inline-flex" : "hidden sm:inline-flex",
-                )}
+                className="hidden sm:inline-flex w-8 h-full text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer items-center justify-center border-l border-zinc-800 transition-colors"
               >
                 <Redo2 size={13} />
               </button>
@@ -585,12 +585,19 @@ export function AnnotatorTopBar({
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-zinc-300">Timer</span>
+                    <div className="min-w-0">
+                      <div className="text-zinc-300">Run timer</div>
+                      <div className="text-[11px] text-zinc-500">
+                        {showLiveTimer
+                          ? "Replaces top course title"
+                          : "Official timed runs only"}
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setShowLiveTimer((v) => !v)}
                       className={cn(
-                        "px-2.5 h-7 rounded-md border font-medium cursor-pointer transition-colors whitespace-nowrap",
+                        "px-2.5 h-7 rounded-md border font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0",
                         showLiveTimer
                           ? "bg-white text-zinc-950 border-white font-semibold"
                           : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200",
@@ -663,6 +670,21 @@ export function AnnotatorTopBar({
                   </div>
 
                   <div className="pt-2 border-t border-zinc-800/80 flex flex-col gap-2">
+                    {onOpenGuide && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          setShortcutsOpen(false);
+                          onOpenGuide();
+                        }}
+                        className="w-full h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-zinc-600 text-zinc-100 hover:text-white inline-flex items-center justify-center gap-1.5 font-medium cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <CircleHelp size={12} />
+                        <span>Checkpoint guide &amp; rules</span>
+                      </button>
+                    )}
+
                     {onCopyDraftLink && (
                       <button
                         type="button"
@@ -742,6 +764,19 @@ export function AnnotatorTopBar({
               )}
             </div>
 
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                title="Checkpoint guide & color code"
+                aria-label="Checkpoint guide"
+                className="hidden sm:inline-flex items-center justify-center gap-1.5 w-8 xl:w-auto xl:px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white hover:border-zinc-600 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0"
+              >
+                <CircleHelp size={13} />
+                <span className="hidden xl:inline">Guide</span>
+              </button>
+            )}
+
             {onCopyDraftLink && keyframesCount > 0 && (
               <button
                 type="button"
@@ -757,7 +792,10 @@ export function AnnotatorTopBar({
             <label
               title={videoSrc ? "Replace video" : "Load video"}
               aria-label={videoSrc ? "Replace video" : "Load video"}
-              className="inline-flex items-center justify-center gap-1.5 w-8 sm:w-auto sm:px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200 hover:text-white hover:border-zinc-600 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className={cn(
+                "items-center justify-center gap-1.5 w-8 sm:w-auto sm:px-2.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200 hover:text-white hover:border-zinc-600 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer",
+                videoSrc ? "inline-flex" : "hidden sm:inline-flex",
+              )}
             >
               <Video size={13} />
               <span className="hidden sm:inline">

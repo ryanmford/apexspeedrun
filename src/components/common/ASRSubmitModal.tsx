@@ -74,6 +74,7 @@ import { ThemeContext } from "../../theme-context";
 import { saveCoarseHomeAnchor } from "../views/map/map-utils";
 import { ASRModalShell } from "./ASRModalShell";
 import { InspectorSegmentedControl } from "./ASRPrimitives";
+import { InlineChunkErrorBoundary } from "./ModalChunkBoundary";
 import { MinimizedUploadPill } from "./submit/MinimizedUploadPill";
 import type { QuickFrameTimerMarks } from "./submit/QuickFrameTimerModal";
 import type { ReceiptImpactPreview } from "./submit/SubmitConfirmation";
@@ -2318,57 +2319,69 @@ export function ASRSubmitModal() {
           />
 
           {completedReceipt ? (
-            <Suspense
-              fallback={
-                <div className="py-12 flex items-center justify-center">
-                  <Loader2 size={20} className="animate-spin text-orange-500" />
-                </div>
-              }
+            <InlineChunkErrorBoundary
+              isDark={isDark}
+              label="Receipt"
+              resetKey={completedReceipt.runId}
             >
-              <SubmitConfirmation
-                receipt={completedReceipt}
-                impactPreview={completedReceiptImpact}
-                localVideoFile={
-                  completedReceipt.kind === "course"
-                    ? courseController.state.file
-                    : runController.state.file
+              <Suspense
+                fallback={
+                  <div className="py-12 flex items-center justify-center">
+                    <Loader2 size={20} className="animate-spin text-orange-500" />
+                  </div>
                 }
-                onOpenInVideoLab={handleOpenReceiptInVideoLab}
-                canOpenCourse={canOpenReceiptCourse}
-                onOpenCourse={handleOpenCourseFromReceipt}
-                isDark={isDark}
-                bodyTextCls={bodyTextCls}
-                onPreviewVideo={(url, title) => openVideo(url, title || null)}
-                onSubmitAnother={handleSubmitAnother}
-                onClose={() => setIsOpen(false)}
-              />
-            </Suspense>
+              >
+                <SubmitConfirmation
+                  receipt={completedReceipt}
+                  impactPreview={completedReceiptImpact}
+                  localVideoFile={
+                    completedReceipt.kind === "course"
+                      ? courseController.state.file
+                      : runController.state.file
+                  }
+                  onOpenInVideoLab={handleOpenReceiptInVideoLab}
+                  canOpenCourse={canOpenReceiptCourse}
+                  onOpenCourse={handleOpenCourseFromReceipt}
+                  isDark={isDark}
+                  bodyTextCls={bodyTextCls}
+                  onPreviewVideo={(url, title) => openVideo(url, title || null)}
+                  onSubmitAnother={handleSubmitAnother}
+                  onClose={() => setIsOpen(false)}
+                />
+              </Suspense>
+            </InlineChunkErrorBoundary>
           ) : receiptsOnlyView ? (
-            <Suspense
-              fallback={
-                <div className="py-12 flex items-center justify-center">
-                  <Loader2 size={20} className="animate-spin text-orange-500" />
-                </div>
-              }
+            <InlineChunkErrorBoundary
+              isDark={isDark}
+              label="My Submissions"
+              resetKey="receipts-view"
             >
-              <SubmitReceiptsSection
-                receipts={receipts}
-                submissionStatuses={submissionStatuses}
-                courseRunsHistory={courseRunsHistory}
-                lbAT_Courses={lbAT}
-                cMet={cMet}
-                showReceipts
-                onToggleShow={() => {}}
-                fullPage
-                onBackToForm={() => setReceiptsOnlyView(false)}
-                onPreviewVideo={(url, title) => openVideo(url, title || null)}
-                onOpenCourse={handleOpenCourseFromReceipt}
-                onEditRejected={handleEditRejectedReceipt}
-                onRemoveReceipt={(id) => removeLocalReceipt(id)}
-                isDark={isDark}
-                bodyTextCls={bodyTextCls}
-              />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div className="py-12 flex items-center justify-center">
+                    <Loader2 size={20} className="animate-spin text-orange-500" />
+                  </div>
+                }
+              >
+                <SubmitReceiptsSection
+                  receipts={receipts}
+                  submissionStatuses={submissionStatuses}
+                  courseRunsHistory={courseRunsHistory}
+                  lbAT_Courses={lbAT}
+                  cMet={cMet}
+                  showReceipts
+                  onToggleShow={() => {}}
+                  fullPage
+                  onBackToForm={() => setReceiptsOnlyView(false)}
+                  onPreviewVideo={(url, title) => openVideo(url, title || null)}
+                  onOpenCourse={handleOpenCourseFromReceipt}
+                  onEditRejected={handleEditRejectedReceipt}
+                  onRemoveReceipt={(id) => removeLocalReceipt(id)}
+                  isDark={isDark}
+                  bodyTextCls={bodyTextCls}
+                />
+              </Suspense>
+            </InlineChunkErrorBoundary>
           ) : (
             <>
               {submitMode === "run" ? (
@@ -2486,15 +2499,20 @@ export function ASRSubmitModal() {
                   bodyTextCls={bodyTextCls}
                 />
               ) : (
-                <Suspense
-                  fallback={
-                    <div className="py-12 flex items-center justify-center">
-                      <Loader2 size={20} className="animate-spin text-orange-500" />
-                    </div>
-                  }
+                <InlineChunkErrorBoundary
+                  isDark={isDark}
+                  label="New Course Form"
+                  resetKey={submitMode}
                 >
-                  <SubmitCourseForm
-                  formId="asr-submit-course-form"
+                  <Suspense
+                    fallback={
+                      <div className="py-12 flex items-center justify-center">
+                        <Loader2 size={20} className="animate-spin text-orange-500" />
+                      </div>
+                    }
+                  >
+                    <SubmitCourseForm
+                    formId="asr-submit-course-form"
                   step={courseStep}
                   onStepChange={setCourseStep}
                   courseRunMode={courseRunMode}
@@ -2601,7 +2619,8 @@ export function ASRSubmitModal() {
                   labelCls={labelCls}
                   bodyTextCls={bodyTextCls}
                 />
-                </Suspense>
+                  </Suspense>
+                </InlineChunkErrorBoundary>
               )}
             </>
           )}

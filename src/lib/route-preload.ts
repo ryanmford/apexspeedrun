@@ -150,8 +150,30 @@ export function preloadRouteChunk(
     warmChunk("hof", () => import("../components/views/ASRHOF"));
   } else if (itemId === "submit") {
     warmChunk("submit", () => import("../components/common/ASRSubmitModal"));
+  } else if (itemId === "submit-subchunks") {
+    warmChunk(
+      "submit-course-form",
+      () => import("../components/common/submit/SubmitCourseForm"),
+    );
+    warmChunk(
+      "submit-confirmation",
+      () => import("../components/common/submit/SubmitConfirmation"),
+    );
+    warmChunk(
+      "submit-receipts",
+      () => import("../components/common/submit/SubmitReceiptsSection"),
+    );
   } else if (itemId === "inspector") {
     warmChunk("inspector", () => import("../components/inspector/InspectorBody"));
+  } else if (itemId === "inspector-details") {
+    warmChunk(
+      "player-details",
+      () => import("../components/inspector/PlayerDetails"),
+    );
+    warmChunk(
+      "course-details",
+      () => import("../components/inspector/CourseDetails"),
+    );
   } else if (itemId === "lab" || itemId === "studio") {
     warmChunk("lab", () => import("../components/views/ASRVideoLabView"));
   } else if (itemId === "lab-timer") {
@@ -195,7 +217,15 @@ export function scheduleIdleCoreChunkWarmup(): () => void {
     if (cancelled || isSlowConnection()) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
-    const queue = ["submit", "video", "search", "inspector", "storycard"];
+    const queue = [
+      "submit",
+      "submit-subchunks",
+      "video",
+      "search",
+      "inspector",
+      "inspector-details",
+      "storycard",
+    ];
     queue.forEach((key, idx) => {
       const id = window.setTimeout(() => {
         timers.delete(id);

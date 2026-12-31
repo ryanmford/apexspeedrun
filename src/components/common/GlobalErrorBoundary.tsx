@@ -1,6 +1,8 @@
 import React from "react";
 import { AlertCircle } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
+import { isChunkLoadError } from "../../lib/lazy-with-retry";
+import { bumpLazyRetryEpoch } from "../../lib/pwa-reload-guard";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -10,6 +12,8 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
+  retryNonce: number;
+  retriedInPlace: boolean;
 }
 
 export class GlobalErrorBoundary extends React.Component<
@@ -21,11 +25,16 @@ export class GlobalErrorBoundary extends React.Component<
 
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = {
+      hasError: false,
+      error: null,
+      retryNonce: 0,
+      retriedInPlace: false,
+    };
     this.props = props;
   }
 
-  static getDerivedStateFromError(error: Error) {
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { hasError: true, error };
   }
 
@@ -33,9 +42,32 @@ export class GlobalErrorBoundary extends React.Component<
     console.error("ASR Core Crash:", error, errorInfo);
   }
 
+  private handlePrimaryAction = () => {
+    if (
+      this.state.error &&
+      isChunkLoadError(this.state.error) &&
+      !this.state.retriedInPlace
+    ) {
+      bumpLazyRetryEpoch();
+      this.setState((prev) => ({
+        hasError: false,
+        error: null,
+        retryNonce: prev.retryNonce + 1,
+        retriedInPlace: true,
+      }));
+      return;
+    }
+    window.location.reload();
+  };
+
   render() {
     if (this.state.hasError) {
       const isLight = this.props.theme === "light";
+      const canRetryInPlace = Boolean(
+        this.state.error &&
+          isChunkLoadError(this.state.error) &&
+          !this.state.retriedInPlace,
+      );
       return (
         <div
           className={cn(
@@ -69,10 +101,10 @@ export class GlobalErrorBoundary extends React.Component<
             <div className="flex items-center justify-center gap-2.5 mt-1 w-full max-w-xs">
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={this.handlePrimaryAction}
                 className="flex-1 min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-display font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
-                Reload
+                {canRetryInPlace ? "Retry" : "Reload"}
               </button>
               <a
                 href="/"
@@ -91,6 +123,10 @@ export class GlobalErrorBoundary extends React.Component<
       );
     }
 
-    return this.props.children;
+    return (
+      <React.Fragment key={this.state.retryNonce}>
+        {this.props.children}
+      </React.Fragment>
+    );
   }
 }

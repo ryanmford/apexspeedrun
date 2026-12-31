@@ -90,6 +90,7 @@ export interface AnnotatorStageToolbarProps {
   handleFlipSelectedLaser: () => void;
   startEraser: (kfId?: string) => void;
   deleteShape: (kfId: string, shapeId: string) => void;
+  isTouchInput?: boolean;
 }
 
 export const AnnotatorStageToolbar = React.memo(
@@ -127,14 +128,21 @@ export const AnnotatorStageToolbar = React.memo(
     handleFlipSelectedLaser,
     startEraser,
     deleteShape,
+    isTouchInput = false,
   }: AnnotatorStageToolbarProps) => {
     const ptCount = drawingState.points.length;
     const isSkyLaser = isVerticalSkyLaserTool(drawingState.toolId);
+    const skyPovPrefix =
+      drawingState.toolId === "laser-yellow"
+        ? "Runner's LEFT"
+        : "Runner's RIGHT";
 
     const drawingProgressText = isPolygonDrawing
       ? fastFourPointQuad
         ? ptCount === 0
-          ? "Tap Stamp or aim corners"
+          ? isTouchInput
+            ? "Tap Stamp or aim 4 corners"
+            : "Click 4 corners or Stamp"
           : `Corner ${Math.min(4, ptCount + 1)}/4`
         : ptCount === 0
           ? "Aim corners, then Finish"
@@ -142,16 +150,22 @@ export const AnnotatorStageToolbar = React.memo(
       : drawingState.shapeType === "laser"
         ? fastTwoPointLaser
           ? isSkyLaser
-            ? "Click base · drag edge to tilt"
+            ? isTouchInput
+              ? `${skyPovPrefix} · Aim base & lift`
+              : `${skyPovPrefix} · Click base (drag tilts)`
             : ptCount === 0
-              ? "Tap Stamp or drag line"
+              ? isTouchInput
+                ? "Tap Stamp or aim 2 pts"
+                : "Drag line or Stamp"
               : "Aim end point"
           : ptCount === 0
             ? "Aim pts, then Finish"
             : `${ptCount} pts`
         : ptCount === 0
-          ? "Tap Stamp or drag arrow"
-          : "Aim end point";
+          ? isTouchInput
+            ? "Tap Stamp or aim start"
+            : "Drag arrow or Stamp"
+          : "Aim tip";
 
     const laserOnPause = nearbyKeyframe?.shapes.find((s) => s.type === "laser");
     const hasLaserOnPause = Boolean(laserOnPause);

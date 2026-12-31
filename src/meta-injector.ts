@@ -584,6 +584,42 @@ export function resolvePageMeta(
           totalRuns > 0
             ? `All-time speed parkour record holders, country medal table, and streak leaders across ${totalRuns} verified runs.`
             : "All-time speed parkour records, country medal table, and streak leaders.";
+      } else if (section === "players") {
+        title = "PLAYERS — APEX SPEED RUN";
+        ogTitle = "GLOBAL PLAYERS";
+        ogHeadline = "GLOBAL PLAYERS";
+        ogEyebrow = "ATHLETE DIRECTORY";
+        ogSubline = "LOCOMOTIVE QUOTIENT (LQ) STANDINGS";
+        ogStats = globalOgStats;
+        description =
+          totalPlayers > 0
+            ? `Official Locomotive Quotient (LQ) directory for ${totalPlayers} verified speed parkour players worldwide.`
+            : "Official Locomotive Quotient (LQ) directory for verified speed parkour players.";
+      } else if (section === "teams" || section === "gyms") {
+        const isGymsDir = section === "gyms";
+        title = `${isGymsDir ? "GYMS" : "TEAMS"} — APEX SPEED RUN`;
+        ogTitle = isGymsDir ? "GYM STANDINGS" : "TEAM STANDINGS";
+        ogHeadline = ogTitle;
+        ogEyebrow = "TOP-5 SQUAD SCORE";
+        ogSubline = "RANKED BY QUALIFIED ACTIVE SQUAD LQ";
+        ogStats = globalOgStats;
+        description = isGymsDir
+          ? "Global speed parkour gym standings ranked by Top-5 active squad Locomotive Quotient (LQ)."
+          : "Global speed parkour team standings ranked by Top-5 active squad Locomotive Quotient (LQ).";
+      } else if (section === "regions") {
+        title = "REGIONS & COUNTRIES — APEX SPEED RUN";
+        ogTitle = "GLOBAL REGIONS";
+        ogHeadline = "GLOBAL REGIONS";
+        ogEyebrow = "WORLD DIRECTORY";
+        ogSubline =
+          totalCountries > 0
+            ? `${totalCountries} COUNTRIES · VERIFIED OUTDOOR COURSES`
+            : "COUNTRIES & CITIES DIRECTORY";
+        ogStats = globalOgStats;
+        description =
+          totalCountries > 0
+            ? `Explore verified speed parkour courses, players, and medal standings across ${totalCountries} countries.`
+            : "Explore verified speed parkour courses, players, and medal standings by country and city.";
       }
       return {
         title,

@@ -19,31 +19,71 @@ const TRUSTED_EXACT_HOSTNAMES = new Set([
 
 const TRUSTED_HOST_SUFFIXES = [".run.app", ".onrender.com"];
 
-export function isTrustedRequestHost(
-  hostWithOptionalPort: string,
+const SCOPED_SHARED_TENANT_PREFIX_RE =
+  /^(?:ais-(?:dev|pre)-[a-z0-9-]+|asr(?:-[a-z0-9-]+)?|apex(?:-[a-z0-9-]+|speedrun[a-z0-9-]*)?)(?:\.[a-z0-9-]+)*$/i;
+
+function normalizeRequestHostname(rawHost: string): {
+  cleaned: string;
+  hostname: string;
+  port: string;
+} | null {
+  const cleaned = String(rawHost || "")
+    .trim()
+    .toLowerCase();
+  if (!cleaned) return null;
+  const match = cleaned.match(/^([a-z0-9.-]+?)\.*(?::(\d{1,5}))?$/);
+  if (!match) return null;
+  const hostname = match[1];
+  const port = match[2] || "";
+  if (!hostname || hostname.startsWith(".") || hostname.includes("..")) {
+    return null;
+  }
+  return {
+    cleaned: port ? `${hostname}:${port}` : hostname,
+    hostname,
+    port,
+  };
+}
+
+function isExactTrustedOrConfiguredHost(
+  hostname: string,
   configuredOrigin?: string | null,
 ): boolean {
-  const cleaned = String(hostWithOptionalPort || "").trim().toLowerCase();
-  if (!/^[a-z0-9.-]+(?::\d{1,5})?$/.test(cleaned)) return false;
-  const hostname = cleaned.split(":")[0];
-  if (!hostname) return false;
   if (TRUSTED_EXACT_HOSTNAMES.has(hostname)) return true;
-  if (
-    TRUSTED_HOST_SUFFIXES.some(
-      (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
-    )
-  ) {
-    return true;
-  }
   if (configuredOrigin) {
     try {
       const parsed = new URL(configuredOrigin);
-      if (parsed.hostname.toLowerCase() === hostname) return true;
+      const envHost = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+      if (envHost && envHost === hostname) return true;
     } catch {
       // Ignore malformed configured origin
     }
   }
   return false;
+}
+
+function isScopedSharedTenantHost(hostname: string): boolean {
+  for (const suffix of TRUSTED_HOST_SUFFIXES) {
+    if (hostname.length > suffix.length && hostname.endsWith(suffix)) {
+      const tenantPart = hostname.slice(0, -suffix.length);
+      if (SCOPED_SHARED_TENANT_PREFIX_RE.test(tenantPart)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function isTrustedRequestHost(
+  hostWithOptionalPort: string,
+  configuredOrigin?: string | null,
+): boolean {
+  const parsed = normalizeRequestHostname(hostWithOptionalPort);
+  if (!parsed) return false;
+  if (isExactTrustedOrConfiguredHost(parsed.hostname, configuredOrigin)) {
+    return true;
+  }
+  return isScopedSharedTenantHost(parsed.hostname);
 }
 
 export function resolveTrustedRequestOrigin(opts: {
@@ -71,26 +111,51 @@ export function resolveTrustedRequestOrigin(opts: {
     }
   }
 
-  const toTrustedOrigin = (rawHeader?: string | string[]): string | null => {
+  const parseTrustedCandidate = (
+    rawHeader?: string | string[],
+  ): { origin: string; isExactDomain: boolean } | null => {
     const first = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     const candidate = String(first || "")
       .split(",")[0]
       .trim();
-    if (!candidate || !isTrustedRequestHost(candidate, validEnvOrigin)) {
+    const parsed = normalizeRequestHostname(candidate);
+    if (!parsed) return null;
+    const isExactDomain = isExactTrustedOrConfiguredHost(
+      parsed.hostname,
+      validEnvOrigin,
+    );
+    if (!isExactDomain && !isScopedSharedTenantHost(parsed.hostname)) {
       return null;
     }
-    const lower = candidate.toLowerCase();
-    const hostname = lower.split(":")[0];
-    if (hostname === "localhost" || hostname === "127.0.0.1") {
-      const port = lower.includes(":") ? lower.split(":")[1] : "3000";
-      return `http://${hostname}:${port}`;
+    if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
+      const port = parsed.port || "3000";
+      return {
+        origin: `http://${parsed.hostname}:${port}`,
+        isExactDomain: true,
+      };
     }
-    return `https://${lower}`;
+    return {
+      origin: `https://${parsed.cleaned}`,
+      isExactDomain,
+    };
   };
 
+  const forwardedCandidate = parseTrustedCandidate(opts.forwardedHost);
+  const directHostCandidate = parseTrustedCandidate(opts.host);
+
+  // Never let a shared-tenant X-Forwarded-Host (*.run.app / *.onrender.com)
+  // override a direct request targeting an exact custom domain (e.g. apexspeedrun.com).
+  if (
+    directHostCandidate?.isExactDomain &&
+    forwardedCandidate &&
+    !forwardedCandidate.isExactDomain
+  ) {
+    return directHostCandidate.origin;
+  }
+
   return (
-    toTrustedOrigin(opts.forwardedHost) ||
-    toTrustedOrigin(opts.host) ||
+    forwardedCandidate?.origin ||
+    directHostCandidate?.origin ||
     validEnvOrigin ||
     fallback
   );
@@ -147,37 +212,138 @@ export function normalizeCspConnectOrigin(raw?: string | null): string | null {
   }
 }
 
+function isPrivateOrReservedIpv4Octets(
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+): boolean {
+  if (
+    !Number.isInteger(a) ||
+    !Number.isInteger(b) ||
+    !Number.isInteger(c) ||
+    !Number.isInteger(d) ||
+    a < 0 ||
+    a > 255 ||
+    b < 0 ||
+    b > 255 ||
+    c < 0 ||
+    c > 255 ||
+    d < 0 ||
+    d > 255
+  ) {
+    return true;
+  }
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && c === 0) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function parseHexIpv6TailToIpv4Octets(
+  hexPairHost: string,
+): [number, number, number, number] | null {
+  const m = hexPairHost.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  if (!m) return null;
+  const hi = parseInt(m[1], 16);
+  const lo = parseInt(m[2], 16);
+  return [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff];
+}
+
 export function isPrivateOrLoopbackHost(rawHostname: string): boolean {
   const host = String(rawHostname || "")
     .trim()
     .toLowerCase()
-    .replace(/^\[|\]$/g, "");
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
   if (!host) return true;
   if (
     host === "localhost" ||
     host === "0.0.0.0" ||
     host === "::1" ||
     host === "::" ||
+    host === "instance-data" ||
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal")
   ) {
     return true;
   }
-  if (/^::ffff:/i.test(host)) {
-    return isPrivateOrLoopbackHost(host.replace(/^::ffff:/i, ""));
-  }
-  if (/^(?:fe80:|f[cd][0-9a-f]{2}:)/i.test(host)) {
+
+  // Reject single-label numeric/hex IPv4 encodings (e.g. 2130706433, 0x7f000001) and non-canonical octal dotted quads
+  if (/^(?:0x[0-9a-f]+|\d+)$/i.test(host)) {
     return true;
   }
+  if (/^[0-9a-fx.]+$/i.test(host) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    return true;
+  }
+
+  // IPv4-mapped (::ffff:w.x.y.z / ::ffff:7f00:1) & IPv4-translated (::ffff:0:w.x.y.z / ::ffff:0:7f00:1)
+  const v4MappedMatch = host.match(/^::ffff:(?:0:)?(.+)$/i);
+  if (v4MappedMatch) {
+    const tail = v4MappedMatch[1];
+    const hexOctets = parseHexIpv6TailToIpv4Octets(tail);
+    if (hexOctets) {
+      return isPrivateOrReservedIpv4Octets(...hexOctets);
+    }
+    return isPrivateOrLoopbackHost(tail);
+  }
+
+  // NAT64 well-known prefix (64:ff9b::/96) & local-use NAT64 (64:ff9b:1::/48)
+  const nat64Match = host.match(/^64:ff9b:(?:1:)?(?:0*:)*(.+)$/i);
+  if (nat64Match) {
+    const tail = nat64Match[1];
+    const hexOctets = parseHexIpv6TailToIpv4Octets(tail);
+    if (hexOctets) {
+      return isPrivateOrReservedIpv4Octets(...hexOctets);
+    }
+    return isPrivateOrLoopbackHost(tail);
+  }
+
+  // 6to4 (2002:WWXX:YYZZ::/48 embeds an IPv4 address in groups 2 & 3)
+  const sixToFourMatch = host.match(/^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/i);
+  if (sixToFourMatch) {
+    const hexOctets = parseHexIpv6TailToIpv4Octets(
+      `${sixToFourMatch[1]}:${sixToFourMatch[2]}`,
+    );
+    if (hexOctets) {
+      return isPrivateOrReservedIpv4Octets(...hexOctets);
+    }
+    return true;
+  }
+
+  // Deprecated IPv4-compatible IPv6 (::w.x.y.z or ::7f00:1, excluding ::1 already handled above)
+  const v4CompatMatch = host.match(/^::(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{1,4}:[0-9a-f]{1,4})$/i);
+  if (v4CompatMatch) {
+    const tail = v4CompatMatch[1];
+    const hexOctets = parseHexIpv6TailToIpv4Octets(tail);
+    if (hexOctets) {
+      return isPrivateOrReservedIpv4Octets(...hexOctets);
+    }
+    return isPrivateOrLoopbackHost(tail);
+  }
+
+  // Link-local (fe80::/10), unique-local (fc00::/7), multicast (ff00::/8)
+  if (/^(?:fe[89ab][0-9a-f]:|f[cd][0-9a-f]{2}:|ff[0-9a-f]{2}:)/i.test(host)) {
+    return true;
+  }
+
   const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4Match) {
-    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (ipv4Match.slice(1).some((part) => part.length > 1 && part.startsWith("0"))) {
+      return true;
+    }
+    return isPrivateOrReservedIpv4Octets(
+      Number(ipv4Match[1]),
+      Number(ipv4Match[2]),
+      Number(ipv4Match[3]),
+      Number(ipv4Match[4]),
+    );
   }
   return false;
 }
@@ -310,7 +476,6 @@ export function buildProductionCsp(
       "https://api.mapbox.com",
       "https://*.tiles.mapbox.com",
       "https://events.mapbox.com",
-      "https://cdnjs.cloudflare.com",
       "https://www.google-analytics.com",
       "https://analytics.google.com",
       "https://region1.google-analytics.com",

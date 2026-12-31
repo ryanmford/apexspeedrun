@@ -19,6 +19,7 @@ import {
   XCircle,
   Globe,
   Eye,
+  Film,
   SlidersHorizontal,
   Swords,
   X,
@@ -2772,6 +2773,34 @@ export const CourseDetails = React.memo(
                   <CourseChampions runs={allCourseRuns} theme={theme} />
                 )}
               </InspectorDisclosure>
+
+              {!isSafeHttpUrl(rulesUrl) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      `/lab?tool=checkpoints&course=${encodeURIComponent(courseDisplayName)}`,
+                    )
+                  }
+                  className={cn(
+                    "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 text-left",
+                    isDark
+                      ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-orange-500/40 hover:text-white"
+                      : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-orange-500/40 hover:text-zinc-950",
+                  )}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0 overflow-hidden">
+                    <Film size={14} className="shrink-0 text-orange-500" />
+                    <span className="truncate">
+                      No checkpoint video · Build in Video Lab
+                    </span>
+                  </span>
+                  <ArrowRight
+                    size={14}
+                    className="opacity-70 shrink-0 text-orange-500"
+                  />
+                </button>
+              )}
 
               {/* Cross-Ecosystem Spot Deep-Link (mirrors Apex Skill Run) */}
               {(() => {

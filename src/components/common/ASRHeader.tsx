@@ -608,7 +608,7 @@ export const ASRHeader = React.memo(
                     aria-label="Submit run or course"
                     title={submitLabel}
                     className={cn(
-                      "w-11 h-11 flex items-center justify-center rounded-xl border relative",
+                      "hidden md:flex w-11 h-11 items-center justify-center rounded-xl border relative",
                       actionSurfaceCls,
                     )}
                   >

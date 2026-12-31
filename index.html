@@ -299,9 +299,15 @@
         window.__asrMarkMounted = function () {
           mounted = true;
           cleanup();
+          var root = document.getElementById("root");
+          if (root) root.removeAttribute("data-asr-boot-fallback");
         };
 
         function clearStaleWorkersAndCaches(done) {
+          if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            done();
+            return;
+          }
           var tasks = [];
           try {
             if ("serviceWorker" in navigator && typeof navigator.serviceWorker.getRegistrations === "function") {
@@ -376,7 +382,7 @@
             return;
           }
           var canAutoReload = false;
-          if (immediateReloadAllowed) {
+          if (immediateReloadAllowed && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
             try {
               var last = Number(sessionStorage.getItem(RECOVER_KEY) || "0");
               var now = Date.now();
@@ -411,7 +417,7 @@
 
         window.addEventListener("error", onScriptError, true);
         timer = setTimeout(function () {
-          triggerRecovery(true);
+          triggerRecovery(false);
         }, 15000);
       })();
     </script>
