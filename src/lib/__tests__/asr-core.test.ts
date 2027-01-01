@@ -183,6 +183,7 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
       rSet: setsCsv,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     });
 
     // Placeholder filtered out of ranking metadata
@@ -234,6 +235,7 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
       rSet: setsCsv,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     }) as unknown as ComputedASRState;
 
     const playerMeta = resolvePageMeta(state, "/players/alice-alpha", new URLSearchParams("eventType=all-time"));
@@ -245,6 +247,7 @@ describe("computeAllState LQ math, tie-breakers, coin formula, and Open aggregat
     expect(playerMeta.ogMapCoords).toEqual([40.015, -105.2705]);
 
     const s26Meta = resolvePageMeta(state, "/players/alice-alpha", new URLSearchParams("eventType=2026"));
+    expect(s26Meta.description).toContain("100.00 LQ");
     expect(s26Meta.description).toContain("Gym: Apex Denver");
 
     const courseMeta = resolvePageMeta(state, "/courses/course-one", new URLSearchParams());
@@ -462,6 +465,7 @@ describe("Stats audit regressions (coins, setter levels, medals, course run coun
       rSet: setsCsv,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     });
 
     const tKey = normalizeName("Taylor Runner");
@@ -684,6 +688,7 @@ describe("Stats audit regressions (coins, setter levels, medals, course run coun
       rSet: setsCsv,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     });
 
     const fastKey = normalizeName("Fast Athlete");

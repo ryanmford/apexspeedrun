@@ -388,7 +388,8 @@ export async function renderAthleteStoryCardBlob(
     throw new Error("Canvas 2D context unavailable");
   }
 
-  const modeBadge = input.mode === "2026" ? "2026 SEASON" : "ALL-TIME RECORD";
+  const modeBadge =
+    input.mode === "2026" ? `${ACTIVE_SEASON_LABEL} SEASON` : "ALL-TIME RECORD";
   drawObsidianStoryBase(ctx, width, height, modeBadge);
 
   // Athlete Name + Location
@@ -409,7 +410,7 @@ export async function renderAthleteStoryCardBlob(
     input.player.gender === "F" ? "WOMEN'S DIVISION" : "MEN'S DIVISION";
   const locText = formatLocation(input.player).toUpperCase();
   const subline =
-    locText && locText !== "UNKNOWN" ? `${divLabel}  ·  ${locText}` : divLabel;
+    locText && locText !== "UNKNOWN" ? `${divLabel}  /  ${locText}` : divLabel;
   ctx.font = `700 25px ${SANS_FONT}`;
   ctx.fillStyle = "#a1a1aa";
   ctx.fillText(fitText(ctx, subline, width - 192), 96, 324);
@@ -603,7 +604,7 @@ export async function renderSetterStoryCardBlob(
   const locText = formatLocation(input.player).toUpperCase();
   const subline =
     locText && locText !== "UNKNOWN"
-      ? `${rolePrefix}  ·  ${locText}`
+      ? `${rolePrefix}  /  ${locText}`
       : rolePrefix;
   ctx.font = `700 25px ${SANS_FONT}`;
   ctx.fillStyle = "#a1a1aa";
@@ -732,7 +733,7 @@ export async function renderSetterStoryCardBlob(
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      const roleTag = isLead ? `#${idx + 1} · LEAD` : `#${idx + 1} · ASSIST`;
+      const roleTag = isLead ? `#${idx + 1} / LEAD` : `#${idx + 1} / ASSIST`;
       ctx.font = `800 22px ${MONO_FONT}`;
       ctx.fillStyle = isLead ? "#f99b52" : "#a1a1aa";
       ctx.fillText(roleTag, 132, rowY + 56);
@@ -801,9 +802,9 @@ export async function renderCourseStoryCardBlob(
   });
   const modeBadge =
     input.mode === "2026"
-      ? "2026 COURSE BOARD"
+      ? `${ACTIVE_SEASON_LABEL} COURSE BOARD`
       : formattedDifficulty
-        ? `OFFICIAL · ${formattedDifficulty.toUpperCase()}`
+        ? `OFFICIAL / ${formattedDifficulty.toUpperCase()}`
         : "OFFICIAL COURSE";
   drawObsidianStoryBase(ctx, width, height, modeBadge);
 
@@ -829,7 +830,7 @@ export async function renderCourseStoryCardBlob(
     setterBit,
   ]
     .filter(Boolean)
-    .join("  ·  ");
+    .join("  /  ");
   ctx.font = `700 24px ${SANS_FONT}`;
   ctx.fillStyle = "#a1a1aa";
   ctx.fillText(fitText(ctx, subline, width - 192), 96, 324);
@@ -841,13 +842,19 @@ export async function renderCourseStoryCardBlob(
   const recW = (width - 192 - recGap) / 2;
   const recCards = [
     {
-      label: input.mode === "2026" ? "MEN'S 2026 BEST" : "MEN'S RECORD",
+      label:
+        input.mode === "2026"
+          ? `MEN'S ${ACTIVE_SEASON_LABEL} BEST`
+          : "MEN'S RECORD",
       timeSec: input.mensRecordSec,
       holder: input.mensHolder,
       active: input.division === "M",
     },
     {
-      label: input.mode === "2026" ? "WOMEN'S 2026 BEST" : "WOMEN'S RECORD",
+      label:
+        input.mode === "2026"
+          ? `WOMEN'S ${ACTIVE_SEASON_LABEL} BEST`
+          : "WOMEN'S RECORD",
       timeSec: input.womensRecordSec,
       holder: input.womensHolder,
       active: input.division === "F",
@@ -961,8 +968,8 @@ export async function renderCourseStoryCardBlob(
   // Top Leaderboard Podium List (up to 4)
   const divTitle =
     input.division === "F"
-      ? `WOMEN'S ${input.mode === "2026" ? "2026" : "ALL-TIME"} LEADERBOARD`
-      : `MEN'S ${input.mode === "2026" ? "2026" : "ALL-TIME"} LEADERBOARD`;
+      ? `WOMEN'S ${input.mode === "2026" ? ACTIVE_SEASON_LABEL : "ALL-TIME"} LEADERBOARD`
+      : `MEN'S ${input.mode === "2026" ? ACTIVE_SEASON_LABEL : "ALL-TIME"} LEADERBOARD`;
   ctx.font = `800 24px ${SANS_FONT}`;
   ctx.fillStyle = "#71717a";
   ctx.fillText(divTitle, 96, 944);
@@ -1048,7 +1055,7 @@ export async function buildAthleteStoryCardPreview(
   return {
     blob,
     filename: `apex-speed-run-${slug}-${input.mode}.png`,
-    shareTitle: `${input.player.name} · Apex Speed Run`,
+    shareTitle: `${input.player.name} / Apex Speed Run`,
     shareText: `${input.player.name} — ${Number(input.lq || 0).toFixed(2)} LQ on Apex Speed Run`,
     shareUrl: `https://apexspeedrun.com/players/${slug}`,
   };
@@ -1062,7 +1069,7 @@ export async function buildSetterStoryCardPreview(
   return {
     blob,
     filename: `apex-speed-run-setter-${slug}.png`,
-    shareTitle: `${input.player.name} · Course Setter · Apex Speed Run`,
+    shareTitle: `${input.player.name} / Course Setter / Apex Speed Run`,
     shareText: `${input.player.name} — ${Math.round(Number(input.sets || 0))} Courses Set (${Math.round(Number(input.impact || 0))} Verified Runs) on Apex Speed Run`,
     shareUrl: `https://apexspeedrun.com/setters/${slug}`,
   };
@@ -1080,7 +1087,7 @@ export async function buildCourseStoryCardPreview(
   return {
     blob,
     filename: `apex-speed-run-course-${slug}-${input.mode}.png`,
-    shareTitle: `${input.course.name} · Apex Speed Run`,
+    shareTitle: `${input.course.name} / Apex Speed Run`,
     shareText: `${input.course.name}${recordSnippet} on Apex Speed Run`,
     shareUrl: `https://apexspeedrun.com/courses/${slug}`,
   };
@@ -1479,7 +1486,7 @@ export async function buildRivalryStoryCardPreview(
   return {
     blob,
     filename: `apex-speed-run-vs-${slugA}-${slugB}${is2026 ? `-${ACTIVE_SEASON_LABEL}` : ""}.png`,
-    shareTitle: `${input.playerA.name} vs ${input.playerB.name}${is2026 ? ` (${ACTIVE_SEASON_LABEL})` : ""} · Apex Speed Run`,
+    shareTitle: `${input.playerA.name} vs ${input.playerB.name}${is2026 ? ` (${ACTIVE_SEASON_LABEL})` : ""} / Apex Speed Run`,
     shareText: `${input.playerA.name} (${Number(input.lqA || 0).toFixed(2)} LQ) vs ${input.playerB.name} (${Number(input.lqB || 0).toFixed(2)} LQ)${is2026 ? ` in ${ACTIVE_SEASON_LABEL}` : ""} on Apex Speed Run`,
     shareUrl: `https://apexspeedrun.com/players/${slugA}?compare=${encodeURIComponent(slugB)}${is2026 ? "&eventType=2026" : ""}`,
   };

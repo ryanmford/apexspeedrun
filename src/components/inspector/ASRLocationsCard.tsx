@@ -212,9 +212,9 @@ export const ASRLocationsCard = React.memo(
               LOCATIONS
             </span>
             <span className="font-mono tabular-nums text-[10px] font-bold text-zinc-500 truncate">
+              {cities.length} {cities.length === 1 ? "CITY" : "CITIES"} /{" "}
               {countries.length}{" "}
-              {countries.length === 1 ? "COUNTRY" : "COUNTRIES"} ·{" "}
-              {cities.length} {cities.length === 1 ? "CITY" : "CITIES"}
+              {countries.length === 1 ? "COUNTRY" : "COUNTRIES"}
             </span>
             {open ? (
               <ChevronUp size={14} className="text-zinc-500 shrink-0 ml-auto" />

@@ -613,13 +613,13 @@ function mapRunToTickerEntry(
   const fires = Math.max(0, Math.min(3, item.fireCount || 0));
   const rankPrefix =
     isCR || rank === 1
-      ? "🥇 · "
+      ? "🥇 / "
       : rank === 2
-        ? "🥈 · "
+        ? "🥈 / "
         : rank === 3
-          ? "🥉 · "
+          ? "🥉 / "
           : rank >= 4
-            ? `#${rank} · `
+            ? `#${rank} / `
             : "";
   const firePart = fires > 0 ? ` ${"🔥".repeat(fires)}` : "";
   const badgeText = `${rankPrefix}${resultVal}${firePart}`;
@@ -632,10 +632,10 @@ function mapRunToTickerEntry(
       : "Verified Run";
   const fireTooltip =
     fires > 0
-      ? " · Fast sprint badge (Sub-9/8/7 Men · Sub-11/10/9 Women)"
+      ? " / Fast sprint badge (Sub-9/8/7 Men / Sub-11/10/9 Women)"
       : "";
   const videoUrl = isSafeHttpUrl(item.videoUrl) ? item.videoUrl.trim() : "";
-  const badgeTitle = `${playerName} on ${courseName}: ${resultVal} (${rankTooltip})${fireTooltip}${videoUrl ? " · Click to watch video proof" : ""}`;
+  const badgeTitle = `${playerName} on ${courseName}: ${resultVal} (${rankTooltip})${fireTooltip}${videoUrl ? " / Click to watch video proof" : ""}`;
 
   const parsedDate =
     item.timeString && item.timeString !== "LATEST"
@@ -671,7 +671,7 @@ function mapRunToTickerEntry(
     badgeTitle,
     badgeStyle,
     videoUrl,
-    videoModalTitle: `${playerName} · ${courseName} (${resultVal})`,
+    videoModalTitle: `${playerName} / ${courseName} (${resultVal})`,
   };
 }
 
@@ -719,7 +719,7 @@ function mapCourseSetToTickerEntry(
   const locBits = [course.city, course.country]
     .filter((v): v is string => Boolean(v) && v.toUpperCase() !== "UNKNOWN")
     .join(", ");
-  const badgeTitle = `New course${locBits ? ` in ${locBits}` : ""} set by ${fullSetterCredits}${videoUrl ? " · Click to watch course video" : ""}`;
+  const badgeTitle = `New course${locBits ? ` in ${locBits}` : ""} set by ${fullSetterCredits}${videoUrl ? " / Click to watch course video" : ""}`;
 
   return {
     key: `set-${courseName}-${idx}`,
@@ -744,7 +744,7 @@ function mapCourseSetToTickerEntry(
     badgeTitle,
     badgeStyle: BADGE_STYLES.course,
     videoUrl,
-    videoModalTitle: `${courseName} · Course Rules`,
+    videoModalTitle: `${courseName} / Course Rules`,
   };
 }
 
@@ -1945,7 +1945,7 @@ export const ASRLiveTicker = React.memo(
                 >
                   <span>{entry.badgeText}</span>
                   <span aria-hidden="true" className="whitespace-pre">
-                    {" · "}
+                    {" / "}
                   </span>
                   <Play className="w-[9px] h-[9px] fill-current shrink-0 opacity-90 group-hover/pill:opacity-100" />
                 </span>

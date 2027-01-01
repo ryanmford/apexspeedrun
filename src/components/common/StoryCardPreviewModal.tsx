@@ -290,7 +290,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
           />
         )}
         <p className="mt-2.5 font-mono tabular-nums text-[11px] uppercase tracking-wider text-center text-zinc-500">
-          1080 × 1920 PNG · Ready for Stories
+          1080 × 1920 PNG / Ready for Stories
         </p>
         {showLongPressHint && (
           <p

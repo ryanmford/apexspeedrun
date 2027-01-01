@@ -361,7 +361,7 @@ export const RankingsView = React.memo(
             ? `LQ #${p.currentRank}`
             : "LQ UR";
         const nextSubtitle = p.subtitle
-          ? `${lqLabel} · ${p.subtitle}`
+          ? `${lqLabel} / ${p.subtitle}`
           : lqLabel;
         return {
           ...p,
@@ -383,7 +383,7 @@ export const RankingsView = React.memo(
           s.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
             ? s.location
             : s.countryName || "";
-        const subtitle = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`;
+        const subtitle = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L / ${assists}A)`;
         const countryTerms = resolvePlayerCountries(athlete || s)
           .map((c) => `${c.key} ${c.name}`)
           .join(" ");
@@ -450,7 +450,7 @@ export const RankingsView = React.memo(
           ...t,
           category: teamCategory,
           currentRank: t.currentRank ?? idx + 1,
-          subtitle: subtitleParts.join(" · "),
+          subtitle: subtitleParts.join(" / "),
           searchKey: normalizeForSearch(
             `${t.searchKey || ""} ${t.name || ""} ${loc} ${topNames}`,
           ),

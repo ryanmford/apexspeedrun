@@ -5,6 +5,7 @@ import { cn } from "../../../lib/asr-utils";
 import { preloadRouteChunk } from "../../../lib/route-preload";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
+import { CountUp } from "../../common/CountUp";
 
 interface HeroVideoEntry {
   localSrc: string;
@@ -516,11 +517,7 @@ export const HomeHero = React.memo(
       [workingEntries.length, triggerCrossfade],
     );
 
-    const subtitleText =
-      kpiStats && kpiStats.courses > 0
-        ? `${kpiStats.countries.toLocaleString()} COUNTRIES · ${kpiStats.cities.toLocaleString()} CITIES · ${kpiStats.courses.toLocaleString()} COURSES`
-        : "YOU VS. THE COURSE. VERIFIED ON VIDEO.";
-
+    const hasHeroKpi = Boolean(kpiStats && kpiStats.courses > 0);
     const posterSrc = activeMedia?.posterSrc || HERO_VIDEO_ENTRIES[0].posterSrc;
     const isDark = theme === "dark";
 
@@ -644,7 +641,42 @@ export const HomeHero = React.memo(
                   : "text-zinc-700",
               )}
             >
-              {subtitleText}
+              {hasHeroKpi && kpiStats ? (
+                <>
+                  <CountUp
+                    end={kpiStats.courses}
+                    sessionKey="home:hero:courses"
+                    reserveSlotWidth
+                  />{" "}
+                  COURSES{" "}
+                  <span
+                    aria-hidden="true"
+                    className={isDark ? "text-zinc-500" : "text-zinc-400"}
+                  >
+                    /
+                  </span>{" "}
+                  <CountUp
+                    end={kpiStats.cities}
+                    sessionKey="home:hero:cities"
+                    reserveSlotWidth
+                  />{" "}
+                  CITIES{" "}
+                  <span
+                    aria-hidden="true"
+                    className={isDark ? "text-zinc-500" : "text-zinc-400"}
+                  >
+                    /
+                  </span>{" "}
+                  <CountUp
+                    end={kpiStats.countries}
+                    sessionKey="home:hero:countries"
+                    reserveSlotWidth
+                  />{" "}
+                  COUNTRIES
+                </>
+              ) : (
+                "YOU VS. THE COURSE. VERIFIED ON VIDEO."
+              )}
             </p>
           </div>
 

@@ -722,6 +722,7 @@ export const ASRVideoModal = () => {
   useModalBehavior(isOpen, handleClose, containerRef, {
     enableBackClose: true,
     historySlotKind: "video",
+    topChrome: "dark",
   });
 
   // Restrict swipe-to-dismiss strictly to the top drag handle so touch gestures
@@ -855,7 +856,10 @@ export const ASRVideoModal = () => {
     <div
       data-asr-no-page-zoom="true"
       className={cn(
-        "fixed inset-0 flex items-center justify-center pointer-events-auto p-1.5 sm:p-4 lg:p-6",
+        "fixed inset-0 flex items-center justify-center pointer-events-auto",
+        showEmbed
+          ? "p-0 sm:px-4 sm:pt-[max(1rem,calc(var(--safe-top)+0.5rem))] sm:pb-[max(1rem,calc(var(--safe-bottom)+0.5rem))] lg:p-6"
+          : "px-3 pt-[max(0.75rem,calc(var(--safe-top)+0.5rem))] pb-[max(0.75rem,calc(var(--safe-bottom)+0.5rem))] sm:px-4 sm:pt-[max(1rem,calc(var(--safe-top)+0.5rem))] sm:pb-[max(1rem,calc(var(--safe-bottom)+0.5rem))] lg:p-6",
         Z_LAYERS.VIDEO_MODAL,
       )}
       role="dialog"
@@ -872,15 +876,23 @@ export const ASRVideoModal = () => {
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-zinc-950 text-white [color-scheme:dark] rounded-2xl border border-white/10 shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
+          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto text-white [color-scheme:dark] shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
+          showEmbed
+            ? "bg-[#030303] sm:bg-zinc-950 rounded-none border-0 sm:rounded-2xl sm:border sm:border-white/10"
+            : "bg-zinc-950 rounded-2xl border border-white/10",
           frameSizeClass,
         )}
       >
-        {/* Top Controls Bar — ultra-compact single row + dedicated mobile swipe-to-dismiss handle */}
+        {/* Top Controls Bar — clears iOS status bar & top-edge blur on mobile + dedicated swipe-to-dismiss handle */}
         <div
           data-swipe-handle="true"
           {...swipeHandlers}
-          className="shrink-0 touch-none border-b border-white/10 bg-zinc-950/95 px-2.5 sm:px-3.5 py-1.5"
+          className={cn(
+            "shrink-0 touch-none border-b border-white/12 px-3 sm:px-3.5",
+            showEmbed
+              ? "bg-[#030303] sm:bg-zinc-950 pt-[max(0.625rem,calc(var(--safe-top)+0.5rem))] pb-2 sm:py-2"
+              : "bg-zinc-950 py-2",
+          )}
         >
           <div className="grid grid-cols-[1fr_auto_1fr] md:flex md:items-center md:justify-between items-center gap-2">
             <div className="justify-self-start flex items-center gap-1.5">
@@ -896,13 +908,13 @@ export const ASRVideoModal = () => {
                       : "Frame step, slow-mo & split timer"
                   }
                   className={cn(
-                    "h-9 px-2.5 rounded-lg border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
+                    "min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border text-[11px] sm:text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer",
                     isAuditOpen
-                      ? "border-orange-500/45 bg-orange-500/15 text-orange-300 hover:bg-orange-500/25"
-                      : "border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-300 hover:text-white",
+                      ? "border-orange-500/55 bg-orange-500/20 text-orange-200 hover:bg-orange-500/30"
+                      : "border-white/15 bg-white/[0.07] hover:bg-white/15 text-zinc-100 hover:text-white",
                   )}
                 >
-                  <Timer size={13} className="shrink-0" />
+                  <Timer size={14} className="shrink-0" />
                   <span>Audit</span>
                 </button>
               )}
@@ -911,9 +923,9 @@ export const ASRVideoModal = () => {
                   type="button"
                   onClick={handleReplayFromTimestamp}
                   title={`Replay clip from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
-                  className="h-9 px-2 rounded-lg border border-orange-500/35 bg-orange-500/15 hover:bg-orange-500/25 text-orange-300 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-2.5 sm:px-2 rounded-xl sm:rounded-lg border border-orange-500/45 bg-orange-500/18 hover:bg-orange-500/28 text-orange-200 hover:text-white text-[11px] sm:text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
                 >
-                  <RotateCcw size={12} />
+                  <RotateCcw size={13} />
                   <span>
                     {formatMediaTimestamp(embedSpec.startSeconds)}
                   </span>
@@ -922,7 +934,7 @@ export const ASRVideoModal = () => {
             </div>
 
             <div
-              className="justify-self-center md:hidden w-9 h-1 rounded-full bg-white/20"
+              className="justify-self-center md:hidden w-10 h-1 rounded-full bg-white/25"
               aria-hidden="true"
             />
 
@@ -934,19 +946,19 @@ export const ASRVideoModal = () => {
                   rel="noopener noreferrer"
                   aria-label="Open video source in new tab"
                   title="Open original source"
-                  className="h-9 w-9 sm:w-auto sm:px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-300 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 h-11 w-11 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl sm:rounded-lg border border-white/15 bg-white/[0.07] hover:bg-white/15 text-zinc-100 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 >
                   <span className="hidden sm:inline">Source</span>
-                  <ArrowUpRight size={14} />
+                  <ArrowUpRight size={15} />
                 </a>
               )}
               <button
                 type="button"
                 onClick={handleClose}
                 aria-label="Close video"
-                className="h-9 w-9 rounded-lg flex items-center justify-center bg-white/[0.04] text-zinc-300 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 h-11 w-11 sm:h-9 sm:w-9 rounded-xl sm:rounded-lg flex items-center justify-center bg-white/[0.07] text-zinc-100 hover:bg-white/15 hover:text-white transition-colors border border-white/15 outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
               >
-                <X size={16} strokeWidth={2.5} />
+                <X size={17} strokeWidth={2.5} />
               </button>
             </div>
           </div>
@@ -955,7 +967,15 @@ export const ASRVideoModal = () => {
         {/* Media Viewport — always maximized flex-1 stage inside .asr-video-modal-h */}
         {showEmbed && embedSpec ? (
           <>
-            <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden touch-none">
+            <div
+              className={cn(
+                "relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden touch-none",
+                !isAuditOpen &&
+                  !hasQueue &&
+                  !isGoogleDriveProvider &&
+                  "pb-[var(--safe-bottom)] sm:pb-0",
+              )}
+            >
               {isLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80 overflow-hidden">
                   {showThumbPreview && thumbUrl && (
@@ -1099,7 +1119,14 @@ export const ASRVideoModal = () => {
 
             {/* Always-visible Drive escape strip (Drive returns 200 OK even on quota/private error pages) */}
             {isGoogleDriveProvider && safeExternalUrl && (
-              <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-1 border-t border-white/10 bg-zinc-900/75 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              <div
+                className={cn(
+                  "shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-1 border-t border-white/10 bg-zinc-900/75 text-[10px] font-mono uppercase tracking-wider text-zinc-400",
+                  !isAuditOpen &&
+                    !hasQueue &&
+                    "pb-[max(0.375rem,calc(var(--safe-bottom)+0.25rem))] sm:pb-1",
+                )}
+              >
                 <span className="truncate">Drive stuck or private?</span>
                 <a
                   href={safeExternalUrl}
@@ -1117,9 +1144,9 @@ export const ASRVideoModal = () => {
             {isAuditOpen && (
               <div
                 className={cn(
-                  "shrink-0 border-t border-white/10 bg-zinc-950/95 px-2.5 sm:px-3.5 py-2",
+                  "shrink-0 border-t border-white/10 bg-[#030303] sm:bg-zinc-950/95 px-2.5 sm:px-3.5 py-2",
                   !hasQueue &&
-                    "pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] sm:pb-2",
+                    "pb-[max(0.5rem,calc(var(--safe-bottom)+0.25rem))] sm:pb-2",
                 )}
               >
                 {supportsFrameControls ? (
@@ -1482,14 +1509,18 @@ export const ASRVideoModal = () => {
                 stepVideoQueue(dx < 0 ? 1 : -1);
               }
             }}
-            className="shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-3.5 py-1 border-t border-white/10 bg-zinc-950/95 pb-[max(0.25rem,env(safe-area-inset-bottom,0px))] sm:pb-1 touch-none select-none"
+            className={cn(
+              "shrink-0 flex items-center justify-between gap-2 px-3 sm:px-3.5 py-1.5 border-t border-white/10 bg-[#030303] sm:bg-zinc-950/95 touch-none select-none",
+              showEmbed &&
+                "pb-[max(0.5rem,calc(var(--safe-bottom)+0.25rem))] sm:pb-1.5",
+            )}
           >
             <button
               type="button"
               onClick={() => stepVideoQueue(-1)}
               aria-label="Previous clip in queue"
               title="Previous clip (P or Shift+Left)"
-              className="h-8 px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-200 hover:text-white font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border border-white/12 bg-white/[0.05] hover:bg-white/12 text-zinc-200 hover:text-white font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <ChevronLeft size={13} strokeWidth={2.5} />
               <span>Prev</span>
@@ -1497,7 +1528,7 @@ export const ASRVideoModal = () => {
 
             <div className="min-w-0 flex-1 text-center px-1">
               <span className="font-mono tabular-nums text-[10px] font-black uppercase tracking-widest text-zinc-400">
-                {videoQueueIndex + 1} / {videoQueue.length}
+                CLIP {videoQueueIndex + 1} OF {videoQueue.length}
               </span>
             </div>
 
@@ -1506,7 +1537,7 @@ export const ASRVideoModal = () => {
               onClick={() => stepVideoQueue(1)}
               aria-label="Next clip in queue"
               title="Next clip (N or Shift+Right)"
-              className="h-8 px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/12 text-zinc-200 hover:text-white font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              className="min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border border-white/12 bg-white/[0.05] hover:bg-white/12 text-zinc-200 hover:text-white font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             >
               <span>Next</span>
               <ChevronRight size={13} strokeWidth={2.5} />

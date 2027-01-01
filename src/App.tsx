@@ -44,6 +44,7 @@ import { scrollInstantTo } from "./lib/z-layers";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
 import {
+  getTopModalChrome,
   hasActiveModal,
   hasBlockingModalForSearch,
   subscribeModalStack,
@@ -433,14 +434,17 @@ function MainAppContent({
     bgPathClean === "/admin/annotator";
   const effectiveSurfaceDark = theme === "dark" || isVideoLabView;
 
-  const [isAnyModalActive, setIsAnyModalActive] = useState(() =>
-    hasActiveModal(),
+  const [topModalChrome, setTopModalChrome] = useState(() =>
+    getTopModalChrome(),
   );
   useEffect(() => {
     return subscribeModalStack(() => {
-      setIsAnyModalActive(hasActiveModal());
+      setTopModalChrome(getTopModalChrome());
     });
   }, []);
+
+  const effectiveChromeDark =
+    theme === "dark" || isVideoLabView || isPlayingVideoOpen || topModalChrome === "dark";
 
   const prevSurfaceDarkRef = useRef(effectiveSurfaceDark);
   useLayoutEffect(() => {
@@ -450,19 +454,25 @@ function MainAppContent({
     if (isSurfaceSwitch) {
       root.setAttribute("data-theme-switching", "true");
     }
-    const bg = effectiveSurfaceDark ? "#030303" : "#FAFAFA";
+    const rootSurfaceBg = effectiveChromeDark
+      ? "#030303"
+      : topModalChrome === "inspector"
+        ? "#FFFFFF"
+        : "#FAFAFA";
     const fg = effectiveSurfaceDark ? "#f4f4f5" : "#18181b";
     document.documentElement.classList.toggle("dark", effectiveSurfaceDark);
-    document.documentElement.style.colorScheme = theme === "dark" || isVideoLabView ? "dark" : "light";
-    document.documentElement.style.backgroundColor = bg;
+    document.documentElement.style.colorScheme = theme === "dark" || effectiveChromeDark ? "dark" : "light";
+    document.documentElement.style.backgroundColor = rootSurfaceBg;
     document.documentElement.style.color = fg;
-    document.body.style.backgroundColor = bg;
+    document.body.style.backgroundColor = rootSurfaceBg;
     document.body.style.color = fg;
 
     const effectiveTopChromeBg =
-      theme === "dark" || isVideoLabView || isPlayingVideoOpen || isAnyModalActive
+      effectiveChromeDark || topModalChrome === "scrim"
         ? "#030303"
-        : "#FAFAFA";
+        : topModalChrome === "inspector"
+          ? "#FFFFFF"
+          : "#FAFAFA";
     const themeColorMeta =
       document.getElementById("asr-theme-color") ||
       document.querySelector('meta[name="theme-color"]');
@@ -485,7 +495,8 @@ function MainAppContent({
     theme,
     isVideoLabView,
     isPlayingVideoOpen,
-    isAnyModalActive,
+    topModalChrome,
+    effectiveChromeDark,
     effectiveSurfaceDark,
   ]);
 

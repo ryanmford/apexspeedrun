@@ -132,7 +132,7 @@ export const RecentActivitySection = React.memo(
         const res = formatRunTimeResult(item.result, item.time);
         queue.push({
           url,
-          title: `${pName} · ${cName} (${res})`,
+          title: `${pName} / ${cName} (${res})`,
         });
       }
       return queue;
@@ -149,7 +149,7 @@ export const RecentActivitySection = React.memo(
         seen.add(url);
         queue.push({
           url,
-          title: `${item.name} · Course Rules`,
+          title: `${item.name} / Course Rules`,
         });
       }
       return queue;
@@ -411,7 +411,7 @@ export const RecentActivitySection = React.memo(
                                         <span>{resultVal}</span>
                                         {lqVal && (
                                           <span className="text-zinc-500 dark:text-zinc-400">
-                                            · {lqVal}
+                                            / {lqVal}
                                           </span>
                                         )}
                                         {rankBadge && (
@@ -420,7 +420,7 @@ export const RecentActivitySection = React.memo(
                                               aria-hidden="true"
                                               className="text-zinc-400 dark:text-zinc-600"
                                             >
-                                              ·
+                                              /
                                             </span>
                                             {rankBadge.label && (
                                               <span className={rankBadge.cls}>
@@ -451,9 +451,9 @@ export const RecentActivitySection = React.memo(
                                       size="md"
                                       accent="orange"
                                       ariaLabel={`Watch run video by ${playerName} on ${courseName}`}
-                                      title={`${playerName} · ${courseName} (${resultVal})`}
+                                      title={`${playerName} / ${courseName} (${resultVal})`}
                                       onPlay={() => {
-                                        const title = `${playerName} · ${courseName} (${resultVal})`;
+                                        const title = `${playerName} / ${courseName} (${resultVal})`;
                                         const qIdx = visibleRunsQueue.findIndex(
                                           (q) => q.url === videoLink,
                                         );
@@ -666,9 +666,9 @@ export const RecentActivitySection = React.memo(
                                       size="md"
                                       accent="emerald"
                                       ariaLabel={`Watch rules video for ${item.name}`}
-                                      title={`${item.name} · Course Rules`}
+                                      title={`${item.name} / Course Rules`}
                                       onPlay={() => {
-                                        const title = `${item.name} · Course Rules`;
+                                        const title = `${item.name} / Course Rules`;
                                         const qIdx = visibleSetsQueue.findIndex(
                                           (q) => q.url === videoLink,
                                         );

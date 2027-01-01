@@ -5,9 +5,12 @@ import { useEffect, useId, useRef, type RefObject } from "react";
  * background `#root` is isolated via `aria-hidden` + `inert`, and document.body
  * scroll lock is cleanly reference-counted.
  */
+export type ModalTopChrome = "dark" | "inspector" | "scrim";
+
 interface ModalEntry {
   id: string;
   allowGlobalSearch: boolean;
+  topChrome: ModalTopChrome;
 }
 
 const modalStack: ModalEntry[] = [];
@@ -88,9 +91,11 @@ function setBackgroundRootInert(
 function pushModal(
   id: string,
   allowGlobalSearch: boolean,
+  topChrome: ModalTopChrome,
   container?: HTMLElement | null,
 ) {
-  const wasActive = modalStack.length > 0;
+  const prevTop = modalStack.length > 0 ? modalStack[modalStack.length - 1] : null;
+  const prevLen = modalStack.length;
   const existingIdx = modalStack.findIndex((m) => m.id === id);
   if (existingIdx !== -1) modalStack.splice(existingIdx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
@@ -131,14 +136,20 @@ function pushModal(
       document.body.style.overflow = "hidden";
     }
   }
-  modalStack.push({ id, allowGlobalSearch });
-  if (!wasActive && modalStack.length > 0) {
+  modalStack.push({ id, allowGlobalSearch, topChrome });
+  const nextTop = modalStack[modalStack.length - 1];
+  if (
+    prevLen !== modalStack.length ||
+    prevTop?.id !== nextTop?.id ||
+    prevTop?.topChrome !== nextTop?.topChrome
+  ) {
     notifyModalStackListeners();
   }
 }
 
 function popModal(id: string) {
-  const wasActive = modalStack.length > 0;
+  const prevTop = modalStack.length > 0 ? modalStack[modalStack.length - 1] : null;
+  const prevLen = modalStack.length;
   const idx = modalStack.findIndex((m) => m.id === id);
   if (idx !== -1) modalStack.splice(idx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
@@ -167,7 +178,12 @@ function popModal(id: string) {
     savedBodyOverflow = null;
     savedBodyPaddingRight = null;
   }
-  if (wasActive && modalStack.length === 0) {
+  const nextTop = modalStack.length > 0 ? modalStack[modalStack.length - 1] : null;
+  if (
+    prevLen !== modalStack.length ||
+    prevTop?.id !== nextTop?.id ||
+    prevTop?.topChrome !== nextTop?.topChrome
+  ) {
     notifyModalStackListeners();
   }
 }
@@ -178,6 +194,12 @@ function isTopModal(id: string): boolean {
 
 export function hasActiveModal(): boolean {
   return modalStack.length > 0;
+}
+
+export function getTopModalChrome(): ModalTopChrome | null {
+  return modalStack.length > 0
+    ? modalStack[modalStack.length - 1].topChrome
+    : null;
 }
 
 export function subscribeModalStack(listener: () => void): () => void {
@@ -268,6 +290,7 @@ export function useModalBehavior(
     onPreventedDismiss?: () => void;
     historySlotKind?: ModalHistorySlotKind;
     coldEntryBaseUrl?: string | null;
+    topChrome?: ModalTopChrome;
   },
 ) {
   const id = useId();
@@ -281,6 +304,13 @@ export function useModalBehavior(
   const enableBackClose = Boolean(options?.enableBackClose);
   const historySlotKind: ModalHistorySlotKind =
     options?.historySlotKind || "shell";
+  const topChrome: ModalTopChrome =
+    options?.topChrome ||
+    (historySlotKind === "video"
+      ? "dark"
+      : historySlotKind === "inspector"
+        ? "inspector"
+        : "scrim");
   const coldEntryBaseUrl = options?.coldEntryBaseUrl ?? null;
 
   useEffect(() => {
@@ -291,7 +321,7 @@ export function useModalBehavior(
         ? (document.activeElement as HTMLElement | null)
         : null;
 
-    pushModal(id, allowGlobalSearch, containerRef?.current);
+    pushModal(id, allowGlobalSearch, topChrome, containerRef?.current);
 
     const tokenStateKey = HISTORY_SLOT_STATE_KEYS[historySlotKind];
     let stateToken: string | null = null;
@@ -557,6 +587,7 @@ export function useModalBehavior(
     allowGlobalSearch,
     enableBackClose,
     historySlotKind,
+    topChrome,
     coldEntryBaseUrl,
   ]);
 }

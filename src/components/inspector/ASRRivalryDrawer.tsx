@@ -200,8 +200,9 @@ export const ASRCompareDrawer = React.memo(
     const { status: copyMatchupStatus, triggerCopy: copyMatchupUrl } =
       useShareAction(2000);
     const copiedLink = copyMatchupStatus === "copied";
+    const copyFailed = copyMatchupStatus === "failed";
     const [storyStatus, setStoryStatus] = useState<
-      "idle" | "busy" | "shared" | "saved"
+      "idle" | "busy" | "shared" | "saved" | "failed"
     >("idle");
     const isGeneratingCard = storyStatus === "busy";
     const storyTimerRef = useRef<number | null>(null);
@@ -666,15 +667,17 @@ export const ASRCompareDrawer = React.memo(
             winner: s.winner,
           })),
         });
-        if (
-          outcome === "previewed" ||
-          outcome === "cancelled" ||
-          outcome === "failed"
-        ) {
+        if (outcome === "previewed" || outcome === "cancelled") {
           setStoryStatus("idle");
           return;
         }
-        setStoryStatus(outcome === "shared" ? "shared" : "saved");
+        setStoryStatus(
+          outcome === "failed"
+            ? "failed"
+            : outcome === "shared"
+              ? "shared"
+              : "saved",
+        );
         if (storyTimerRef.current !== null) {
           window.clearTimeout(storyTimerRef.current);
         }
@@ -684,7 +687,14 @@ export const ASRCompareDrawer = React.memo(
         }, 2200);
       } catch (err) {
         console.error("Failed to generate VS story card:", err);
-        setStoryStatus("idle");
+        setStoryStatus("failed");
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+        storyTimerRef.current = window.setTimeout(() => {
+          setStoryStatus("idle");
+          storyTimerRef.current = null;
+        }, 2200);
       }
     };
 
@@ -965,7 +975,12 @@ export const ASRCompareDrawer = React.memo(
                     type="button"
                     onClick={handleShareRivalryCard}
                     disabled={isGeneratingCard}
-                    className="min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border border-orange-500/40 bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap"
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border disabled:opacity-60 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
+                      storyStatus === "failed"
+                        ? "border-rose-500/50 bg-rose-600 hover:bg-rose-500"
+                        : "border-orange-500/40 bg-orange-600 hover:bg-orange-500",
+                    )}
                   >
                     {isGeneratingCard ? (
                       <Loader2 size={12} className="animate-spin shrink-0" />
@@ -979,7 +994,9 @@ export const ASRCompareDrawer = React.memo(
                           ? "Shared"
                           : storyStatus === "saved"
                             ? "Saved"
-                            : "Share VS Card"}
+                            : storyStatus === "failed"
+                              ? "Export Failed"
+                              : "Share VS Card"}
                     </span>
                   </button>
                   <button
@@ -987,9 +1004,11 @@ export const ASRCompareDrawer = React.memo(
                     onClick={handleCopyMatchup}
                     className={cn(
                       "min-h-[44px] sm:min-h-[34px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap",
-                      theme === "dark"
-                        ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
-                        : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
+                      copyFailed
+                        ? "border-rose-500/50 bg-rose-600 text-white hover:bg-rose-500"
+                        : theme === "dark"
+                          ? "border-white/10 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800"
+                          : "border-black/10 bg-zinc-100 text-zinc-700 hover:bg-zinc-200",
                     )}
                   >
                     {copiedLink ? (
@@ -997,7 +1016,13 @@ export const ASRCompareDrawer = React.memo(
                     ) : (
                       <Link2 size={12} className="shrink-0" />
                     )}
-                    <span>{copiedLink ? "Link Copied" : "Copy Matchup"}</span>
+                    <span>
+                      {copiedLink
+                        ? "Link Copied"
+                        : copyFailed
+                          ? "Copy Failed"
+                          : "Copy Matchup"}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1451,11 +1476,11 @@ export const ASRCompareDrawer = React.memo(
                                 </span>
                               </div>
                               <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
-                                <span className="font-black opacity-80">
-                                  {row.time.toFixed(2)}
+                                <span className="font-black opacity-85">
+                                  {row.lq.toFixed(2)} LQ
                                 </span>
                                 <span className="text-[10px] opacity-55">
-                                  {row.lq.toFixed(2)} LQ
+                                  {row.time.toFixed(2)}
                                 </span>
                                 <ChevronRight size={13} className="opacity-35" />
                               </div>

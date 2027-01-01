@@ -46,12 +46,14 @@ import {
 import { Z_LAYERS } from "../../lib/z-layers";
 import { OverlayBackdrop } from "./OverlayBackdrop";
 import {
+  ACTIVE_SEASON_LABEL,
   cn,
   createSlug,
   formatLocation,
   getCombinedFlags,
   getCourseRating,
   getCourseTierConfig,
+  normalizeDivisionParam,
   normalizeForSearch,
   normalizeName,
   rankSearchMatch,
@@ -267,7 +269,10 @@ export const ASRGlobalSearch = React.memo(
       const sp = new URLSearchParams(location.search);
       const ev = sp.get("eventType");
       const md = sp.get("mode");
-      return ev === "2026" || (!ev && md === "2026") ? "2026" : "all-time";
+      return normalizeDivisionParam(ev) === "2026" ||
+        (!ev && normalizeDivisionParam(md) === "2026")
+        ? "2026"
+        : "all-time";
     }, [location.search]);
 
     const pinnedSeasonPlayer = useMemo(() => {
@@ -384,7 +389,7 @@ export const ASRGlobalSearch = React.memo(
             id: `pinned-${pinnedPlayer.pKey || pinnedPlayer.name}`,
             section: "Pinned Profile",
             label: prefixEntityFlags(pinnedPlayer.name, pinnedFlags),
-            meta: `${activePinnedRating.toFixed(2)} LQ · ${activePinnedCourses} ${activeSeason === "2026" ? "2026 " : ""}courses`,
+            meta: `${activePinnedRating.toFixed(2)} LQ / ${activePinnedCourses} ${activeSeason === "2026" ? `${ACTIVE_SEASON_LABEL} ` : ""}courses`,
             icon: <Pin size={15} className="text-orange-500" />,
             prefetchPlayerKey: pinnedNormKey,
             onSelect: () =>
@@ -409,7 +414,7 @@ export const ASRGlobalSearch = React.memo(
               id: "pinned-boost-map",
               section: "Pinned Profile",
               label: "My LQ boost map",
-              meta: `Courses to raise ${pinnedPlayer.name}'s ${activeSeason === "2026" ? "2026 " : ""}average`,
+              meta: `Courses to raise ${pinnedPlayer.name}'s ${activeSeason === "2026" ? `${ACTIVE_SEASON_LABEL} ` : ""}average`,
               icon: <TrendingUp size={15} className="text-amber-500" />,
               prefetchPlayerKey: pinnedNormKey,
               onSelect: () => {
@@ -423,7 +428,7 @@ export const ASRGlobalSearch = React.memo(
               id: "pinned-unrun-map",
               section: "Pinned Profile",
               label: "Find unrun courses",
-              meta: `Log ${needed} more ${activeSeason === "2026" ? "2026 " : ""}course${needed === 1 ? "" : "s"} to qualify`,
+              meta: `Log ${needed} more ${activeSeason === "2026" ? `${ACTIVE_SEASON_LABEL} ` : ""}course${needed === 1 ? "" : "s"} to qualify`,
               icon: <MapIcon size={15} className="text-emerald-500" />,
               prefetchPlayerKey: pinnedNormKey,
               onSelect: () => {
@@ -649,7 +654,7 @@ export const ASRGlobalSearch = React.memo(
             id: "jump-groups",
             section: "Quick jumps",
             label: "Teams",
-            meta: `${teamsAggregated?.teams?.allTime?.length || 0} teams · ${teamsAggregated?.gyms?.allTime?.length || 0} gyms ranked by points`,
+            meta: `${teamsAggregated?.teams?.allTime?.length || 0} teams / ${teamsAggregated?.gyms?.allTime?.length || 0} gyms ranked by points`,
             icon: <Users size={15} className="text-indigo-400" />,
             prefetchRouteKey: "rankings",
             onSelect: () => {
@@ -709,7 +714,7 @@ export const ASRGlobalSearch = React.memo(
             id: `boost-course-${c.name}`,
             section: "Suggested courses",
             label: prefixEntityFlags(c.name, cFlag),
-            meta: `+${realisticLqGain.toFixed(2)} LQ upside${c.city ? ` · ${c.city}` : ""}`,
+            meta: `+${realisticLqGain.toFixed(2)} LQ upside${c.city ? ` / ${c.city}` : ""}`,
             icon: <TrendingUp size={15} className="text-amber-500" />,
             prefetchCourseName: c.name,
             onMapJump: () => flyToCourseOnMap(c),
@@ -733,7 +738,7 @@ export const ASRGlobalSearch = React.memo(
             id: `popular-course-${c.name}`,
             section: sectionTitle,
             label: prefixEntityFlags(c.name, cFlag),
-            meta: `${c.totalAllTimeRuns || 0} runs${c.city ? ` · ${c.city}` : ""}`,
+            meta: `${c.totalAllTimeRuns || 0} runs${c.city ? ` / ${c.city}` : ""}`,
             icon: <MapPin size={15} className="text-orange-500" />,
             prefetchCourseName: c.name,
             onMapJump: () => flyToCourseOnMap(c),
@@ -787,7 +792,7 @@ export const ASRGlobalSearch = React.memo(
             id: `loc-${l.name}`,
             section: "Locations",
             label: prefixEntityFlags(l.name, l.flag),
-            meta: `${l.courseCount} ${l.courseCount === 1 ? "course" : "courses"} · open region hub`,
+            meta: `${l.courseCount} ${l.courseCount === 1 ? "course" : "courses"} / open region hub`,
             icon: <Globe size={15} className="text-emerald-500" />,
             onSelect: () =>
               selectEntity(
@@ -855,7 +860,7 @@ export const ASRGlobalSearch = React.memo(
           id: `course-${c.name}`,
           section: "Courses",
           label: prefixEntityFlags(c.name, cFlag),
-          meta: metaParts.join(" · "),
+          meta: metaParts.join(" / "),
           icon: <MapPin size={15} className="text-orange-500" />,
           prefetchCourseName: c.name,
           onMapJump: () => flyToCourseOnMap(c),
@@ -909,7 +914,7 @@ export const ASRGlobalSearch = React.memo(
           id: `player-${p.pKey || p.name}`,
           section: "Players",
           label: prefixEntityFlags(p.name, pFlags),
-          meta: `${Number(p.rating || 0).toFixed(2)} LQ · ${p.runs || 0} runs`,
+          meta: `${Number(p.rating || 0).toFixed(2)} LQ / ${p.runs || 0} runs`,
           icon: <User size={15} className="text-orange-400" />,
           prefetchPlayerKey: normalizeName(p.pKey || p.name),
           onSelect: () =>
@@ -997,7 +1002,7 @@ export const ASRGlobalSearch = React.memo(
             id: `setter-${s.pKey || s.name}`,
             section: "Setters",
             label: prefixEntityFlags(s.name, sFlags),
-            meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
+            meta: `${s.sets || 0} sets / ${s.impact || 0} impact`,
             icon: <Waypoints size={15} className="text-amber-500" />,
             prefetchPlayerKey: normalizeName(s.pKey || s.name),
             onSelect: () =>
@@ -1177,7 +1182,7 @@ export const ASRGlobalSearch = React.memo(
         aria-label="Global search"
         data-asr-no-page-zoom="true"
         className={cn(
-          "fixed inset-0 flex items-start justify-center pt-[max(4rem,10vh)] sm:pt-[12vh] px-3 sm:px-6 pb-6 pointer-events-auto",
+          "fixed inset-0 flex items-start justify-center pt-[max(4rem,10vh,calc(var(--safe-top)+0.75rem))] sm:pt-[max(12vh,calc(var(--safe-top)+0.75rem))] px-3 sm:px-6 pb-6 pointer-events-auto",
           Z_LAYERS.GLOBAL_SEARCH,
         )}
       >

@@ -225,6 +225,45 @@ export interface ProcessLiveFeedResult {
   submissionStatuses: Record<string, SubmissionStatusEntry>;
 }
 
+export function sanitizeIgHandle(raw: string | undefined | null): string {
+  return String(raw || "")
+    .replace(/(https?:\/\/)?(www\.)?instagram\.com\//i, "")
+    .replace(/\?.*/, "")
+    .replace(/@/g, "")
+    .replace(/\/$/, "")
+    .trim();
+}
+
+export function buildPersonSearchKey(
+  person: {
+    name?: string | null;
+    countryName?: string | null;
+    countryTerms?: string | null;
+    igHandle?: string | null;
+    location?: string | null;
+    homeGym?: string | null;
+    teams?: ReadonlyArray<string | PlayerTeamRef> | null;
+  },
+  priorSearchKey?: string | null,
+): string {
+  const teamNamesStr = (person.teams || [])
+    .map((t) => (typeof t === "string" ? t : t?.name || ""))
+    .join(" ");
+  const composite = normalizeForSearch(
+    [
+      person.name || "",
+      person.countryName || "",
+      person.countryTerms || "",
+      sanitizeIgHandle(person.igHandle),
+      person.location || "",
+      person.homeGym || "",
+      teamNamesStr,
+    ].join(" "),
+  );
+  if (!priorSearchKey) return composite;
+  return normalizeForSearch(`${composite} ${priorSearchKey}`);
+}
+
 export const processRankingData = (csv: string, gender: "M" | "F"): PlayerProfile[] => {
   const dataRows = csvToObjects(csv, RANKING_MAPPING);
   return dataRows
@@ -233,12 +272,7 @@ export const processRankingData = (csv: string, gender: "M" | "F"): PlayerProfil
       if (pName.length < 2 || isPlaceholderPlayer(pName)) return null;
 
       const fixed = fixCountryEntity(vals.country || "", vals.flag || "");
-      const rawIg = (vals.ig || "")
-        .replace(/(https?:\/\/)?(www\.)?instagram\.com\//i, "")
-        .replace(/\?.*/, "")
-        .replace(/@/g, "")
-        .replace(/\/$/, "")
-        .trim();
+      const rawIg = sanitizeIgHandle(vals.ig);
 
       const pLocation = (vals.location || "").trim() || CONFIG.FALLBACKS.UNKNOWN_LOCATION;
       const pHomeGym = (vals.homeGym || "").trim() || CONFIG.FALLBACKS.UNAFFILIATED;
@@ -252,13 +286,18 @@ export const processRankingData = (csv: string, gender: "M" | "F"): PlayerProfil
       const townEntity = fixCountryEntity("", townFlagRaw);
       const gymEntity = fixCountryEntity("", gymFlagRaw);
 
-      const teamNamesStr = pTeams.map((t) => t.name).join(" ");
       const countryTerms = resolveCountryEntities(vals.country, vals.flag)
         .map((c) => `${c.key} ${c.name}`)
         .join(" ");
-      const searchKey = normalizeForSearch(
-        `${pName} ${fixed.name} ${countryTerms} ${rawIg} ${pLocation} ${pHomeGym} ${teamNamesStr}`,
-      );
+      const searchKey = buildPersonSearchKey({
+        name: pName,
+        countryName: fixed.name,
+        countryTerms,
+        igHandle: rawIg,
+        location: pLocation,
+        homeGym: pHomeGym,
+        teams: pTeams,
+      });
       return {
         id: `${gender}-${normalizeName(pName)}-${i}`,
         name: pName,
@@ -305,7 +344,10 @@ export const processSetListData = (
       const isAllTimeRaw = vals.isAllTime ? String(vals.isAllTime).toUpperCase().trim() : "";
 
       const isOpenCourse = isOpenRaw === "YES" || isOpenRaw === "TRUE" || isOpenRaw.includes("OPEN");
-      const is2026Course = is2026Raw === "YES" || is2026Raw === "TRUE" || is2026Raw.includes("2026");
+      const is2026Course =
+        is2026Raw === "YES" ||
+        is2026Raw === "TRUE" ||
+        /\b20\d{2}\b/.test(is2026Raw);
       const isAllTimeCourse = isAllTimeRaw === "YES" || isAllTimeRaw === "TRUE" || isAllTimeRaw.includes("ALL");
 
       const isPendingName = /\(PENDING\)\s*$/i.test(rawCourse);
@@ -421,7 +463,7 @@ export const processSettersData = (csv: string): SetterProfile[] => {
       const shoeField = (vals.shoe || "").trim();
       const pTeams: PlayerTeamRef[] = extractPlayerTeams(vals.__headers, vals.__raw, shoeField);
 
-      const teamNamesStr = pTeams.map((t) => t.name).join(" ");
+      const rawIg = sanitizeIgHandle(vals.ig);
       const countryTerms = resolveCountryEntities(vals.country, vals.flag)
         .map((c) => `${c.key} ${c.name}`)
         .join(" ");
@@ -436,15 +478,21 @@ export const processSettersData = (csv: string): SetterProfile[] => {
         townFlag: townEntity.flag,
         gymFlag: gymEntity.flag,
         countryName: fixed.name,
-        igHandle: (vals.ig || "").replace(/@/g, "").trim(),
+        igHandle: rawIg,
         sets: cleanNumeric(vals.sets) || 0,
         leads: cleanNumeric(vals.leads) || 0,
         assists: cleanNumeric(vals.assists) || 0,
         contributionScore: cleanNumeric(vals.contribution) || 0,
         certLevel: (vals.cert || "").trim().toUpperCase() || "NONE",
-        searchKey: normalizeForSearch(
-          `${name} ${fixed.name} ${countryTerms} ${pLocation} ${pHomeGym} ${teamNamesStr}`,
-        ),
+        searchKey: buildPersonSearchKey({
+          name,
+          countryName: fixed.name,
+          countryTerms,
+          igHandle: rawIg,
+          location: pLocation,
+          homeGym: pHomeGym,
+          teams: pTeams,
+        }),
       };
     })
     .filter((s): s is SetterProfile => s !== null);
@@ -665,8 +713,12 @@ export const processLiveFeedData = (
           searchKey: normalizeForSearch(pName),
         };
       } else if (shouldPromoteDisplayName(athleteMetadata[pKey].name, pName)) {
+        const prevSearchKey = athleteMetadata[pKey].searchKey;
         athleteMetadata[pKey].name = pName;
-        athleteMetadata[pKey].searchKey = normalizeForSearch(pName);
+        athleteMetadata[pKey].searchKey = buildPersonSearchKey(
+          athleteMetadata[pKey],
+          prevSearchKey,
+        );
         athleteDisplayNameMap[pKey] = pName;
       }
 
@@ -798,8 +850,13 @@ export const processLiveFeedData = (
             mode === "2026"
               ? (season26CourseLeaderboards[pGender] || {})[normL] || {}
               : allTimeBoard;
-          const vals = Object.values(allTimeBoard);
-          const record = vals.length ? Math.min(...vals) : 0;
+          const atVals = Object.values(allTimeBoard).filter((v) => v > 0);
+          const ctxVals = Object.values(contextBoard).filter((v) => v > 0);
+          const record = atVals.length
+            ? Math.min(...atVals)
+            : ctxVals.length
+              ? Math.min(...ctxVals)
+              : 0;
           const sorted = Object.entries(contextBoard).sort((a, b) => a[1] - b[1]);
           let currentRank = 1;
           let prevTime = -1;
@@ -819,13 +876,16 @@ export const processLiveFeedData = (
         const rank = rankMap.get(pKey) || 0;
         const fires = getFireCountForRun(data.num, pGender);
         const courseMeta = courseSetMap[normL];
+        const lqPoints = record > 0 && data.num > 0 ? (record / data.num) * 100 : 0;
         fireTotal += fires;
         return {
           label: data.label,
           value: data.value,
           num: data.num,
+          time: data.num,
           rank,
-          points: record && data.num ? (record / data.num) * 100 : 0,
+          pts: lqPoints,
+          points: lqPoints,
           videoUrl: data.videoUrl,
           date: data.date,
           fireCount: fires,

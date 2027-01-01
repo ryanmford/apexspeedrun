@@ -377,7 +377,7 @@ export const HomePinPromptCard = React.memo(
                           </span>
                         </div>
                         <div className="text-[11px] font-mono tabular-nums opacity-65">
-                          {(p.rating || 0).toFixed(2)} LQ · {p.courses || 0} courses
+                          {(p.rating || 0).toFixed(2)} LQ / {p.courses || 0} courses
                         </div>
                       </div>
                       <span

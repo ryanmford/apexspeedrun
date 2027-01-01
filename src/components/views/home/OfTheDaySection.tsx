@@ -125,17 +125,17 @@ export const OfTheDaySection = React.memo(
         shortLabel: "RUN",
         type: athleteEntity ? "player" : "course",
         previewVideoUrl: dailyRecord.videoUrl,
-        previewVideoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} · ${dailyRecord.course.name} (${dailyRecord.time})`,
+        previewVideoTitle: `${dailyRecord.athlete?.name || dailyRecord.athleteName} / ${dailyRecord.course.name} (${dailyRecord.time})`,
         entityData: athleteEntity || courseEntity,
         displayName: dailyRecord.athleteName,
         label: dailyRecord.isCR
-          ? "Run of the Day · 🥇"
+          ? "Run of the Day / 🥇"
           : dailyRecord.rank === 2
-            ? "Run of the Day · 🥈"
+            ? "Run of the Day / 🥈"
             : dailyRecord.rank === 3
-              ? "Run of the Day · 🥉"
+              ? "Run of the Day / 🥉"
               : dailyRecord.rank
-                ? `Run of the Day · #${dailyRecord.rank}`
+                ? `Run of the Day / #${dailyRecord.rank}`
                 : "Run of the Day",
         color: "text-orange-700 dark:text-orange-400",
         bg: "bg-orange-500/10",
@@ -185,7 +185,7 @@ export const OfTheDaySection = React.memo(
         shortLabel: "PLAYER",
         type: "player",
         previewVideoUrl: topPlayer.bestVideoUrl,
-        previewVideoTitle: `${topPlayer.name} · ${rawCourseLabel} (${topPlayer.bestVideoTime})`,
+        previewVideoTitle: `${topPlayer.name} / ${rawCourseLabel} (${topPlayer.bestVideoTime})`,
         entityData: topPlayer as unknown as Record<string, unknown>,
         displayName: pFlags ? `${pFlags} ${topPlayer.name}` : topPlayer.name,
         label: "Player of the Day",
@@ -197,7 +197,7 @@ export const OfTheDaySection = React.memo(
         prefetchPlayerKey: normalizeName(topPlayer.pKey || topPlayer.name),
         videoCredit: {
           courseLabel: topPlayer.bestVideoCourseName,
-          detailLabel: `${topPlayer.bestVideoTime}${rankTag ? ` · ${rankTag}` : ""}`,
+          detailLabel: `${topPlayer.bestVideoTime}${rankTag ? ` / ${rankTag}` : ""}`,
           onClick: bestCourseEntity
             ? () => onNavigateEntity("course", bestCourseEntity)
             : undefined,
@@ -253,8 +253,8 @@ export const OfTheDaySection = React.memo(
         previewVideoUrl: resolvedCourseVideo || undefined,
         previewVideoTitle: resolvedCourseVideo
           ? hasWalkthrough
-            ? `${topCourse.name} · Course Rules`
-            : `${topCourse.name} · Verified Run (${Number(fallbackCrRun?.[1] || 0).toFixed(2)})`
+            ? `${topCourse.name} / Course Rules`
+            : `${topCourse.name} / Verified Run (${Number(fallbackCrRun?.[1] || 0).toFixed(2)})`
           : undefined,
         entityData: topCourse as unknown as Record<string, unknown>,
         displayName: cFlags ? `${cFlags} ${topCourse.name}` : topCourse.name,
@@ -554,7 +554,7 @@ export const OfTheDaySection = React.memo(
                     </span>
                   )}
                   <span className="tabular-nums">
-                    · {feat.videoCredit.detailLabel}
+                    / {feat.videoCredit.detailLabel}
                   </span>
                 </div>
               )}

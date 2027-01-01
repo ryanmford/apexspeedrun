@@ -356,6 +356,7 @@ export function CoursePinPicker({
         const [mapboxMod] = await Promise.all([
           import("mapbox-gl"),
           import("mapbox-gl/dist/mapbox-gl.css"),
+          import("../../views/map/map-mapbox.css"),
         ]);
         if (cancelled || !mapContainerRef.current) return;
         const mapboxgl = mapboxMod.default;
@@ -447,7 +448,13 @@ export function CoursePinPicker({
         markerRef.current = marker;
         setMapReady(true);
       } catch {
-        // Fallback to manual input if WebGL is unavailable
+        // Fallback to manual coordinate input if Mapbox chunk or WebGL is unavailable offline
+        if (!cancelled) {
+          setInteractiveMapOpen(false);
+          setStatusMessage(
+            "Map preview unavailable offline — coordinates saved below.",
+          );
+        }
       }
     })();
 
@@ -466,7 +473,7 @@ export function CoursePinPicker({
       markerRef.current = null;
       currentGlStyleRef.current = "";
     };
-  }, [showInteractiveMap, pickerContextEpoch]);
+  }, [showInteractiveMap, pickerContextEpoch, setInteractiveMapOpen]);
 
   // Swap Satellite / Street style in-place without tearing down the WebGL context
   useEffect(() => {

@@ -300,7 +300,11 @@ export function createCompressedStaticMiddleware(distPath: string) {
     ".xml",
   ]);
   const dynamicStaticCache = new Map<string, DynamicStaticCacheEntry>();
+  const inflightStatic = new Map<string, Promise<DynamicStaticCacheEntry>>();
   let dynamicStaticBytes = 0;
+
+  const isImmutableAssetPath = (reqPath: string): boolean =>
+    reqPath.startsWith("/assets/") || reqPath.startsWith("/fonts/");
 
   const resolveStaticCacheControl = (reqPath: string, ext: string): string => {
     if (
@@ -310,7 +314,7 @@ export function createCompressedStaticMiddleware(distPath: string) {
     ) {
       return "no-store";
     }
-    if (reqPath.startsWith("/assets/") || reqPath.startsWith("/fonts/")) {
+    if (isImmutableAssetPath(reqPath)) {
       return "public, max-age=31536000, immutable";
     }
     if (ext === ".json") {
@@ -345,6 +349,28 @@ export function createCompressedStaticMiddleware(distPath: string) {
     }
 
     const cacheControl = resolveStaticCacheControl(req.path, ext);
+    const immutableRequest = isImmutableAssetPath(req.path);
+
+    // Zero-syscall fast-path for already-cached hashed immutable bundles (/assets/*, /fonts/*)
+    if (
+      immutableRequest &&
+      candidates.length > 0 &&
+      compressibleWithoutSidecar.has(ext)
+    ) {
+      const warmImmutable = dynamicStaticCache.get(resolvedFile);
+      if (warmImmutable) {
+        dynamicStaticCache.delete(resolvedFile);
+        dynamicStaticCache.set(resolvedFile, warmImmutable);
+        return await sendCompressedPayload(req, res, {
+          raw: warmImmutable.raw,
+          gzip: warmImmutable.gzip,
+          brotli: warmImmutable.brotli,
+          contentType: mime,
+          etag: warmImmutable.etag,
+          cacheControl,
+        });
+      }
+    }
 
     for (const candidate of candidates) {
       const encodedPath = `${resolvedFile}${candidate.suffix}`;
@@ -363,6 +389,19 @@ export function createCompressedStaticMiddleware(distPath: string) {
 
     if (candidates.length > 0 && compressibleWithoutSidecar.has(ext)) {
       try {
+        const pendingInflight = inflightStatic.get(resolvedFile);
+        if (pendingInflight) {
+          const entry = await pendingInflight;
+          return await sendCompressedPayload(req, res, {
+            raw: entry.raw,
+            gzip: entry.gzip,
+            brotli: entry.brotli,
+            contentType: mime,
+            etag: entry.etag,
+            cacheControl,
+          });
+        }
+
         const stat = await fs.stat(resolvedFile);
         if (stat.isFile() && stat.size > 0 && stat.size <= STATIC_MEM_MAX_FILE_BYTES) {
           let cached = dynamicStaticCache.get(resolvedFile);
@@ -371,46 +410,61 @@ export function createCompressedStaticMiddleware(distPath: string) {
             cached.mtimeMs !== stat.mtimeMs ||
             cached.size !== stat.size
           ) {
-            if (cached) {
-              dynamicStaticCache.delete(resolvedFile);
-              dynamicStaticBytes = Math.max(0, dynamicStaticBytes - cached.byteSize);
-            }
-            const raw = await fs.readFile(resolvedFile);
-            const [gzip, brotli] = await Promise.all([
-              gzipAsync(raw, 6),
-              brotliAsync(raw, 4),
-            ]);
-            const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
-            const byteSize = raw.byteLength + gzip.byteLength + brotli.byteLength;
-            cached = {
-              mtimeMs: stat.mtimeMs,
-              size: stat.size,
-              raw,
-              gzip,
-              brotli,
-              etag,
-              byteSize,
-            };
-            if (byteSize <= STATIC_MEM_MAX_TOTAL_BYTES) {
-              while (
-                dynamicStaticCache.size >= STATIC_MEM_LRU_MAX ||
-                (dynamicStaticCache.size > 0 &&
-                  dynamicStaticBytes + byteSize > STATIC_MEM_MAX_TOTAL_BYTES)
-              ) {
-                const oldestKey = dynamicStaticCache.keys().next().value;
-                if (!oldestKey) break;
-                const evicted = dynamicStaticCache.get(oldestKey);
-                dynamicStaticCache.delete(oldestKey);
-                if (evicted) {
+            let pending = inflightStatic.get(resolvedFile);
+            if (!pending) {
+              pending = (async () => {
+                if (cached) {
+                  dynamicStaticCache.delete(resolvedFile);
                   dynamicStaticBytes = Math.max(
                     0,
-                    dynamicStaticBytes - evicted.byteSize,
+                    dynamicStaticBytes - cached.byteSize,
                   );
                 }
-              }
-              dynamicStaticCache.set(resolvedFile, cached);
-              dynamicStaticBytes += byteSize;
+                const raw = await fs.readFile(resolvedFile);
+                const [gzip, brotli] = await Promise.all([
+                  gzipAsync(raw, 6),
+                  brotliAsync(raw, 4),
+                ]);
+                const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+                const byteSize =
+                  raw.byteLength + gzip.byteLength + brotli.byteLength;
+                const built: DynamicStaticCacheEntry = {
+                  mtimeMs: stat.mtimeMs,
+                  size: stat.size,
+                  raw,
+                  gzip,
+                  brotli,
+                  etag,
+                  byteSize,
+                };
+                if (byteSize <= STATIC_MEM_MAX_TOTAL_BYTES) {
+                  while (
+                    dynamicStaticCache.size >= STATIC_MEM_LRU_MAX ||
+                    (dynamicStaticCache.size > 0 &&
+                      dynamicStaticBytes + byteSize >
+                        STATIC_MEM_MAX_TOTAL_BYTES)
+                  ) {
+                    const oldestKey = dynamicStaticCache.keys().next().value;
+                    if (!oldestKey) break;
+                    const evicted = dynamicStaticCache.get(oldestKey);
+                    dynamicStaticCache.delete(oldestKey);
+                    if (evicted) {
+                      dynamicStaticBytes = Math.max(
+                        0,
+                        dynamicStaticBytes - evicted.byteSize,
+                      );
+                    }
+                  }
+                  dynamicStaticCache.set(resolvedFile, built);
+                  dynamicStaticBytes += byteSize;
+                }
+                return built;
+              })().finally(() => {
+                inflightStatic.delete(resolvedFile);
+              });
+              inflightStatic.set(resolvedFile, pending);
             }
+            cached = await pending;
           } else {
             dynamicStaticCache.delete(resolvedFile);
             dynamicStaticCache.set(resolvedFile, cached);

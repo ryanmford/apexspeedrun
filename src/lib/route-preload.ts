@@ -156,6 +156,10 @@ export function preloadRouteChunk(
       () => import("../components/common/submit/SubmitCourseForm"),
     );
     warmChunk(
+      "submit-pin-picker",
+      () => import("../components/common/submit/CoursePinPicker"),
+    );
+    warmChunk(
       "submit-confirmation",
       () => import("../components/common/submit/SubmitConfirmation"),
     );

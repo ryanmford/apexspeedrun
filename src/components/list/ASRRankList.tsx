@@ -119,7 +119,16 @@ export function resolveRankListObjectMetric(
     return item.value ?? item.allTimeFireCount ?? item.fireCount ?? item.num;
   }
   if (normalizedLabel === "LQ") {
-    return item.value ?? item.rating ?? points ?? item.num;
+    const isRunPerformanceRow =
+      points !== undefined &&
+      item.rating === undefined &&
+      (item.time !== undefined ||
+        item.timeDisplay !== undefined ||
+        (item.label !== undefined && item.num !== undefined));
+    if (isRunPerformanceRow) {
+      return points;
+    }
+    return item.rating ?? item.value ?? points ?? item.num;
   }
   if (normalizedLabel === "PTS" || normalizedLabel === "POINTS") {
     return item.value ?? points ?? item.impact ?? item.runs ?? item.num;
@@ -230,7 +239,7 @@ export const ASRRankList = ({
         const t = Number(entry[1]);
         queue.push({
           url: rawUrl,
-          title: Number.isFinite(t) && t > 0 ? `${name} · ${t.toFixed(2)}` : name,
+          title: Number.isFinite(t) && t > 0 ? `${name} / ${t.toFixed(2)}` : name,
         });
       } else if (entry && typeof entry === "object") {
         const obj = entry as RankListItemObject;
@@ -242,10 +251,16 @@ export const ASRRankList = ({
         if (!isSafeHttpUrl(url) || seen.has(url)) continue;
         seen.add(url);
         const label = String(obj.label || obj.name || obj.pKey || "Video").trim();
-        const t = Number(obj.time);
+        const t = Number(
+          obj.time ??
+            ((obj.pts !== undefined || obj.points !== undefined) &&
+            obj.rating === undefined
+              ? obj.num
+              : NaN),
+        );
         queue.push({
           url,
-          title: Number.isFinite(t) && t > 0 ? `${label} · ${t.toFixed(2)}` : label,
+          title: Number.isFinite(t) && t > 0 ? `${label} / ${t.toFixed(2)}` : label,
         });
       }
     }
@@ -484,7 +499,7 @@ export const ASRRankList = ({
                               isDarkTheme ? "text-zinc-600" : "text-zinc-400",
                             )}
                           >
-                            ·
+                            /
                           </span>
                           <span
                             className={cn(
@@ -511,13 +526,27 @@ export const ASRRankList = ({
                 ? String(entry[0] ?? "")
                 : item.pKey || item.label || item.id || "";
               const points = isArray ? undefined : (item.pts ?? item.points);
+              const inferredRunTime =
+                !isArray &&
+                item.time === undefined &&
+                points !== undefined &&
+                item.rating === undefined &&
+                item.label !== undefined &&
+                typeof item.num === "number" &&
+                Number.isFinite(item.num) &&
+                item.num > 0
+                  ? item.num
+                  : undefined;
+              const resolvedItemTime = !isArray
+                ? (item.time ?? inferredRunTime)
+                : undefined;
               const hasExplicitRunTime =
                 !isArray &&
-                (item.time !== undefined ||
+                (resolvedItemTime !== undefined ||
                   (item.timeDisplay !== undefined &&
                     item.timeDisplay !== null &&
                     item.timeDisplay !== ""));
-              const time = isArray ? entry[1] : item.time;
+              const time = isArray ? entry[1] : resolvedItemTime;
               const explicitVideoUrl = isArray ? entry[2] : item.videoUrl;
 
               const meta: Partial<Omit<PlayerProfile, "currentRank">> &

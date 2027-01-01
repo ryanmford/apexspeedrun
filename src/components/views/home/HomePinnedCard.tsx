@@ -452,7 +452,7 @@ export const HomePinnedCard = React.memo(
     if (primaryTarget?.videoUrl && isSafeHttpUrl(primaryTarget.videoUrl)) {
       targetVideoQueue.push({
         url: primaryTarget.videoUrl,
-        title: `${primaryTarget.courseName} · Course Tape`,
+        title: `${primaryTarget.courseName} / Course Tape`,
       });
     }
     if (
@@ -463,7 +463,7 @@ export const HomePinnedCard = React.memo(
     ) {
       targetVideoQueue.push({
         url: nearestActionCourse.videoUrl,
-        title: `${nearestActionCourse.course.name} · Course Tape`,
+        title: `${nearestActionCourse.course.name} / Course Tape`,
       });
     }
 
@@ -510,7 +510,7 @@ export const HomePinnedCard = React.memo(
                         ? "bg-amber-500/12 border-amber-500/30 text-amber-400"
                         : "bg-amber-50 border-amber-500/30 text-amber-700",
                     )}
-                    title={`Best monthly streak: ${streaks.bestMonthStreak} mo · ${streaks.runs30d} runs in last 30d`}
+                    title={`Best monthly streak: ${streaks.bestMonthStreak} mo / ${streaks.runs30d} runs in last 30d`}
                   >
                     <Calendar size={10} className="shrink-0" />
                     <span>{streaks.currentMonthStreak} MO STREAK</span>
@@ -642,7 +642,7 @@ export const HomePinnedCard = React.memo(
                       )}
                     >
                       {remainingToQualify > 0
-                        ? `Qualify For Rank · ${remainingToQualify} more ${remainingToQualify === 1 ? "course" : "courses"}`
+                        ? `Qualify For Rank / ${remainingToQualify} more ${remainingToQualify === 1 ? "course" : "courses"}`
                         : player.currentRank === 1
                           ? "#1 Division Leader"
                           : boostCount > 0
@@ -664,7 +664,7 @@ export const HomePinnedCard = React.memo(
                         ? "1 run away"
                         : `+${nextRankUp.lqNeeded.toFixed(2)} LQ gap`
                       : remainingToQualify > 0
-                        ? `${uniqueCourses}/${uniqueCourses + remainingToQualify} COURSES`
+                        ? `${uniqueCourses} OF ${uniqueCourses + remainingToQualify} COURSES`
                         : boostCount > 0
                           ? `${boostCount} ${boostCount === 1 ? "TARGET" : "TARGETS"}`
                           : `${winPct.toFixed(2)}% CR`}
@@ -766,7 +766,7 @@ export const HomePinnedCard = React.memo(
                         <button
                           type="button"
                           onClick={() => {
-                            const title = `${primaryTarget.courseName} · Course Tape`;
+                            const title = `${primaryTarget.courseName} / Course Tape`;
                             const qIdx = targetVideoQueue.findIndex(
                               (q) => q.url === primaryTarget.videoUrl,
                             );
@@ -887,7 +887,7 @@ export const HomePinnedCard = React.memo(
                         <button
                           type="button"
                           onClick={() => {
-                            const title = `${nearestActionCourse.course.name} · Course Tape`;
+                            const title = `${nearestActionCourse.course.name} / Course Tape`;
                             const qIdx = targetVideoQueue.findIndex(
                               (q) => q.url === nearestActionCourse.videoUrl,
                             );

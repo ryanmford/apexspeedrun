@@ -37,6 +37,7 @@ export function ModalChunkLoadingFallback({
     <div
       role="status"
       aria-live="polite"
+      data-asr-no-page-zoom="true"
       className={cn(
         "fixed inset-0 flex items-center justify-center p-4",
         Z_LAYERS.MODAL_SHELL,
@@ -99,7 +100,9 @@ function ModalChunkErrorDialog({
   onRetry: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  useModalBehavior(true, onDismiss, dialogRef);
+  useModalBehavior(true, onDismiss, dialogRef, {
+    topChrome: resolvedTheme === "dark" ? "dark" : "scrim",
+  });
 
   if (typeof document === "undefined") return null;
   const isDark = resolvedTheme === "dark";
@@ -123,8 +126,9 @@ function ModalChunkErrorDialog({
       role="alertdialog"
       aria-modal="true"
       aria-label={title || "Could not load view"}
+      data-asr-no-page-zoom="true"
       className={cn(
-        "fixed inset-0 flex items-center justify-center p-4",
+        "fixed inset-0 flex items-center justify-center px-4 pt-[max(1rem,calc(var(--safe-top)+0.5rem))] pb-[max(1rem,calc(var(--safe-bottom)+0.5rem))]",
         Z_LAYERS.MODAL_SHELL,
         isDark ? "bg-black/75" : "bg-black/50",
       )}

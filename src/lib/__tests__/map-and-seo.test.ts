@@ -2154,7 +2154,7 @@ describe("Cross-App Parity & Performance Wave [SPEED-037]", () => {
       ),
       "utf-8",
     );
-    expect(ofTheDaySrc).toContain('"Run of the Day · 🥇"');
+    expect(ofTheDaySrc).toContain('"Run of the Day / 🥇"');
     expect(ofTheDaySrc).not.toContain('"Run of the Day · Course Record"');
     expect(ofTheDaySrc).toContain('label: "🥇 M"');
     expect(ofTheDaySrc).toContain('label: "🥇 W"');
@@ -2762,10 +2762,10 @@ describe("SPEED-104 ASRLiveTicker athlete-first Rank+Time pills, trailing video 
       "https://example.com/mandovi-rules.mp4",
     );
 
-    // Athlete-first run formatting with " · " after medal emoji ("🥇 · 12.61"), no LQ, no city bloat, no trailing 's'
+    // Athlete-first run formatting with " / " after medal emoji ("🥇 / 12.61"), no LQ, no city bloat, no trailing 's'
     expect(singleEntries[1].personName).toBe("NAMYA DESAI");
     expect(singleEntries[1].courseName).toBe("MANDOVI");
-    expect(singleEntries[1].badgeText).toBe("🥇 · 12.61");
+    expect(singleEntries[1].badgeText).toBe("🥇 / 12.61");
     expect(singleEntries[1].videoUrl).toBe(
       "https://drive.google.com/file/d/abc/view",
     );
@@ -2774,10 +2774,10 @@ describe("SPEED-104 ASRLiveTicker athlete-first Rank+Time pills, trailing video 
     expect(singleEntries[2].personName).toBe("RYAN FORD");
     expect(singleEntries[2].courseFlag).toBe("");
 
-    // Local Community setter stays non-linkable; rank >= 4 prints "#4 · 15.73 🔥" with top5 tier
+    // Local Community setter stays non-linkable; rank >= 4 prints "#4 / 15.73 🔥" with top5 tier
     expect(singleEntries[3].personEntityType).toBeNull();
     expect(singleEntries[3].badgeText).toBe("NEW COURSE");
-    expect(singleEntries[4].badgeText).toBe("#4 · 15.73 🔥");
+    expect(singleEntries[4].badgeText).toBe("#4 / 15.73 🔥");
     expect(singleEntries[4].badgeStyle.tier).toBe("top5");
     expect(singleEntries[4].videoUrl).toBe("");
 

@@ -103,22 +103,47 @@ export const usePlayerDetailsData = (
   const runs = useMemo(() => {
     const sourceData = pRaw || EMPTY_PRAW;
     const raw = sourceData[resolvedMode]?.[pKey] || [];
+    const isFemale = meta.gender === "F";
     return raw
-      .map((r: PlayerPerformance) => ({
-        ...r,
-        courseMeta: cMet[(r.label || "").toUpperCase()],
-      }))
+      .map((r: PlayerPerformance) => {
+        const courseMeta = cMet[(r.label || "").toUpperCase()];
+        const runTime = Number(r.time ?? r.num ?? 0);
+        const rawPts = Number(r.pts ?? r.points ?? 0);
+        let resolvedPts = Number.isFinite(rawPts) && rawPts > 0 ? rawPts : 0;
+        if (resolvedPts <= 0 && Number.isFinite(runTime) && runTime > 0 && courseMeta) {
+          const courseRec = isFemale
+            ? Number(courseMeta.allTimeFRecord ?? courseMeta.fRecord ?? 0)
+            : Number(courseMeta.allTimeMRecord ?? courseMeta.mRecord ?? 0);
+          if (Number.isFinite(courseRec) && courseRec > 0) {
+            resolvedPts = (courseRec / runTime) * 100;
+          }
+        }
+        return {
+          ...r,
+          time: Number.isFinite(runTime) && runTime > 0 ? runTime : r.time,
+          pts: resolvedPts,
+          points: resolvedPts,
+          courseMeta,
+        };
+      })
       .sort((a, b) => {
-        const aPts = Number(a["pts"] ?? a.points ?? 0);
-        const bPts = Number(b["pts"] ?? b.points ?? 0);
-        if (bPts !== aPts) {
+        const aPts = Number(a.pts ?? a.points ?? 0);
+        const bPts = Number(b.pts ?? b.points ?? 0);
+        if (Math.abs(bPts - aPts) > 1e-6) {
           return bPts - aPts;
         }
-        const aTime = Number(a.num ?? a["time"] ?? Infinity);
-        const bTime = Number(b.num ?? b["time"] ?? Infinity);
+        const aDate = parseCalendarDate(a.date)?.getTime() || 0;
+        const bDate = parseCalendarDate(b.date)?.getTime() || 0;
+        if (aDate !== bDate) {
+          if (!aDate) return 1;
+          if (!bDate) return -1;
+          return bDate - aDate;
+        }
+        const aTime = Number(a.num ?? a.time ?? Infinity);
+        const bTime = Number(b.num ?? b.time ?? Infinity);
         return aTime - bTime;
       });
-  }, [pRaw, pKey, resolvedMode, cMet]);
+  }, [pRaw, pKey, resolvedMode, cMet, meta.gender]);
 
   const allRuns = useMemo(() => {
     const sourceData = pRaw || {};

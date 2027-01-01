@@ -38,6 +38,7 @@ import {
   getCourseRating,
   getCourseTierConfig,
   isSafeHttpUrl,
+  normalizeDivisionParam,
   normalizeName,
   parseCalendarDate,
   prefersReducedMotion,
@@ -450,14 +451,11 @@ export const CourseDetails = React.memo(
 
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    const validModes = ["all-time", "2026"];
 
-    let initialModeSafe: "all-time" | "2026" = "all-time";
-    if (validModes.includes(urlMode as string)) {
-      initialModeSafe = urlMode as "all-time" | "2026";
-    } else if (validModes.includes(eventTypeMode as string)) {
-      initialModeSafe = eventTypeMode as "all-time" | "2026";
-    }
+    const initialModeSafe: "all-time" | "2026" =
+      urlMode === "all-time"
+        ? "all-time"
+        : normalizeDivisionParam(urlMode || eventTypeMode);
     const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
 
@@ -485,13 +483,9 @@ export const CourseDetails = React.memo(
       }
 
       const nextMode: "all-time" | "2026" =
-        urlMode === "2026"
-          ? "2026"
-          : urlMode === "all-time"
-            ? "all-time"
-            : eventTypeMode === "2026"
-              ? "2026"
-              : "all-time";
+        urlMode === "all-time"
+          ? "all-time"
+          : normalizeDivisionParam(urlMode || eventTypeMode);
       setUiMode((prev) => (prev === nextMode ? prev : nextMode));
       React.startTransition(() => {
         setContentMode((prev) => (prev === nextMode ? prev : nextMode));
@@ -785,8 +779,13 @@ export const CourseDetails = React.memo(
             return (a.dateMs ?? 0) - (b.dateMs ?? 0);
           }
           const primary = a.ptsNum - b.ptsNum;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          return a.timeNum - b.timeNum;
+          if (Math.abs(primary) > 1e-6) {
+            return sortDirection === "desc" ? -primary : primary;
+          }
+          if (a.timeNum !== b.timeNum) return a.timeNum - b.timeNum;
+          if (a.dateMs === null && b.dateMs !== null) return 1;
+          if (a.dateMs !== null && b.dateMs === null) return -1;
+          return (a.dateMs ?? 0) - (b.dateMs ?? 0);
         });
         return decorated.map((entry) => entry.rec);
       },

@@ -333,10 +333,10 @@ export const MobilePinPreviewCard = React.memo(
               )}
               <span className="truncate">
                 {previewReceiptStatus.state === "rejected"
-                  ? `Needs Fix · ${previewReceiptStatus.receipt.runId}`
+                  ? `Needs Fix / ${previewReceiptStatus.receipt.runId}`
                   : previewReceiptStatus.state === "approved"
-                    ? `Verified Live · ${previewReceiptStatus.receipt.runId}`
-                    : `Pending Audit · ${previewReceiptStatus.receipt.runId}`}
+                    ? `Verified Live / ${previewReceiptStatus.receipt.runId}`
+                    : `Pending Audit / ${previewReceiptStatus.receipt.runId}`}
               </span>
             </span>
             <span className="font-mono tabular-nums shrink-0 inline-flex items-center gap-1">
@@ -393,7 +393,7 @@ export const MobilePinPreviewCard = React.memo(
             />
             <span>
               {previewCapNotice
-                ? "12/12 Full"
+                ? "12 OF 12 Full"
                 : isPreviewQueued
                   ? "Queued"
                   : "+ Route"}
@@ -427,7 +427,7 @@ export const MobilePinPreviewCard = React.memo(
             <button
               type="button"
               onClick={() =>
-                onPlayVideo(previewVideo, `${course.name} · Course Rules`)
+                onPlayVideo(previewVideo, `${course.name} / Course Rules`)
               }
               className={cn(
                 "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-orange-500 shrink-0 whitespace-nowrap",

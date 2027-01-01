@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { MapPin, User, Globe, Target, Timer } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import type { KpiStats } from "../../../types";
+import { CountUp } from "../../common/CountUp";
 
 const MISSION_TARGETS = {
   countries: 100,
@@ -38,6 +39,7 @@ export const HomeKpiGrid = React.memo(
           label: "COUNTRIES",
           current: countriesCount,
           target: MISSION_TARGETS.countries,
+          targetCompact: "100",
           barClass: "bg-indigo-500",
           textClass: "text-indigo-500",
           icon: <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />,
@@ -47,6 +49,7 @@ export const HomeKpiGrid = React.memo(
           label: "PLAYERS",
           current: playersCount,
           target: MISSION_TARGETS.players,
+          targetCompact: "1K",
           barClass: "bg-orange-500",
           textClass: "text-orange-500",
           icon: <User className="w-3.5 h-3.5 text-orange-500 shrink-0" />,
@@ -56,6 +59,7 @@ export const HomeKpiGrid = React.memo(
           label: "COURSES",
           current: coursesCount,
           target: MISSION_TARGETS.courses,
+          targetCompact: "1K",
           barClass: "bg-emerald-500",
           textClass: "text-emerald-500",
           icon: <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />,
@@ -65,6 +69,7 @@ export const HomeKpiGrid = React.memo(
           label: "RUNS",
           current: runsCount,
           target: MISSION_TARGETS.runs,
+          targetCompact: "10K",
           barClass: "bg-amber-500",
           textClass: "text-amber-500",
           icon: <Timer className="w-3.5 h-3.5 text-amber-500 shrink-0" />,
@@ -115,7 +120,7 @@ export const HomeKpiGrid = React.memo(
                 Global Network
               </span>
               <span className="hidden sm:inline text-[10px] font-mono tabular-nums uppercase tracking-wider text-zinc-500 truncate">
-                · GOAL: 100 COUNTRIES · 1K PLAYERS · 1K COURSES · 10K RUNS
+                / GOAL: 100 COUNTRIES / 1K PLAYERS / 1K COURSES / 10K RUNS
               </span>
             </div>
           </div>
@@ -136,7 +141,15 @@ export const HomeKpiGrid = React.memo(
                       <span className="truncate">{m.label}</span>
                     </span>
                     <span className={cn("font-black shrink-0", m.textClass)}>
-                      {m.current.toLocaleString()}/{m.target.toLocaleString()}
+                      <CountUp
+                        end={m.current}
+                        sessionKey={`home:kpi:${m.label.toLowerCase()}`}
+                        reserveSlotWidth
+                      />{" "}
+                      <span className="text-zinc-400 dark:text-zinc-500 font-bold">
+                        OF
+                      </span>{" "}
+                      {m.targetCompact}
                     </span>
                   </div>
                   <div className="w-full h-1.5 rounded-full overflow-hidden bg-black/10 dark:bg-white/10">

@@ -76,6 +76,7 @@ export function QuickFrameTimerModal({
   useModalBehavior(isOpen, onClose, modalPanelRef, {
     enableBackClose: true,
     historySlotKind: "lightbox",
+    topChrome: "dark",
   });
 
   const [pickedFile, setPickedFile] = useState<File | null>(null);
@@ -504,7 +505,7 @@ export function QuickFrameTimerModal({
       role="dialog"
       aria-modal="true"
       aria-label="Frame-by-frame clip timer"
-      className="fixed inset-0 z-[265] bg-black/85 flex items-center justify-center p-3 [color-scheme:dark]"
+      className="fixed inset-0 z-[265] bg-black/85 flex items-center justify-center px-3 pt-[max(0.75rem,calc(var(--safe-top)+0.5rem))] pb-[max(0.75rem,calc(var(--safe-bottom)+0.5rem))] sm:p-4 [color-scheme:dark]"
       onClick={() => {
         if (startSec === null && stopSec === null) {
           onClose();
@@ -514,7 +515,7 @@ export function QuickFrameTimerModal({
       <div
         ref={modalPanelRef}
         tabIndex={-1}
-        className="w-full max-w-md max-h-[calc(100dvh-1.5rem)] rounded-2xl border border-white/15 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden outline-none"
+        className="w-full max-w-md max-h-full rounded-2xl border border-white/15 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

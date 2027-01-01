@@ -475,7 +475,7 @@ export const ASRHOF = React.memo(
     const activityBoards = useMemo(() => {
       if (isDirectoryOnly) {
         return {
-          yearLabel: new Date().getFullYear(),
+          yearLabel: new Date().getUTCFullYear(),
           by30d: [],
           byYear: [],
           byBestStreak: [],
@@ -550,7 +550,7 @@ export const ASRHOF = React.memo(
         );
 
       return {
-        yearLabel: now.getFullYear(),
+        yearLabel: now.getUTCFullYear(),
         by30d,
         byYear,
         byBestStreak,

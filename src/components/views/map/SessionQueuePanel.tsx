@@ -301,7 +301,7 @@ export const SessionQueuePanel = React.memo(
     const countLabel = `${resolvedItems.length} ${resolvedItems.length === 1 ? "COURSE" : "COURSES"}`;
     const metaParts: string[] = [countLabel];
     if (hasPinnedPlayer) {
-      metaParts.push(`${summary.clearedCount}/${resolvedItems.length} RUN`);
+      metaParts.push(`${summary.clearedCount} OF ${resolvedItems.length} RUN`);
     }
     if (summary.totalMeters > 0) {
       metaParts.push(`${Math.round(summary.totalMeters)}M`);
@@ -352,7 +352,7 @@ export const SessionQueuePanel = React.memo(
                   </span>
                 </div>
                 <div className="text-[11px] font-mono tabular-nums opacity-75 truncate">
-                  {metaParts.join(" · ")}
+                  {metaParts.join(" / ")}
                 </div>
               </div>
             </div>
@@ -419,7 +419,7 @@ export const SessionQueuePanel = React.memo(
                 : "bg-amber-50 border-amber-500/25 text-amber-800",
             )}
           >
-            Circuit full ({MAX_SESSION_QUEUE_COURSES}/
+            Circuit full ({MAX_SESSION_QUEUE_COURSES} OF{" "}
             {MAX_SESSION_QUEUE_COURSES}) — remove a stop first
           </div>
         )}
@@ -511,7 +511,7 @@ export const SessionCircuitDrawer = React.memo(
             ? rawCourseVideo.trim()
             : null) || (firstRunVideo ? firstRunVideo.trim() : null);
         if (!url) return;
-        const title = `${idx + 1}. ${course.name} · Reference`;
+        const title = `${idx + 1}. ${course.name} / Reference`;
         const queueIdx = queue.length;
         queue.push({ url, title });
         byUpper.set(upperName, { url, title, queueIdx });
@@ -741,19 +741,19 @@ export const SessionCircuitDrawer = React.memo(
             </span>
             {summary.totalMeters > 0 && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">/</span>
                 <span>{Math.round(summary.totalMeters)}M SPRINT</span>
               </>
             )}
             {summary.circuitKm > 0 && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">/</span>
                 <span>{summary.circuitKm.toFixed(2)} KM CIRCUIT</span>
               </>
             )}
             {summary.hasTerrainStats && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">/</span>
                 <span title="Terrain elevation gain & descent along circuit">
                   ↑{summary.terrainGainMeters}M ↓{summary.terrainLossMeters}M
                 </span>
@@ -761,7 +761,7 @@ export const SessionCircuitDrawer = React.memo(
             )}
             {hasPinnedPlayer && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">/</span>
                 <span
                   className={cn(
                     summary.clearedCount > 0 &&
@@ -770,7 +770,7 @@ export const SessionCircuitDrawer = React.memo(
                         : "text-emerald-700 font-bold"),
                   )}
                 >
-                  {summary.clearedCount}/{resolvedItems.length} RUN
+                  {summary.clearedCount} OF {resolvedItems.length} RUN
                 </span>
               </>
             )}
@@ -833,7 +833,7 @@ export const SessionCircuitDrawer = React.memo(
                 : "bg-amber-50 border-amber-500/25 text-amber-800",
             )}
           >
-            Circuit full ({MAX_SESSION_QUEUE_COURSES}/
+            Circuit full ({MAX_SESSION_QUEUE_COURSES} OF{" "}
             {MAX_SESSION_QUEUE_COURSES}) — remove a stop first
           </div>
         )}
@@ -848,7 +848,7 @@ export const SessionCircuitDrawer = React.memo(
           )}
         >
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider opacity-60 tabular-nums whitespace-nowrap">
-            STOPS ({resolvedItems.length}/{MAX_SESSION_QUEUE_COURSES})
+            STOPS ({resolvedItems.length} OF {MAX_SESSION_QUEUE_COURSES})
           </span>
           <div className="flex flex-wrap items-center gap-1 -my-0.5 sm:my-0">
             <button
@@ -985,7 +985,7 @@ export const SessionCircuitDrawer = React.memo(
                       isDark ? "text-orange-400" : "text-orange-700",
                     )}
                   >
-                    STOP {safeIdx + 1} / {resolvedItems.length} · {doneCount} DONE
+                    STOP {safeIdx + 1} OF {resolvedItems.length} / {doneCount} DONE
                   </div>
                   {resolvedItems.length > 1 && (
                     <div className="flex items-center gap-1">
@@ -1178,9 +1178,9 @@ export const SessionCircuitDrawer = React.memo(
                       <Check size={14} strokeWidth={2.5} />
                       <span>
                         {isStopDone
-                          ? "DONE · TAP TO UNDO"
+                          ? "DONE / TAP TO UNDO"
                           : resolvedItems.length > 1
-                            ? "MARK DONE · NEXT STOP"
+                            ? "MARK DONE / NEXT STOP"
                             : "MARK STOP DONE"}
                       </span>
                     </button>

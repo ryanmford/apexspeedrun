@@ -62,7 +62,7 @@ interface ASRBaseModalProps {
 
 export interface ModalStoryAction {
   label?: string;
-  status: "idle" | "busy" | "shared" | "saved";
+  status: "idle" | "busy" | "shared" | "saved" | "failed";
   onTrigger: () => void;
 }
 
@@ -286,19 +286,21 @@ export const ASRBaseModal = React.memo(
 
     const isDark = theme === "dark";
     const storyStatus = storyAction?.status || "idle";
-    const isShareFailure = shareStatus === "failed";
+    const isShareFailure = shareStatus === "failed" || storyStatus === "failed";
     const activeShareToast =
       storyStatus === "shared"
         ? "Story Shared"
         : storyStatus === "saved"
           ? "Story Saved"
-          : shareStatus === "shared"
-            ? "Shared"
-            : shareStatus === "copied"
-              ? "Link Copied"
-              : shareStatus === "failed"
-                ? "Copy Failed"
-                : null;
+          : storyStatus === "failed"
+            ? "Export Failed"
+            : shareStatus === "shared"
+              ? "Shared"
+              : shareStatus === "copied"
+                ? "Link Copied"
+                : shareStatus === "failed"
+                  ? "Copy Failed"
+                  : null;
 
     const hasRootTitleNode = Boolean((!history || historyIndex <= 0) && title);
 

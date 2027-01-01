@@ -27,6 +27,7 @@ import {
   TEAM_SQUAD_SCORING_LIMIT,
 } from "./asr-utils.ts";
 import {
+  buildPersonSearchKey,
   processRankingData,
   processLiveFeedData,
   processSetListData,
@@ -78,8 +79,12 @@ export function computeAllState(payload: {
         courseSetterDisplayNames[norm] = rawName;
       }
       if (initialMetadata[norm] && shouldPromoteDisplayName(initialMetadata[norm].name, rawName)) {
+        const prevSearchKey = initialMetadata[norm].searchKey;
         initialMetadata[norm].name = rawName;
-        initialMetadata[norm].searchKey = normalizeForSearch(rawName);
+        initialMetadata[norm].searchKey = buildPersonSearchKey(
+          initialMetadata[norm],
+          prevSearchKey,
+        );
       }
     }
   });
@@ -93,14 +98,21 @@ export function computeAllState(payload: {
   Object.entries(courseSetterDisplayNames).forEach(([pKey, candidateName]) => {
     const meta = processed.athleteMetadata[pKey];
     if (meta && shouldPromoteDisplayName(meta.name, candidateName)) {
+      const prevSearchKey = meta.searchKey;
       meta.name = candidateName;
-      meta.searchKey = normalizeForSearch(candidateName);
+      meta.searchKey = buildPersonSearchKey(meta, prevSearchKey);
       processed.athleteDisplayNameMap[pKey] = candidateName;
       for (const r of processed.allTimeRankings) {
-        if (r.pKey === pKey) r.name = candidateName;
+        if (r.pKey === pKey) {
+          r.name = candidateName;
+          r.searchKey = meta.searchKey;
+        }
       }
       for (const r of processed.season26Rankings) {
-        if (r.pKey === pKey) r.name = candidateName;
+        if (r.pKey === pKey) {
+          r.name = candidateName;
+          r.searchKey = meta.searchKey;
+        }
       }
       for (const entries of Object.values(processed.courseRunsHistory)) {
         for (const entry of entries) {
@@ -188,14 +200,21 @@ export function computeAllState(payload: {
     const meta = processed.athleteMetadata[s.pKey];
     if (!meta) return;
     if (shouldPromoteDisplayName(meta.name, s.name)) {
+      const prevSearchKey = meta.searchKey;
       meta.name = s.name;
-      meta.searchKey = normalizeForSearch(s.name);
+      meta.searchKey = buildPersonSearchKey(meta, prevSearchKey);
       processed.athleteDisplayNameMap[s.pKey] = s.name;
       for (const r of processed.allTimeRankings) {
-        if (r.pKey === s.pKey) r.name = s.name;
+        if (r.pKey === s.pKey) {
+          r.name = s.name;
+          r.searchKey = meta.searchKey;
+        }
       }
       for (const r of processed.season26Rankings) {
-        if (r.pKey === s.pKey) r.name = s.name;
+        if (r.pKey === s.pKey) {
+          r.name = s.name;
+          r.searchKey = meta.searchKey;
+        }
       }
       for (const entries of Object.values(processed.courseRunsHistory)) {
         for (const entry of entries) {
@@ -208,7 +227,12 @@ export function computeAllState(payload: {
         }
       }
     } else if (shouldPromoteDisplayName(s.name, meta.name)) {
+      const prevSetterKey = s.searchKey;
       s.name = meta.name;
+      s.searchKey = buildPersonSearchKey(
+        { ...s, name: meta.name, igHandle: s.igHandle || meta.igHandle || "" },
+        prevSetterKey,
+      );
     }
   });
 
@@ -640,14 +664,20 @@ export function computeAllState(payload: {
       seenSetterKeys.add(sNameNorm);
       const totalRuns = allSetCourses.reduce((sum, c) => sum + (c.totalAllTimeRuns || 0), 0);
 
+      const mergedIgHandle = s.igHandle || athleteMeta?.igHandle || "";
       return {
         ...s,
+        igHandle: mergedIgHandle,
         leads: leadCourses.length,
         assists: assistCourses.length,
         sets: totalCourses,
         impact: totalRuns,
         films: athleteMeta?.films || 0,
         isAthlete: Boolean(athleteMeta),
+        searchKey: buildPersonSearchKey(
+          { ...s, igHandle: mergedIgHandle },
+          s.searchKey,
+        ),
       };
     })
     .filter((s): s is SetterProfile => s !== null);
@@ -686,10 +716,19 @@ export function computeAllState(payload: {
       impact: totalRuns,
       films: athleteMeta?.films || 0,
       isAthlete: Boolean(athleteMeta),
-      searchKey: normalizeForSearch(
-        `${displayName} ${athleteMeta?.countryName || ""} ${resolvePlayerCountries(athleteMeta)
-          .map((c) => `${c.key} ${c.name}`)
-          .join(" ")}`,
+      searchKey: buildPersonSearchKey(
+        {
+          name: displayName,
+          countryName: athleteMeta?.countryName || "",
+          countryTerms: resolvePlayerCountries(athleteMeta)
+            .map((c) => `${c.key} ${c.name}`)
+            .join(" "),
+          igHandle: athleteMeta?.igHandle || "",
+          location: athleteMeta?.location || "",
+          homeGym: athleteMeta?.homeGym || "",
+          teams: athleteMeta?.teams || [],
+        },
+        athleteMeta?.searchKey,
       ),
     });
   });
@@ -908,9 +947,15 @@ export function computeAllState(payload: {
     allTimeSourceSector?: GenderedCourseBoards["M"],
   ): CourseRecordEntry[] => {
     const source = sourceSector?.[cName] || {};
-    const atSource = allTimeSourceSector?.[cName] || source;
-    const atTimes = Object.values(atSource);
-    const record = atTimes.length > 0 ? Math.min(...atTimes) : 0;
+    const atRaw = allTimeSourceSector?.[cName];
+    const atPositive = atRaw ? Object.values(atRaw).filter((v) => v > 0) : [];
+    const srcPositive = Object.values(source).filter((v) => v > 0);
+    const record =
+      atPositive.length > 0
+        ? Math.min(...atPositive)
+        : srcPositive.length > 0
+          ? Math.min(...srcPositive)
+          : 0;
 
     const runsForCourse = courseRunsHistory?.[cName] || [];
 
@@ -923,7 +968,7 @@ export function computeAllState(payload: {
         return {
           pKey,
           time: num,
-          pts: num > 0 ? (record / num) * 100 : 0,
+          pts: record > 0 && num > 0 ? (record / num) * 100 : 0,
           videoUrl: rawBestSector?.[pKey]?.[cName]?.videoUrl,
           runCount: rawBestSector?.[pKey]?.[cName]?.runCount,
           date: run?.date,
@@ -931,7 +976,7 @@ export function computeAllState(payload: {
           name: isInterim ? "INTERIM TOP TIME" : undefined,
         };
       })
-      .sort((a, b) => b.pts - a.pts);
+      .sort((a, b) => b.pts - a.pts || a.time - b.time);
 
     let currentRank = 1;
     let prevTime = -1;

@@ -153,7 +153,7 @@ export const ASRModalShell = ({
       className={cn(
         isMinimized
           ? "hidden"
-          : "group/modal fixed inset-0 flex items-end sm:items-center justify-center px-0 pt-[var(--asr-vv-top,0px)] pb-[var(--asr-vv-bottom,0px)] sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))] overflow-hidden pointer-events-auto",
+          : "group/modal fixed inset-0 flex items-end sm:items-center justify-center px-0 pt-[max(0.75rem,calc(var(--safe-top)+0.5rem),var(--asr-vv-top,0px))] pb-[var(--asr-vv-bottom,0px)] sm:px-6 sm:pt-[max(1.5rem,calc(var(--safe-top)+0.5rem),var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))] overflow-hidden pointer-events-auto",
         zLayer,
       )}
       role={isMinimized ? undefined : "dialog"}

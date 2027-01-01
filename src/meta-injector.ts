@@ -451,7 +451,7 @@ export function resolvePageMeta(
         title: "ASR VIDEO LAB — APEX SPEED RUN",
         ogTitle: "ASR VIDEO LAB",
         ogHeadline: "ASR VIDEO LAB",
-        ogSubline: "STOPWATCH · MULTI-CLIP COMPARE · CHECKPOINTS",
+        ogSubline: "STOPWATCH / MULTI-CLIP COMPARE / CHECKPOINTS",
         ogEyebrow: "VIDEO LAB",
         description:
           "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.",
@@ -474,7 +474,7 @@ export function resolvePageMeta(
         title: "ASR VIDEO LAB — APEX SPEED RUN",
         ogTitle: "ASR VIDEO LAB",
         ogHeadline: "ASR VIDEO LAB",
-        ogSubline: "STOPWATCH · MULTI-CLIP COMPARE · CHECKPOINTS",
+        ogSubline: "STOPWATCH / MULTI-CLIP COMPARE / CHECKPOINTS",
         ogEyebrow: "VIDEO LAB",
         description:
           "Frame-accurate speed parkour run timer, 2-to-4 clip synchronized run comparison, and course checkpoint overlay lab by Apex Speed Run.",
@@ -531,7 +531,7 @@ export function resolvePageMeta(
         ogTitle = "GLOBAL RANKINGS";
         ogHeadline = "GLOBAL RANKINGS";
         ogEyebrow = "LEADERBOARDS";
-        ogSubline = "PLAYERS · SETTERS · GYMS · TEAMS";
+        ogSubline = "PLAYERS / SETTERS / GYMS / TEAMS";
         ogStats = globalOgStats;
         description =
           totalPlayers > 0
@@ -555,7 +555,7 @@ export function resolvePageMeta(
         ogEyebrow = "GLOBAL DIRECTORY";
         ogSubline =
           totalCourses > 0
-            ? `${totalCourses} VERIFIED OUTDOOR COURSES · ${totalCountries} COUNTRIES`
+            ? `${totalCourses} VERIFIED OUTDOOR COURSES / ${totalCountries} COUNTRIES`
             : "VERIFIED OUTDOOR SPEED PARKOUR COURSES";
         ogStats = globalOgStats;
         description =
@@ -567,7 +567,7 @@ export function resolvePageMeta(
         ogTitle = "SUBMIT RUN OR COURSE";
         ogHeadline = "SUBMIT RUN OR COURSE";
         ogEyebrow = "PUBLIC AUDIT";
-        ogSubline = "VERIFIED VIDEO PROOF · OPEN GLOBAL AUDIT";
+        ogSubline = "VERIFIED VIDEO PROOF / OPEN GLOBAL AUDIT";
         ogStats = globalOgStats;
         description =
           totalCountries > 0
@@ -578,7 +578,7 @@ export function resolvePageMeta(
         ogTitle = "HALL OF FAME";
         ogHeadline = "HALL OF FAME";
         ogEyebrow = "ALL-TIME RECORDS";
-        ogSubline = "ALL-TIME RECORDS · MEDAL TABLE · STREAK LEADERS";
+        ogSubline = "ALL-TIME RECORDS / MEDAL TABLE / STREAK LEADERS";
         ogStats = globalOgStats;
         description =
           totalRuns > 0
@@ -613,7 +613,7 @@ export function resolvePageMeta(
         ogEyebrow = "WORLD DIRECTORY";
         ogSubline =
           totalCountries > 0
-            ? `${totalCountries} COUNTRIES · VERIFIED OUTDOOR COURSES`
+            ? `${totalCountries} COUNTRIES / VERIFIED OUTDOOR COURSES`
             : "COUNTRIES & CITIES DIRECTORY";
         ogStats = globalOgStats;
         description =
@@ -673,7 +673,9 @@ export function resolvePageMeta(
         Boolean(slug) &&
         (normalizeName(p.name || "") === slug ||
           (Boolean(rawSlug) && createSlug(p.name || "") === rawSlug));
+      const seasonPlayer = !isAllTime ? rankData.find(matchPlayer) : undefined;
       const player =
+        seasonPlayer ||
         rankData.find(matchPlayer) ||
         (state.data || []).find(matchPlayer) ||
         (slug ? state.atMet?.[slug] : undefined) ||
@@ -695,7 +697,7 @@ export function resolvePageMeta(
       title = `${titlePrefix}${player.name.toUpperCase()}`;
       ogTitle = title;
       ogHeadline = title;
-      ogEyebrow = isAllTime ? "PLAYER PROFILE" : "2026 SEASON";
+      ogEyebrow = isAllTime ? "PLAYER PROFILE" : `${ACTIVE_SEASON_LABEL} SEASON`;
 
       const leaderboards = isAllTime
         ? state.playerLB_AT
@@ -704,7 +706,10 @@ export function resolvePageMeta(
       const pKey = player.pKey || normalizeName(player.name || "");
       const lbRank = leaderboards?.[gender]?.[pKey]?.rank;
       const rank = lbRank || "UR";
-      const rating = player.rating ? player.rating.toFixed(2) : "0.00";
+      const effectiveRating = isAllTime
+        ? player.rating
+        : seasonPlayer?.rating;
+      const rating = effectiveRating ? effectiveRating.toFixed(2) : "0.00";
       const gym =
         player.homeGym && player.homeGym !== CONFIG.FALLBACKS.UNAFFILIATED
           ? player.homeGym
@@ -801,7 +806,7 @@ export function resolvePageMeta(
       ogHeadline = pureCourseTitle;
 
       const isAllTime = eventType === "all-time";
-      ogEyebrow = isAllTime ? "SPEED COURSE" : "2026 COURSE";
+      ogEyebrow = isAllTime ? "SPEED COURSE" : `${ACTIVE_SEASON_LABEL} COURSE`;
       const leaderboards = isAllTime ? state.lbAT : state.lbSeason26;
 
       let mBest = Infinity;
@@ -822,8 +827,8 @@ export function resolvePageMeta(
       description = `📍 ${locStr}`;
       ogSubline = description;
       ogType = "course";
-      const mLabel = isAllTime ? "MEN'S CR" : "2026 (M)";
-      const fLabel = isAllTime ? "WOMEN'S CR" : "2026 (W)";
+      const mLabel = isAllTime ? "MEN'S CR" : `${ACTIVE_SEASON_LABEL} (M)`;
+      const fLabel = isAllTime ? "WOMEN'S CR" : `${ACTIVE_SEASON_LABEL} (W)`;
       ogStats = [
         { value: mBest !== Infinity ? mBest.toFixed(2) : "--", label: mLabel },
         { value: fBest !== Infinity ? fBest.toFixed(2) : "--", label: fLabel },
@@ -870,7 +875,7 @@ export function resolvePageMeta(
       ogTitle = pureSetterTitle;
       ogHeadline = pureSetterTitle;
       ogEyebrow = "COURSE SETTER";
-      ogSubline = `SETS: ${setsCount} · IMPACT: ${impactCount} · LEADS: ${leadsCount}`;
+      ogSubline = `SETS: ${setsCount} / IMPACT: ${impactCount} / LEADS: ${leadsCount}`;
       description = `Sets: ${setsCount} | Impact: ${impactCount} verified runs on Apex Speed Run.`;
       ogType = "player";
       ogStats = [
@@ -941,7 +946,7 @@ export function resolvePageMeta(
       ogTitle = pureTeamTitle;
       ogHeadline = pureTeamTitle;
       ogEyebrow = isGym ? "GYM STANDINGS" : "TEAM STANDINGS";
-      ogSubline = `MEMBERS: ${membersCount}${runsCount > 0 ? ` · RUNS: ${runsCount}` : ""}${team.location ? ` · ${String(team.location).toUpperCase()}` : ""}`;
+      ogSubline = `MEMBERS: ${membersCount}${runsCount > 0 ? ` / RUNS: ${runsCount}` : ""}${team.location ? ` / ${String(team.location).toUpperCase()}` : ""}`;
       description = `Members: ${membersCount} | Top-5 Squad Score: ${ptsStr} pts on Apex Speed Run.`;
       ogStats = [
         { value: ptsStr, label: "SCORE" },
@@ -1026,7 +1031,7 @@ export function resolvePageMeta(
       ogEyebrow = isCityMatch ? "CITY DIRECTORY" : "REGION";
       ogSubline =
         regionCoursesCount > 0
-          ? `COURSES: ${regionCoursesCount} · VERIFIED RUNS: ${Math.round(regionRunsCount)}`
+          ? `COURSES: ${regionCoursesCount} / VERIFIED RUNS: ${Math.round(regionRunsCount)}`
           : "VERIFIED SPEED PARKOUR REGION";
       description = `Explore verified speed parkour courses and players in ${regionName} on Apex Speed Run.`;
       if (regionCoursesCount > 0) {

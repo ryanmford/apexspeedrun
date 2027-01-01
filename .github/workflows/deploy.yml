@@ -119,8 +119,11 @@ jobs:
       - name: Prune non-production assets from dist
         run: rm -rf dist/assets/aistudio
       - name: Real-browser E2E smoke test (Mobile + Desktop)
+        env:
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/var/empty/asr-no-dbus"
+          DBUS_SYSTEM_BUS_ADDRESS: "unix:path=/var/empty/asr-no-dbus"
         run: |
-          npm install --no-save --no-audit --no-fund playwright-core || (sleep 3 && npm install --no-save --no-audit --no-fund playwright-core)
+          npm install --no-save --package-lock=false --no-audit --no-fund playwright-core || (sleep 3 && npm install --no-save --package-lock=false --no-audit --no-fund playwright-core)
           node scripts/e2e-smoke.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v6

@@ -26,6 +26,7 @@ export const LocalVideoLightbox: React.FC<LocalVideoLightboxProps> = ({
   useModalBehavior(active, onClose, panelRef, {
     enableBackClose: true,
     historySlotKind: "lightbox",
+    topChrome: "dark",
   });
 
   useEffect(() => {
@@ -58,7 +59,7 @@ export const LocalVideoLightbox: React.FC<LocalVideoLightboxProps> = ({
     <div
       data-asr-no-page-zoom="true"
       className={cn(
-        "fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-black/85 [color-scheme:dark]",
+        "fixed inset-0 flex items-center justify-center px-3 pt-[max(0.75rem,calc(var(--safe-top)+0.5rem))] pb-[max(0.75rem,calc(var(--safe-bottom)+0.5rem))] sm:p-4 bg-black/85 [color-scheme:dark]",
         Z_LAYERS.CONFIRM_OVERLAY,
       )}
       role="dialog"
@@ -69,7 +70,7 @@ export const LocalVideoLightbox: React.FC<LocalVideoLightboxProps> = ({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="relative w-full max-w-lg rounded-2xl overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl outline-none"
+        className="relative w-full max-w-lg max-h-full flex flex-col rounded-2xl overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-white/10 touch-none">

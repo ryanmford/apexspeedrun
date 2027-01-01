@@ -16,8 +16,10 @@ import {
 import { buildProductionCsp } from "../server-utils";
 import { parseMp4MoovMetadata } from "../video-metadata";
 import { resolveEntityFallbackCloseUrl } from "../../hooks/useDerivedData";
-import { safeDecodeSegment } from "../asr-utils";
-import { isKnownAppRoute } from "../../meta-injector";
+import { ACTIVE_SEASON_LABEL, safeDecodeSegment } from "../asr-utils";
+import { isKnownAppRoute, resolvePageMeta } from "../../meta-injector";
+import { computeAllState } from "../asr-data-compute";
+import type { ComputedASRState } from "../../types";
 
 const ROOT = process.cwd();
 const readRepoFile = (relPath: string) =>
@@ -875,5 +877,141 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     expect(cssSrc).toContain(".asr-marquee-region:has(:focus-visible)");
     expect(cssSrc).toContain("@media (hover: hover) and (pointer: fine)");
   });
+
+  it("[SPEED-167] hardens Linux CI Chrome launch against D-Bus timeouts, supports HTTP 206/HEAD in e2e-smoke.mjs, and prevents All-Time LQ leakage onto 0-run new-season OG cards", async () => {
+    const os = await import("node:os");
+    const e2e = (await import("../../../scripts/e2e-smoke.mjs")) as unknown as {
+      NO_DBUS_UNIX_ADDRESS: string;
+      HEADLESS_CHROMIUM_ARGS: string[];
+      buildHeadlessLaunchEnv: (
+        baseEnv?: Record<string, string | undefined>,
+        platform?: string,
+      ) => Record<string, string>;
+      launchChromiumWithRetry: (
+        chromium: {
+          launch: (opts: Record<string, unknown>) => Promise<unknown>;
+        },
+        opts?: Record<string, unknown>,
+      ) => Promise<unknown>;
+      startStaticDistServer: (distDir: string) => Promise<{
+        server: { close: (cb: () => void) => void };
+        url: string;
+      }>;
+    };
+
+    const linuxEnv = e2e.buildHeadlessLaunchEnv(
+      { PATH: "/usr/bin", DBUS_SESSION_BUS_ADDRESS: "/dev/null", EMPTY: undefined },
+      "linux",
+    );
+    expect(linuxEnv.DBUS_SESSION_BUS_ADDRESS).toBe(e2e.NO_DBUS_UNIX_ADDRESS);
+    expect(linuxEnv.DBUS_SYSTEM_BUS_ADDRESS).toBe(e2e.NO_DBUS_UNIX_ADDRESS);
+    expect("EMPTY" in linuxEnv).toBe(false);
+
+    const darwinEnv = e2e.buildHeadlessLaunchEnv({ PATH: "/usr/bin" }, "darwin");
+    expect(darwinEnv.DBUS_SESSION_BUS_ADDRESS).toBeUndefined();
+
+    let attempts = 0;
+    const seenOpts: Array<Record<string, unknown>> = [];
+    const fakeBrowser = { connected: true };
+    const launched = await e2e.launchChromiumWithRetry(
+      {
+        launch: async (opts) => {
+          attempts++;
+          seenOpts.push(opts);
+          if (attempts < 2) {
+            throw new Error("browserType.launch: Timeout 15000ms exceeded.");
+          }
+          return fakeBrowser;
+        },
+      },
+      {
+        executablePath: "/usr/bin/google-chrome-stable",
+        retryDelayMs: 0,
+        sleepFn: async () => {},
+      },
+    );
+    expect(launched).toBe(fakeBrowser);
+    expect(attempts).toBe(2);
+    expect(seenOpts[0].timeout).toBe(45_000);
+    expect(seenOpts[0].executablePath).toBe("/usr/bin/google-chrome-stable");
+
+    await expect(
+      e2e.launchChromiumWithRetry(
+        {
+          launch: async () => {
+            throw new Error("persistent launch failure");
+          },
+        },
+        { maxAttempts: 2, retryDelayMs: 0, sleepFn: async () => {} },
+      ),
+    ).rejects.toThrow("persistent launch failure");
+
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), "asr-e2e-range-"));
+    fs.writeFileSync(path.join(tmpDist, "index.html"), "<!doctype html><html>OK</html>");
+    fs.writeFileSync(path.join(tmpDist, "clip.mp4"), "0123456789ABCDEF");
+    const srv = await e2e.startStaticDistServer(tmpDist);
+    try {
+      const rangeRes = await fetch(`${srv.url}/clip.mp4`, {
+        headers: { Range: "bytes=2-5" },
+      });
+      expect(rangeRes.status).toBe(206);
+      expect(rangeRes.headers.get("content-range")).toBe("bytes 2-5/16");
+      expect(await rangeRes.text()).toBe("2345");
+
+      const badRange = await fetch(`${srv.url}/clip.mp4`, {
+        headers: { Range: "bytes=99-120" },
+      });
+      expect(badRange.status).toBe(416);
+
+      const headRes = await fetch(`${srv.url}/clip.mp4`, { method: "HEAD" });
+      expect(headRes.status).toBe(200);
+      expect(headRes.headers.get("content-length")).toBe("16");
+      expect(await headRes.text()).toBe("");
+    } finally {
+      await new Promise<void>((resolve) => srv.server.close(resolve));
+      fs.rmSync(tmpDist, { recursive: true, force: true });
+    }
+
+    // 2027 Season rollover: an athlete with 2026 All-Time runs and 0 runs in 2027
+    // must show 0.00 LQ + UR on ?eventType=2027 / ?eventType=season instead of leaking 100.00 All-Time LQ
+    const state2027 = computeAllState({
+      rM: [
+        "Rank,Player,Country,Location,Gym,Points,LQ,Courses,Runs,Wins",
+        "1,Alice Alpha,USA,Denver,Apex Denver,100,100,1,1,1",
+      ].join("\n"),
+      rF: "",
+      rLive: [
+        "Date,Athlete,Gender,Course,Result,Video",
+        "2026-06-01,Alice Alpha,M,Tivoli,11.50,https://youtu.be/aaa11111111",
+      ].join("\n"),
+      rSet: [
+        "Course,Country,City,2026?,All-Time?",
+        "Tivoli,USA,Denver,2027,YES",
+      ].join("\n"),
+      hasTotalError: false,
+      hasPartialError: false,
+      seasonYear: 2027,
+    }) as unknown as ComputedASRState;
+
+    expect(state2027.cMet["TIVOLI"]?.is2026Course).toBe(true);
+    const metaSeasonZeroRuns = resolvePageMeta(
+      state2027,
+      "/players/alice-alpha",
+      new URLSearchParams("eventType=season"),
+    );
+    expect(metaSeasonZeroRuns.ogEyebrow).toBe(`${ACTIVE_SEASON_LABEL} SEASON`);
+    expect(metaSeasonZeroRuns.description).toContain("0.00 LQ");
+    expect(metaSeasonZeroRuns.description).toContain("Rank: UR");
+    expect(metaSeasonZeroRuns.ogStats?.[0]).toEqual({ value: "0.00", label: "LQ" });
+
+    const metaCourseSeason = resolvePageMeta(
+      state2027,
+      "/courses/tivoli",
+      new URLSearchParams("eventType=season"),
+    );
+    expect(metaCourseSeason.ogEyebrow).toBe(`${ACTIVE_SEASON_LABEL} COURSE`);
+    expect(metaCourseSeason.ogStats?.[0]?.label).toBe(`${ACTIVE_SEASON_LABEL} (M)`);
+  });
 });
+
 

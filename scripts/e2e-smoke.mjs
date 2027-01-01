@@ -48,6 +48,88 @@ const MIME_TYPES = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+/**
+ * Valid `unix:` D-Bus address pointing to a guaranteed non-existent socket.
+ * On headless Ubuntu CI runners (`DBUS_SESSION_BUS_ADDRESS=/dev/null` + active
+ * systemd system bus), `libdbus-1.so.3` inside Google Chrome rejects `/dev/null`
+ * with `Unknown address type` and blocks main-thread `org.freedesktop.DBus.NameHasOwner`
+ * calls for ~7.5s each (exceeding 15s launch timeouts). Pointing both session
+ * and system bus env vars at a valid `unix:path=` missing socket makes `connect()`
+ * fail fast with `ENOENT` in <0.1ms.
+ */
+export const NO_DBUS_UNIX_ADDRESS = "unix:path=/var/empty/asr-no-dbus";
+
+export const HEADLESS_CHROMIUM_ARGS = [
+  "--no-sandbox",
+  "--disable-setuid-sandbox",
+  "--disable-dev-shm-usage",
+  "--disable-gpu-sandbox",
+  "--disable-background-networking",
+  "--disable-component-update",
+  "--disable-default-apps",
+  "--disable-extensions",
+  "--disable-notifications",
+  "--disable-speech-api",
+  "--disable-sync",
+  "--metrics-recording-only",
+  "--mute-audio",
+  "--no-default-browser-check",
+  "--no-first-run",
+  "--password-store=basic",
+  "--use-mock-keychain",
+];
+
+export function buildHeadlessLaunchEnv(
+  baseEnv = process.env,
+  platform = process.platform,
+) {
+  const cleanEnv = {};
+  for (const [k, v] of Object.entries(baseEnv || {})) {
+    if (typeof v === "string") {
+      cleanEnv[k] = v;
+    }
+  }
+  if (platform === "linux" && cleanEnv.ASR_ALLOW_SYSTEM_DBUS !== "1") {
+    cleanEnv.DBUS_SESSION_BUS_ADDRESS = NO_DBUS_UNIX_ADDRESS;
+    cleanEnv.DBUS_SYSTEM_BUS_ADDRESS = NO_DBUS_UNIX_ADDRESS;
+  }
+  return cleanEnv;
+}
+
+export async function launchChromiumWithRetry(chromium, opts = {}) {
+  const timeoutMs = opts.timeoutMs ?? 45_000;
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 3);
+  const retryDelayMs = opts.retryDelayMs ?? 1_500;
+  const executablePath = opts.executablePath;
+  const env = opts.env ?? buildHeadlessLaunchEnv();
+  const args = opts.args ?? HEADLESS_CHROMIUM_ARGS;
+  const sleepFn =
+    opts.sleepFn ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+
+  let lastErr;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await chromium.launch({
+        headless: true,
+        timeout: timeoutMs,
+        args,
+        env,
+        ...(executablePath ? { executablePath } : {}),
+      });
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        const firstLine = String(err?.message || err).split(/\r?\n/)[0];
+        console.warn(
+          `[e2e-smoke] Browser launch attempt ${attempt}/${maxAttempts} failed (${firstLine}); retrying in ${retryDelayMs}ms...`,
+        );
+        await sleepFn(retryDelayMs);
+      }
+    }
+  }
+  throw lastErr;
+}
+
 export function isRunnableBrowserBinary(
   binPath,
   probeFn = (p) =>
@@ -198,17 +280,81 @@ export function startStaticDistServer(distDir) {
     }
     const { filePath, status } = resolveDistFile(resolvedRoot, reqUrl.pathname);
     const ext = path.extname(filePath).toLowerCase();
-    fs.readFile(filePath, (err, body) => {
-      if (err) {
+    const contentType = MIME_TYPES[ext] || "application/octet-stream";
+    const isHead = req.method === "HEAD";
+
+    fs.stat(filePath, (statErr, stat) => {
+      if (statErr || !stat.isFile()) {
         res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-        res.end("Internal Server Error");
+        res.end(isHead ? undefined : "Internal Server Error");
         return;
       }
+
+      const totalSize = stat.size;
+      const rangeHeader = status === 200 ? req.headers.range : undefined;
+      if (typeof rangeHeader === "string" && /^bytes=/i.test(rangeHeader)) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+        if (!match || (!match[1] && !match[2])) {
+          res.writeHead(416, {
+            "Content-Range": `bytes */${totalSize}`,
+            "Cache-Control": "no-store",
+          });
+          res.end();
+          return;
+        }
+        let start = match[1] ? parseInt(match[1], 10) : 0;
+        let end = match[2] ? parseInt(match[2], 10) : totalSize - 1;
+        if (!match[1] && match[2]) {
+          const suffixLen = parseInt(match[2], 10);
+          start = Math.max(0, totalSize - suffixLen);
+          end = totalSize - 1;
+        }
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          start < 0 ||
+          start >= totalSize ||
+          end < start
+        ) {
+          res.writeHead(416, {
+            "Content-Range": `bytes */${totalSize}`,
+            "Cache-Control": "no-store",
+          });
+          res.end();
+          return;
+        }
+        end = Math.min(end, totalSize - 1);
+        const chunkLen = end - start + 1;
+        res.writeHead(206, {
+          "Content-Type": contentType,
+          "Content-Length": chunkLen,
+          "Content-Range": `bytes ${start}-${end}/${totalSize}`,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "no-store",
+        });
+        if (isHead) {
+          res.end();
+          return;
+        }
+        const stream = fs.createReadStream(filePath, { start, end });
+        stream.on("error", () => res.destroy());
+        stream.pipe(res);
+        return;
+      }
+
       res.writeHead(status, {
-        "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+        "Content-Type": contentType,
+        "Content-Length": totalSize,
+        "Accept-Ranges": "bytes",
         "Cache-Control": "no-store",
       });
-      res.end(body);
+      if (isHead) {
+        res.end();
+        return;
+      }
+      const stream = fs.createReadStream(filePath);
+      stream.on("error", () => res.destroy());
+      stream.pipe(res);
     });
   });
 
@@ -555,11 +701,8 @@ async function main() {
   const launchStartedAt = Date.now();
   try {
     try {
-      browser = await chromium.launch({
-        headless: true,
-        timeout: 15_000,
-        args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu-sandbox"],
-        ...(executablePath ? { executablePath } : {}),
+      browser = await launchChromiumWithRetry(chromium, {
+        executablePath,
       });
     } catch (launchErr) {
       const elapsedMs = Date.now() - launchStartedAt;

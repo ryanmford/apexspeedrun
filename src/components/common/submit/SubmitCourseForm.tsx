@@ -42,7 +42,8 @@ import {
   DivisionSegmentedControl,
   InspectorSegmentedControl,
 } from "../ASRPrimitives";
-import { CoursePinPicker } from "./CoursePinPicker";
+import { lazyWithRetry } from "../../../lib/lazy-with-retry";
+import { InlineChunkErrorBoundary } from "../ModalChunkBoundary";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
 import {
   QuickFrameTimerModal,
@@ -60,6 +61,10 @@ import {
   normalizeProposedCourseLevel,
   type UploadCapabilities,
 } from "./types";
+
+const CoursePinPicker = lazyWithRetry(() =>
+  import("./CoursePinPicker").then((m) => ({ default: m.CoursePinPicker })),
+);
 
 export interface SubmitCourseFormProps {
   formId: string;
@@ -235,6 +240,10 @@ export function SubmitCourseForm({
       ),
     [activeLocalFile, courseUploadedMeta, courseVideoUrl],
   );
+
+  useEffect(() => {
+    import("./CoursePinPicker").catch(() => {});
+  }, []);
 
   useEffect(() => {
     setIsPinMapOpen(false);
@@ -848,21 +857,35 @@ export function SubmitCourseForm({
                 )}
               </div>
             )}
-            <CoursePinPicker
-              coordsInput={coordsInput}
-              onCoordsChange={(next) => {
-                onClearGpsAutoFromClip?.();
-                onCoordsInputChange(next);
-              }}
-              locationInput={locationInput}
-              onLocationChange={onLocationInputChange}
-              existingCoursePins={existingCoursePins}
-              sessionAnchorCoords={sessionAnchorCoords}
-              onInteractiveMapOpenChange={setIsPinMapOpen}
+            <InlineChunkErrorBoundary
+              label="Pin Picker"
               isDark={isDark}
-              inputCls={inputCls}
-              bodyTextCls={bodyTextCls}
-            />
+              resetKey={`step-${step}`}
+            >
+              <React.Suspense
+                fallback={
+                  <div className="min-h-[120px] rounded-xl border border-dashed border-zinc-500/25 flex items-center justify-center font-mono text-[11px] uppercase tracking-wider opacity-60">
+                    Loading pin picker…
+                  </div>
+                }
+              >
+                <CoursePinPicker
+                  coordsInput={coordsInput}
+                  onCoordsChange={(next) => {
+                    onClearGpsAutoFromClip?.();
+                    onCoordsInputChange(next);
+                  }}
+                  locationInput={locationInput}
+                  onLocationChange={onLocationInputChange}
+                  existingCoursePins={existingCoursePins}
+                  sessionAnchorCoords={sessionAnchorCoords}
+                  onInteractiveMapOpenChange={setIsPinMapOpen}
+                  isDark={isDark}
+                  inputCls={inputCls}
+                  bodyTextCls={bodyTextCls}
+                />
+              </React.Suspense>
+            </InlineChunkErrorBoundary>
           </div>
         </div>
       )}

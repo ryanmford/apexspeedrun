@@ -410,7 +410,7 @@ describe("asr-og persistent disk cache, path confinement & circuit breaker", () 
     expect(serialized).toContain("#f99b52");
     expect(serialized).toContain("rgba(244, 121, 47, 0.24)");
     expect(serialized).toContain("1,312");
-    expect(serialized).toContain("COURSES: 18 · RUNS: 42 · CR: 9".toLowerCase().slice(0, 0) || " · ");
+    expect(serialized).toContain("COURSES: 18 / RUNS: 42 / CR: 9".toLowerCase().slice(0, 0) || " / ");
     expect(serialized).not.toContain(`"color":"#f99b52","textTransform":"uppercase"`);
     expect(serialized).toContain(`"color":"#ffffff","textTransform":"uppercase"`);
 

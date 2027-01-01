@@ -33,6 +33,7 @@ import {
   parseCalendarDate,
   prefersReducedMotion,
   normalizeCountryKey,
+  normalizeDivisionParam,
   normalizeSocialUrl,
   resolveCountryEntities,
   scrollToTopSmooth,
@@ -82,7 +83,6 @@ interface PlayerDetailsProps {
 }
 
 const VALID_PLAYER_TABS = ["runs", "sets", "bio"] as const;
-const VALID_PLAYER_MODES = ["all-time", "2026"] as const;
 
 export const PlayerDetails = React.memo(
   ({
@@ -121,16 +121,10 @@ export const PlayerDetails = React.memo(
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
 
-    let initialModeSafe: "all-time" | "2026" = "all-time";
-    if ((VALID_PLAYER_MODES as readonly string[]).includes(urlMode as string)) {
-      initialModeSafe = urlMode as "all-time" | "2026";
-    } else if (
-      (VALID_PLAYER_MODES as readonly string[]).includes(
-        eventTypeMode as string,
-      )
-    ) {
-      initialModeSafe = eventTypeMode as "all-time" | "2026";
-    }
+    const initialModeSafe: "all-time" | "2026" =
+      urlMode === "all-time"
+        ? "all-time"
+        : normalizeDivisionParam(urlMode || eventTypeMode);
     const defaultTab = initialTab || "runs";
     const [uiMode, setUiMode] = useState<"all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"all-time" | "2026">(initialModeSafe);
@@ -147,13 +141,9 @@ export const PlayerDetails = React.memo(
       });
 
       const nextMode: "all-time" | "2026" =
-        urlMode === "2026"
-          ? "2026"
-          : urlMode === "all-time"
-            ? "all-time"
-            : eventTypeMode === "2026"
-              ? "2026"
-              : "all-time";
+        urlMode === "all-time"
+          ? "all-time"
+          : normalizeDivisionParam(urlMode || eventTypeMode);
       setUiMode((prev) => (prev === nextMode ? prev : nextMode));
       React.startTransition(() => {
         setContentMode((prev) => (prev === nextMode ? prev : nextMode));
@@ -697,7 +687,14 @@ export const PlayerDetails = React.memo(
           return bDate - aDate;
         } else {
           const primary = (a._sortPts || 0) - (b._sortPts || 0);
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+          if (Math.abs(primary) > 1e-6) {
+            return sortDirection === "desc" ? -primary : primary;
+          }
+          if (aDate !== bDate) {
+            if (!aDate) return 1;
+            if (!bDate) return -1;
+            return bDate - aDate;
+          }
           return (a._sortTime || 0) - (b._sortTime || 0);
         }
       });

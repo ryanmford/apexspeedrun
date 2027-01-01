@@ -145,14 +145,14 @@ export const VideoLabExportModal = React.memo(function VideoLabExportModal({
       role="dialog"
       aria-modal="true"
       aria-label="Export video settings"
-      className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center pt-3 px-3 pb-[max(0.75rem,calc(var(--safe-bottom)+0.25rem))] sm:p-4"
+      className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center pt-[max(0.75rem,calc(var(--safe-top)+0.5rem))] px-3 pb-[max(0.75rem,calc(var(--safe-bottom)+0.25rem))] sm:p-4"
       onClick={() => {
         if (!isBusy) onClose();
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[92dvh] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 [color-scheme:dark] shadow-2xl flex flex-col text-left"
+        className="w-full max-w-md max-h-full sm:max-h-[92dvh] overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 [color-scheme:dark] shadow-2xl flex flex-col text-left"
       >
         {/* Pinned Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0 bg-zinc-950">

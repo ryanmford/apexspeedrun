@@ -62,7 +62,7 @@ export const HomeSubmissionBanner = React.memo(
         : summary.approved > 0 && summary.pending === 0
           ? "Live on the leaderboard. Tap to inspect your submissions."
           : summary.approved > 0
-            ? `${summary.approved} verified · ${summary.pending} pending audit`
+            ? `${summary.approved} verified / ${summary.pending} pending audit`
             : "Most clips are audited within 24–48 hours.";
 
     const Icon =
