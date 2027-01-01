@@ -627,6 +627,88 @@ export function stepFrameTime(
 }
 
 /**
+ * Anchors a raw `<video>.currentTime` readout to the exact `mediaTime` of the
+ * video frame currently composited on screen (`requestVideoFrameCallback`),
+ * placing the timestamp ~2ms inside `[mediaTime, mediaTime + 1/fps)`.
+ *
+ * Eliminates 1–2 frame export shifts caused by:
+ * 1. Audio/master clock overrun at `video.pause()` (where `video.currentTime`
+ *    has crossed into frame `k+1` before `CVPixelBuffer` `k+1` is painted).
+ * 2. Repeating-third decimal truncation (`14.833333... -> 14.8333`) landing
+ *    33µs before `PTS_{k}` and re-seeking to frame `k-1`.
+ */
+export function anchorTimestampToPresentedFrame(
+  rawVideoTime: number,
+  presentedMediaTime: number | null | undefined,
+  fps: number,
+  duration?: number,
+): number {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const frameDur = 1 / safeFps;
+  const safeRaw = Math.max(
+    0,
+    Number.isFinite(rawVideoTime) ? rawVideoTime : 0,
+  );
+  const maxDur =
+    typeof duration === "number" && Number.isFinite(duration) && duration > 0
+      ? duration
+      : Infinity;
+
+  if (
+    typeof presentedMediaTime === "number" &&
+    Number.isFinite(presentedMediaTime) &&
+    presentedMediaTime >= 0
+  ) {
+    const maxPlausibleClockSkew = Math.max(0.12, frameDur * 3.5);
+    if (Math.abs(safeRaw - presentedMediaTime) <= maxPlausibleClockSkew) {
+      const interiorOffset = Math.min(0.002, frameDur * 0.12);
+      const rawTarget = Math.max(0, presentedMediaTime) + interiorOffset;
+      const clamped =
+        maxDur < Infinity
+          ? rawTarget <= maxDur - 0.0005
+            ? rawTarget
+            : Math.min(maxDur, Math.max(0, presentedMediaTime))
+          : rawTarget;
+      return Number(clamped.toFixed(6));
+    }
+  }
+
+  return Number(Math.min(maxDur, safeRaw).toFixed(6));
+}
+
+/**
+ * Steps `±deltaFrames` from the currently painted video frame's exact `PTS`
+ * (`presentedMediaTime`) when settled, landing 20% inside the target frame's
+ * presentation interval `[PTS_target, PTS_target + 1/fps)` so repeated `+1f` /
+ * `-1f` nudges never straddle frame boundaries. Falls back to `stepFrameTime`
+ * during rapid multi-tap seeks while a previous seek is still in flight.
+ */
+export function stepPresentedFrameTime(
+  baseTime: number,
+  presentedMediaTime: number | null | undefined,
+  deltaFrames: number,
+  fps: number,
+  duration: number,
+): number {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const frameDur = 1 / safeFps;
+  const safeBase = Math.max(0, Number.isFinite(baseTime) ? baseTime : 0);
+
+  if (
+    typeof presentedMediaTime === "number" &&
+    Number.isFinite(presentedMediaTime) &&
+    presentedMediaTime >= 0 &&
+    Math.abs(safeBase - presentedMediaTime) <= frameDur * 1.6
+  ) {
+    const next = presentedMediaTime + (deltaFrames + 0.2) * frameDur;
+    const maxDur = duration > 0 ? duration : Infinity;
+    return Math.max(0, Math.min(maxDur, Number(next.toFixed(6))));
+  }
+
+  return stepFrameTime(safeBase, deltaFrames, safeFps, duration);
+}
+
+/**
  * Deterministic playback crossing check: detects if playback moved across
  * a keyframe timestamp between `prevTime` and `currTime` without skipping
  * freezes on slow frames or hardware hiccups.
@@ -677,6 +759,34 @@ export function sortKeyframes(keyframes: AnnotatorKeyframe[]): AnnotatorKeyframe
   return [...keyframes].sort((a, b) => a.time - b.time);
 }
 
+export function isStartAnchorKeyframe(
+  kf: Pick<AnnotatorKeyframe, "label" | "shapes">,
+): boolean {
+  return (
+    kf.shapes.some((s) => s.type === "start-block") ||
+    /^(TIME\s+)?START$/i.test(kf.label.trim())
+  );
+}
+
+export function isStopAnchorKeyframe(
+  kf: Pick<AnnotatorKeyframe, "label" | "shapes">,
+): boolean {
+  return (
+    kf.shapes.some((s) => s.type === "stop-block") ||
+    /^(TIME\s+)?STOP$/i.test(kf.label.trim())
+  );
+}
+
+export function isMidCourseCheckpointKeyframe(
+  kf: Pick<AnnotatorKeyframe, "label" | "shapes">,
+): boolean {
+  return (
+    !isStartAnchorKeyframe(kf) &&
+    !isStopAnchorKeyframe(kf) &&
+    kf.shapes.some((s) => s.type === "laser")
+  );
+}
+
 export function inferKeyframeLabel(
   existingSorted: AnnotatorKeyframe[],
   newTime: number,
@@ -690,6 +800,8 @@ export function inferKeyframeLabel(
   const priorCheckpoints = existingSorted.filter(
     (kf) =>
       kf.time < newTime &&
+      !isStartAnchorKeyframe(kf) &&
+      !isStopAnchorKeyframe(kf) &&
       (/^CP\s*\d*$/i.test(kf.label.trim()) ||
         kf.shapes.some((s) => s.type === "laser")),
   ).length;
@@ -822,9 +934,7 @@ export function evaluateRulesQa(
   const hasStopBlock = keyframes.some((kf) =>
     kf.shapes.some((s) => s.type === "stop-block"),
   );
-  const checkpointCount = keyframes.filter((kf) =>
-    kf.shapes.some((s) => s.type === "laser"),
-  ).length;
+  const checkpointCount = keyframes.filter(isMidCourseCheckpointKeyframe).length;
   const expectedCheckpoints = options?.expectedCheckpoints ?? null;
   const checkpointMismatch =
     expectedCheckpoints !== null &&
@@ -869,8 +979,12 @@ export function computeUntrimmedDeadAirSec(
   referenceMarks?: { startSec: number | null; stopSec: number | null },
 ): number {
   if (isTrimmed || duration <= 0) return 0;
-  const startKf = keyframes.find((k) => k.label === "TIME START");
-  const stopKf = keyframes.find((k) => k.label === "TIME STOP");
+  const startKf =
+    keyframes.find((k) => k.shapes.some((s) => s.type === "start-block")) ||
+    keyframes.find(isStartAnchorKeyframe);
+  const stopKf =
+    keyframes.find((k) => k.shapes.some((s) => s.type === "stop-block")) ||
+    keyframes.find(isStopAnchorKeyframe);
   const anchorStart = startKf ? startKf.time : (referenceMarks?.startSec ?? null);
   const anchorStop = stopKf ? stopKf.time : (referenceMarks?.stopSec ?? null);
   if (anchorStart === null || anchorStop === null || anchorStop <= anchorStart) {
@@ -891,13 +1005,13 @@ export function buildSeededKeyframesFromTimingMarks(
     typeof marks.startSec === "number" &&
     Number.isFinite(marks.startSec) &&
     marks.startSec >= 0
-      ? Number(marks.startSec.toFixed(4))
+      ? Number(marks.startSec.toFixed(6))
       : null;
   const validStop =
     typeof marks.stopSec === "number" &&
     Number.isFinite(marks.stopSec) &&
     marks.stopSec >= 0
-      ? Number(marks.stopSec.toFixed(4))
+      ? Number(marks.stopSec.toFixed(6))
       : null;
 
   if (validStart !== null) {

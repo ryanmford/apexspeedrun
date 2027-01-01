@@ -179,7 +179,11 @@ export const AnnotatorExportModal = React.memo(
       showMissingCourseInput ||
       showTimerWarning;
 
-    const subtitle = `${courseName.trim() || videoFilename} · ${keyframesCount} CP · ${qa.outputDurationSec.toFixed(2)}s${
+    const cpLabel =
+      qa.checkpointCount > 0 || keyframesCount === 0
+        ? `${qa.checkpointCount} CP`
+        : `${keyframesCount} freezes`;
+    const subtitle = `${courseName.trim() || videoFilename} · ${cpLabel} · ${qa.outputDurationSec.toFixed(2)}s${
       isTrimmed ? " (trimmed)" : ""
     }`;
 

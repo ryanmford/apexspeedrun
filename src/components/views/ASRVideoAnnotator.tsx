@@ -6,14 +6,17 @@ import {
   type AnnotatorShape, type AnnotatorShapeType, type AnnotatorToolId,
   type Point2D, type VertexHit, DEFAULT_FREEZE_DURATION,
   SHAPE_PRESETS, TOOL_PRESETS,
+  anchorTimestampToPresentedFrame,
   buildDefaultStampedShapePoints, buildSeededKeyframesFromTimingMarks,
   computeUntrimmedDeadAirSec, evaluateRulesQa, findCrossedKeyframe, findNearbyKeyframe,
   flipLaserShapeAndNote, formatAnnotatorTimer, getDefaultCaptionForTool,
-  inferKeyframeLabel, isBlueLaserColor, isOrangeLaserColor, makeId,
+  inferKeyframeLabel, isBlueLaserColor, isOrangeLaserColor,
+  isStartAnchorKeyframe, isStopAnchorKeyframe, makeId,
   matchCourseNameFromFilename, mergeRuleCaption,
   parseExpectedCheckpointCount, removeOrphanedLaserCaption,
   renumberCheckpointLabels, resolveTrimBounds,
-  shouldInterceptDirectExportForGuardrails, sortKeyframes, stepFrameTime,
+  shouldInterceptDirectExportForGuardrails, sortKeyframes,
+  stepFrameTime, stepPresentedFrameTime,
 } from "../../lib/annotator-utils";
 import {
   type ExportMaxDimension,
@@ -104,6 +107,9 @@ export function ASRVideoAnnotator(props: {
   const lastPlaybackVideoTimeRef = useRef<number>(-1);
   const lastReactTimeSyncMsRef = useRef<number>(0);
   const dragPendingSeekSecRef = useRef<number | null>(null);
+  const presentedFrameRef = useRef<{ mediaTime: number; fresh: boolean } | null>(
+    null,
+  );
   const coalescedSeek = useCoalescedVideoSeek();
 
   // Source video state
@@ -341,6 +347,20 @@ export function ASRVideoAnnotator(props: {
     () => parseExpectedCheckpointCount(selectedCourseMeta?.checkpoints),
     [selectedCourseMeta],
   );
+
+  // Use exact container frame rate (e.g. 29.97 / 59.94) when it belongs to the active
+  // snapped FPS bucket so frame stepping & presented-frame anchoring never drift.
+  const effectiveFps = useMemo(() => {
+    if (
+      sourceMeta &&
+      Number.isFinite(sourceMeta.rawFps) &&
+      sourceMeta.rawFps > 0 &&
+      sourceMeta.snappedFps === fps
+    ) {
+      return sourceMeta.rawFps;
+    }
+    return fps;
+  }, [sourceMeta, fps]);
 
   const resolvedTrim = useMemo(
     () => resolveTrimBounds(duration, trimStart, trimEnd),
@@ -676,6 +696,33 @@ export function ASRVideoAnnotator(props: {
     return () => v.removeEventListener("resize", onResize);
   }, [videoSrc]);
 
+  // Track composited mediaTime via requestVideoFrameCallback to prevent pause clock overrun.
+  useEffect(() => {
+    type RvfcVideo = HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number;
+      cancelVideoFrameCallback?: (handle: number) => void;
+    };
+    const v = videoRef.current as RvfcVideo | null;
+    if (!v || !videoSrc || typeof v.requestVideoFrameCallback !== "function") {
+      presentedFrameRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    let handle = 0;
+    const onPresentedFrame = (_now: number, meta: { mediaTime: number }) => {
+      if (cancelled) return;
+      if (typeof meta?.mediaTime === "number" && Number.isFinite(meta.mediaTime) && meta.mediaTime >= 0) {
+        presentedFrameRef.current = { mediaTime: meta.mediaTime, fresh: true };
+      }
+      if (typeof v.requestVideoFrameCallback === "function") handle = v.requestVideoFrameCallback(onPresentedFrame);
+    };
+    handle = v.requestVideoFrameCallback(onPresentedFrame);
+    return () => {
+      cancelled = true;
+      if (handle && typeof v.cancelVideoFrameCallback === "function") v.cancelVideoFrameCallback(handle);
+    };
+  }, [videoSrc]);
+
   const loadVideoFile = useCallback(
     (
       file: File,
@@ -692,6 +739,7 @@ export function ASRVideoAnnotator(props: {
       const hadPreviousVideo = Boolean(videoSrc);
       clearFreezeTimer();
       coalescedSeek.clear(videoRef.current);
+      presentedFrameRef.current = null;
       cleanLoupeCacheKeyRef.current = "";
       lastOverlaySigRef.current = "";
       lastPlaybackVideoTimeRef.current = -1;
@@ -1219,6 +1267,12 @@ export function ASRVideoAnnotator(props: {
         maxDur > 0 &&
         resolvedTrim.endSec < maxDur - 0.04 &&
         clamped >= resolvedTrim.endSec - 0.02;
+      if (
+        presentedFrameRef.current &&
+        Math.abs(video.currentTime - clamped) > 0.0005
+      ) {
+        presentedFrameRef.current.fresh = false;
+      }
       coalescedSeek.seek(
         video,
         clamped,
@@ -1274,16 +1328,30 @@ export function ASRVideoAnnotator(props: {
     [keyframes, currentTime, seekToTime],
   );
 
+  const pauseAndAnchorToPresentedFrame = useCallback((): number => {
+    const video = videoRef.current;
+    if (!video) return currentTime;
+    clearFreezeTimer();
+    if (!video.paused) video.pause();
+    const rawTime = video.currentTime;
+    const presented = presentedFrameRef.current?.fresh ? presentedFrameRef.current.mediaTime : null;
+    const anchored = anchorTimestampToPresentedFrame(rawTime, presented, effectiveFps, duration || video.duration || 0);
+    if (Math.abs(rawTime - anchored) > 0.0005) {
+      try { video.currentTime = anchored; } catch { /* ignore mocked read-only currentTime */ }
+    }
+    prevPlaybackTimeRef.current = anchored;
+    syncScrubberDom(anchored);
+    setCurrentTime(anchored);
+    setIsPlaying(false);
+    return anchored;
+  }, [currentTime, duration, effectiveFps, clearFreezeTimer, syncScrubberDom]);
+
   const handlePlayPause = useCallback(() => {
     const video = videoRef.current;
     if (!video || !videoSrc) return;
     if (isPlaying) {
-      clearFreezeTimer();
-      video.pause();
+      pauseAndAnchorToPresentedFrame();
       video.muted = true;
-      syncScrubberDom(video.currentTime);
-      setCurrentTime(video.currentTime);
-      setIsPlaying(false);
     } else {
       if (drawingState.active) {
         setDrawingState((prev) => ({ ...prev, active: false, points: [] }));
@@ -1321,8 +1389,7 @@ export function ASRVideoAnnotator(props: {
     drawingState.active,
     eraserActive,
     panMode,
-    clearFreezeTimer,
-    syncScrubberDom,
+    pauseAndAnchorToPresentedFrame,
   ]);
 
   // Context preview: jump 1.0s before active/selected checkpoint and play through the freeze
@@ -1406,16 +1473,20 @@ export function ASRVideoAnnotator(props: {
       const video = videoRef.current;
       if (!video) return;
       const baseTime = currentTime || video.currentTime;
-      const nextTime = stepFrameTime(
+      const presented = presentedFrameRef.current?.fresh
+        ? presentedFrameRef.current.mediaTime
+        : null;
+      const nextTime = stepPresentedFrameTime(
         baseTime,
+        presented,
         deltaFrames,
-        fps,
+        effectiveFps,
         duration || video.duration || 0,
       );
       triggerVideoLabTactileTick("frame", !isMuted);
       seekToTime(nextTime, true);
     },
-    [currentTime, fps, duration, isMuted, seekToTime],
+    [currentTime, effectiveFps, duration, isMuted, seekToTime],
   );
 
   // Slip an existing keyframe ±N frames and seek straight to it
@@ -1424,8 +1495,11 @@ export function ASRVideoAnnotator(props: {
       const target = keyframesRef.current.find((k) => k.id === kfId);
       if (!target) return;
       pushHistory();
-      const nextTime = Number(
-        stepFrameTime(target.time, deltaFrames, fps, duration).toFixed(4),
+      const nextTime = stepFrameTime(
+        target.time,
+        deltaFrames,
+        effectiveFps,
+        duration,
       );
       setKeyframes((prev) =>
         renumberCheckpointLabels(
@@ -1435,16 +1509,14 @@ export function ASRVideoAnnotator(props: {
       triggerVideoLabTactileTick("frame", !isMuted);
       seekToTime(nextTime, true);
     },
-    [fps, duration, isMuted, pushHistory, seekToTime],
+    [effectiveFps, duration, isMuted, pushHistory, seekToTime],
   );
 
   const startTool = useCallback(
     (toolId: AnnotatorToolId, explicitKeyframeId: string | null = null) => {
       if (!videoRef.current) return;
       if (!videoRef.current.paused || isPlayingRef.current) {
-        clearFreezeTimer();
-        videoRef.current.pause();
-        setIsPlaying(false);
+        pauseAndAnchorToPresentedFrame();
       }
       if (explicitKeyframeId) {
         const kf = keyframes.find((k) => k.id === explicitKeyframeId);
@@ -1467,21 +1539,21 @@ export function ASRVideoAnnotator(props: {
       }));
       setCursorPoint(null);
     },
-    [keyframes, seekToTime, clearFreezeTimer],
+    [keyframes, seekToTime, pauseAndAnchorToPresentedFrame],
   );
 
   const startEraser = useCallback(
     (explicitKeyframeId?: string) => {
       const video = videoRef.current;
       if (!video) return;
+      let activeNearby = nearbyKeyframe;
       if (!video.paused || isPlayingRef.current) {
-        clearFreezeTimer();
-        video.pause();
-        setIsPlaying(false);
+        const anchored = pauseAndAnchorToPresentedFrame();
+        activeNearby = findNearbyKeyframe(keyframesRef.current, anchored, 0.05);
       }
       const target = explicitKeyframeId
         ? keyframes.find((k) => k.id === explicitKeyframeId)
-        : nearbyKeyframe;
+        : activeNearby;
 
       if (!target || target.shapes.length === 0) {
         showToast(
@@ -1504,7 +1576,13 @@ export function ASRVideoAnnotator(props: {
       setPanMode(false);
       setEraserActive(true);
     },
-    [keyframes, nearbyKeyframe, seekToTime, clearFreezeTimer, showToast],
+    [
+      keyframes,
+      nearbyKeyframe,
+      seekToTime,
+      pauseAndAnchorToPresentedFrame,
+      showToast,
+    ],
   );
 
   const undoLastMask = useCallback(
@@ -1570,14 +1648,15 @@ export function ASRVideoAnnotator(props: {
       if (points.length < preset.minPoints) return;
 
       pushHistory();
-      const time = videoRef.current ? videoRef.current.currentTime : currentTime;
-      const newShape: AnnotatorShape = {
-        id: makeId("sh"),
-        type: shapeType,
-        points,
-        color,
-        strokeScale,
-      };
+      const video = videoRef.current;
+      const presented = presentedFrameRef.current?.fresh ? presentedFrameRef.current.mediaTime : null;
+      const time = anchorTimestampToPresentedFrame(
+        video ? video.currentTime : currentTime,
+        presented,
+        effectiveFps,
+        duration || video?.duration || 0,
+      );
+      const newShape: AnnotatorShape = { id: makeId("sh"), type: shapeType, points, color, strokeScale };
 
       const defaultNote = autoCaptions ? getDefaultCaptionForTool(toolId) : "";
       const prev = keyframesRef.current;
@@ -1591,10 +1670,20 @@ export function ASRVideoAnnotator(props: {
 
       if (target) {
         nextSelectedId = target.id;
-        nextKeyframes = prev.map((kf) =>
+        const shouldPromoteAnchorLabel =
+          (shapeType === "start-block" || shapeType === "stop-block") &&
+          /^(CP(\s+\d+)?|ARROW|NO-GO)$/i.test(target.label.trim());
+        const promotedLabel =
+          shapeType === "start-block"
+            ? "TIME START"
+            : shapeType === "stop-block"
+              ? "TIME STOP"
+              : target.label;
+        const mapped = prev.map((kf) =>
           kf.id === target.id
             ? {
                 ...kf,
+                label: shouldPromoteAnchorLabel ? promotedLabel : kf.label,
                 note:
                   autoCaptions && defaultNote
                     ? mergeRuleCaption(kf.note, defaultNote)
@@ -1603,11 +1692,14 @@ export function ASRVideoAnnotator(props: {
               }
             : kf,
         );
+        nextKeyframes = shouldPromoteAnchorLabel
+          ? renumberCheckpointLabels(mapped)
+          : mapped;
       } else {
         const label = inferKeyframeLabel(prev, time, shapeType);
         const newKf: AnnotatorKeyframe = {
           id: makeId("kf"),
-          time: Number(time.toFixed(4)),
+          time: Number(time.toFixed(6)),
           freezeDuration: defaultFreezeDuration,
           label,
           note: defaultNote,
@@ -1629,7 +1721,14 @@ export function ASRVideoAnnotator(props: {
       setCursorPoint(null);
       if (nextSelectedId) setSelectedKeyframeId(nextSelectedId);
     },
-    [currentTime, defaultFreezeDuration, autoCaptions, pushHistory],
+    [
+      currentTime,
+      duration,
+      effectiveFps,
+      defaultFreezeDuration,
+      autoCaptions,
+      pushHistory,
+    ],
   );
 
   const handleStampDefaultShape = useCallback(() => {
@@ -1792,8 +1891,12 @@ export function ASRVideoAnnotator(props: {
 
   const handleAutoPadTrim = useCallback(() => {
     if (!duration) return;
-    const startKf = keyframes.find((k) => k.label === "TIME START");
-    const stopKf = keyframes.find((k) => k.label === "TIME STOP");
+    const startKf =
+      keyframes.find((k) => k.shapes.some((s) => s.type === "start-block")) ||
+      keyframes.find(isStartAnchorKeyframe);
+    const stopKf =
+      keyframes.find((k) => k.shapes.some((s) => s.type === "stop-block")) ||
+      keyframes.find(isStopAnchorKeyframe);
     const anchorStart = startKf ? startKf.time : referenceMarks.startSec;
     const anchorStop = stopKf ? stopKf.time : referenceMarks.stopSec;
     if (
@@ -1935,6 +2038,7 @@ export function ASRVideoAnnotator(props: {
     showToast,
     seekToTime,
     handlePlayPause,
+    pauseAndAnchorToPresentedFrame,
     finalizeDraftShape,
     commitPolygonMask,
     commitShapePoints,
@@ -1953,7 +2057,7 @@ export function ASRVideoAnnotator(props: {
       const rect = track.getBoundingClientRect();
       if (rect.width <= 0) return null;
       const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      return { time: Number((pct * duration).toFixed(4)), pct: pct * 100 };
+      return { time: Number((pct * duration).toFixed(6)), pct: pct * 100 };
     },
     [duration],
   );

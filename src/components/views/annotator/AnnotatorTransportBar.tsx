@@ -377,7 +377,7 @@ export const AnnotatorTransportBar = React.memo(
               disabled={duration <= 0}
               min={0}
               max={duration || 0}
-              step={Number((1 / fps).toFixed(4))}
+              step="any"
               value={currentTime}
               onPointerDown={(e) => {
                 onScrubStateChange?.(true);

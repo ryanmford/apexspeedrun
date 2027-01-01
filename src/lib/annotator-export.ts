@@ -2,6 +2,7 @@ import {
   type AnnotatorKeyframe,
   computeFreezeAnimState,
   computeLiveRunClock,
+  isMidCourseCheckpointKeyframe,
   renderKeyframeOverlay,
   renderLiveRunTimerToCanvas,
   renderTopCourseBadgeToCanvas,
@@ -15,6 +16,7 @@ import {
   type StreamingMp4MuxerSession,
 } from "./mp4-stream-sink";
 import {
+  OFFSCREEN_DECODER_VIDEO_CLASS,
   getSafeVideoEncoderQueueLimit,
   isConstrainedMobileVideoDevice,
   renderVideoLabAttributionWatermark,
@@ -570,18 +572,106 @@ export function playFreezeCuePreview(
   }
 }
 
-function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
+/**
+ * Determines whether a keyframe at `kfTime` belongs to the currently decoded
+ * video sample `[sampleTs, nextSampleTs)` rather than a subsequent sample.
+ *
+ * HTML5 `<video>` presents sample `k` for the entire half-open interval
+ * `[PTS_k, PTS_{k+1})`. Using a 50% midpoint (`PTS_k + 0.5 * dur >= kfTime`)
+ * causes any pause/scrub in the second half of frame `k` (~50% of checkpoints)
+ * to freeze 1 frame late on sample `k+1`. A sub-millisecond `boundaryEps`
+ * (`<= 0.8ms`) absorbs legacy `.toFixed(4)` repeating-third truncation
+ * (`14.8333` for `14.833333s` at 30/60fps) while preserving >97.5% of the frame's
+ * true presentation window.
+ */
+export function shouldTriggerKeyframeOnSample(
+  kfTime: number,
+  sampleTs: number,
+  nextSampleTs: number | null,
+  fallbackDurSec: number,
+): boolean {
+  const safeDur =
+    Number.isFinite(fallbackDurSec) && fallbackDurSec > 0
+      ? fallbackDurSec
+      : 1 / 30;
+  const hasValidNext =
+    typeof nextSampleTs === "number" &&
+    Number.isFinite(nextSampleTs) &&
+    nextSampleTs > sampleTs;
+  const sampleEndTs = hasValidNext ? nextSampleTs : sampleTs + safeDur;
+  const spanSec = Math.max(0.001, sampleEndTs - sampleTs);
+  const boundaryEps = Math.min(0.0008, spanSec * 0.04);
+  if (!hasValidNext) {
+    return kfTime <= sampleEndTs + boundaryEps;
+  }
+  return kfTime < sampleEndTs - boundaryEps;
+}
+
+function awaitVideoFrameCompositorSettle(
+  video: HTMLVideoElement,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const vWithRvfc = video as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+      cancelVideoFrameCallback?: (id: number) => void;
+    };
+    if (typeof vWithRvfc.requestVideoFrameCallback !== "function") {
+      resolve();
+      return;
+    }
+    let done = false;
+    let rvfcId = 0;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(fallbackTimer);
+      if (rvfcId && typeof vWithRvfc.cancelVideoFrameCallback === "function") {
+        vWithRvfc.cancelVideoFrameCallback(rvfcId);
+      }
+      resolve();
+    };
+    const fallbackTimer = window.setTimeout(finish, 24);
+    rvfcId = vWithRvfc.requestVideoFrameCallback(finish);
+  });
+}
+
+function releaseOffscreenVideo(video: HTMLVideoElement): void {
+  try {
+    video.pause?.();
+  } catch {
+    // Ignore pause failures
+  }
+  video.removeAttribute("src");
+  video.src = "";
+  try {
+    video.load();
+  } catch {
+    // Ignore teardown load failures
+  }
+  if (typeof video.remove === "function") {
+    video.remove();
+  }
+}
+
+function seekVideo(
+  video: HTMLVideoElement,
+  timeSec: number,
+  options?: { settleFrame?: boolean },
+): Promise<void> {
   return new Promise((resolve, reject) => {
+    // Nudge freeze/still target by +100µs so legacy 4-decimal repeating-third
+    // timestamps (e.g. 14.8333 for 14.833333s) never floor into the prior frame.
+    const nudgedSec = options?.settleFrame ? timeSec + 0.0001 : timeSec;
     const clamped = Math.max(
       0,
       Math.min(
         Number.isFinite(video.duration)
-          ? Math.max(0, video.duration - 0.002)
-          : timeSec,
-        timeSec,
+          ? Math.max(0, video.duration - 0.001)
+          : nudgedSec,
+        nudgedSec,
       ),
     );
-    if (Math.abs(video.currentTime - clamped) < 0.0005 && video.readyState >= 2) {
+    if (Math.abs(video.currentTime - clamped) < 0.0004 && video.readyState >= 2) {
       resolve();
       return;
     }
@@ -596,7 +686,11 @@ function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
       if (settled) return;
       settled = true;
       cleanup();
-      resolve();
+      if (options?.settleFrame) {
+        void awaitVideoFrameCompositorSettle(video).then(resolve);
+      } else {
+        resolve();
+      }
     };
     const onError = () => {
       if (settled) return;
@@ -620,11 +714,20 @@ function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
 function loadOffscreenVideo(videoUrl: string): Promise<HTMLVideoElement> {
   return new Promise((resolve, reject) => {
     const v = document.createElement("video");
+    v.className = OFFSCREEN_DECODER_VIDEO_CLASS;
     v.src = videoUrl;
     v.muted = true;
     v.playsInline = true;
     v.preload = "metadata";
     v.crossOrigin = "anonymous";
+    if (
+      typeof document !== "undefined" &&
+      document.body &&
+      typeof Node !== "undefined" &&
+      v instanceof Node
+    ) {
+      document.body.appendChild(v);
+    }
 
     let settled = false;
     const cleanup = () => {
@@ -655,9 +758,7 @@ function loadOffscreenVideo(videoUrl: string): Promise<HTMLVideoElement> {
       if (settled) return;
       settled = true;
       cleanup();
-      v.removeAttribute("src");
-      v.src = "";
-      v.load();
+      releaseOffscreenVideo(v);
       reject(new Error(msg));
     };
     const onError = () => fail("Could not load video for MP4 export.");
@@ -1462,88 +1563,162 @@ async function exportWithSequentialDecoder(
       }
     };
 
-      for await (const sample of sink.samples(
-        Math.max(0, startSec - 0.05),
-        endSec + 0.05,
-      )) {
-        try {
-          if (signal?.aborted) {
-            throw new DOMException("Export canceled", "AbortError");
-          }
-          if (encoderError) throw encoderError;
+      type DecodedVideoSample = NonNullable<
+        Awaited<ReturnType<InstanceType<typeof VideoSampleSink>["getSample"]>>
+      >;
+      let heldSample: DecodedVideoSample | null = null;
 
-          const sampleTs = Math.max(0, sample.timestamp);
-          const sampleDurSec =
-            sample.duration > 0 && Number.isFinite(sample.duration)
-              ? sample.duration
-              : 1 / freezeFps;
+      const processDecodedSample = async (
+        sample: DecodedVideoSample,
+        nextSampleTs: number | null,
+      ) => {
+        if (signal?.aborted) {
+          throw new DOMException("Export canceled", "AbortError");
+        }
+        if (encoderError) throw encoderError;
 
-          // Skip trimmed head
-          if (sampleTs + sampleDurSec < startSec - 0.002) {
-            continue;
-          }
-          // Stop cleanly at trimmed tail
-          if (sampleTs > endSec + 0.002) {
-            break;
-          }
+        const sampleTs = Math.max(0, sample.timestamp);
+        const rawDurSec =
+          sample.duration > 0 && Number.isFinite(sample.duration)
+            ? sample.duration
+            : 1 / freezeFps;
+        const sampleEndTs =
+          nextSampleTs !== null && nextSampleTs > sampleTs
+            ? nextSampleTs
+            : sampleTs + rawDurSec;
+        const sampleDurSec =
+          nextSampleTs !== null &&
+          nextSampleTs > sampleTs &&
+          nextSampleTs - sampleTs <= Math.max(0.5, rawDurSec * 8)
+            ? nextSampleTs - sampleTs
+            : rawDurSec;
 
-          lastSampleTs = sampleTs;
-          const sampleDurUs = Math.max(1000, Math.round(sampleDurSec * 1_000_000));
+        // Skip trimmed head
+        if (sampleEndTs < startSec - 0.002) {
+          return;
+        }
 
-          // Trigger any checkpoint freeze(s) reached by this decoded frame
-          while (
-            nextKfIdx < sortedKfs.length &&
-            sampleTs + sampleDurSec * 0.5 >= sortedKfs[nextKfIdx].time
-          ) {
-            const kf = sortedKfs[nextKfIdx++];
-            sample.draw(ctx, 0, 0, width, height);
-            hasDrawnFrame = true;
-            await emitFreezeFromCurrentCanvas(kf, sampleTs);
-          }
+        lastSampleTs = sampleTs;
+        const sampleDurUs = Math.max(1000, Math.round(sampleDurSec * 1_000_000));
 
-          // Encode clean normal playback frame (+ persistent course badge / optional live timer)
+        // Trigger any checkpoint freeze(s) whose timestamp falls inside [sampleTs, nextSampleTs)
+        while (
+          nextKfIdx < sortedKfs.length &&
+          shouldTriggerKeyframeOnSample(
+            sortedKfs[nextKfIdx].time,
+            sampleTs,
+            nextSampleTs,
+            rawDurSec,
+          )
+        ) {
+          const kf = sortedKfs[nextKfIdx++];
           sample.draw(ctx, 0, 0, width, height);
-          drawPersistentTopOverlays(sampleTs, false);
           hasDrawnFrame = true;
+          await emitFreezeFromCurrentCanvas(kf, sampleTs);
+        }
 
-          if (currentVideoSegStartSource === null) {
-            currentVideoSegStartSource = sampleTs;
-            currentVideoSegDurUs = 0;
-          }
-          currentVideoSegDurUs += sampleDurUs;
+        // Encode clean normal playback frame (+ persistent course badge / optional live timer)
+        sample.draw(ctx, 0, 0, width, height);
+        drawPersistentTopOverlays(sampleTs, false);
+        hasDrawnFrame = true;
 
-          const isKey =
-            outFrameIndex === 0 || outputTimeUs - lastKeyFrameUs >= 2_000_000;
-          const vf = new VideoFrame(canvas, {
-            timestamp: outputTimeUs,
-            duration: sampleDurUs,
+        if (currentVideoSegStartSource === null) {
+          currentVideoSegStartSource = sampleTs;
+          currentVideoSegDurUs = 0;
+        }
+        currentVideoSegDurUs += sampleDurUs;
+
+        const isKey =
+          outFrameIndex === 0 || outputTimeUs - lastKeyFrameUs >= 2_000_000;
+        const vf = new VideoFrame(canvas, {
+          timestamp: outputTimeUs,
+          duration: sampleDurUs,
+        });
+        activeEncoder.encode(vf, { keyFrame: isKey });
+        vf.close();
+        if (isKey) lastKeyFrameUs = outputTimeUs;
+        outputTimeUs += sampleDurUs;
+        outFrameIndex++;
+
+        const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
+        while (activeEncoder.encodeQueueSize > maxEncoderQueue) {
+          await new Promise((r) => window.setTimeout(r, 4));
+        }
+        await activeMuxer.waitForDrain();
+
+        if (outFrameIndex % 8 === 0) {
+          onProgress?.({
+            phase: "encoding",
+            percent: Math.min(
+              92,
+              8 + Math.round((outFrameIndex / estTotalFrames) * 84),
+            ),
+            currentFrame: outFrameIndex,
+            totalFrames: estTotalFrames,
+            detail: `Encoding ${resLabel} · frame ${outFrameIndex} / ~${estTotalFrames}...`,
           });
-          activeEncoder.encode(vf, { keyFrame: isKey });
-          vf.close();
-          if (isKey) lastKeyFrameUs = outputTimeUs;
-          outputTimeUs += sampleDurUs;
-          outFrameIndex++;
+        }
+      };
 
-          const maxEncoderQueue = getSafeVideoEncoderQueueLimit();
-          while (activeEncoder.encodeQueueSize > maxEncoderQueue) {
-            await new Promise((r) => window.setTimeout(r, 4));
-          }
-          await activeMuxer.waitForDrain();
+      try {
+        for await (const incomingSample of sink.samples(
+          Math.max(0, startSec - 0.05),
+          endSec + 0.08,
+        )) {
+          try {
+            if (signal?.aborted) {
+              throw new DOMException("Export canceled", "AbortError");
+            }
+            if (encoderError) throw encoderError;
 
-          if (outFrameIndex % 8 === 0) {
-            onProgress?.({
-              phase: "encoding",
-              percent: Math.min(
-                92,
-                8 + Math.round((outFrameIndex / estTotalFrames) * 84),
-              ),
-              currentFrame: outFrameIndex,
-              totalFrames: estTotalFrames,
-              detail: `Encoding ${resLabel} · frame ${outFrameIndex} / ~${estTotalFrames}...`,
-            });
+            const incomingTs = Math.max(0, incomingSample.timestamp);
+
+            if (heldSample) {
+              const prevSample = heldSample;
+              heldSample = null;
+              try {
+                await processDecodedSample(prevSample, incomingTs);
+              } finally {
+                prevSample.close();
+              }
+            }
+
+            // Stop cleanly once incoming sample begins past the trimmed tail
+            if (incomingTs > endSec + 0.002) {
+              incomingSample.close();
+              break;
+            }
+
+            heldSample = incomingSample;
+          } catch (loopErr) {
+            if (heldSample !== incomingSample) {
+              try {
+                incomingSample.close();
+              } catch {
+                // Ignore double-close
+              }
+            }
+            throw loopErr;
           }
-        } finally {
-          sample.close();
+        }
+
+        if (heldSample) {
+          const finalSample = heldSample;
+          heldSample = null;
+          try {
+            await processDecodedSample(finalSample, null);
+          } finally {
+            finalSample.close();
+          }
+        }
+      } finally {
+        if (heldSample) {
+          try {
+            heldSample.close();
+          } catch {
+            // Ignore double-close
+          }
+          heldSample = null;
         }
       }
 
@@ -1828,7 +2003,7 @@ async function exportWithSeekFallback(
 
       if (slice.kind === "freeze" && slice.keyframe) {
         freezeCounter++;
-        await seekVideo(video, slice.startSec);
+        await seekVideo(video, slice.startSec, { settleFrame: true });
         ctx.drawImage(video, 0, 0, width, height);
 
         const baseBitmap =
@@ -2007,9 +2182,7 @@ async function exportWithSeekFallback(
     }
     throw err;
   } finally {
-    video.removeAttribute("src");
-    video.src = "";
-    video.load();
+    releaseOffscreenVideo(video);
   }
 }
 
@@ -2069,7 +2242,7 @@ export async function exportSingleKeyframePng(options: {
 }): Promise<{ blob: Blob; filename: string }> {
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
-    await seekVideo(video, options.keyframe.time);
+    await seekVideo(video, options.keyframe.time, { settleFrame: true });
     const resolved = resolveDisplayVideoDimensions(
       { width: video.videoWidth, height: video.videoHeight },
       options.sourceMeta,
@@ -2105,9 +2278,7 @@ export async function exportSingleKeyframePng(options: {
     const labelPart = slugifyFilenamePart(options.keyframe.label, "cp");
     return { blob, filename: `${coursePart}_${labelPart}.png` };
   } finally {
-    video.removeAttribute("src");
-    video.src = "";
-    video.load();
+    releaseOffscreenVideo(video);
   }
 }
 
@@ -2131,13 +2302,11 @@ export async function exportCoverFramePng(options: {
   const targetKf =
     sorted.find((k) => k.shapes.some((s) => s.type === "start-block")) ||
     sorted[0];
-  const cpCount = sorted.filter((k) =>
-    k.shapes.some((s) => s.type === "laser"),
-  ).length;
+  const cpCount = sorted.filter(isMidCourseCheckpointKeyframe).length;
 
   const video = await loadOffscreenVideo(options.videoUrl);
   try {
-    await seekVideo(video, targetKf.time);
+    await seekVideo(video, targetKf.time, { settleFrame: true });
     const resolved = resolveDisplayVideoDimensions(
       { width: video.videoWidth, height: video.videoHeight },
       options.sourceMeta,
@@ -2192,9 +2361,7 @@ export async function exportCoverFramePng(options: {
     const baseName = slugifyFilenamePart(options.courseName, "asr-course");
     return { blob, filename: `${baseName}_cover.png` };
   } finally {
-    video.removeAttribute("src");
-    video.src = "";
-    video.load();
+    releaseOffscreenVideo(video);
   }
 }
 
@@ -2281,7 +2448,7 @@ export async function exportCheckpointGuideSheetPng(options: {
 
     for (let i = 0; i < sorted.length; i++) {
       const kf = sorted[i];
-      await seekVideo(video, kf.time);
+      await seekVideo(video, kf.time, { settleFrame: true });
       tctx.clearRect(0, 0, tileW, tileH);
       tctx.drawImage(video, 0, 0, tileW, tileH);
       renderKeyframeOverlay(tctx, kf, tileW, tileH, {
@@ -2312,8 +2479,7 @@ export async function exportCheckpointGuideSheetPng(options: {
     const baseName = slugifyFilenamePart(options.courseName, "asr-course");
     return { blob, filename: `${baseName}_checkpoint_guide.png` };
   } finally {
-    video.src = "";
-    video.load();
+    releaseOffscreenVideo(video);
   }
 }
 

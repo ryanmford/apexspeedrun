@@ -87,6 +87,7 @@ export interface UseAnnotatorCanvasInteractionsParams {
     opts?: { fast?: boolean },
   ) => void;
   handlePlayPause: () => void;
+  pauseAndAnchorToPresentedFrame?: () => number;
   finalizeDraftShape: () => void;
   commitPolygonMask: (
     keyframeId: string,
@@ -482,12 +483,16 @@ export function useAnnotatorCanvasInteractions(
       return;
     }
 
-    // Clicking anywhere on the video while playing pauses immediately on that exact frame
+    // Clicking anywhere on the video while playing pauses immediately on that exact painted frame
     if (!video.paused || isPlaying) {
-      clearFreezeTimer();
-      video.pause();
-      setCurrentTime(video.currentTime);
-      setIsPlaying(false);
+      if (params.pauseAndAnchorToPresentedFrame) {
+        params.pauseAndAnchorToPresentedFrame();
+      } else {
+        clearFreezeTimer();
+        video.pause();
+        setCurrentTime(video.currentTime);
+        setIsPlaying(false);
+      }
       return;
     }
 
