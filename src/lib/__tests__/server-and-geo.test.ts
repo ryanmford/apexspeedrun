@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
+  buildCanonicalQueryString,
   escapeHtml,
   isTrustedRequestHost,
   resolveTrustedRequestOrigin,
@@ -14,7 +15,11 @@ import {
   optimizeNearestNeighborCircuit,
 } from "../geo-utils";
 import { useSessionQueueStore } from "../../store/useSessionQueueStore";
-import { buildApwEntityPath, sanitizeExternalUrl } from "../asr-utils";
+import {
+  ACTIVE_SEASON_LABEL,
+  buildApwEntityPath,
+  sanitizeExternalUrl,
+} from "../asr-utils";
 import {
   detectImageMimeFromMagicBytes,
   resolveSafeCacheFilePath,
@@ -98,6 +103,35 @@ describe("server-utils", () => {
         envOrigin: "https://staging.custom-apex.org/",
       }),
     ).toBe("https://staging.custom-apex.org");
+  });
+
+  it("canonicalizes active season query params to eventType=2026 and strips arbitrary years or tracking params", () => {
+    expect(buildCanonicalQueryString(new URLSearchParams("eventType=2026"))).toBe(
+      "eventType=2026",
+    );
+    expect(
+      buildCanonicalQueryString(
+        new URLSearchParams(`eventType=${ACTIVE_SEASON_LABEL}&utm_source=ig`),
+      ),
+    ).toBe("eventType=2026");
+    expect(buildCanonicalQueryString(new URLSearchParams("eventType=season"))).toBe(
+      "eventType=2026",
+    );
+    expect(
+      buildCanonicalQueryString(new URLSearchParams(`mode=${ACTIVE_SEASON_LABEL}`)),
+    ).toBe("eventType=2026");
+    expect(buildCanonicalQueryString(new URLSearchParams("eventType=all-time"))).toBe(
+      "",
+    );
+    expect(buildCanonicalQueryString(new URLSearchParams("eventType=2025"))).toBe(
+      "",
+    );
+    expect(buildCanonicalQueryString(new URLSearchParams("eventType=2099"))).toBe(
+      "",
+    );
+    expect(
+      buildCanonicalQueryString(new URLSearchParams("utm_source=skool&fbclid=123")),
+    ).toBe("");
   });
 });
 

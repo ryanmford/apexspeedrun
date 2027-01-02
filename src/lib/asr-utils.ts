@@ -13,10 +13,6 @@ export const CONFIG = {
     LIVE: "623600169",
     SETS: "1961325686",
   },
-  DATES: {
-    OPEN_START: "2026-03-02T00:00:00Z",
-    OPEN_END: "2026-05-31T23:59:59Z",
-  },
   FALLBACKS: {
     UNKNOWN_LOCATION: "UNKNOWN",
     UNKNOWN_FLAG: "🏳️",

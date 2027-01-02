@@ -509,9 +509,10 @@ export const CourseDetails = React.memo(
               params.delete("tab");
             }
 
+            const prevMode = params.get("mode");
             if (
-              params.get("mode") === "2026" ||
-              params.get("mode") === "all-time"
+              prevMode === "all-time" ||
+              normalizeDivisionParam(prevMode) === "2026"
             ) {
               params.delete("mode");
             }

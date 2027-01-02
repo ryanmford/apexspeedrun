@@ -18,6 +18,7 @@ import {
   normalizeCountryKey,
   normalizeName,
   parseCanonicalDayMs,
+  resolveActiveSeasonYear,
   UNRANKED_TEAM_DIVIDER_LABEL,
 } from "./asr-utils.ts";
 
@@ -650,6 +651,7 @@ export function hydrateSnapshot(
 
   return {
     ...core,
+    activeSeasonYear: core.activeSeasonYear || resolveActiveSeasonYear(),
     teamsAggregated,
     weeklyRunActivity: extractWeeklyRunActivity(core),
     recentFeed,
@@ -673,6 +675,7 @@ export function hydrateSnapshot(
 export interface DirectorySnapshotWire {
   __directory: 1;
   generatedAt: number;
+  activeSeasonYear?: number;
   kpiStats: ComputedASRState["kpiStats"];
   kpiTrends: ComputedASRState["kpiTrends"];
   data: PlayerProfile[];
@@ -697,6 +700,7 @@ export function serializeDirectorySnapshot(
   return {
     __directory: 1,
     generatedAt: Date.now(),
+    activeSeasonYear: compact.activeSeasonYear || resolveActiveSeasonYear(),
     kpiStats: compact.kpiStats ?? null,
     kpiTrends: compact.kpiTrends ?? null,
     data: compact.data || [],
@@ -899,6 +903,7 @@ export function hydrateDirectorySnapshot(
   return {
     data,
     season26Data,
+    activeSeasonYear: raw.activeSeasonYear || resolveActiveSeasonYear(),
     atPerfs: {},
     season26Perfs: {},
     lbAT: { M: {}, F: {} },

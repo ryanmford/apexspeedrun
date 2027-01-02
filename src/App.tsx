@@ -50,10 +50,7 @@ import {
   subscribeModalStack,
 } from "./hooks/useModalBehavior";
 import { useTouchZoomPolicy } from "./hooks/useTouchZoomPolicy";
-import {
-  preloadRouteChunk,
-  scheduleIdleCoreChunkWarmup,
-} from "./lib/route-preload";
+import { scheduleIdleCoreChunkWarmup } from "./lib/route-preload";
 import { prefetchSubmitCapabilities } from "./lib/submission-utils";
 
 import {
@@ -61,7 +58,7 @@ import {
   cn,
   createSlug,
   getCombinedFlags,
-  isSlowConnection,
+  normalizeDivisionParam,
   normalizeName,
   scrollToTopSmooth,
   trackPageview,
@@ -99,7 +96,7 @@ function LegacyMapRedirect() {
 function LegacyHofRedirect() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  if (params.get("mode") === "2026" && !params.get("eventType")) {
+  if (normalizeDivisionParam(params.get("mode")) === "2026" && !params.get("eventType")) {
     params.set("eventType", "2026");
   }
   params.set("mode", "hof");
@@ -177,10 +174,11 @@ function EntityRouteBackground({
 
   if (!id) {
     const params = new URLSearchParams(location.search);
-    if (params.get("mode") === "2026" && !params.get("eventType")) {
+    const rawMode = params.get("mode");
+    if (normalizeDivisionParam(rawMode) === "2026" && !params.get("eventType")) {
       params.set("eventType", "2026");
       params.delete("mode");
-    } else if (params.get("mode") === "all-time") {
+    } else if (rawMode === "all-time" || normalizeDivisionParam(rawMode) === "2026") {
       params.delete("mode");
     }
     if (canonicalMode && canonicalMode !== "players") {
@@ -331,10 +329,6 @@ function MainAppContent({
     const cancelCoreWarmup = scheduleIdleCoreChunkWarmup();
     const warm = () => {
       void prefetchSubmitCapabilities();
-      if (!isSlowConnection()) {
-        preloadRouteChunk("search");
-        preloadRouteChunk("video");
-      }
     };
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;

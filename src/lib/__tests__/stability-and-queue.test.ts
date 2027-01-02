@@ -173,6 +173,34 @@ describe("useAppStore video clip queue navigation", () => {
       { url: "https://youtu.be/safe2222222", title: "Safe 2" },
     ]);
     expect(useAppStore.getState().videoQueueIndex).toBe(0);
+
+    // Deduplicates repeated URLs while preserving first-seen order
+    useAppStore.getState().openVideo(
+      "https://youtu.be/safe2222222",
+      "Safe 2",
+      [
+        { url: "https://youtu.be/safe1111111", title: "Safe 1" },
+        { url: " https://youtu.be/safe1111111 ", title: "Safe 1 Duplicate" },
+        { url: "https://youtu.be/safe2222222", title: "Safe 2" },
+      ],
+    );
+    expect(useAppStore.getState().videoQueue).toEqual([
+      { url: "https://youtu.be/safe1111111", title: "Safe 1" },
+      { url: "https://youtu.be/safe2222222", title: "Safe 2" },
+    ]);
+    expect(useAppStore.getState().videoQueueIndex).toBe(1);
+
+    // If all queue items collapse to a single unique URL, disable queue mode
+    useAppStore.getState().openVideo(
+      "https://youtu.be/safe1111111",
+      "Safe 1",
+      [
+        { url: "https://youtu.be/safe1111111", title: "Safe 1" },
+        { url: "https://youtu.be/safe1111111", title: "Safe 1 Copy" },
+      ],
+    );
+    expect(useAppStore.getState().videoQueue).toEqual([]);
+    expect(useAppStore.getState().videoQueueIndex).toBe(-1);
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import {
   cn,
   normalizeForSearch,
@@ -279,6 +279,11 @@ export function PersonAutocompleteInput({
                       </span>
                     )}
                     <span className="font-semibold text-sm truncate">{name}</span>
+                    <Pencil
+                      size={12}
+                      className="shrink-0 opacity-45"
+                      aria-hidden="true"
+                    />
                   </button>
                 ) : (
                   <div className="min-w-0 flex items-center gap-1.5">
@@ -428,6 +433,7 @@ export function PersonAutocompleteInput({
           {draft.length > 0 && (
             <button
               type="button"
+              onPointerDown={(e) => e.preventDefault()}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 draftRef.current = "";

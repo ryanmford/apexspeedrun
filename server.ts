@@ -16,6 +16,7 @@ import {
   isHttpsForwardedProto,
 } from "./src/lib/server-utils.ts";
 import { injectMetaTags } from "./src/lib/asr-seo.ts";
+import { normalizeDivisionParam } from "./src/lib/asr-utils.ts";
 import {
   OgImageCache,
   OG_IMAGE_CACHE_BUST,
@@ -175,7 +176,7 @@ export function createServerApp(options?: CreateServerAppOptions) {
 
   app.get(["/hof", "/wof"], (req, res) => {
     const params = getRequestSearchParams(req.query);
-    if (params.get("mode") === "2026" && !params.get("eventType")) {
+    if (normalizeDivisionParam(params.get("mode")) === "2026" && !params.get("eventType")) {
       params.set("eventType", "2026");
     }
     params.set("mode", "hof");

@@ -249,19 +249,26 @@ export const useAppStore = create<AppState>((set) => ({
       });
       return;
     }
+    const seenQueueUrls = new Set<string>();
     const cleanQueue =
       Array.isArray(queue) && queue.length > 1
-        ? queue
-            .filter(
-              (item) =>
-                Boolean(item) &&
-                typeof item.url === "string" &&
-                isSafeHttpUrl(item.url),
-            )
-            .map((item) => ({
-              url: item.url.trim(),
+        ? queue.reduce<VideoQueueItem[]>((acc, item) => {
+            if (
+              !item ||
+              typeof item.url !== "string" ||
+              !isSafeHttpUrl(item.url)
+            ) {
+              return acc;
+            }
+            const trimmedUrl = item.url.trim();
+            if (seenQueueUrls.has(trimmedUrl)) return acc;
+            seenQueueUrls.add(trimmedUrl);
+            acc.push({
+              url: trimmedUrl,
               title: item.title ?? null,
-            }))
+            });
+            return acc;
+          }, [])
         : [];
     const resolvedIdx =
       cleanQueue.length > 1

@@ -190,6 +190,8 @@ export interface CourseData {
   isOpenCourse?: boolean;
   is2026Course?: boolean;
   isAllTimeCourse?: boolean;
+  activeSeasonOverride?: boolean;
+  seasonFlags?: Record<number, boolean>;
   dateSet?: string;
   pKey?: string;
   asrPatron?: string;
@@ -351,6 +353,7 @@ export interface ComputedASRState {
   hasTotalError?: boolean;
   hasPartialError?: boolean;
   lastUpdated?: number | null;
+  activeSeasonYear?: number;
 }
 
 export interface ASRDataContext {

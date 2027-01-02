@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { normalizeDivisionParam } from "./asr-utils.ts";
 
 export function escapeHtml(str: string): string {
   return String(str)
@@ -171,9 +172,9 @@ export function isValidSheetGid(gid: unknown): gid is string {
  */
 export function buildCanonicalQueryString(params: URLSearchParams): string {
   const clean = new URLSearchParams();
-  const eventType = params.get("eventType")?.trim().toLowerCase();
-  if (eventType === "2026" || eventType === "season" || /^20\d{2}$/.test(eventType || "")) {
-    clean.set("eventType", eventType === "season" ? "2026" : eventType!);
+  const rawDivision = params.get("eventType") || params.get("mode");
+  if (normalizeDivisionParam(rawDivision) === "2026") {
+    clean.set("eventType", "2026");
   }
   return clean.toString();
 }

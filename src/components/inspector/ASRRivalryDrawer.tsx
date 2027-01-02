@@ -180,9 +180,10 @@ export const ASRCompareDrawer = React.memo(
               } else {
                 next.delete("eventType");
               }
+              const prevMode = next.get("mode");
               if (
-                next.get("mode") === "2026" ||
-                next.get("mode") === "all-time"
+                prevMode === "all-time" ||
+                normalizeDivisionParam(prevMode) === "2026"
               ) {
                 next.delete("mode");
               }

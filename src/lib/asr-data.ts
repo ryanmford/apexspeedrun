@@ -150,7 +150,7 @@ const SET_LIST_MAPPING = {
   bountyAmount: ["bounty", "bounty amount", "prize"],
   bountyUrl: ["bounty link", "bounty url", "treasury link"],
   isOpen: ["open?"],
-  is2026: ["2026?"],
+  is2026: ["2026?", "season?", "active season?"],
   isAllTime: ["all-time?"],
   startType: ["start"],
   sponsorName: ["sponsor", "sponsor name", "course sponsor sponsor"],
@@ -350,6 +350,48 @@ export const processSetListData = (
         /\b20\d{2}\b/.test(is2026Raw);
       const isAllTimeCourse = isAllTimeRaw === "YES" || isAllTimeRaw === "TRUE" || isAllTimeRaw.includes("ALL");
 
+      const seasonFlags: Record<number, boolean> = {};
+      let activeSeasonOverride: boolean | undefined;
+      let anyDynamicSeasonApproved = false;
+      let anyDynamicSeasonPending = false;
+      let hasDynamicSeasonValue = false;
+      const headers = vals.__headers || [];
+      const rawCells = vals.__raw || [];
+      for (let hIdx = 0; hIdx < headers.length; hIdx++) {
+        const hNorm = String(headers[hIdx] || "").trim().toLowerCase();
+        const yearMatch = hNorm.match(/^(20\d{2})\?$/);
+        const isGenericSeasonCol = hNorm === "season?" || hNorm === "active season?";
+        if (!yearMatch && !isGenericSeasonCol) continue;
+        const cell = String(rawCells[hIdx] || "").toUpperCase().trim();
+        if (!cell) continue;
+        hasDynamicSeasonValue = true;
+        if (cell === "PENDING" || cell.includes("⏳")) {
+          anyDynamicSeasonPending = true;
+          continue;
+        }
+        const mentionedYears = cell.match(/\b20\d{2}\b/g);
+        if (mentionedYears && mentionedYears.length > 0) {
+          for (const yStr of mentionedYears) {
+            seasonFlags[Number(yStr)] = true;
+          }
+          if (yearMatch) {
+            const colYr = Number(yearMatch[1]);
+            if (!(colYr in seasonFlags)) {
+              seasonFlags[colYr] = false;
+            }
+          }
+          anyDynamicSeasonApproved = true;
+          continue;
+        }
+        const approved = cell === "YES" || cell === "TRUE";
+        if (yearMatch) {
+          seasonFlags[Number(yearMatch[1])] = approved;
+        } else {
+          activeSeasonOverride = approved;
+        }
+        if (approved) anyDynamicSeasonApproved = true;
+      }
+
       const isPendingName = /\(PENDING\)\s*$/i.test(rawCourse);
       const cleanCourseName = rawCourse.replace(/\s*\(PENDING\)\s*$/i, "").trim();
       const rawRunId = (vals.runId || "").trim().toUpperCase();
@@ -360,9 +402,17 @@ export const processSetListData = (
         isAllTimeRaw === "PENDING" ||
         is2026Raw === "PENDING" ||
         isAllTimeRaw.includes("⏳") ||
-        is2026Raw.includes("⏳");
-      const hasLifecycleValue = Boolean(isAllTimeRaw || is2026Raw);
-      const isApprovedSet = !isExplicitPending && (!hasLifecycleValue || isAllTimeCourse || is2026Course);
+        is2026Raw.includes("⏳") ||
+        anyDynamicSeasonPending;
+      const hasLifecycleValue = Boolean(
+        isAllTimeRaw || is2026Raw || hasDynamicSeasonValue,
+      );
+      const isApprovedSet =
+        !isExplicitPending &&
+        (!hasLifecycleValue ||
+          isAllTimeCourse ||
+          is2026Course ||
+          anyDynamicSeasonApproved);
 
       if (hasReceiptId && outSubmissionStatuses) {
         if (isExplicitPending) {
@@ -404,6 +454,8 @@ export const processSetListData = (
         isOpenCourse,
         is2026Course,
         isAllTimeCourse,
+        ...(activeSeasonOverride !== undefined ? { activeSeasonOverride } : {}),
+        ...(Object.keys(seasonFlags).length > 0 ? { seasonFlags } : {}),
         flag: fixed.flag || "🏳️",
         city: (vals.city || "").trim().toUpperCase() || "UNKNOWN",
         stateProv: (vals.state || "").trim().toUpperCase(),
@@ -513,12 +565,36 @@ export function shouldPromoteDisplayName(
   return next.length > curr.length;
 }
 
+export function isCourseEligibleForSeason(
+  course: Partial<CourseData> | undefined,
+  activeSeasonYear: number,
+): boolean {
+  if (!course) return true;
+  if (
+    course.seasonFlags &&
+    Object.prototype.hasOwnProperty.call(course.seasonFlags, activeSeasonYear)
+  ) {
+    return Boolean(course.seasonFlags[activeSeasonYear]);
+  }
+  if (course.activeSeasonOverride !== undefined) {
+    return Boolean(course.activeSeasonOverride);
+  }
+  if (activeSeasonYear > 2026) {
+    if (course.isAllTimeCourse !== undefined || course.is2026Course !== undefined) {
+      return Boolean(course.isAllTimeCourse || course.is2026Course);
+    }
+    return true;
+  }
+  return course.is2026Course !== false;
+}
+
 export const processLiveFeedData = (
   csv: string,
   athleteMetadata: Record<string, PlayerProfile> = {},
   courseSetMap: Record<string, CourseData> = {},
   initialSubmissionStatuses: Record<string, SubmissionStatusEntry> = {},
   seasonYear?: number,
+  displayNameHints: Record<string, string> = {},
 ): ProcessLiveFeedResult => {
   const activeSeasonYear =
     typeof seasonYear === "number" && Number.isFinite(seasonYear) && seasonYear >= 2026
@@ -673,10 +749,39 @@ export const processLiveFeedData = (
     const proofUrl = (vals.proof || "").trim();
 
     if (!isPlaceholder) {
+      const hintedName = displayNameHints[pKey];
+      const effectiveName = shouldPromoteDisplayName(pName, hintedName)
+        ? hintedName!
+        : pName;
+
+      if (!athleteMetadata[pKey]) {
+        athleteMetadata[pKey] = {
+          pKey,
+          name: effectiveName,
+          gender: pGender,
+          rating: 0,
+          runs: 0,
+          region: "🏳️",
+          location: "",
+          homeGym: "",
+          teamLocation: "",
+          countryName: "",
+          searchKey: normalizeForSearch(effectiveName),
+        };
+      } else if (shouldPromoteDisplayName(athleteMetadata[pKey].name, effectiveName)) {
+        const prevSearchKey = athleteMetadata[pKey].searchKey;
+        athleteMetadata[pKey].name = effectiveName;
+        athleteMetadata[pKey].searchKey = buildPersonSearchKey(
+          athleteMetadata[pKey],
+          prevSearchKey,
+        );
+      }
+
+      const canonicalPlayerName = athleteMetadata[pKey]?.name || effectiveName;
       if (!courseRunsHistory[normC]) courseRunsHistory[normC] = [];
       courseRunsHistory[normC].push({
         pKey,
-        athlete: pName,
+        athlete: canonicalPlayerName,
         gender: pGender,
         course: rawCourse,
         num: numericValue,
@@ -686,7 +791,7 @@ export const processLiveFeedData = (
         feedOrder: rowIdx,
       });
 
-      if (!athleteDisplayNameMap[pKey]) athleteDisplayNameMap[pKey] = pName;
+      athleteDisplayNameMap[pKey] = canonicalPlayerName;
 
       allTimeAthleteTotalSubmissions[pKey] = (allTimeAthleteTotalSubmissions[pKey] || 0) + 1;
 
@@ -696,30 +801,6 @@ export const processLiveFeedData = (
           if (!filmerKey || filmerKey === "na" || filmerKey === "none") return;
           filmerCreditsCount[filmerKey] = (filmerCreditsCount[filmerKey] || 0) + 1;
         });
-      }
-
-      if (!athleteMetadata[pKey]) {
-        athleteMetadata[pKey] = {
-          pKey,
-          name: pName,
-          gender: pGender,
-          rating: 0,
-          runs: 0,
-          region: "🏳️",
-          location: "",
-          homeGym: "",
-          teamLocation: "",
-          countryName: "",
-          searchKey: normalizeForSearch(pName),
-        };
-      } else if (shouldPromoteDisplayName(athleteMetadata[pKey].name, pName)) {
-        const prevSearchKey = athleteMetadata[pKey].searchKey;
-        athleteMetadata[pKey].name = pName;
-        athleteMetadata[pKey].searchKey = buildPersonSearchKey(
-          athleteMetadata[pKey],
-          prevSearchKey,
-        );
-        athleteDisplayNameMap[pKey] = pName;
       }
 
       if (!allTimeCourseRunCounts[pKey]) allTimeCourseRunCounts[pKey] = {};
@@ -773,10 +854,10 @@ export const processLiveFeedData = (
       }
     }
 
-    const isCourseInSeason =
-      activeSeasonYear > 2026
-        ? courseSetMap[normC]?.is2026Course !== false || Boolean(courseSetMap[normC]?.isAllTimeCourse)
-        : courseSetMap[normC]?.is2026Course !== false;
+    const isCourseInSeason = isCourseEligibleForSeason(
+      courseSetMap[normC],
+      activeSeasonYear,
+    );
     if (isActiveSeasonRun && isCourseInSeason) {
       if (!isPlaceholder) {
         if (!season26CourseRunCounts[pKey]) season26CourseRunCounts[pKey] = {};

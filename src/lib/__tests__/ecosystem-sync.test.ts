@@ -10,6 +10,7 @@ import { injectMetaTags } from "../asr-seo";
 import { formatOgStatValue } from "../asr-og";
 import { isKnownAppRoute } from "../../meta-injector";
 import {
+  ACTIVE_SEASON_LABEL,
   parseCanonicalDayMs,
   normalizeCalendarDateString,
   resolveActiveSeasonYear,
@@ -93,13 +94,18 @@ describe("[SPEED-110] Cross-Ecosystem Sync (SKILL-063..070, APW-033..034, HQ-017
       expect(out).toContain("noindex");
     });
 
-    it("retains future season query years (2027+) and 'season' in buildCanonicalQueryString", () => {
+    it("collapses active season query year and 'season' onto eventType=2026 while stripping arbitrary years in buildCanonicalQueryString", () => {
       expect(
-        buildCanonicalQueryString(new URLSearchParams("eventType=2027&utm_source=ig")),
-      ).toBe("eventType=2027");
+        buildCanonicalQueryString(
+          new URLSearchParams(`eventType=${ACTIVE_SEASON_LABEL}&utm_source=ig`),
+        ),
+      ).toBe("eventType=2026");
       expect(
         buildCanonicalQueryString(new URLSearchParams("eventType=season")),
       ).toBe("eventType=2026");
+      expect(
+        buildCanonicalQueryString(new URLSearchParams("eventType=2099")),
+      ).toBe("");
     });
   });
 

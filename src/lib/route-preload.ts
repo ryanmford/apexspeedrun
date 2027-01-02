@@ -229,6 +229,7 @@ export function scheduleIdleCoreChunkWarmup(): () => void {
       "inspector",
       "inspector-details",
       "storycard",
+      "hof",
     ];
     queue.forEach((key, idx) => {
       const id = window.setTimeout(() => {

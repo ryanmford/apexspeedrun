@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Map as MapIcon } from "lucide-react";
 import {
   cn,
+  normalizeDivisionParam,
   normalizeName,
   fixCountryEntity,
   getCombinedFlags,
@@ -348,6 +349,13 @@ export const RegionDetails = React.memo(
       }
       if (!params.toString() && region.name) {
         params.set("q", region.name);
+      }
+      if (
+        normalizeDivisionParam(
+          searchParams.get("eventType") || searchParams.get("mode"),
+        ) === "2026"
+      ) {
+        params.set("eventType", "2026");
       }
       const qs = params.toString();
       navigate(qs ? `/courses?${qs}` : "/courses");

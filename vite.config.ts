@@ -20,10 +20,17 @@ function stripPlatformArtifactsPlugin(): Plugin {
         // ignore cleanup errors
       }
     }
+    try {
+      fs.rmdirSync(path.resolve(__dirname, 'public/assets'));
+    } catch {
+      // keep public/assets if non-empty or already absent
+    }
   };
   return {
     name: 'asr-strip-platform-artifacts',
-    apply: 'build',
+    configResolved() {
+      cleanScratch();
+    },
     buildStart() {
       cleanScratch();
     },
@@ -322,10 +329,20 @@ export default defineConfig(({ mode }) => {
         'zustand',
         '@tanstack/react-virtual',
         'mapbox-gl',
+        'mediabunny',
+        'mp4-muxer',
+      ],
+      needsInterop: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'mapbox-gl',
       ],
     },
     resolve: {
-      dedupe: ['react', 'react-dom', 'react-router-dom'],
+      dedupe: ['react', 'react-dom', 'react-router-dom', 'zustand'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },

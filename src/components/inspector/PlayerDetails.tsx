@@ -164,7 +164,8 @@ export const PlayerDetails = React.memo(
               params.delete("tab");
             }
 
-            if (params.get("mode") === "2026" || params.get("mode") === "all-time") {
+            const prevMode = params.get("mode");
+            if (prevMode === "all-time" || normalizeDivisionParam(prevMode) === "2026") {
               params.delete("mode");
             }
             if (effMode === "2026") {

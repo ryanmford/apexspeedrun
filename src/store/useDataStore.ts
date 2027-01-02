@@ -22,6 +22,7 @@ import type {
   CourseDetailPayload,
   PlayerDetailPayload,
 } from "../lib/asr-snapshot";
+import { resolveActiveSeasonYear } from "../lib/asr-utils";
 
 export type SnapshotKind = "none" | "directory" | "full";
 
@@ -80,6 +81,7 @@ export interface ASRDataState {
   hasError: boolean;
   hasPartialError: boolean;
   lastUpdated: number | null;
+  activeSeasonYear: number;
   refreshTrigger: number;
   triggerRefresh: () => void;
 
@@ -152,6 +154,7 @@ export const useDataStore = create<ASRDataState>((set) => ({
   hasError: false,
   hasPartialError: false,
   lastUpdated: null,
+  activeSeasonYear: resolveActiveSeasonYear(),
   refreshTrigger: 0,
 
   triggerRefresh: () =>

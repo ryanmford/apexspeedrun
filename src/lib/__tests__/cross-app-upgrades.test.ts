@@ -19,6 +19,12 @@ import { resolveEntityFallbackCloseUrl } from "../../hooks/useDerivedData";
 import { ACTIVE_SEASON_LABEL, safeDecodeSegment } from "../asr-utils";
 import { isKnownAppRoute, resolvePageMeta } from "../../meta-injector";
 import { computeAllState } from "../asr-data-compute";
+import {
+  dehydrateSnapshot,
+  hydrateSnapshot,
+  serializeDirectorySnapshot,
+  hydrateDirectorySnapshot,
+} from "../asr-snapshot";
 import type { ComputedASRState } from "../../types";
 
 const ROOT = process.cwd();
@@ -1011,6 +1017,77 @@ describe("[SPEED-134] Ecosystem Parity Wave (SKILL-088–099 & HQ-020–021)", (
     );
     expect(metaCourseSeason.ogEyebrow).toBe(`${ACTIVE_SEASON_LABEL} COURSE`);
     expect(metaCourseSeason.ogStats?.[0]?.label).toBe(`${ACTIVE_SEASON_LABEL} (M)`);
+  });
+
+  it("[SPEED-170] unifies 2027+ season course eligibility, preserves activeSeasonYear across snapshots, and promotes spaceless live-feed names in a single pass", () => {
+    const rM = [
+      "Rank,Player,Country,Location,Gym,Instagram,Points,LQ,Courses,Runs,Wins",
+      "1,RyanFord,USA,Denver,Apex Denver,@ryanford_pk,100,100,1,1,1",
+    ].join("\n");
+    const rSet = [
+      "Course,Country,City,2026?,2027?,All-Time?,Lead Setter",
+      "Civic Center,USA,Denver,NO,,YES,Ryan Ford",
+      "Retired Spot,USA,Denver,YES,NO,YES,Alice Alpha",
+    ].join("\n");
+    const rLive = [
+      "Date,Athlete,Gender,Course,Result,Video",
+      "2027-02-14,RyanFord,M,Civic Center,12.34,https://youtu.be/bbb22222222",
+      "2027-02-14,Alice Alpha,M,Retired Spot,10.00,https://youtu.be/ccc33333333",
+    ].join("\n");
+
+    const state2026 = computeAllState({
+      rM,
+      rF: "",
+      rLive,
+      rSet,
+      hasTotalError: false,
+      hasPartialError: false,
+      seasonYear: 2026,
+    }) as unknown as ComputedASRState;
+    expect(state2026.activeSeasonYear).toBe(2026);
+    expect(state2026.cMet["CIVIC CENTER"]?.is2026Course).toBe(false);
+    expect(state2026.cMet["RETIRED SPOT"]?.is2026Course).toBe(true);
+
+    const state2027 = computeAllState({
+      rM,
+      rF: "",
+      rLive,
+      rSet,
+      hasTotalError: false,
+      hasPartialError: false,
+      seasonYear: 2027,
+    }) as unknown as ComputedASRState;
+    expect(state2027.activeSeasonYear).toBe(2027);
+    expect(state2027.cMet["CIVIC CENTER"]?.is2026Course).toBe(true);
+    expect(
+      state2027.courseList_2026?.some((c) => c.name === "CIVIC CENTER"),
+    ).toBe(true);
+    expect(state2027.cMet["RETIRED SPOT"]?.is2026Course).toBe(false);
+    expect(
+      state2027.courseList_2026?.some((c) => c.name === "RETIRED SPOT"),
+    ).toBe(false);
+
+    // Single-pass upfront displayNameHints promotion from SET LIST Lead Setter while preserving @igHandle searchKey
+    expect(state2027.dnMap["ryanford"]).toBe("Ryan Ford");
+    expect(state2027.atMet["ryanford"]?.name).toBe("Ryan Ford");
+    expect(state2027.atMet["ryanford"]?.searchKey).toContain("ryan ford");
+    expect(state2027.atMet["ryanford"]?.searchKey).toContain("ryanford_pk");
+    expect(
+      state2027.courseRunsHistory?.["CIVIC CENTER"]?.[0]?.athlete,
+    ).toBe("Ryan Ford");
+    expect(
+      state2027.recentFeed?.find(
+        (f) => f.courseName?.toUpperCase() === "CIVIC CENTER",
+      )?.name,
+    ).toBe("Ryan Ford");
+
+    // Snapshot round-trip preserves activeSeasonYear
+    const hydratedFull = hydrateSnapshot(dehydrateSnapshot(state2027));
+    expect(hydratedFull.activeSeasonYear).toBe(2027);
+    const hydratedDir = hydrateDirectorySnapshot(
+      serializeDirectorySnapshot(state2027),
+    );
+    expect(hydratedDir.activeSeasonYear).toBe(2027);
   });
 });
 
